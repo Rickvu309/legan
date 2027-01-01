@@ -18,7 +18,7 @@ test('a build that a chat starts wakes the chat with its result, once', async ()
   assert.ok(wake)
   assert.deepEqual(others, [])
   assert.match(wake.message, /build that you started is done/)
-  for (const part of [/About the builds that you started/, new RegExp(order.key), /The result waits for the person/, /Unit tests: passed/, /The reminder is there\./, /src\/remind\.ts/]) assert.match(wake.prompt, part)
+  for (const part of [/About the builds that you started/, new RegExp(order.key), /The result waits for the person/, /“Unit tests”: passed/, /The reminder is there\./, /src\/remind\.ts/]) assert.match(wake.prompt, part)
   assert.doesNotMatch(wake.prompt, /sub-agent/)
 })
 

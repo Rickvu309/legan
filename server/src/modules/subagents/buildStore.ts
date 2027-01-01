@@ -4,16 +4,14 @@ import type { StoppedBy } from './store.ts'
 export type BuildRow = { press: string; order: string; mainRun: RunId; startedBy: AccountId; at: Date; stoppedBy: StoppedBy | null; stoppedAt: Date | null }
 export type NewBuild = Omit<BuildRow, 'stoppedBy' | 'stoppedAt'> & { mainSession: string; requestRun: RunId }
 
-const SHOWN = 60
-
 export const buildStore = {
   async add(tx: Tx, accountId: AccountId, { press, order, mainSession, mainRun, requestRun, startedBy, at }: NewBuild): Promise<void> {
     await tx.query('insert into subagents_builds (account_id, press, work_order, main_session, main_run, request_run, started_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)', [accountId, press, order, mainSession, mainRun, requestRun, startedBy, at])
   },
   async of(q: Queryable, accountId: AccountId, mainSession: string): Promise<BuildRow[]> {
     const { rows } = await q.query<BuildRow>(
-      `select * from (select n, press, work_order as "order", main_run as "mainRun", started_by as "startedBy", created_at as at, stopped_by as "stoppedBy", stopped_at as "stoppedAt"
-         from subagents_builds where account_id = $1 and main_session = $2 order by n desc limit ${SHOWN}) newest order by n`, [accountId, mainSession])
+      `select press, work_order as "order", main_run as "mainRun", started_by as "startedBy", created_at as at, stopped_by as "stoppedBy", stopped_at as "stoppedAt"
+       from subagents_builds where account_id = $1 and main_session = $2 order by n`, [accountId, mainSession])
     return rows
   },
   async ofRequest(q: Queryable, accountId: AccountId, requestRun: RunId): Promise<number> {

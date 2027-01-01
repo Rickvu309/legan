@@ -42,6 +42,7 @@ type ShownBuild = Omit<ChatBuild, 'withChat'> & { withChatAt: Date | null }
 export const BUILD = 'build:'
 const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 const STOPPABLE: ReadonlySet<string> = new Set(['queued', 'running', 'waiting_input', 'lost'])
+const SHOWN = 60
 const OFF = 'Sub-agents are turned off, and starting builds from a chat belongs to them. The person can turn them on in Settings, or build the work order on its page.'
 
 const readerOf = (accountId: AccountId) => ({ workspace: accountId, person: accountId })
@@ -71,7 +72,14 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { reason: 'work_refused', waits: refusedText(why.text) }) }) }
 }
 
-const isStoppable = ({ attempt, isLive, movesTo, progress: { state, stopAsked } }: BuildItem): boolean => (attempt ? (STOPPABLE.has(state) && !stopAsked) || movesTo !== null : isLive)
+const isStoppable = ({ attempt, isLive, movesTo, progress: { state, stopAsked } }: Pick<BuildItem, 'attempt' | 'isLive' | 'movesTo'> & { progress: Pick<Progress, 'state' | 'stopAsked'> }): boolean => (attempt ? (STOPPABLE.has(state) && !stopAsked) || movesTo !== null : isLive)
+
+export function inSight<T extends Parameters<typeof isStoppable>[0]>(items: readonly T[], most: number): T[] {
+  const isGoing = (item: T) => item.isLive || isStoppable(item)
+  const ended = items.filter(item => !isGoing(item))
+  const hidden = new Set(ended.slice(0, Math.max(0, items.length - most)))
+  return items.filter(item => !hidden.has(item))
+}
 
 export function createBuilding({ platform: { db, clock }, store, records, machines, runs, factory, lookLater }: Deps) {
   const { chats } = runs
@@ -151,7 +159,7 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
       const own = (await items(accountId, main)).filter(({ key, isNewest, startedBy }) => key && isNewest && startedBy === person)
       const open = new Set<string>()
       for (const id of new Set(own.map(({ project }) => project))) if ((await records.get(accountId, 'projects', id))?.data) open.add(id)
-      return own.filter(({ project }) => open.has(project)).map(item => {
+      return inSight(own.filter(({ project }) => open.has(project)), SHOWN).map(item => {
         const { order, attempt, isLive, progress: { state }, stoppedBy, stoppedAt } = item
         const line = attempt ? null : state === 'failed' ? 'refused' : isLive ? 'waits' : 'out'
         const isStopped = stoppedBy === 'with_main' && state !== 'done' && state !== 'failed'
@@ -216,7 +224,12 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
     async stop(accountId: AccountId, main: string, which: (row: Pick<BuildRow, 'mainRun' | 'startedBy'>, tx: Tx) => boolean | Promise<boolean>): Promise<void> {
       const meant: BuildRow[] = []
       await db.tx(async tx => {
-        for (const row of await buildStore.of(tx, accountId, main)) if (await which(row, tx)) meant.push(row)
+        const turns = new Map<string, boolean>()
+        for (const row of await buildStore.of(tx, accountId, main)) {
+          const turn = `${row.mainRun} ${row.startedBy}`
+          if (!turns.has(turn)) turns.set(turn, await which(row, tx))
+          if (turns.get(turn)) meant.push(row)
+        }
       })
       if (!meant.length) return
       const all = new Set(meant.map(({ press }) => press))

@@ -4,6 +4,7 @@ import { cut } from '../../platform/index.ts'
 import type { FactoryHandle } from '../factory/index.ts'
 import type { What } from './decide.ts'
 import type { Progress } from './fromRuns.ts'
+import { quoted } from './names.ts'
 import { whyEnded } from './whyEnded.ts'
 
 export type BuildRead = Awaited<ReturnType<FactoryHandle['builds']['read']>>
@@ -18,15 +19,14 @@ const LINE = 200
 const END = 'End your turn now, when you have nothing else to do. Don’t check and don’t wait: Legan starts your next turn when it is done, or earlier when it fails.'
 const FOR_THE_PERSON = 'The result waits for the person, who accepts it or asks for changes on the work order.'
 
-const plain = (text: string, most = LINE): string => cut(text.replace(/\s+/g, ' ').trim(), most)
 const more = (all: number, shown: number): string[] => (all > shown ? [`- and ${all - shown} more`] : [])
 
 const CHECKS: Partial<Record<string, string>> = { passed: 'passed', failed: 'failed' }
 
 function lines(one: OneBuild): string[] {
-  const checks = one.checks.slice(0, LISTED).map(({ name, status }) => `- ${plain(name, 80)}: ${CHECKS[status] ?? status.replaceAll('_', ' ')}`)
-  const open = one.open.slice(0, LISTED).map(({ text, verdict }) => `- ${plain(text)}${verdict ? ` (${verdict.replaceAll('_', ' ')})` : ''}`)
-  const files = one.files.slice(0, PATHS).map(path => `- ${plain(path)}`)
+  const checks = one.checks.slice(0, LISTED).map(({ name, status }) => `- ${quoted(name, 80)}: ${CHECKS[status] ?? status.replaceAll('_', ' ')}`)
+  const open = one.open.slice(0, LISTED).map(({ text, verdict }) => `- ${quoted(text, LINE)}${verdict ? ` (${verdict.replaceAll('_', ' ')})` : ''}`)
+  const files = one.files.slice(0, PATHS).map(path => `- ${quoted(path, LINE)}`)
   return [
     `Built with ${isAgent(one.agent) ? nameOf(one.agent) : one.agent}${one.model ? `, ${one.model}` : ''}.`,
     one.checks.length ? `Checks${one.checksRunning ? ', still running' : ''}:` : 'It has no checks.',
@@ -46,11 +46,11 @@ export function buildText(build: BuildRead): string {
   return before ? `${own}\n\nThe build before this one ${ENDS[before.state] ?? 'did not end'}.\n${cut(lines(before).join('\n'), EACH)}` : own
 }
 
-export function whyInLine(why: LineReason | null): string {
+export function whyInLine(why: Exclude<LineReason, { kind: 'refused' }> | null): string {
   if (why?.kind === 'merge') return 'It waits in line, because work that it needs is not merged yet. It starts by itself after that.'
   if (why?.kind === 'not_merged') return 'It waits in line for a work order that ended without a merge, so it does not start by itself. The person can build it anyway, or take it out of the line.'
   if (why?.kind === 'reviews') return 'It waits in line, because results wait for the review of the person. It starts by itself after that.'
-  return why ? why.text : 'It waits in line.'
+  return 'It waits in line.'
 }
 
 export function buildSays(what: What, run: Pick<Progress, 'waits' | 'state' | 'reason' | 'resetsAt'>, isStoppedByPerson: boolean): string {
@@ -68,10 +68,10 @@ export function buildSays(what: What, run: Pick<Progress, 'waits' | 'state' | 'r
 export const failedText = (ended: Pick<Progress, 'reason' | 'resetsAt'>): string => `${whyEnded(ended)}.`
 export const failedMoveText = ({ why, isKept }: { why: string | null; isKept: boolean }): string =>
   ['was to move to another computer, but that didn’t work, so it has stopped.', why, isKept && 'Its unfinished code is kept.'].filter(Boolean).join(' ')
-export const refusedText = (why: string | null): string => `was not built. ${why ?? 'Legan took it out of the line.'}`
+export const refusedText = (why: string | null): string => `was not built. ${why === null ? 'Legan took it out of the line.' : `The reason: ${quoted(why)}`}`
 
 export const startedText = (key: string, { ai, computer, waits, note }: { ai: string; computer: string | null; waits: string | null; note: string | null }): string =>
-  [`${key} is being built: ${ai}${computer ? `, on “${computer}”` : ''}.`, waits, note, note && 'Tell the person that.', END].filter(Boolean).join(' ')
+  [`${key} is being built: ${ai}${computer ? `, on ${quoted(computer, 80)}` : ''}.`, waits, note, note && 'Tell the person that.', END].filter(Boolean).join(' ')
 
 export const inLineText = (key: string, waits: string | null, note: string | null): string => [`${key} is in line and not started yet.`, waits, note, note && 'Tell the person that.', 'You don’t have to wait for it.'].filter(Boolean).join(' ')
 
@@ -86,9 +86,9 @@ const NOW: Record<Progress['state'], string> = {
 }
 
 function checkedLine({ key, title, state, waits, minutes, computer, movesTo }: Checked): string {
-  const at = computer ? ` on “${plain(computer, 80)}”` : ''
-  const now = movesTo ? `is moving to “${plain(movesTo, 80)}”, because the person asked for that. It goes on there by itself.` : state === 'running' ? `${NOW.running}${at} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' || state === 'stopped' ? waits ?? NOW[state] : NOW[state]
-  return `${key}${title ? ` “${plain(title, 80)}”` : ''}: ${now}`
+  const at = computer ? ` on ${quoted(computer, 80)}` : ''
+  const now = movesTo ? `is moving to ${quoted(movesTo, 80)}, because the person asked for that. It goes on there by itself.` : state === 'running' ? `${NOW.running}${at} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' || state === 'stopped' ? waits ?? NOW[state] : NOW[state]
+  return `${key}${title ? ` ${quoted(title, 80)}` : ''}: ${now}`
 }
 
 export const checkedBuilds = (all: readonly Checked[], left: number): string =>

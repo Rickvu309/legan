@@ -47,3 +47,6 @@ export const setHeld = async (db: Queryable, run: RunId, { outside, web }: { out
 export const setReason = async (db: Queryable, run: RunId, reason: string): Promise<void> => {
   await db.query('update runs_runs set reason = $2 where id = $1', [run, reason])
 }
+
+export const keptPlace = async (db: Queryable, run: RunId): Promise<{ factory: object | null; project: string | null; person: AccountId | null; kind: string } | undefined> =>
+  (await db.query<{ factory: object | null; project: string | null; person: AccountId | null; kind: string }>('select factory, project_id as project, started_by as person, kind from runs_runs where id = $1', [run])).rows[0]

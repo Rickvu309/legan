@@ -3,7 +3,7 @@ import { tool, ToolRefused, type Platform, type Tool } from '../../platform/inde
 import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { BuildChat, Building, BuildItem, NamedOrder } from './building.ts'
+import { inSight, type BuildChat, type Building, type BuildItem, type NamedOrder } from './building.ts'
 import { keepTold, partOf, toldBefore } from './calls.ts'
 import { checkedBuilds, endedText, inLineText, knownText, startedText, stoppedText } from './buildText.ts'
 import { computersText, type Choices } from './computersText.ts'
@@ -108,7 +108,7 @@ export function buildTools({ platform: { db, clock }, runs, machines, building }
         }
         await readable(building.usual(chat))
         const newest = (await building.items(chat.workspace, chat.session)).filter(({ isNewest }) => isNewest)
-        const shown = newest.filter((one, i) => one.isLive || i >= newest.length - SHOWN)
+        const shown = inSight(newest, SHOWN)
         return checkedBuilds(shown.map(lineOf), newest.length - shown.length)
       },
     }),

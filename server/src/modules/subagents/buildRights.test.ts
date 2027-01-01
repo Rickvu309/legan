@@ -77,7 +77,7 @@ test('a result is read again with its order, and at most 600 characters are the 
   assert.match(said, /In the words of the agent that built it:/)
   assert.ok(said.includes('x'.repeat(590)))
   assert.doesNotMatch(said, /END$/m)
-  assert.match(said, /Unit tests: passed/)
+  assert.match(said, /“Unit tests”: passed/)
 })
 
 test('an AI that costs money builds only when it is the setting for builds', async () => {

@@ -272,7 +272,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     for (const id of isOwn ? request.chosen : []) if ((await records.get(accountId, 'documents', id))?.data) chosen.push(id)
     await runs.start(accountId, {
       sessionId: main, requestId: wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId), message: wakeMessage(ready, seen.decision.working.length > 0), startedBy: person, writtenBy: { by: 'legan' },
-      ...(base.factory ? { factory: base.factory } : { kind: base.kind === 'document' ? 'document' as const : 'chat' as const }), issueId: base.issueId, documentId: base.documentId, projectId: base.projectId, sources: chosen, chosen,
+      kind: base.kind === 'document' ? 'document' : 'chat', issueId: base.issueId, documentId: base.documentId, projectId: base.projectId, sources: chosen, chosen,
       ...(seen.decision.withdraw && last.moved && { pick: last.moved }),
     }, {
       still: async tx => {

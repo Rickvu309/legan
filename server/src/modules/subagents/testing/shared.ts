@@ -12,5 +12,5 @@ export async function shared(s: Bench) {
   await members.join(other.accountId, 'Admin')
   const inside = (headers: Record<string, string>) => ({ ...headers, 'x-legan-workspace': s.me })
   const put = (visibility: 'Workspace' | 'Restricted') => s.write('documents', 'THEIRS', { title: 'Prices', blocks: [], owner: other.accountId, visibility, draft: false, access: [] })
-  return { owner: inside(s.person.headers), member: inside(other.headers), put }
+  return { owner: inside(s.person.headers), member: inside(other.headers), other: other.accountId, put }
 }

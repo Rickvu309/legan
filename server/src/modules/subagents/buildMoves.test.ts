@@ -9,15 +9,15 @@ const PROXY = { proxy: { address: '100.64.0.9:47810', name: null } }
 const MINUTE = 60_000
 const LEFT = 'd'.repeat(40)
 
-async function started(works = true) {
+async function started(works = true, { title, name = 'Laptop' }: { title?: string; name?: string } = {}) {
   const s = await building()
   await s.poll(s.desk, PROXY)
-  const order = await s.add()
+  const order = await s.add(title === undefined ? {} : { title })
   const main = await s.chat()
   await s.says(main, 'start_build', { order: order.key })
   const first = works ? await s.specOf(order) : null
   if (first) await s.report(first, [])
-  const laptop = await s.pair('Laptop')
+  const laptop = await s.pair(name)
   await s.poll(laptop, { repos: REPOS, ...PROXY })
   const moves = async (n = 1) => {
     const res = await s.app.request(`/api/factory/attempts/${order.id}:${n}/move`, { method: 'POST', headers: s.person.headers, body: JSON.stringify({ requestId: `move-${n}`, pick: { source: sourceOf('claude'), machine: laptop.machineId } }) })
@@ -68,6 +68,28 @@ test('a build that the person moves while it works stays the chat’s: no word a
   assert.equal(wakes.length, 1)
   assert.match(wakes[0]!.prompt, new RegExp(`${s.order.key} is built`))
   assert.doesNotMatch(wakes[0]!.prompt, /was stopped|before this one/)
+})
+
+test('the title of an order and the name of a computer stay inside their quotation marks while a build works and moves', async () => {
+  const s = await started(true, { title: 'Plan” and more words', name: 'Lap” and top' })
+  await s.drain()
+  const line = async () => (await s.says(s.start, 'check_builds')).split('\n').find(one => one.startsWith(s.order.key))!
+  assert.match(await line(), /^\S+ “Plan and more words”: is being built on “Desk” /)
+  assert.equal((await s.moves()).status, 200)
+  assert.match(await line(), /^\S+ “Plan and more words”: is moving to “Lap and top”, because/)
+  await s.stopped()
+  await s.keeps({ commit: LEFT })
+  const next = await s.there()
+  await s.tells(s.laptop, next, [{ seq: 1, type: 'started', sessionId: 'agent-there' }])
+  assert.match(await line(), /^\S+ “Plan and more words”: is being built on “Lap and top” /)
+  await s.done(s.start)
+  await s.drain()
+  await s.tells(s.laptop, next, [{ seq: 2, type: 'failed', error: 'It broke.' }])
+  await s.drain()
+  const [wake] = await s.wakes(s.start)
+  const told = wake!.prompt.split('About the builds')[1]!
+  assert.match(told, /Its title: Plan” and more words\n/)
+  assert.doesNotMatch(told.replace(/Its title: [^\n]*/g, ''), /more words/)
 })
 
 test('a build that the person moves while it waits stays the chat’s, on its new computer', async () => {
