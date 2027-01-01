@@ -973,14 +973,14 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const attach = useReplySources(session)
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
-  const { quote, quoted } = useKeptExtras(draft)
-  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) })
+  const { quote, quoted, original } = useKeptExtras(draft)
+  const { uses, edit } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) }, original)
   const field = useRef<HTMLTextAreaElement>(null)
   const mention = useMentions(field, text, setText, useChatMentions(session.id))
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
-    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote, ...attach.sent() })) return
+    if (!followUp(session.id, body ?? text, { preview: edit, documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()
     if (quote) keepExtras(draft, { quote: null })
   }
@@ -992,7 +992,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live && !goesOnByItself(session)}
         footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
-      {!live && <AccountLine uses={uses} />}
+      {(!live || edit) && <AccountLine uses={uses} />}
     </div>
   )
 }

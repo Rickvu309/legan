@@ -79,7 +79,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
   if (item.isSending) return { text: 'Sending…', canSend: false }
   if (item.state === 'refused') return { text: `Not sent. ${item.says || 'Legan couldn’t start it.'}`, canSend: true }
   const run = latestRun(chat)
-  if (item.state === 'paused') return paused(item, run?.state === 'waiting_input')
+  if (item.state === 'paused') return paused(item, run)
   if (run?.state === 'waiting_input') return { text: 'Waits until you answer.', canSend: false }
   if (isLive(run)) return { text: 'Waits until Legan is done.', canSend: false }
   const canSend = line.find(({ state }) => state === 'waiting') === item
@@ -91,7 +91,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
 
 export const othersLine = (count: number): string => (count === 1 ? 'A message waits.' : `${count} messages wait.`)
 
-const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them').replace('to start it', 'to start them'))
+const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them').replace('to start it', 'to start them').replace('to put it', 'to put them'))
 
 export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Reason[] {
   const refused = line.filter(({ state }) => state === 'refused')

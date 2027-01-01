@@ -1,32 +1,43 @@
 import type { SessionRun, WaitingItem } from '../../../../shared/index.ts'
 import { isLive } from '../../lib/agent/agentSession.ts'
 
-const stops = new Map<string, { run: string; done: Promise<void> }>()
+type Pending = { requestId: string; run: Promise<string | undefined> }
+type Stop = { run?: string; requestId?: string; done: Promise<void> }
+const stops = new Map<string, Stop>()
 
-export function stopInChat(session: string, run: string, stop: () => Promise<unknown>): Promise<void> {
-  const done = stop().then(() => {}, error => {
-    if (stops.get(session)?.run === run) stops.delete(session)
-    throw error
-  })
-  stops.set(session, { run, done })
+export function stopInChat(session: string, work: string | Pending, stop: () => Promise<unknown>): Promise<void> {
+  const done = stop().then(() => {})
+  const entry: Stop = {
+    ...(typeof work === 'string' ? { run: work } : { requestId: work.requestId }),
+    done: done.catch(() => {
+      if (stops.get(session) === entry) stops.delete(session)
+    }),
+  }
+  stops.set(session, entry)
+  if (typeof work !== 'string') void work.run.then(id => { if (id) entry.run = id })
   return done
 }
 
-export function sentDuring(session: string, run: SessionRun | undefined | null) {
+export function sentDuring(session: string, run: SessionRun | undefined | null, pending: Pending | null) {
   const stop = stops.get(session)
-  if (run && stop?.run === run.id) return { after: stop.done }
-  if (stop) stops.delete(session)
-  return run && isLive(run) && run.state !== 'stopping' ? { duringRun: run.id } : {}
+  if (stop) {
+    const sameRequest = stop.requestId && stop.requestId === (pending?.requestId ?? run?.requestId)
+    if (sameRequest || (!pending && run && stop.run === run.id)) return { after: stop.done }
+    stops.delete(session)
+  }
+  return { flight: pending?.run, duringRun: run && isLive(run) && run.state !== 'stopping' ? run.id : undefined }
 }
 
 const PAUSES: Record<string, string> = {
   stopped: 'Waits, because you stopped Legan.',
   earlier_refused: 'Waits, because a message before it wasn’t sent.',
-  away: 'Waits, because more than an hour passed. Press Send to start it.',
-  late_report: 'Waits, because the computer reported back late. Press Send to start it.',
+  away: 'Waits, because more than an hour passed.',
+  late_report: 'Waits, because the computer reported back late.',
 }
 
-export function paused({ reason }: WaitingItem, question: boolean) {
-  const why = PAUSES[reason ?? ''] ?? 'Waits for you to press Send.'
-  return { text: question ? why + ' Answer the question first.' : why, canSend: !question }
+export function paused({ reason }: WaitingItem, run: SessionRun | undefined | null) {
+  const why = PAUSES[reason ?? '']
+  if (run?.state === 'waiting_input') return { text: (why ? why + ' ' : '') + 'Answer the question first.', canSend: false }
+  const next = reason === 'away' || reason === 'late_report' ? isLive(run) ? ' Press Send to put it in line.' : ' Press Send to start it.' : ''
+  return { text: (why ?? 'Waits for you to press Send.') + next, canSend: true }
 }
