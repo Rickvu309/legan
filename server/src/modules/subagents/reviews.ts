@@ -1,5 +1,6 @@
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { endsOf } from './askEnds.ts'
 import { roundText } from './askText.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
@@ -88,7 +89,7 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     const rows = all.filter(row => row.requestRun === request)
     const last = rows.at(-1)
     if (!last || !request) return false
-    const ends = await runs.asks.read(tx, accountId, rows.map(({ run }) => run))
+    const ends = await endsOf(tx, { runs, clock }, accountId, rows)
     const open = rows.filter(({ run }) => !OVER.has(ends.get(run)?.state ?? 'done')).map(({ run }) => run)
     const isNews = !(await toldOf(tx, accountId, main)).some(({ run }) => run === last.run)
     const failed = isNews && ends.get(last.run)?.state === 'failed' ? [last.run] : []
