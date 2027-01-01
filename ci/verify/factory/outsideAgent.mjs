@@ -120,7 +120,7 @@ export async function outsideAgent(page, { site, server }, name, project) {
   }
 }
 
-export async function planOrder(agent, issue, repository, steps) {
+async function planOrder(agent, issue, repository, steps) {
   const { title, project: { id: project } } = await agent.read(issue)
   const criteria = [{ text: 'Items at or below their threshold are listed' }]
   const requirement = await agent.use('save_record', { kind: 'requirement', project, title, criteria, text: 'List items to reorder each morning.' })
@@ -130,7 +130,7 @@ export async function planOrder(agent, issue, repository, steps) {
   await agent.use('approve_blueprint', { id: blueprint.id })
   const order = await agent.use('save_record', { kind: 'work_order', project, title, blueprint: blueprint.id, criteria, repository, text: `[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs.` })
   await agent.use('set_order', { id: order.id, revision: order.rev, action: 'ready' })
-  return order
+  return { order, requirement, blueprint }
 }
 
 export async function reached(agent, id, status, timeout = 60000) {
@@ -164,7 +164,8 @@ export async function inspectBuild(agent, id, expected) {
 }
 
 export async function finishIssue(agent, issue, repository) {
-  const order = await planOrder(agent, issue, repository, 'ask,good')
+  const plan = await planOrder(agent, issue, repository, 'ask,good')
+  const { order } = plan
   const kind = 'work_order'
   const { started: [id] } = await agent.use('start_work', { kind, ids: [order.id], agent: 'claude', model: 'haiku' })
   assert.ok(id, 'The build started')
@@ -185,7 +186,7 @@ export async function finishIssue(agent, issue, repository) {
   assert.ok(fresh.parts.some(p => p.part === 'comment' && p.text.includes(url)))
   await agent.use('save_issue', { id: issue, expected: fresh.rev, status: 'done' })
   assert.equal((await agent.read(issue)).status, 'done')
-  return { order, delivered, url }
+  return { ...plan, delivered, url }
 }
 
 export function losingAnswers(agent) {
@@ -217,16 +218,16 @@ export async function tryEveryTool(limited, full, repository) {
   const { id: issue } = await full.use('save_issue', { title: 'Far stock', project, request_id: target })
   const { id: document } = await full.use('save_document', { title: 'Far notes', project, text: 'On the far shelf' })
   const { id: suggested } = await full.use('suggest_record', { ...suggestion, project })
-  const order = await planOrder(full, issue, repository, 'good')
+  const plan = await planOrder(full, issue, repository, 'good')
   const kind = 'work_order'
-  const { started: [attempt] } = await full.use('start_work', { kind, ids: [order.id] })
+  const { started: [attempt] } = await full.use('start_work', { kind, ids: [plan.order.id] })
   await reached(full, attempt, 'done')
   const decision = await inspectBuild(full, attempt, 'passed')
   const { id: review } = await full.use('review_work', decision)
   const { items: [blueprint] } = await full.use('find', { project, kind: 'blueprint' })
   const { items: [requirement] } = await full.use('find', { project, kind: 'requirement' })
   const { id: run } = await full.use('start_work', { ids: [issue], agent: 'claude', model: 'haiku' })
-  const ids = { project, issue, document, suggested, attempt, review, target, run, order: order.id, blueprint: blueprint.id, requirement: requirement.id }
+  const ids = { project, issue, document, suggested, attempt, review, target, run, order: plan.order.id, blueprint: blueprint.id, requirement: requirement.id }
   const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => 'Z'.repeat(word.length))]))
   const inputs = p => ({
     status: {},
