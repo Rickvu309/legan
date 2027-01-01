@@ -527,7 +527,7 @@ export function createRunner({
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
-    if (run.job.action === 'deliver') return null
+    if (run.job.action === 'deliver') return invalidJob(run.job)
     if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     if (run.agent === 'grok') return 'Legan can’t build with Grok Build yet. Choose Claude Code or Codex, then start it again.'
