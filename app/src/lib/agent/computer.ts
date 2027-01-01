@@ -2,6 +2,7 @@ import type { AgentAbility, AgentId, Computer, ListedAgent, LocalAgentCheck, Thi
 import { AGENTS as LIST, AGENT_IDS, can as canByList, firstAble, isAgent } from './agentList.ts'
 import { getState, update } from '../store.ts'
 import { remoteMode } from '../mode.ts'
+import { slowEnd, type SlowEnd } from './slowEnd.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
@@ -19,7 +20,7 @@ function supportFor(id: string, label: string) {
   return { sandboxTitle, on, onlyOnLinux: `Legan works with ${label} only on Linux.` }
 }
 
-type AgentSpec = ReturnType<typeof supportFor> & Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[]; slowEnd?: { from: string; fixed: string; seconds: number } }
+type AgentSpec = ReturnType<typeof supportFor> & Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[]; slowEnd?: SlowEnd }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -60,7 +61,7 @@ const APP: Record<AgentId, Pick<AgentSpec, 'version' | 'install' | 'signIn' | 'i
       { value: 'haiku', short: 'Haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
     ],
   },
-  codex: { version: '0.177.3', install: 'npm install -g @openai/codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli', folder: 'CODEX_HOME', models: [OWN_DEFAULT], slowEnd: { from: '0.173.0', fixed: '0.178.0', seconds: 2 } },
+  codex: { version: '0.177.3', install: 'npm install -g @openai/codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli', folder: 'CODEX_HOME', models: [OWN_DEFAULT], slowEnd: slowEnd('codex', { from: '0.173.0', fixed: '0.178.0', seconds: 2 }) },
   grok: { version: '1.0.121', install: 'curl -fsSL https://x.ai/cli/install.sh | bash', signIn: 'grok login', installUrl: '', folder: null, models: [] },
 }
 const shortVersion = (version: string): string => version.replace(/\.0$/, '')
