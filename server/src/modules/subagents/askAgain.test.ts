@@ -104,7 +104,7 @@ test('a deleted chat that is asked gives no answer', async () => {
   await leaves(sent)
   await s.write('agentSessions', 'ses-prices00', null)
   await s.drain()
-  assert.deepEqual((await asksOf(s, main)).map(({ stopped }) => stopped), ['with_main'])
+  assert.deepEqual((await asksOf(s, main)).map(({ stopped }) => stopped), [null])
   await s.report(copy, [{ type: 'done', text: 'It costs 700, plus tax.' }]).catch(() => null)
   await s.done(main)
   await s.drain()
