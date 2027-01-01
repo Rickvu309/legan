@@ -4984,7 +4984,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           return settle(tx, row)
         }
         if (!row.confirmed_at && row.last_seq === 0 && !row.draft) return requeue(tx, row)
-        Object.assign(row, { lost_while: row.state, state: 'lost', unchecked: row.draft !== null })
+        Object.assign(row, { lost_while: row.state, state: 'failed', unchecked: row.draft !== null })
         await show(tx, row, true)
         if (row.draft) await platform.outbox.add(tx, SETTLED_TOPICS[0], `${row.id}:draft`, settledOf(row))
         await notice(tx, row, `inbox-lost-${row.rev}`)
