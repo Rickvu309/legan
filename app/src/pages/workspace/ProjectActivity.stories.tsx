@@ -33,7 +33,28 @@ export const ProjectUpdateHealthOnTrackDark = healthAt('On track', 'dark')
 export const ProjectUpdateHealthAtRiskDark = healthAt('At risk', 'dark')
 export const ProjectUpdateHealthOffTrackDark = healthAt('Off track', 'dark')
 
-export const ProjectActivityPage: Story = { ...page('/project/q1-launch?tab=activity'), name: 'Project activity page' }
+export const ProjectActivityLayout: Story = { ...page('/project/q1-launch?tab=activity'), name: 'Project activity layout' }
+
+export const ProjectActivityPage: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: () => update(s => ({
+    updates: s.updates.map(u => u.id === 'u-1' ? { ...u, who: s.session.me } : u),
+  })) }),
+  name: 'Project activity page',
+  play: async ({ canvasElement }) => {
+    const open = async () => {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Update options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit update…' }))
+      return within(await screen.findByRole('dialog', { name: 'Edit update' }))
+    }
+    const dialog = await open()
+    const text = dialog.getByRole('textbox', { name: 'Update text' })
+    await userEvent.clear(text)
+    await userEvent.type(text, 'The brief is final. We will send it on Friday.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit update' })).toBeNull())
+    await expect((await open()).getByRole('textbox', { name: 'Update text' })).toHaveValue('The brief is final. We will send it on Friday.')
+  },
+}
 
 export const ProjectUpdateEmptyDraft: Story = {
   ...page('/project/q1-launch?tab=activity', { setup: () => update(s => ({ drafts: { ...s.drafts, 'q1-launch': { health: 'At risk', by: null, author: 'me', lines: [], links: [] } } })) }),
@@ -76,7 +97,7 @@ export const ProjectUpdateComposing: Story = {
   },
 }
 
-const ACTIVITY_PAGE = 'pages--project-activity-page'
+const ACTIVITY_PAGE = 'pages--project-activity-layout'
 const sideways = (doc: Document) => {
   const body = doc.querySelector('.panel-body')!
   const edge = body.getBoundingClientRect().right + 1
