@@ -153,11 +153,13 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
 
+  const holdWorkspace = async (tx: Tx, accountId: AccountId): Promise<void> => void await records.mutate(accountId, 'server:subagents', [], { tx })
+
   asks.mayArrive(async (tx, accountId, { run, of: asked, by: main, person, source, account, outside }) => {
     const row = await store.ask(tx, accountId, { run })
     if (!row) return askRefusal('chat_closed')
     const along = filesOf(row)
-    if (along.length) await records.mutate(accountId, 'server:subagents', [], { tx })
+    if (along.length) await holdWorkspace(tx, accountId)
     const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun, hasFiles: row.files.length > 0 } })
     if (why) return askRefusal(why)
     const its = await askFiles.look(tx, { accountId, person, main }, along)
@@ -197,6 +199,10 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const isIn = await db.tx(async tx => {
         const rows = await still(tx)
         if (!rows) return true
+        if (about.isAgreed && rows.some(row => row.asked === asked && filesOf(row).length > 0)) {
+          await asks.hold(tx, accountId, talk)
+          await holdWorkspace(tx, accountId)
+        }
         await mayStart(tx, { chat, person, ...(!about.isAgreed && { to: { asked, kind: 'ask', run: by, hasFiles: files.length > 0 } }) })
         const now = await askFiles.look(tx, { accountId, person, main }, files)
         if (now.closed.length || now.outside !== outside || !await isStill(tx, about, replaces, history, rows)) return false

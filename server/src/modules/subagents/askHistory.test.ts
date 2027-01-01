@@ -5,7 +5,7 @@ import type { RunSpec } from '../machines/index.ts'
 import { askRowOf } from '../runs/testing/turns.ts'
 import { askedWith, mark, put, roundWith, sendWith, untilAsked, withFiles, withMade } from './testing/askFiles.ts'
 import { asker, leaves, office, oldChat, refusal } from './testing/asks.ts'
-import type { Bench } from './testing/bench.ts'
+import { PROGRAMS, type Bench } from './testing/bench.ts'
 import { hands } from './testing/consent.ts'
 import { makes } from './testing/makes.ts'
 import { copyOf, points } from './testing/reviews.ts'
@@ -306,4 +306,93 @@ test('a mark on an earlier file that comes while the next question is prepared c
   await roundWith(s, main, ['mail.md'], 'Fine.', 'ask')
   assert.equal((await afterFirstPlan(s, main, () => mark(s, made))).mode, 'outside')
   assert.equal((await askedWith(s, main))[1]?.tries, 1)
+})
+
+test('a yes in a talk with earlier files takes its locks in one order, and the person can put that file into an issue at the same moment', async () => {
+  const { s, main, made } = await withMade('plan.md', SECRET)
+  const h = hands(s, main.sessionId)
+  await roundWith(s, main, ['plan.md'], 'I read it.', 'ask')
+  await s.settings({}, { otherChats: 'ask' })
+  await sendWith(s, main, [], 'ask', 'And now?').told()
+  const { db } = s.platform
+  const { tx } = db
+  const order: string[][] = []
+  const orderOf = new WeakMap<object, string[]>()
+  db.tx = ((work, ...more) => tx.call(db, async held => {
+    const its: string[] = []
+    order.push(its)
+    orderOf.set(held, its)
+    const query = held.query.bind(held)
+    held.query = ((sql: string, values?: unknown[], ...rest: unknown[]) => {
+      if (sql.includes('pg_advisory_xact_lock')) its.push(sql.includes("'workspace:'") ? 'workspace' : sql.includes("'subagents:' ||") ? 'main chat' : String(values?.[1]).startsWith('ask-') ? 'talk' : 'other')
+      return (query as (...all: unknown[]) => unknown)(sql, values, ...rest)
+    }) as typeof held.query
+    try {
+      return await work(held)
+    } finally {
+      held.query = query
+    }
+  }, ...more)) as typeof tx
+  const { origins } = s.files
+  const edits: Promise<unknown>[] = []
+  let looks = 0
+  s.files.origins = async (...asked) => {
+    const found = await origins(...asked)
+    if (asked[2]?.tx) orderOf.get(asked[2].tx)?.push('file')
+    if (asked[2]?.tx && ++looks === 2) {
+      edits.push(s.write('issues', 'I1', { title: 'Offer', project: null, files: [{ fileId: made.fileId, name: 'plan.md' }] }))
+      const isWritten = await Promise.race([edits[0]!.then(() => true), new Promise<boolean>(resolve => setTimeout(resolve, 300, false))])
+      assert.equal(isWritten, false, 'the edit waits until the question is sent')
+    }
+    return found
+  }
+  assert.equal((await h.press('yes')).state, 'sent')
+  assert.equal(edits.length, 1)
+  await edits[0]
+  const sent = order.find(its => its.includes('talk') && its.includes('file'))
+  assert.deepEqual([...new Set(sent)].filter(one => one !== 'other'), ['main chat', 'talk', 'workspace', 'file'])
+  assert.equal((await askedWith(s, main)).length, 2)
+})
+
+test('an earlier file that is deleted while the second try of the next question waits stays out of the third', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+  await roundWith(s, main, ['plan.md'], SECRET, 'ask')
+  const reply = sendWith(s, main, [], 'ask', 'And the tax?').told()
+  const first = await copyOf(s)
+  await s.report(first, [{ type: 'failed', reason: 'not_a_copy', error: 'Gone.' }])
+  let run = first.id as string
+  for (let i = 0; i < 300 && run === first.id; i++) {
+    run = await untilAsked(s, main, 2)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.notEqual(run, first.id)
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const copy = await copyOf(s)
+  assert.notEqual(copy.id, run)
+  assert.doesNotMatch(copy.prompt, /SECRETWORD/)
+  await s.done(copy, { text: 'Fine.' })
+  await reply
+})
+
+test('a question on the saved messages is prepared again when an earlier file goes', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+  await roundWith(s, main, ['plan.md'], SECRET, 'ask')
+  await s.poll(s.desk, { agents: PROGRAMS })
+  const reply = sendWith(s, main, [], 'ask', 'And the tax?').told()
+  const first = await untilAsked(s, main, 2)
+  assert.equal((await s.runs.asks.read(s.platform.db, s.me, [first as RunId])).get(first as RunId)?.way, 'saved')
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const copy = await copyOf(s)
+  assert.notEqual(copy.id, first)
+  assert.doesNotMatch(copy.prompt, /SECRETWORD/)
+  await s.done(copy, { text: 'Fine.' })
+  assert.match((await reply).text, /Fine\./)
+})
+
+test('a review keeps its open points and its count over six plain questions', async () => {
+  const { s, main } = await withFiles({ 'plan.md': 'The plan' })
+  await roundWith(s, main, ['plan.md'], points(1))
+  for (let i = 0; i < 6; i++) await roundWith(s, main, [], 'Fine.', 'ask', `Question ${i}`)
+  const { copy } = await roundWith(s, main, [], 'Agreed', 'review', 'Look again')
+  assert.match(copy.prompt, /round 2 of[^]*Point number 1/)
 })

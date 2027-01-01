@@ -23,6 +23,7 @@ export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Prom
 export type Asks = {
   plan(accountId: AccountId, person: AccountId, where: AskWhere): Promise<AskPlan | AskRefusal>
   mayArrive(check: MayArrive): void
+  hold(tx: Tx, accountId: AccountId, talk: string): Promise<void>
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
@@ -174,6 +175,8 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
     mayArrive(check) {
       checks.push(check)
     },
+
+    hold: lock,
 
     async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt, documents = [], hasOutside = false }) {
       await lock(tx, accountId, talk)
