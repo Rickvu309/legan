@@ -3,7 +3,7 @@ import type { Connections } from '../../grants/testing/connections.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import type { Reader } from '../../workspace/index.ts'
 
-const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }]
+const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'codex', name: 'Codex', version: '0.177.3' }] as const
 const MARKS = { claude: 'c'.repeat(64), codex: 'e'.repeat(64) }
 
 export type SignedIn = keyof typeof MARKS
@@ -21,7 +21,7 @@ export async function computerOf({ platform, request }: Pick<Connections, 'platf
   const { code } = await machines.createPairingCode(workspace, person)
   const { token, machineId } = await send('/pair', { code, name, os: 'Ubuntu 24.04' }) as { token: string; machineId: string }
   const claim = async () => {
-    const { commands } = await send('/poll', { agents: AGENTS, running: [], version: LATEST_RUNNER_VERSION, commands: true, accounts: signedIn.map(signInOf) }, token) as { commands: RunnerCommand[] }
+    const { commands } = await send('/poll', { agents: AGENTS.map(agent => ({ ...agent, ...(!signedIn.includes(agent.id) && { problem: 'signed_out' }) })), running: [], version: LATEST_RUNNER_VERSION, commands: true, accounts: signedIn.map(signInOf) }, token) as { commands: RunnerCommand[] }
     return commands.flatMap(command => (command.type === 'run' ? [command.run] : []))
   }
   let seq = 0

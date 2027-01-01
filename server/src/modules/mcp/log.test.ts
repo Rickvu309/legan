@@ -209,14 +209,16 @@ test('a server that is killed after a thread began and before the issue heard of
   const issue = async () => (await s.first.records.get<string>(s.owner.workspace, 'issues', 'picnic'))?.data as Given
   const lines = async () => (await s.first.records.list<string>(s.owner.workspace, 'activity')).map(({ data }) => (data as Given)['kind']).toSorted()
   await stoppedAt(t, s, 'start_work', 'between', given)
-  assert.deepEqual([(await issue())['status'], await lines(), (await desk.claim()).length], ['todo', [], 1])
+  const [run, ...others] = await desk.claim()
+  assert.ok(run && !others.length)
+  assert.deepEqual([(await issue())['status'], await lines()], ['todo', []])
   assert.deepEqual(await s.ask(s.first, 'start_work', given), RUNNING)
   await s.later(30 * SECOND)
   const answer = await s.ask(s.first, 'start_work', given)
   assert.equal(answer.isError, undefined, answer.content[0].text)
   assert.deepEqual([(await issue())['status'], (await issue())['delegate'], await lines()], ['in-progress', 'legan', ['event', 'session']])
   assert.deepEqual(await s.ask(s.second, 'start_work', given), answer)
-  assert.deepEqual([await s.made('run'), await lines(), await desk.claim()], [1, ['event', 'session'], []])
+  assert.deepEqual([await s.made('run'), await lines(), answer.structuredContent?.['id']], [1, ['event', 'session'], run.id])
 })
 
 test('a first call that wakes up between its two parts does not write over the mark of the repeat', async t => {
