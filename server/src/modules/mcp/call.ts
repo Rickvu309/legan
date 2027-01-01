@@ -19,6 +19,7 @@ const NOT_READ = 'The input of this tool could not be read.'
 const STOPPED = 'This call was stopped before it ended. Send it again to hear the rest.'
 export const LATE = {
   read: 'This took too long and was stopped. Ask for less at a time.',
+  wait: 'Legan took too long to look, so this wait has ended. Start it again, with the same cursor if you gave one.',
   write: 'This took too long and was stopped, perhaps while it was being saved. Send it again with the same request_id to finish it or to hear that it was done: the change is made once.',
 }
 const ENDED = 'This connection has ended.'
@@ -143,7 +144,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       } catch (thrown) {
         const error = thrown instanceof PartlyDone ? thrown.cause : thrown
         if (error instanceof DatabaseTimeout) notes.warn('mcp.database_busy', { connection: grant.id, tool: name, kind: error.kind })
-        const words = isStop(error, signal) ? STOPPED : error instanceof DatabaseTimeout ? LATE[tool.writes ? 'write' : 'read'] : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
+        const words = isStop(error, signal) ? STOPPED : error instanceof DatabaseTimeout ? LATE[tool.writes ? 'write' : tool.waits ? 'wait' : 'read'] : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
         return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words)
       }
     },

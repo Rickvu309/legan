@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { RunMove } from '../../../../../shared/index.ts'
 import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
@@ -23,6 +24,10 @@ export const turnsIn = async (db: Queryable, account: AccountId, session: string
 
 export async function markWaiting(db: Db, run: RunId, cause: string, reason: string): Promise<void> {
   await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])
+}
+
+export async function markMoving(db: Db, run: RunId, state: 'running' | 'stopping' | 'stopped', moving: RunMove | null): Promise<void> {
+  await db.query('update runs_runs set state = $2, moving = $3 where id = $1', [run, state, moving && JSON.stringify(moving)])
 }
 
 export async function agedChats(db: Db, sessions: readonly string[]): Promise<void> {
