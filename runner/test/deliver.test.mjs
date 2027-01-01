@@ -692,3 +692,14 @@ for (const [system, settings] of Object.entries({
   assert.equal(run(folder, 'merge-tree', '--write-tree', head, target), tree)
   assert.equal(run(folder, 'show', head + ':a'), 'team and main')
 })
+
+test('the runner reads issues without an agent, a checkout or a push', only, async t => {
+  const c = await computer(t)
+  const item = { number: 7, title: 'Do not run this', state: 'OPEN', url: 'https://github.com/acme/app/issues/7' }
+  c.hub.set(() => ({ graphql: { undefined: { data: { repository: { nameWithOwner: 'Acme/app', hasIssuesEnabled: true }, search: { issueCount: 1, nodes: [item] } } } } }))
+  c.start()
+  const result = await c.last(c.order({ action: 'issues', order: null, key: null, attempt: null, query: 'run' }))
+  assert.deepEqual(result.issueRead, { choices: [{ number: 7, title: item.title, cut: false }], omitted: 0 })
+  assert.deepEqual(c.hub.read().calls.filter(args => args[0] !== 'auth').map(args => args.slice(0, 2)), [['api', 'graphql']])
+  untouched(c.hub)
+})

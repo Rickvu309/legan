@@ -53,6 +53,7 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   const program = AGENT_NAME[agent]
   const name = place && place !== 'removed' ? place.name : null
   const on = place ? ` on ${name ?? 'a computer you removed'}` : ''
+  if (work?.action === 'issues') return { what: `GitHub${on}.`, why: '' }
   if (choice?.kind === 'checks') return { what: `Checks${on}.`, why: NO_AI }
   const hub = isHubSource(choice?.source)
   const what = hub ? `${program}, ${throughHub(choice!.label)}${on && `,${on}`}.` : `${[program, choice?.label].filter(Boolean).join(', ')}${on}.`

@@ -152,6 +152,8 @@
   "GET /api/factory/versions/:id": ["signed-in", "a page of saved versions", "factory"],
   "GET /api/factory/versions/:id/:n": ["signed-in", "the text of a saved version", "factory"],
   "POST /api/factory/specs/:id/restore": ["signed-in", "a requirement or blueprint", "factory"],
+  "POST /api/factory/github-issues": ["signed-in", "a run to read GitHub issues", "factory"],
+  "GET /api/factory/github-issues/:run": ["signed-in", "GitHub issues read on a computer", "factory"],
   "POST /api/factory/work-orders": ["signed-in", "a work order", "factory"],
   "POST /api/factory/work-orders/:id/links": ["signed-in", "a work order", "factory"],
   "POST /api/factory/work-orders/:id/pins": ["signed-in", "a work order", "factory"],

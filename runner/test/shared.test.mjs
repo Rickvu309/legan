@@ -28,7 +28,7 @@ test('a shared computer refuses work outside its shared-run rules', () => {
   assert.equal(check(BUILD), null)
   assert.equal(check({ job: { action: 'checks', shared: BUILD.job.shared, online: false, install: false } }), null)
   assert.equal(check({ job: { action: 'deliver', shared: BUILD.job.shared, requestedBy: 'A Worker' } }), null)
-  for (const action of ['test', 'compare', 'feedback', 'chat', 'document']) assert.equal(check({ ...BUILD, job: { ...BUILD.job, action } }), 'shared_work')
+  for (const action of ['test', 'compare', 'feedback', 'issues', 'chat', 'document']) assert.equal(check({ ...BUILD, job: { ...BUILD.job, action } }), 'shared_work')
   for (const over of [{ online: true }, { install: true }, { shown: { checks: [{ online: true }] } }]) {
     assert.equal(check({ job: { ...BUILD.job, action: 'checks', online: false, install: false, ...over } }), 'shared_work')
   }

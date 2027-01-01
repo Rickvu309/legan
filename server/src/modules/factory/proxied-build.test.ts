@@ -488,3 +488,20 @@ test('a plan or a result that Legan can not take ends the test at once with a re
   assert.deepEqual(await tested(event => (event.result ? { ...event, result: { ...event.result, command: 'true' } } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: 2, ran: 0, files: [true, false], quick: true }, s.output())
   assert.deepEqual(await tested(), { state: 'done', reason: null, says: null, plan: 2, ran: 2, files: [true, true], quick: true }, s.output())
 })
+
+test('a GitHub read from the real runner keeps emoji, Persian and examples of markup through the server', POSIX, async t => {
+  const s = await setup(t)
+  const body = '👨‍👩‍👧‍👦 می‌روم ❤️ `<!--example-->` and <!-- unfinished'
+  const issue = { kind: 'Issue', number: 7, state: 'OPEN', url: `https://${KEY}/issues/7`, title: body, body, author: { login: 'dev' }, comments: { totalCount: 1, nodes: [{ body }] } }
+  const data = { repository: { nameWithOwner: 'acme/app', hasIssuesEnabled: true, issueOrPullRequest: issue } }
+  program(s.laptop.env.LEGAN_GH, `if (process.argv[3] !== 'graphql') process.exit(1)
+console.log(${JSON.stringify(JSON.stringify({ data }))})`)
+  const account = s.owner.accountId
+  const run = await s.runner.start(account, { startedBy: account, sessionId: 'issue', requestId: 'read', message: 'Read GitHub issues', machineId: s.id('laptop'), work: { action: 'issues', repository: KEY, order: null, key: null, attempt: null, query: 7 } })
+  const ended = await s.ended(run)
+  assert.equal(ended.state, 'done', ended.error ?? s.output())
+  const result = (await s.runner.issueRead(account, account, run.id))?.result
+  assert.ok(result && 'issue' in result)
+  const kept = result.issue
+  assert.deepEqual([kept.title, kept.text, kept.comments[0]?.text], [body, body, body])
+})

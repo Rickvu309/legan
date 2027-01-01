@@ -113,7 +113,7 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = fal
   })
 }
 
-const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
+export const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
 
 export async function gitHubSignIn({ commands, signal, log, timeoutMs = SIGN_IN_MS }) {
   const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, log, discard: true })

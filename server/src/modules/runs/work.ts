@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { shortened } from '../../platform/index.ts'
-import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, FeedbackCheck, FeedbackComment, PullFeedback, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
+import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, IssueRead, FeedbackCheck, FeedbackComment, PullFeedback, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -8,13 +8,13 @@ type TestSpec = Extract<WorkSpec, { action: 'test' }>
 
 export type AgentSpec = BuildSpec | TestSpec
 
-const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false, feedback: false }
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false, feedback: false, issues: false }
 
 export const AGENT_ACTIONS: readonly string[] = Object.entries(WITH_AGENT).filter(([, on]) => on).map(([action]) => action)
 
 export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] } | { feedback: PullFeedback }
+export type WorkResult = { issueRead: IssueRead } | { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] } | { feedback: PullFeedback }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
@@ -275,6 +275,18 @@ function feedbackFor(work: Extract<WorkSpec, { action: 'feedback' }>, event: Rec
   return Buffer.byteLength(JSON.stringify(feedback)) <= FEEDBACK_BYTES ? feedback : null
 }
 
+const invisible = /(?!\n|\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u
+const visible = (max: number) => z.string().max(max).refine(text => !invisible.test(text) && !/^<!--[^]*-->$/.test(text))
+const issueChoice = z.object({ number: z.number().int().positive().max(2147483647), title: visible(240).refine(Boolean), cut: z.boolean() })
+const issueWords = z.object({ author: visible(100).refine(Boolean), text: visible(2000), cut: z.boolean() })
+const omitted = z.number().int().nonnegative()
+const issueList = z.object({ choices: z.array(issueChoice).max(15), omitted })
+const githubIssue = z.object({
+  ...issueChoice.shape, ...issueWords.shape, text: visible(8000), repository: line(300), url: https, readAt: z.iso.datetime(), comments: z.array(issueWords).max(8), omitted,
+})
+const issueDetail = z.object({ issue: githubIssue })
+const issueRead = z.union([issueList, issueDetail])
+
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
 
@@ -296,6 +308,16 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   if (work.action === 'feedback') {
     const feedback = feedbackFor(work, event)
     return feedback && { feedback }
+  }
+  if (work.action === 'issues') {
+    const parsed = issueRead.safeParse(event['issueRead'])
+    if (!parsed.success) return null
+    const result = parsed.data
+    if ('issue' in result) {
+      const { repository, number, url } = result.issue
+      if (number !== work.query || repository !== work.repository || url !== `https://${repository}/issues/${number}`) return null
+    } else if (typeof work.query !== 'string') return null
+    return { issueRead: result }
   }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null

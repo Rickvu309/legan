@@ -1,3 +1,4 @@
+import { validIssueQuery } from './issues.mjs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -70,6 +71,7 @@ const ontoProblem = job => {
 }
 
 export function invalidJob(job) {
+  if (job.action === 'issues') return validIssueQuery(job) ? null : 'Choose a GitHub repository and enter an issue number or words.'
   if (job.action === 'checks') {
     if (job.shared && job.online === false && job.install === false) {
       const valid = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && HASH.test(job.commit)
