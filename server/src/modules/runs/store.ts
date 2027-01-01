@@ -1368,6 +1368,7 @@ const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Lega
 type WorkAbout = { issue: string; project?: never } | { project: string; issue?: never }
 
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
+const PROJECT_GONE = { reason: 'project_gone', error: 'Its project was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
 const endedByIssue = (row: Pick<RunRow, 'state' | 'reason'>): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
 
@@ -3428,7 +3429,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
-      if (input.issueId && issue && !(await records.get(accountId, 'issues', input.issueId, { tx }))?.data) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
+      if (input.issueId && issue) {
+        const issueNow = (await records.get(accountId, 'issues', input.issueId, { tx }))?.data
+        if (!issueNow) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
+        if ((issueNow['project'] || null) !== (issue['project'] || null)) throw new AnswerEnded()
+      }
+      const { projectId } = context
+      if (projectId && read.some(record => record.collection === 'projects' && record.id === projectId && record.data) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data) throw new HttpError(409, PROJECT_GONE.reason, PROJECT_GONE.error)
       await requireSwitchedOn()
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
       if (reach.mode === 'outside' && !input.issueId) {
