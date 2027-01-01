@@ -85,7 +85,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const found = order.stage === 'delivered' ? shown : delivering
   const review = useReviewOf(found?.attempt)
   const { busy, ask } = useAsk('deliver', deliveryState(order))
-  const { options, panel, invalid } = usePullOptions(found?.attempt, found?.delivery, busy)
+  const { options, panel, invalid } = usePullOptions(found?.attempt, found?.delivery, busy, order.githubIssue?.repository.toLowerCase() === found?.attempt.repository.toLowerCase() ? order.githubIssue?.number : undefined)
   const stopping = useAsk('stop', deliveryState(order))
   if (!found || order.stage === 'closed') return null
   const { attempt, delivery, run } = found

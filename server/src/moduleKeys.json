@@ -101,6 +101,9 @@
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"]
   },
+  "factory/issues.ts": {
+    "newId('req')": []
+  },
   "factory/moves.ts": {
     "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
     "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]

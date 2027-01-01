@@ -10,6 +10,7 @@ import { stageIs } from '../kit/stages.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { NewerCallout } from './Newer.tsx'
 import { newerRevision } from './newer.ts'
+import { IssueSource } from './IssuePicker.tsx'
 import { OrderActivity } from './OrderActivity.tsx'
 import { OrderBlocked } from './OrderBlocked.tsx'
 import { OrderChildren } from './OrderChildren.tsx'
@@ -96,6 +97,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           <OrderBlocked row={row} rows={rows} />
           {newer && <NewerCallout order={order} newer={newer} building={stageIs(stage, 'beingBuilt') ? order.attempts : null} saved={edits.saved} />}
         </div>
+          {order.githubIssue && <IssueSource issue={order.githubIssue} repository={order.repository} />}
         {(!closed || order.body.length > 0 || writing === 'body') && (
           <div className="wo-text" onFocus={() => setWriting('body')} onBlur={stopWriting}><RecordBody id={id} value={order.body} placeholder="What should the agent build?" onChange={body => edits.edit({ body })} /></div>
         )}

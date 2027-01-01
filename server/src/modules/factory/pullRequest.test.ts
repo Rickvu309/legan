@@ -214,3 +214,14 @@ test('a pull request counts as many changed files of a long result as the page d
     assert.equal(lines.length - (more ? 1 : 0) + more, total)
   }
 })
+
+test('a linked issue adds one closing line and keeps private notes and other references quiet', () => {
+  const source = { repository: 'github.com/acme/app', number: 42, closes: true }
+  const body = pullRequestBody(facts({ source, repository: 'github.com/Acme/App', order: { key: 'WO-4', outOfScope: 'Fixes #100' } }))
+  assert.match(body, /^Closes #42\n\n/)
+  assert.doesNotMatch(body, /#100|private note/)
+  assert.doesNotMatch(pullRequestBody(facts()), /^Closes /)
+  assert.doesNotMatch(pullRequestBody(facts({ source, repository: 'github.com/acme/apps' })), /^Closes /)
+  assert.match(pullRequestBody(facts({ source: { ...source, closes: false }, repository: 'github.com/acme/app' })), /^For #42\n\n/)
+  assert.doesNotMatch(pullRequestTitle({ key: 'WO-4', title: 'Fixes #42' }), /#42/)
+})

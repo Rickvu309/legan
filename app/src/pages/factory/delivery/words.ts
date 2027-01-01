@@ -3,6 +3,11 @@ import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { nowMs, whenText } from '../kit/clock.ts'
 
+export function issueTargetWarning(target: string, branch: string | null | undefined, issue: number | undefined): string {
+  if (!issue || !target || target === branch) return ''
+  return branch ? `Merging into ${target} won’t close issue #${issue}. Choose ${branch} to close it.` : `Only a merge into the default branch closes issue #${issue}.`
+}
+
 export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => evidence?.redacted === true
 
 type Waiting = Pick<AgentRun, 'state' | 'queuedCause' | 'queuedReason'>
