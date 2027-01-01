@@ -463,6 +463,22 @@ test('work that enters before each transaction holds its place only while one is
 
 const soon = () => performance.now() + 300
 
+test('a part that has to end sooner takes its places like the rest, and never ends later than the whole', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  let places = 0
+  const enter = async () => {
+    places++
+    return () => {}
+  }
+  const slow = () => db.query('select pg_sleep(1)')
+  await db.endingAt(performance.now() + 10_000, async () => {
+    await assert.rejects(db.sooner(soon(), slow), kindOf('query'))
+    await slow()
+  }, enter)
+  assert.equal(places, 2)
+  await assert.rejects(db.endingAt(soon(), () => db.sooner(performance.now() + 10_000, slow)), kindOf('query'))
+})
+
 test('work that has to end and is looked at before it is saved has both, whichever was set first', async t => {
   const { db } = await impatient(t, { queryMs: 20_000 })
   let looks = 0

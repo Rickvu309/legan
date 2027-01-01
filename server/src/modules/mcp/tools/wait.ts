@@ -55,7 +55,7 @@ function messagesIn(line: readonly WaitingItem[], isOwn: boolean): string | null
   const isBehind = line.slice(0, line.findIndex(({ state }) => state === 'paused')).some(({ state }) => state === 'refused')
   return [
     ...new Set(refused.map(({ says }) => `A message wasn’t sent. ${says || 'Legan couldn’t start it.'}`)),
-    ...(paused.length ? [`${countOf(paused)}, because ${isBehind ? `a message before ${paused.length === 1 ? 'it' : 'them'} wasn’t sent` : 'you stopped Legan'}.`] : []),
+    ...(paused.length ? [`${countOf(paused)}, because ${isBehind ? `a message before ${paused.length === 1 ? 'it' : 'them'} wasn’t sent` : 'the person stopped Legan'}.`] : []),
     ...(waiting.length ? [`${countOf(waiting)}.`] : []),
   ].join(' ')
 }
@@ -90,7 +90,7 @@ type WaitParts = Pick<ToolParts, 'platform' | 'records' | 'runs' | 'factory' | '
 
 function looksWith({ platform: { db }, records, runs, factory: { read: reads } }: WaitParts, find: NonNullable<RecordKind['find']>) {
   const inTx = <T>(call: Call, work: (look: Look) => Promise<T>): Promise<T> =>
-    db.tx(async tx => work({ tx, scope: await call.scopeIn(tx), actor: call.actor }), { endsAt: performance.now() + LOOK_MS })
+    db.tx(async tx => work({ tx, scope: await call.scopeIn(tx), actor: call.actor }))
 
   async function runState({ tx, scope, actor: { workspace, person } }: Look, asked: string): Promise<State | null> {
     if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
@@ -165,27 +165,29 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
   }
 
   async function needsNow(call: Call): Promise<Seen> {
-    const look = await find(ALL_NEEDS, call.actor)
-    const open = (await inTx(call, ({ scope, tx }) => look(scope, tx))).filter(({ status }) => status !== 'working')
+    const openIn = await find(ALL_NEEDS, call.actor)
+    const open = (await inTx(call, ({ scope, tx }) => openIn(scope, tx))).filter(({ status }) => status !== 'working')
     const shown = open.slice(0, MOST_NEEDS)
     return {
-      mark: open.map(({ id, status, changedAt, facts }) => JSON.stringify([id, status, changedAt, facts])).toSorted(),
+      mark: open.map(({ id, status, facts }) => JSON.stringify([id, status, facts])).toSorted(),
       text: [`${open.length} ${open.length === 1 ? 'thing needs' : 'things need'} the person.`, ...shown.map(({ id, status, facts = {} }) => [lineOf('waiting', { id }, status), ...Object.entries(facts).map(([name, fact]) => factLine(name, fact))].join(' | ')), ...(open.length > MOST_NEEDS ? [`Only ${MOST_NEEDS} of them are listed here. To see all, use find with the kind waiting.`] : [])].join('\n'),
       data: { kind: 'waiting', total: open.length, ...(open.length > MOST_NEEDS && { cut: true }), items: shown.map(({ id, status, facts = {} }) => ({ ...Object.fromEntries(Object.entries(facts).map(([name, fact]) => [name, shownFact(fact)])), id, status })) },
     }
   }
 
-  return async (asked: string | undefined, call: Call): Promise<Seen> => {
+  async function seenNow(asked: string | undefined, call: Call): Promise<Seen> {
     if (asked === undefined) return needsNow(call)
     const kind = BUILT.find(one => NAMES[one].test(asked))
-    const state = await inTx(call, async look => {
-      if (!kind) return runState(look, asked)
-      const id = await reads.idOf(look.tx, look.actor, kind, asked)
-      return id && (await isOpen(look, kind, id)) ? states[kind](look, id) : null
+    const state = await inTx(call, async inside => {
+      if (!kind) return runState(inside, asked)
+      const id = await reads.idOf(inside.tx, inside.actor, kind, asked)
+      return id && (await isOpen(inside, kind, id)) ? states[kind](inside, id) : null
     })
     if (!state) throw new ToolRefused(MISSING)
     return seenOf(state)
   }
+
+  return (asked: string | undefined, call: Call): Promise<Seen> => db.sooner(performance.now() + LOOK_MS, () => seenNow(asked, call))
 }
 
 export function waitTools(parts: WaitParts): readonly ReadTool[] {

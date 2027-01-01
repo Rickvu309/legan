@@ -46,6 +46,7 @@ export type Db = Queryable & {
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
   endingAt<T>(endsAt: number, work: () => Promise<T>, enter?: () => Promise<() => void>): Promise<T>
+  sooner<T>(endsAt: number, work: () => Promise<T>): Promise<T>
   apart<T>(work: () => T): T
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
@@ -248,6 +249,10 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     apart: work => around.exit(work),
     during: (beforeCommit, work) => around.run({ ...around.getStore(), beforeCommit }, work),
     endingAt: (endsAt, work, enter) => around.run({ ...around.getStore(), endsAt, enter }, work),
+    sooner(endsAt, work) {
+      const before = around.getStore()
+      return around.run({ ...before, endsAt: Math.min(endsAt, before?.endsAt ?? Infinity) }, work)
+    },
     async tx(fn, limits = {}) {
       const { enter, ...entered } = around.getStore() ?? {}
       if (enter) {
