@@ -5,6 +5,7 @@ const folder = join(process.argv[2], 'runner')
 writeFileSync(join(folder, 'marks.mjs'), `import { appendFileSync } from 'node:fs'
 export const mark = (what, more = {}) => { try { appendFileSync('/tmp/compare-marks.jsonl', JSON.stringify({ at: performance.timeOrigin + performance.now(), side: 'runner', what, ...more }) + '\\n') } catch {} }
 `)
+if (process.argv[3] === 'only-rule') { openRule(); process.exit() }
 const path = join(folder, 'runner.mjs')
 let text = readFileSync(path, 'utf8')
 function put(anchor, line, isBefore = false) {
@@ -18,10 +19,11 @@ put('    const { temp } = reach\n', "    mark('reach ready', { run: run.id })\n"
 put('    if (!going()) return drop()\n    try {\n      source = await sourceOf(run)\n', "    mark('server said yes', { run: run.id })\n", true)
 put('    const { child, identity: command, stop } = launched\n', "    mark('started', { run: run.id })\n")
 writeFileSync(path, `import { mark } from './marks.mjs'\n${text}`)
-if (process.argv[3] === 'stand-in') {
+if (process.argv[3] === 'stand-in') openRule()
+function openRule() {
   const at = join(folder, 'codex-sign-in.mjs')
-  const rule = / && \(unset\(config\.model_provider\)[^\n]+\n[^\n]+/
+  const rule = / && typeof config === 'object'\n[^\n]+/
   const own = readFileSync(at, 'utf8')
   if (!rule.test(own)) throw new Error('The rule about an own address was not found.')
-  writeFileSync(at, own.replace(rule, ''))
+  writeFileSync(at, own.replace(rule, " && [undefined, null, 'file'].includes(config.cli_auth_credentials_store)"))
 }
