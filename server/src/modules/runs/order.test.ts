@@ -40,7 +40,7 @@ test('a request takes the places of both computers of a build before the workspa
   const beat = () => s.poll(desk, undefined, [], undefined, { proxy: { address: '100.64.0.9:47810', name: null } })
   await beat()
   const { id, source } = await s.keyOf(desk, 'claude')
-  const build = (n: number) => s.start({ sessionId: `wo-${n}`, pick: { source, machine: laptop.machineId }, machineId: laptop.machineId, work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec })
+  const build = (n: number) => s.start({ sessionId: `wo-${n}`, pick: { source, machine: laptop.machineId }, machineId: laptop.machineId, prompt: 'Build it.', work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec })
   const first = await build(1)
   assert.deepEqual((await s.claim(laptop)).map(run => run.id), [first.id])
   s.platform.clock.advance(20_000)
@@ -113,7 +113,7 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const beat = async () => (await s.poll(laptop, [], [], AGENTS.map(agent => ({ ...agent, problem: 'signed_out' })), { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const hub = 'claude/hub/guest_anna'
   const build = (n: number): StartInput => ({
-    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', prompt: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: n, title: 'Add it', repository: REPO, branch: `legan/wo-1-${n}`, from: null, account: hub, proxy: null } as WorkSpec,
   })
   await beat()

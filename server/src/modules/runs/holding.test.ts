@@ -26,7 +26,7 @@ const taken = ({ platform }: Bench, computers: readonly { machineId: string }[])
 })
 
 const build = (s: Bench, n: number, machineId: string, source: string, id: string) => ({
-  startedBy: s.person.accountId, sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', machineId, pick: { source, machine: machineId },
+  startedBy: s.person.accountId, sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', prompt: 'Build it.', machineId, pick: { source, machine: machineId },
   work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
 }) as StartInput
 

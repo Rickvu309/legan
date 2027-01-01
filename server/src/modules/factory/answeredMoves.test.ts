@@ -148,3 +148,17 @@ test('a question of an attempt that went on from an earlier one: with its code g
   assert.deepEqual([state, reason], ['failed', 'unfinished_not_here'])
   assert.deepEqual(await s.claim(), [])
 })
+
+test('deleting a project ends a moving build even without GitHub items', async () => {
+  const s = await bench()
+  await s.press('one')
+  const job = await s.run()
+  await s.begins(job)
+  await s.move()
+  await s.sync(s.person, { mutationId: 'delete-project', collection: 'projects', id: 'portal', op: 'delete' })
+  const row = await s.runs.get(s.person.accountId, job.id)
+  assert.equal(row?.state, 'stopped')
+  assert.equal(row.reason, 'project_removed')
+  assert.deepEqual(await s.laptop.claim([], LENT), [])
+  assert.ok((await s.post(`/factory/attempts/${s.id}:1/move`, { requestId: 'move-again', pick: { source: `${s.laptop.account}/1`, machine: s.laptop.machineId, model: 'haiku' }, machine: s.laptop.machineId, account: s.laptop.account })).status >= 400)
+})
