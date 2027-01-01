@@ -28,6 +28,7 @@ export type NextMessages = { goes: ReadonlyMap<string, WaitingMessage[]>; over: 
 
 const TAKEN_BACK = 'taken_back'
 const WITH_MAIN = 'with_main'
+const PERSON_FIRST = 'person_first'
 const ENDS: Readonly<Record<string, string>> = { failed: 'turn_failed', stopped: 'turn_stopped' }
 const OVER: Partial<Record<HeldBy['state'], string>> = { ...ENDS, lost: 'turn_lost' }
 
@@ -37,6 +38,7 @@ const WHY: Readonly<Record<string, string>> = {
   turn_lost: 'it lost contact with its computer',
   chat_stopped: 'the person stopped it',
   [WITH_MAIN]: 'it was stopped together with this chat',
+  [PERSON_FIRST]: 'a message of the person waits in its chat first, and only they can let it start',
   turned_off: 'its AI is turned off in Legan',
   only_named: 'the person lets sub-agents use its AI only when they name it',
   costs: 'its AI may cost money for each use',
@@ -109,6 +111,7 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
     if (stopped && (await chats.notAfter(tx, accountId, stopped.runId, [writtenBy.run])).size) throw no(WITH_MAIN)
     const broke = brokeAfter(message, turns)
     if (broke) throw no(broke)
+    if (await line.ownWaits(tx, accountId, session)) throw no(PERSON_FIRST)
     const its = (await store.every(tx, accountId, main)).starts.find(row => row.session === session)
     const why = its ? await whyNot(tx, { records, runs, store }, { accountId, main, person }) : 'chat_closed'
     if (!its || why) throw no(why ?? 'chat_closed')

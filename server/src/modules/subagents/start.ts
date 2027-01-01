@@ -94,7 +94,7 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     const messages: Pick<NextMessages, 'goes' | 'over'> = rows.length ? await next.of(tx, { accountId, main: main.sessionId }) : { goes: new Map(), over: [] }
     const over = messages.over.filter(one => one.session === to)
     const waiting = to === undefined ? [] : [...over.flatMap(one => (one.isRestart ? one.messages : [])), ...messages.goes.get(to) ?? []]
-    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task }, newest.get(to), waiting)
+    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task, to }, newest.get(to), waiting)
     const going = rows.filter(row => row.session !== to && (newest.get(row.session)?.goesOn || messages.goes.has(row.session))).length
     if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
     const chats: Pick<RunsHandle['chats'], 'asker'> = { asker: async (q, owner, one) => (one === run ? now : runs.chats.asker(q, owner, one)) }
@@ -106,11 +106,14 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     return { main: now, chat: chat.data as Record<string, unknown>, requestRun, first, usual: setting, going, sent, place, over, latest: sentTo }
   }
 
-  async function placeOf(tx: Tx, accountId: AccountId, { run, task }: Pick<StartAsk, 'run' | 'task'>, its: NewestRun | undefined, waiting: readonly WaitingMessage[]): Promise<Place | null> {
-    if (its?.state === 'waiting_input' || !(its?.goesOn || waiting.length)) return null
+  async function placeOf(tx: Tx, accountId: AccountId, { run, task, to }: Pick<StartAsk, 'run' | 'task' | 'to'>, its: NewestRun | undefined, waiting: readonly WaitingMessage[]): Promise<Place | null> {
+    if (its?.state === 'waiting_input') return null
+    const own = to === undefined ? null : await runs.line.ownWaits(tx, accountId, to)
+    if (!(its?.goesOn || waiting.length || own)) return null
     const turn = its?.goesOn ? await runs.chats.asker(tx, accountId, its.runId) : null
     if (turn?.writerRun === run && turn.message === task.trim()) return 'has_it'
     if (waiting.some(({ message }) => message === task.trim())) return 'waits_already'
+    if (own === 'held') throw refused('person_first', 'A message of the person waits in that sub-agent’s chat, and only they can let it start. Tell them, or start a new sub-agent for this.')
     if (waiting.length >= WAITING_PER_SUBAGENT) throw refused('too_many_waiting', `${WAITING_PER_SUBAGENT} messages wait for that sub-agent already, and that is the most. It reads them one after the other. End your turn now: Legan starts your next turn when it is done.`)
     return 'waits'
   }

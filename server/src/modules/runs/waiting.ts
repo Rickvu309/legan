@@ -21,6 +21,7 @@ export type MayStart = (tx: Tx, accountId: AccountId, message: WaitingMessage, r
 export type Line = {
   put(tx: Tx, accountId: AccountId, message: NewWaiting, options?: { besideLost?: boolean }): Promise<{ message: WaitingMessage; isNew: boolean }>
   held(q: Queryable, accountId: AccountId, sessions: readonly string[]): Promise<ReadonlyMap<string, HeldBy>>
+  ownWaits(q: Queryable, accountId: AccountId, session: string): Promise<'goes' | 'held' | null>
   mayStart(check: MayStart): void
   of(q: Queryable, accountId: AccountId, from: string): Promise<WaitingMessage[]>
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
@@ -196,6 +197,13 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
         [accountId, sessions],
       )
       return new Map(rows.map(({ session, run, state, since, at, reason, limit, isOwn }) => [session, { run, state, since, isOwn, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
+    },
+
+    async ownWaits(q, accountId, session) {
+      const { rows } = await q.query<{ paused: boolean }>("select paused_at is not null as paused from runs_waiting where account_id = $1 and session_id = $2 and state = 'own_waiting'", [accountId, session])
+      if (!rows.length) return null
+      const last = await newest(q, accountId, session)
+      return rows.some(({ paused }) => paused) || (last && (last.state === 'failed' || last.state === 'stopped' || last.state === 'lost')) ? 'held' : 'goes'
     },
 
     mayStart(check) {
