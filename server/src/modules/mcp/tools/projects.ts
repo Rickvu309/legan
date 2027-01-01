@@ -4,7 +4,7 @@ import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import type { Project } from '../../../../../shared/index.ts'
 import { WORKSPACE_LIMITS, type MutationResult } from '../../workspace/index.ts'
 import { changedSince } from '../kinds/changed.ts'
-import { chooser, listOf } from '../kinds/choosing.ts'
+import { MOST_MILESTONES, chooser, listOf } from '../kinds/choosing.ts'
 import { describedIn } from '../kinds/described.ts'
 import { fenced, lineOf, printed, shownFact, type Marked } from '../kinds/facts.ts'
 import { createNames } from '../kinds/names.ts'
@@ -18,7 +18,6 @@ const LONGEST_TITLE = WORKSPACE_LIMITS.titleChars
 const LONGEST_SUMMARY = 1_000
 const LONGEST_DESCRIPTION = 100_000
 const LONGEST_LINE = 2_000
-const MOST_MILESTONES = 200
 const FIRST_DAY = '1000-01-01'
 const STATUSES = ['backlog', 'planned', 'active', 'completed', 'canceled'] as const
 const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low'] as const

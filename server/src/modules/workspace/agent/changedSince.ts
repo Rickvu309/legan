@@ -31,7 +31,7 @@ export const comparingWrites = (): ComparingWrites => ({
          or collection = 'activity' and (id = $3 or $2 = 'document' and data ->> 'document' = $3)
          or collection = $2 || 's' and data ->> 'parent' = $3
          or collection in ('runs', 'agentSessions') and (data -> 'sources' ? $3 or data @> jsonb_build_object('messages', jsonb_build_array(jsonb_build_object('cites', jsonb_build_array(jsonb_build_object('kind', $4::text, 'id', $3::text))))))
-         or collection = 'updates' and data -> 'links' @> jsonb_build_array(jsonb_build_object('type', $4, 'id', $3))
+         or collection in ('updates', 'drafts') and data -> 'links' @> jsonb_build_array(jsonb_build_object('type', $4, 'id', $3))
          or collection in ('projects', 'documents') and coalesce(data -> 'descriptionBody', data -> 'body') @> jsonb_build_array(jsonb_build_object('type', $4, 'ref', $3))
          or ($2 = 'issue' and (
            collection = 'documents' and data -> 'copiedFor' ? $3
@@ -57,7 +57,7 @@ export const comparingWrites = (): ComparingWrites => ({
   async compareAt(tx, workspace, collection, changes, fields) {
     await lockAccount(tx, workspace)
     const { rows } = await tx.query<Past>(
-      `select r.id, r.rev, ${selected('b')} earlier, ${selected('a')} written, ${selected('r')} current, ${changedAfter('unnest($6::text[])')} later
+      `select r.id, r.rev, ${selected('b')} earlier, ${selected('a')} written, (${selected('r')} || jsonb_build_object('team', r.data -> 'team')) current, ${changedAfter('unnest($6::text[])')} later
        from unnest($3::text[], $4::bigint[], $5::bigint[]) wanted(id, first_rev, last_rev)
        join workspace_records r on r.account_id = $1 and r.collection = $2 and r.id = wanted.id and not r.deleted
        join workspace_changes b on b.account_id = $1 and b.collection = $2 and b.id = r.id and b.rev = wanted.first_rev and b.data is not null

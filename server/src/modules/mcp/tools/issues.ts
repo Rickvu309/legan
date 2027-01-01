@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import { WORKSPACE_LIMITS, type MutationResult } from '../../workspace/index.ts'
 import { changedSince } from '../kinds/changed.ts'
-import { chooser, listOf, noSuch } from '../kinds/choosing.ts'
+import { projectFits, chooser, listOf, noSuch } from '../kinds/choosing.ts'
 import { fenced, lineOf, shownFact } from '../kinds/facts.ts'
 import { createNames } from '../kinds/names.ts'
 import { oneLine } from '../names.ts'
@@ -138,7 +138,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     let inProject = project
     if (project) {
       const { all, teamOf } = await projectsIn(tx, scope)
-      inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
+      inProject = chooser('project', all.filter(one => one.id === stored.project || projectFits(stored.team, teamOf.get(one.id))))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent

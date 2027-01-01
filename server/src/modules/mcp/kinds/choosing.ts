@@ -22,3 +22,7 @@ export function chooser(what: Choice, all: readonly Marked[]): (asked: string) =
     throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : `${noSuch(what, asked)} ${listOf(what, all)}`)
   }
 }
+
+export const projectFits = (team: unknown, projectTeam: unknown) => !team || projectTeam === team
+
+export const MOST_MILESTONES = 200
