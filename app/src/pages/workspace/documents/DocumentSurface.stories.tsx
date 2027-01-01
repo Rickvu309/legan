@@ -865,7 +865,7 @@ export const ReadingMeasure: Story = {
     await expect([cell(1, 1), cell(1, 3), cell(2, 3), cell(2, 4)], 'figures and their heading line up on the right, words on the left').toEqual(['start', 'right', 'right', 'start'])
     const after = canvasElement.querySelector('[data-block="after-wide"]')!.getBoundingClientRect(), tools = canvasElement.querySelector('[data-block="wide"] .ed-table-tools')!
     await expect(after.top - tools.getBoundingClientRect().bottom, 'the table tools leave the next paragraph some room').toBeGreaterThanOrEqual(8)
-    await expect(getComputedStyle(tools).opacity, 'and hide until the table is in use').toBe('0')
+    await waitFor(() => expect(getComputedStyle(tools).opacity, 'and hide until the table is in use').toBe('0'))
     const byline = canvasElement.querySelector<HTMLElement>('.ws-doc-by')!
     const project = getState().projects.find(p => p.id === 'q1-launch')!.name
     await expect(within(byline).getByRole('link', { name: project })).toBeVisible()
