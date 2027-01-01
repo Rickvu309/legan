@@ -151,7 +151,7 @@ export function createReviews(factory: Factory): Lane {
         const accountId = reader.workspace
         const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())
-        const written = await store.onceFor(reader, { records: [['workAttempts', attempt]], linked: input.change ? [[input.change.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change.of]] : [] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
+        const written = await store.onceFor(reader, { records: [['workAttempts', attempt], [input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
         const { order, attempt: reviewed, decision } = written
         const still = async (tx: Tx) => {
           const { data } = await store.require(accountId, 'workOrders', order, tx)

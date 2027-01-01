@@ -213,7 +213,9 @@ test('creating twice with the same name answers the same workspace, and a differ
   assert.equal(first.status, 201)
   const again = await create(person.headers, { name: 'Twice' })
   assert.equal(again.status, 200)
-  assert.deepEqual(await again.json(), await session(person.headers))
+  const created = await first.json() as Answer
+  assert.deepEqual(await again.json(), created)
+  assert.deepEqual(await session(person.headers), { ...created, factory: true })
   const other = await create(person.headers, { name: 'Something else' })
   assert.equal(other.status, 409)
   assert.equal(((await other.json()) as Refusal).error.code, 'workspace_exists')

@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { notFound, projectsOf, requireFactory, type Scope } from './access.ts'
+import { earlierScope, notFound, projectsOf, requireFactory, type Scope } from './access.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -97,7 +97,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
       if (!checked) return null
       const projects = await projectsOf(records, tx, accountId, checked.scope)
-      await requireFactory(records, tx, checked.reader, [...projects, ...(first?.projects ?? [])])
+      const prior = first?.projects ?? (first ? await projectsOf(records, tx, accountId, earlierScope(key, first.response)) : [])
+      await requireFactory(records, tx, checked.reader, [...projects, ...prior])
+      if (first) await checked.scope.replay?.(tx, first.response)
       return projects
     }
     if (!checked) {

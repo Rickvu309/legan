@@ -1,5 +1,5 @@
 import type { Need } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { factory } from '../factory/index.ts'
 import { identity } from '../identity/index.ts'
@@ -43,9 +43,6 @@ export const needs: Module<NeedsHandle> = {
         pageErrors(app, platform, requireReader)
         app.get('/needs', async c => {
           const reader = await requireReader(c)
-          if (reader.workspace !== reader.person && !await platform.db.tx(tx => records.mayUseFactory(tx, reader, []))) {
-            throw new HttpError(404, 'not_found', 'Nothing is here.')
-          }
           return c.json({ needs: await list(reader.workspace, null, reader) }, 200, { 'cache-control': 'no-store' })
         })
       },

@@ -1,8 +1,8 @@
 {
   "GET /auth/invitations": "4602c2f5819546fc",
-  "GET /auth/session": "389c8c6fbcf115c0",
+  "GET /auth/session": "87c1a2bd8c988082",
   "GET /auth/sessions": "0d6d51b4a880acfe",
-  "GET /auth/workspaces": "0b23bb104ca1a256",
+  "GET /auth/workspaces": "b2ad92eac1b0f313",
   "GET /bot/export": "7a8f03af53db3e6d",
   "GET /bot/facts": "d1f7073e4130cab7",
   "GET /bot/history": "a650648eb346919d",

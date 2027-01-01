@@ -439,7 +439,7 @@ test('another person of the workspace can’t move a build, cancel its move or s
   assert.deepEqual(await now(), ['running', null])
   await s.move()
   const canceled = await s.call(there, 'POST', `/runs/${spec.id}/move/cancel`, {})
-  assert.deepEqual([canceled.status, codeOf(canceled)], [403, 'starter_moves'])
+  assert.deepEqual([canceled.status, codeOf(canceled)], [404, 'not_found'])
   assert.deepEqual(await now(), ['stopping', 'stopping'])
   await s.stops(spec)
   assert.equal((await s.call(there, 'POST', `/factory/attempts/${s.id}:1/move/fresh`, { requestId: 'theirs' })).status, 404)

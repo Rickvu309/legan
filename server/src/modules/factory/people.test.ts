@@ -119,7 +119,7 @@ for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
     const s = await make()
     const workspace = s.person.accountId
     const request = 'same-request'
-    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' } }))
+    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' }, ...(action === 'checks' && { machine: s.desk.machineId }) }))
     const first = await ask(s, request)
     assert.equal(first.status, 200)
     assert.match(JSON.stringify(first.body), /old-answer/)

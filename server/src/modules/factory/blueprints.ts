@@ -74,7 +74,7 @@ export function createBlueprints(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const input = createBody.parse(await c.req.json())
-        const blueprint = await store.onceFor(reader, { projects: [input.project], linked: [['blueprints', input.parent], ...(input.requirements ?? []).map(id => ['requirements', id] as const)] }, `blueprint:${records.replayKey(reader, input.requestId)}`, tx => {
+        const blueprint = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.parent], ...(input.requirements ?? []).map(id => ['requirements', id] as const)] }, `blueprint:${records.replayKey(reader, input.requestId)}`, tx => {
           const { requestId: _request, ...fields } = input
           return createBlueprintIn(factory, tx, accountId, fields)
         })

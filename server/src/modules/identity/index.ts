@@ -9,7 +9,7 @@ import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugPro
 import { eraseLeaving } from './eraseLeaving.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { invitationService } from './invitations.ts'
-import { advanceReaders, hasFactory, holdAccount, type Departure } from './memberships.ts'
+import { advanceReaders, factoryOpenFor, hasFactory, holdAccount, type Departure, type FactoryOpen } from './memberships.ts'
 import { CODE_TTL, MAIL_LIMITS, codeHash, newCode, retryAfter, tryCode } from './codes.ts'
 import { createConfirm } from './confirm.ts'
 import { createHandover, onward, startCountAgain } from './handover.ts'
@@ -57,16 +57,16 @@ const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const ownOnly = [
   /^\/api\/machines\/:id\/(?:hub|tailscale|stays-on)(?:\/|$)/,
   /^\/api\/hub-plan(?:\/|$)/,
-  /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
+  /^\/api\/needs$/,
   /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
 ]
 
-function checkWorkspace(c: Context<Env>, person: AccountId) {
+function checkWorkspace(c: Context<Env>, person: AccountId, factoryOpen: FactoryOpen) {
   const { name, conflict } = claimOf(c)
   if (!conflict && (name === null || name === person)) return
   const path = routePath(c)
-  if (c.req.method === 'GET' && path === '/api/factory') return
+  if (path === '/api/needs' && !conflict && name && factoryOpenFor(factoryOpen, name)) return
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
@@ -190,10 +190,10 @@ const pageSession = (mark: string | null, hash: Buffer) => sha256('legan page se
 const setupSession = (hash: Buffer) => sha256('legan setup session:' + hash.toString('hex')).toString('base64url')
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
 
-function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
+function matchPage(c: Context<Env>, accountId: AccountId, factoryOpen: FactoryOpen): AccountId {
   const named = c.req.header(PAGE_ACCOUNT_HEADER) ?? c.req.query(PAGE_ACCOUNT_QUERY)
   if (named !== undefined && named !== accountId) throw unauthenticated()
-  checkWorkspace(c, accountId)
+  checkWorkspace(c, accountId, factoryOpen)
   return accountId
 }
 
@@ -483,7 +483,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const cached = sessionCache.get(key)
     if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
       if (!rules.counts(rule, cached)) throw turnedAway(key)
-      return matchPage(c, cached.accountId)
+      return matchPage(c, cached.accountId, platform.config.factoryMembersFor)
     }
     const row = (await db.query<MadeRow & { account_id: AccountId; expires_at: Date; extended_at: Date }>(`select s.account_id, s.expires_at, s.extended_at, ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, now])).rows[0]
     if (!row) {
@@ -492,7 +492,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     const made = madeOf(row)
     if (!rules.counts(rule, made)) throw turnedAway(key)
-    matchPage(c, row.account_id)
+    matchPage(c, row.account_id, platform.config.factoryMembersFor)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
@@ -554,7 +554,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const made = madeOf(row)
     const rule = await rules.of(c)
     if (!rules.counts(rule, made)) throw turnedAway(key)
-    matchPage(c, row.id)
+    matchPage(c, row.id, platform.config.factoryMembersFor)
     const reader = readerAt(row.id, claim, row, true)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()

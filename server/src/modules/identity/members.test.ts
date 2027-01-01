@@ -64,7 +64,7 @@ test('membership follows the workspace and the signed-in person in one transacti
   const response = await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })
   assert.equal(response.status, 201)
   await platform.db.tx(async tx => {
-    const owner = { role: 'Owner', sole: true, rightsRevision: '0' }
+    const owner = { role: 'Owner', sole: true, rightsRevision: '0', factory: true }
     assert.deepEqual(await handle.membershipIn(tx, { workspace, person: workspace }), owner)
     assert.deepEqual(await handle.membershipIn(tx, { workspace: person, person }), owner)
     assert.equal(await handle.membershipIn(tx, { workspace: unknown, person: unknown }), null)
@@ -86,9 +86,9 @@ test('a membership carries the exact rights revision of this person in this work
     await tx.query('create temporary table identity_members (like identity_members including defaults) on commit drop')
     await tx.query("insert into identity_members (account_id, person_id, role) values ($1,$1,'Owner'), ($1,$2,'Member'), ($3,$2,'Admin')", [workspace, person, other])
     await tx.query('insert into identity_reader_revisions (account_id, person_id, revision) values ($1,$2,$5), ($3,$2,$6), ($1,$4,$5)', [workspace, person, other, former, here, there])
-    assert.deepEqual(await service.membershipIn(tx, { workspace, person: workspace }), { role: 'Owner', sole: false, rightsRevision: '0' })
-    assert.deepEqual(await service.membershipIn(tx, { workspace, person }), { role: 'Member', sole: false, rightsRevision: here })
-    assert.deepEqual(await service.membershipIn(tx, { workspace: other, person }), { role: 'Admin', sole: false, rightsRevision: there })
+    assert.deepEqual(await service.membershipIn(tx, { workspace, person: workspace }), { role: 'Owner', sole: false, rightsRevision: '0', factory: true })
+    assert.deepEqual(await service.membershipIn(tx, { workspace, person }), { role: 'Member', sole: false, rightsRevision: here, factory: false })
+    assert.deepEqual(await service.membershipIn(tx, { workspace: other, person }), { role: 'Admin', sole: false, rightsRevision: there, factory: false })
     assert.equal(await service.membershipIn(tx, { workspace, person: former }), null)
   })
 })

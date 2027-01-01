@@ -197,7 +197,7 @@ test('only managers in an open workspace get the invitation field in their sessi
     config.invitesOpenFor = new Set([other.accountId])
     assert.equal(await session(who), closed)
     config.invitesOpenFor = new Set([owner.accountId])
-    assert.equal(await session(who), who === member ? closed : JSON.stringify({ ...JSON.parse(closed), invites: true }))
+    assert.deepEqual(JSON.parse(await session(who)), { ...JSON.parse(closed), ...(who !== member && { invites: true }) })
   }
 })
 
@@ -272,11 +272,11 @@ test('a former inviter and an unknown invitation give the same answer', async t 
   assert.deepEqual(await reply(await answer(id, true)), await reply(await answer('absent', true)))
 })
 
-test('a sole owner with invitations closed gets the original session bytes', async t => {
+test('a sole owner with invitations closed gets Factory in their session', async t => {
   const { app, owner, config } = await setup(t, true, true)
   config.invitesOpenFor = new Set()
   const { accountId, headers } = owner
-  const expected = `{"account":{"id":"${accountId}","email":"owner@example.test"},"workspace":{"slug":"studio","name":"Studio"}}`
+  const expected = `{"account":{"id":"${accountId}","email":"owner@example.test"},"workspace":{"slug":"studio","name":"Studio"},"factory":true}`
   for (const page of [false, true]) {
     const response = await app.request('/api/auth/session', { headers: { ...headers, ...(page && { 'x-legan-page-session': 'open' }) } })
     assert.equal(await response.text(), page ? expected.slice(0, -1) + ',"alone":true}' : expected)
@@ -302,7 +302,7 @@ test('only the page session signals an invitation the person can open now', asyn
   assert.deepEqual(await session(), before)
   assert.equal(queries.mock.callCount(), 1)
   assert.equal(transactions.mock.callCount(), 0)
-  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, w.slug, w.name, ($2::text is null and exists (
+  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, m.factory, w.slug, w.name, ($2::text is null and exists (
   select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
 )) as elsewhere, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin, s.family_mark, (w.account_id is null or (m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)

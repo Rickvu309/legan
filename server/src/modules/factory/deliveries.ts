@@ -250,11 +250,11 @@ export function createDeliveries(factory: Factory): Lane {
       app.post('/factory/deliveries/:id/refresh', async c => {
         const reader = await requireReader(c)
         const accountId = reader.workspace
-        const { requestId: request } = askBody.parse(await c.req.json())
-        const id = idIn(c)
-        const key = records.replayKey(reader, request)
-        return c.json(await store.onceFor(reader, recordScope('workDeliveries', id), `delivery-refresh:${id}:${key}`, async tx => ({
-          run: (await check(tx, accountId, reader.person, id, `refresh:${id}:${key}`)).id,
+        const input = askBody.parse(await c.req.json())
+        const deliveryId = idIn(c)
+        const request = records.replayKey(reader, input.requestId)
+        return c.json(await store.onceFor(reader, recordScope('workDeliveries', deliveryId), `delivery-refresh:${deliveryId}:${request}`, async tx => ({
+          run: (await check(tx, accountId, reader.person, deliveryId, `refresh:${deliveryId}:${request}`)).id,
         })))
       })
     },

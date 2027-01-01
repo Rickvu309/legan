@@ -190,7 +190,8 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       const pinned = (pin: SpecPin): SpecRevisionContent => {
         const key = revisionId(pin.id, pin.revision)
         const found = texts.get(key)
-        if (!found || found.project !== order.project) throw notFound()
+        if (!found) throw new Error(`The pinned revision ${key} is missing.`)
+        if (found.project !== order.project) throw notFound()
         return found
       }
       const blueprint = pinned(ready.pins.blueprint)
@@ -385,7 +386,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.onceFor(reader, { projects: [input.project], linked: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const workOrder = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
         return c.json({ workOrder })
       })
 
@@ -394,7 +395,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.onceFor(reader, { records: [['workOrders', id]], linked: [['workOrders', parent], ...(blockedBy ?? []).map(blocker => ['workOrders', blocker] as const)] }, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['workOrders', parent], ...(blockedBy ?? []).map(blocker => ['workOrders', blocker] as const)] }, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
@@ -403,7 +404,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.onceFor(reader, { records: [['workOrders', id]], linked: [['blueprints', input.blueprint]] }, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['blueprints', input.blueprint]] }, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const order = await lock(tx, accountId, id)
           allow(order, MOVE)
           const source = input.blueprint ?? order.pins?.blueprint.id

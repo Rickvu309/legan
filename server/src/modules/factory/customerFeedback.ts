@@ -49,7 +49,7 @@ export function createCustomerFeedback({ platform, records, requireReader, store
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const { requestId: request, project, theme: themeId, ...item } = one.parse(await c.req.json())
-        const feedback = await store.onceFor(reader, { projects: [project], linked: [['feedbackThemes', themeId]] }, `feedback:${records.replayKey(reader, request)}`, async tx => {
+        const feedback = await store.onceFor(reader, { projects: [project], records: [['feedbackThemes', themeId]] }, `feedback:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
           return add(tx, reader, project, themeId ?? null, item)
         })
@@ -60,7 +60,7 @@ export function createCustomerFeedback({ platform, records, requireReader, store
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const { requestId: request, project, theme: themeId, items } = many.parse(await c.req.json())
-        const feedback = await store.onceFor(reader, { projects: [project], linked: [['feedbackThemes', themeId]] }, `feedback-many:${records.replayKey(reader, request)}`, async tx => {
+        const feedback = await store.onceFor(reader, { projects: [project], records: [['feedbackThemes', themeId]] }, `feedback-many:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
           const made: Pick<Feedback, 'id' | 'key'>[] = []
           for (const item of items) {
@@ -76,7 +76,7 @@ export function createCustomerFeedback({ platform, records, requireReader, store
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const { requestId: request, feedback = [], ...input } = theme.parse(await c.req.json())
-        const made = await store.onceFor(reader, { projects: [input.project], linked: [...(input.requirements ?? []).map(id => ['requirements', id] as const), ...(input.workOrders ?? []).map(id => ['workOrders', id] as const), ...feedback.map(id => ['feedback', id] as const)] }, `theme:${records.replayKey(reader, request)}`, async tx => {
+        const made = await store.onceFor(reader, { projects: [input.project], records: [...(input.requirements ?? []).map(id => ['requirements', id] as const), ...(input.workOrders ?? []).map(id => ['workOrders', id] as const), ...feedback.map(id => ['feedback', id] as const)] }, `theme:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'requirements', input.project, input.requirements ?? [], 'One of the requirements')
           await inProject(tx, accountId, 'workOrders', input.project, input.workOrders ?? [], 'One of the work orders')
           const members = await inProject(tx, accountId, 'feedback', input.project, feedback, 'Part of the feedback')

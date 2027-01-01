@@ -77,12 +77,15 @@ export const factory: Module<FactoryHandle> = {
     records.policy('checkTries', {
       owner: 'factory', reads: 'place', serverOwned: true,
       async whenRead(tx, reader, rows) {
-        if (reader.workspace === reader.person) return new Map(rows.flatMap(row => row.data ? [[row, row.data]] : []))
         const own = new Map<string, boolean>()
         const found = new Map()
         for (const row of rows) {
           const data = row.data
-          if (typeof data?.['machine'] !== 'string') continue
+          if (!data) continue
+          if (typeof data['machine'] !== 'string') {
+            if (reader.workspace === reader.person) found.set(row, data)
+            continue
+          }
           const machine = data['machine']
           if (!own.has(machine)) own.set(machine, !!await computers.ownComputer(tx, reader.workspace, reader.person, machine))
           if (own.get(machine)) found.set(row, data)
