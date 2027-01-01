@@ -37,7 +37,7 @@ test('readers see earlier values under current document roles', t => fixture(t, 
   assert.deepEqual(await visibleIn(tx, reader, member, rows), [])
 }))
 
-test('versions and derived records need complete trusted links for each revision', t => fixture(t, async tx => {
+test('versions and derived records need complete trusted links for each revision, and a deletion shows only for the person who made it', t => fixture(t, async tx => {
   const version = row('documentVersions', 'version', { document: 'open', n: 1 })
   const wrong = row('documentVersions', 'wrong', { document: 'private', n: 2 })
   const notice = row('activity', 'notice', { document: 'open' })
@@ -45,8 +45,9 @@ test('versions and derived records need complete trusted links for each revision
   const empty = row('runs', 'empty')
   const approved = row('runs', 'approved')
   const rows = [version, wrong, notice, later, empty, approved, row('runs', 'unknown', { documents: ['open'] }),
-    row('library', 'item', { doc: 'open' }), row('deletedDocuments', 'open', { doc: { id: 'open', owner: person } })]
-  assert.deepEqual(await visibleIn(tx, reader, owner, rows), [])
+    row('library', 'item', { doc: 'open' }), row('deletedDocuments', 'open', { doc: { id: 'open', owner: person } }),
+    row('library', 'closed', { doc: 'private' }), row('deletedDocuments', 'mine', { doc: { id: 'gone' }, user: person })]
+  assert.deepEqual(await visibleIn(tx, reader, owner, rows), [version, rows[7], rows[10]])
   let calls = 0
   const visible = await visibleIn(tx, reader, owner, rows, async (current, scope, batch) => {
     calls++
@@ -63,7 +64,7 @@ test('versions and derived records need complete trusted links for each revision
     ])
   })
   assert.equal(calls, 1)
-  assert.deepEqual(visible, [version, notice, approved])
+  assert.deepEqual(visible, [version, notice, approved, rows[7], rows[10]])
 }))
 
 test('membership precedes workspace and owner reads and file text follows file access', t => fixture(t, async tx => {

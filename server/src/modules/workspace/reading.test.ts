@@ -73,7 +73,7 @@ test('the stored id of the owner and their account id name one person, and nobod
       { owner: another, visibility: 'Launch', project: 'launch' },
       { owner: another, visibility: 'Inner', project: 'inner' },
     ]
-    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit', null], docs.map(() => null)]
+    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit', null], [null, null, null, null, 'Can edit', null]]
     assert.deepEqual(await roles(tx, docs), isOwner ? { owner: open, admin: closed, member: closed } : { owner: closed, admin: open, member: open }, stored)
   }
 }))
@@ -93,14 +93,14 @@ test('a lead is in their team and project, whichever id names them, and an assig
     { owner: another, visibility: 'Launch', project: 'plain' },
     { owner: another, assignee: another, visibility: 'Restricted' },
   ]
-  const [open, closed] = [['Can edit', 'Can edit', 'Can edit', null], docs.map(() => null)]
+  const [open, closed] = [['Can edit', 'Can edit', 'Can edit', null], [null, null, 'Can edit', null]]
   for (const [lead, isOwner] of [[STORED_OWNER, true], [workspace, true], [person, false], [another, null], ['', null], [7, null], [null, null]] as const) {
     await tx.query('delete from workspace_records')
     await tx.query(`insert into workspace_records values
       ($1,'teams','board',jsonb_build_object('access','private','lead',$2::jsonb,'members','[]'::jsonb),false),
       ($1,'projects','launch',jsonb_build_object('team','board','lead',$2::jsonb,'members','[]'::jsonb),false),
       ($1,'projects','plain',jsonb_build_object('team',null,'lead',$2::jsonb),false)`, [workspace, JSON.stringify(lead)])
-    const forOwner = docs.map((doc, i) => isOwner && i < 3 ? 'Can edit' : null)
+    const forOwner = docs.map((doc, i) => (isOwner && i < 3) || i === 2 ? 'Can edit' : null)
     const expected = isOwner === null ? { owner: closed, admin: closed, member: closed } : isOwner ? { owner: forOwner, admin: closed, member: closed } : { owner: closed, admin: open, member: open }
     assert.deepEqual(await roles(tx, [...docs.slice(0, 3), { ...docs[3], assignee: lead }]), expected, String(lead))
   }

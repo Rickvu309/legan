@@ -12,7 +12,7 @@ export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; note?: string; maybeRead?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; maybeRead?: string }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -31,8 +31,8 @@ const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: bo
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview, isUnread }: Part): string => {
-  if (isWish || isUnread) return run.waits ?? ''
+const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview, isUnread, isDeleted }: Part): string => {
+  if (isWish || isUnread || isDeleted) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
   const mayWrite = hears !== 'closed' && hears !== 'other'
@@ -40,7 +40,7 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
     case 'done': return 'is done.'
     case 'failed': return hears === 'other' ? 'failed.' : endInChat(run, mayWrite)
     case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${mayWrite ? GO_ON : PERSON_GOES_ON}`
-    case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
+    case 'lost': return stoppedBy || run.stopAsked ? 'was stopped, and has lost contact with its computer. It doesn’t go on when the computer is back.' : 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
       return `asks something. ${hears === 'closed' || hears === 'other' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
@@ -141,7 +141,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
   })
 }
 
-export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean }[], isMoreComing: boolean): string => {
+export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean; isWork?: boolean; isWish?: boolean; isDeleted?: boolean }[], isMoreComing: boolean): string => {
   if (parts.every(({ isWish }) => isWish)) return 'The person answered your request about another chat. Look at it, and go on with the person’s last request.'
   const asked = parts.filter(({ isAsked }) => isAsked)
   if (asked.some(({ isWork }) => isWork)) {
@@ -153,6 +153,8 @@ export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isA
     : 'Something happened with a chat that you asked. Look at it, and go on with the person’s last request.'
   if (asked.length) return 'There is news from your sub-agents and from a chat that you asked. Look at it, and go on with the person’s last request.'
   if (parts.some(({ what }) => what !== 'done' && what !== 'stopped')) return 'Something happened with your sub-agents. Look at it, and go on with the person’s last request.'
+  const deleted = parts.filter(one => one.isDeleted).length
+  if (deleted) return `The person deleted ${deleted === 1 ? 'a sub-agent' : 'some sub-agents'} of yours. Look at what there is, and go on with the person’s last request.`
   if (isMoreComing) return 'Some of your sub-agents are done, and others still work. Go on with the person’s last request, with what is there now.'
   if (parts.every(({ what }) => what === 'stopped')) return 'Your sub-agents were stopped before they were done. Go on with the person’s last request without them, or start the work again.'
   return `Your sub-agents are done. Go on with the person’s last request${parts.some(({ hasFound }) => hasFound) ? ', with what they found' : ''}.`
