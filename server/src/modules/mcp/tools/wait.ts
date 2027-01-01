@@ -159,7 +159,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
       const run = runId ? await runs.get(actor.workspace, runId, { tx }) : null
       return {
         kind: 'delivery', id, after: id === asked ? undefined : asked, status: state, rev, next: [id],
-        facts: { waits: waitsOf({ queuedReason: null, ...run, state }, scope) },
+        facts: { waits: waitsOf({ queuedReason: null, ...run, state }, scope), pull_request: delivery.pullRequest?.url, reason: delivery.reason },
       }
     },
   }
