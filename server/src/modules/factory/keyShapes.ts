@@ -15,15 +15,18 @@ const SHAPES = [
   /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
 ]
 const EDGE = String.raw`(?<!\w(?<!\\[nrt]|(?:\x1b|\\u001b|\\x1b)\[[\d;]{0,20}m))`
-const WHOLE = SHAPES.map(shape => new RegExp(shape.source.replace(/^\\b/, EDGE)))
-const SIGNED = /(?<![\w-])(?=[\w-]+\.[\w-]{8}[\w-]*\.[\w-]{8})([\w-]*?)\beyJ[\w-]{8}[\w-]*\.[\w-]+\.[\w-]+/
+const HUB_KEYS = `(?:lg[ghj]_[A-Za-z0-9_-]{0,42}?(?=${HUB_KEY.source}))*(?:${HUB_KEY.source})`
+const WHOLE = SHAPES.map(shape => new RegExp(shape === HUB_KEY ? HUB_KEYS : shape.source.replace(/^\\b/, EDGE), shape.flags))
+const SIGNED = /(?<![\w-])(?=[\w-]+\.[\w-]{8}[\w-]*\.[\w-]{8})([\w-]*?)\beyJ[\w-]{8}[\w-]*\.[\w-]+\.[\w-]+/g
 const BEARER = /(authorization\W{1,8})?\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{16,})/gi
 const WORDS = /^(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18})(?:[-/.]+(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18}))*[-/.]*$/
 const MOST_WORDS = 1 << 20
-const URL_LOGIN = /\b([a-z][a-z0-9+.-]{0,60}:\/\/)[^\s/@:"'`;()]*:[^\s/@"'`;()]{1,200}@/i
+const URL_LOGIN = /\b([a-z][a-z0-9+.-]{0,60}:\/\/)[^\s/@:"'`;()]*:[^\s/@"'`;()]{1,200}@/gi
+
+export const keyPatterns = [...WHOLE, SIGNED, BEARER, WORDS, URL_LOGIN].map(({ source, flags }) => ({ source, flags }))
 
 export function holdsKey(text: string): boolean {
-  if (WHOLE.some(shape => shape.test(text)) || SIGNED.test(text) || URL_LOGIN.test(text)) return true
+  if ([...WHOLE, SIGNED, URL_LOGIN].some(shape => text.search(shape) !== -1)) return true
   for (const [, header, , token] of text.matchAll(BEARER)) {
     if (header || (token && (token.length > MOST_WORDS || !WORDS.test(token)))) return true
   }
