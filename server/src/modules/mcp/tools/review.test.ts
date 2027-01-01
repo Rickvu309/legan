@@ -295,3 +295,26 @@ for (const field of ['title', 'outOfScope', 'files', 'criteria', 'feedback', 'un
     assert.deepEqual(await s.desk.claim(), [])
   })
 }
+
+test('delivery keeps a name written in the title and adds no attribution', async t => {
+  const { d, id, proof, claim } = await finished(t)
+  await d.save('patch', 'workAttempts', id, { title: 'Update Stand-in' })
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  const review = factOf(await d.full.use('review_work', { ...accept, id, criteria: verdicts.slice(0, 1) }))['id']
+  await d.readOne(id)
+  factOf(await d.full.use('deliver_work', { id, review }))
+  const { work } = await claim()
+  assert.ok(work?.action === 'deliver')
+  assert.match(work.title, /^WO-\d+ Update Stand-in$/)
+  assert.doesNotMatch(work.body, /Stand-in/)
+})
+
+test('the person can still accept and deliver the same title on the page', async t => {
+  const { s, d, id, claim } = await finished(t)
+  await d.save('patch', 'workAttempts', id, { title: sample })
+  await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, criteria: [{ id: 'c1', verdict: 'met' }] })
+  await s.make(`/factory/attempts/${id}/deliver`, {})
+  const { work } = await claim()
+  assert.ok(work?.action === 'deliver' && work.title.endsWith(sample))
+})
