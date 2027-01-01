@@ -38,6 +38,7 @@ import {
   requireStarter,
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  isWorkingOn,
   lockSession,
   FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
@@ -186,7 +187,7 @@ export type RunsHandle = {
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null>
-  isWorkingOn: Store['isWorkingOn']
+  isWorkingOn: typeof isWorkingOn
   latest(accountId: AccountId, options?: { tx?: Tx; startedBy?: AccountId }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
@@ -870,7 +871,7 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
-      isWorkingOn: store.isWorkingOn,
+      isWorkingOn,
       latest: (accountId, { tx, startedBy } = {}) => latestRuns(tx ?? platform.db, accountId, startedBy),
       newestOn: store.newestOn,
       keepResults(hasMore = async () => false) {

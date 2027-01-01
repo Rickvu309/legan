@@ -1359,7 +1359,7 @@ export type QueueInput = {
 
 const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.' }
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
-export type WorkAbout = { issue: string; project?: never } | { project: string; issue?: never }
+type WorkAbout = { issue: string; project?: never } | { project: string; issue?: never }
 
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
@@ -1527,7 +1527,6 @@ export type Store = {
   sourceMoved(move: SourceMoved): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
   issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void>
-  isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean>
   issuesGone(gone: IssuesGone): Promise<void>
   filesLooked(looked: FilesLooked): Promise<void>
 }
@@ -1973,6 +1972,15 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
   if (!rowCount) return
   Object.assign(row, { web: false, note: [row.note, WEB_HELD].filter(Boolean).join('\n\n'), prompt: `${row.prompt}\n\n${WEB_HELD_RULE}` })
   await tx.query('update runs_runs set web = false, note = $2 where id = $1', [row.id, row.note])
+}
+
+export async function isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean> {
+  const { rows } = await tx.query<{ works: boolean }>(
+    `select exists (select 1 from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
+       and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2))) as works`,
+    [accountId, about.issue ?? null, about.project ?? null],
+  )
+  return !!rows[0]?.works
 }
 
 export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings }, search: Pick<Search, 'put'>): Store {
@@ -5255,15 +5263,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (issues.length) await platform.outbox.add(tx, ISSUES_GONE_TOPIC, newId('gone', clock.now().getTime()), { order: 'none', owner: accountId, issues } satisfies IssuesGone & { order: 'none' })
   }
 
-  async function isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean> {
-    const { rows } = await tx.query<{ works: boolean }>(
-      `select exists (select 1 from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
-         and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2))) as works`,
-      [accountId, about.issue ?? null, about.project ?? null],
-    )
-    return !!rows[0]?.works
-  }
-
   async function issuesGone({ owner, issues }: IssuesGone): Promise<void> {
     const { rows } = await db.query<{ id: string }>(
       `select distinct session_id as id from runs_runs r where account_id = $1 and turn is null and ${UNFINISHED}
@@ -5693,7 +5692,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     sourceMoved,
     accountEnded,
     issuesDeleted,
-    isWorkingOn,
     issuesGone,
     filesLooked,
   }
