@@ -31,6 +31,7 @@ export type Connections = {
   person(name?: string): Promise<Reader>
   join(owner: Reader, guest: Reader): Promise<Reader>
   visit(by: Reader, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>
+  request(path: string, init: RequestInit): Promise<Response>
   page(by: Reader, method: string, path?: string, body?: unknown): Promise<{ status: number; body: any }>
   follow(by: Reader): Promise<{ until(text: string): Promise<string>; end(): Promise<void> }>
   put(place: Reader, collection: string, id: string, data: Record<string, unknown>): Promise<void>
@@ -106,6 +107,7 @@ export async function connections(t: TestContext, later: readonly Module[] = [],
     const text = await res.text()
     return { status: res.status, body: text ? JSON.parse(text) : null }
   }
+  const request: Connections['request'] = async (path, init) => app.request(path, init)
   const follow: Connections['follow'] = async by => {
     const { seq } = (await visit(by, 'GET', '/sync/snapshot')).body
     const res = await app.request(`/api/sync/stream?after=${seq}`, { headers: { ...signedIn.get(by.person), 'x-legan-workspace': by.workspace } })
@@ -153,5 +155,5 @@ export async function connections(t: TestContext, later: readonly Module[] = [],
   const queued = (id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>) =>
     inThisOrder(platform, tx => tx.query('select id from grants_grants where id = $1 for update', [id]), jobs)
   const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
-  return { platform, clock: platform.clock, db, store, storeOn, start, grants: own.grants, person, join, visit, page, follow, put, asked, allow, connect, change, hold, write, remove, leave, erase, queued, count }
+  return { platform, clock: platform.clock, db, store, storeOn, start, grants: own.grants, person, join, visit, request, page, follow, put, asked, allow, connect, change, hold, write, remove, leave, erase, queued, count }
 }

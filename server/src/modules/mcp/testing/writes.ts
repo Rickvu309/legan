@@ -18,6 +18,8 @@ import { createCalls, type Calls } from '../call.ts'
 import { mcp } from '../index.ts'
 import { createActionLog } from '../log.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
+import { workTools } from '../tools/work.ts'
+import { issueTargets } from '../work/issue.ts'
 import type { Call, JudgedActor, NamedPart, Outcome, WriteCall, WritePart, WriteTool } from '../types.ts'
 
 export const LATER: readonly Module[] = [files, machines, runs, decks, documents, factory, needs, bot, mcp]
@@ -99,7 +101,7 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
       return told(outcome)
     },
   })
-  const planAs = (title: string, as: (actor: JudgedActor) => JudgedActor = actor => actor) => async ({ actorFor, key }: WritePart) => {
+  const planAs = (title: string, as: (actor: JudgedActor) => JudgedActor = actor => actor) => async ({ actorFor, key }: Pick<WritePart, 'actorFor' | 'key'>) => {
     await planning.createRequirement(as(actorFor({ projects: ['launch'] })), { requestId: key, project: 'launch', title })
     await at.reached('between')
   }
@@ -162,7 +164,16 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
     })),
     answer: told,
   }
-  const tools = [again, project, issue, issueTool('titled', (made, title) => ({ records: made, facts: { state: title } })), forgets, ...acts]
+  const stopping: typeof work = {
+    ...work,
+    async start(...asked) {
+      const run = await work.start(...asked)
+      await at.reached('between')
+      return run
+    },
+  }
+  const working = workTools({ targets: issueTargets({ platform, records, machines: handleOf(machines), runs: stopping }), identity: handleOf(identity), runs: work })
+  const tools = [...working, again, project, issue, issueTool('titled', (made, title) => ({ records: made, facts: { state: title } })), forgets, ...acts]
 
   const jobs: Job[] = []
   const log = createActionLog({ ...platform, every: (ms, job) => void jobs.push({ ms, job }) })

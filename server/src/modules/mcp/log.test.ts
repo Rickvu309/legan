@@ -13,13 +13,15 @@ import { ADDRESS, connections, EVERYWHERE, type Connections } from '../grants/te
 import { membersFor } from '../identity/testing/members.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { Sent } from './answers.ts'
+import { machines, type MachinesHandle } from '../machines/index.ts'
+import { computerOf } from './testing/computer.ts'
 import { createActionLog, PartlyDone, type Run } from './log.ts'
 import { EVERY_MODULE, LATER, serverOn, type Point, type Server } from './testing/writes.ts'
 import type { Stopped } from './testing/stopped.ts'
 import type { Outcome } from './types.ts'
 
 type Given = Record<string, unknown>
-type Tool = 'issue' | 'again' | 'project' | 'halfway' | 'several' | 'papers' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'silent' | 'returns' | 'unmarked' | 'doubled' | 'twice'
+type Tool = 'issue' | 'again' | 'project' | 'halfway' | 'several' | 'papers' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'silent' | 'returns' | 'unmarked' | 'doubled' | 'twice' | 'start_work'
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -103,10 +105,10 @@ async function setup(t: TestContext) {
   return { c, first, second, server, platformOf, later, put, turn, owner, connect, grant, ask, made, rows, paused, pause }
 }
 
-async function stoppedAt(t: TestContext, { c, grant }: { c: Connections; grant: Grant }, tool: Tool, point: Point) {
+async function stoppedAt(t: TestContext, { c, grant }: { c: Connections; grant: Grant }, tool: Tool, point: Point, given: Given = { title: 'Saffron' }) {
   const folder = mkdtempSync(join(tmpdir(), 'legan-stopped-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  const asked: Stopped = { database: c.platform.database, now: c.clock.now().toISOString(), grant, tool, given: { title: 'Saffron', request_id: 'r-1' }, point }
+  const asked: Stopped = { database: c.platform.database, now: c.clock.now().toISOString(), grant, tool, given: { ...given, request_id: 'r-1' }, point }
   const socket = new URLSearchParams(c.platform.config.databaseUrl.reveal().split('?')[1]).get('host')
   const child = spawn(process.execPath, [new URL('./testing/stopped.ts', import.meta.url).pathname, JSON.stringify(asked)], {
     env: { ...(socket && { LEGAN_TEST_PG_HOST: socket }), ...process.env, TMPDIR: folder },
@@ -198,6 +200,24 @@ for (const tool of ['issue', 'requirement', 'run'] as const) {
     assert.equal(await s.made(tool), 1)
   })
 }
+
+test('a server that is killed after a thread began and before the issue heard of it leaves a start that a repeat finishes, without a second thread', async t => {
+  const s = await setup(t)
+  const desk = await computerOf(s.c, s.first.handles[EVERY_MODULE.indexOf(machines)] as MachinesHandle, s.owner, 'Desk')
+  await s.put(s.owner, 'issues', 'picnic', { title: 'Plan the picnic', team: null, status: 'todo', project: 'launch', labels: [] })
+  const given = { ids: ['picnic'] }
+  const issue = async () => (await s.first.records.get<string>(s.owner.workspace, 'issues', 'picnic'))?.data as Given
+  const lines = async () => (await s.first.records.list<string>(s.owner.workspace, 'activity')).map(({ data }) => (data as Given)['kind']).toSorted()
+  await stoppedAt(t, s, 'start_work', 'between', given)
+  assert.deepEqual([(await issue())['status'], await lines(), (await desk.claim()).length], ['todo', [], 1])
+  assert.deepEqual(await s.ask(s.first, 'start_work', given), RUNNING)
+  await s.later(30 * SECOND)
+  const answer = await s.ask(s.first, 'start_work', given)
+  assert.equal(answer.isError, undefined, answer.content[0].text)
+  assert.deepEqual([(await issue())['status'], (await issue())['delegate'], await lines()], ['in-progress', 'legan', ['event', 'session']])
+  assert.deepEqual(await s.ask(s.second, 'start_work', given), answer)
+  assert.deepEqual([await s.made('run'), await lines(), await desk.claim()], [1, ['event', 'session'], []])
+})
 
 test('a first call that wakes up between its two parts does not write over the mark of the repeat', async t => {
   const s = await setup(t)
