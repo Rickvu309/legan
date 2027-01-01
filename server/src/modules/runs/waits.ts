@@ -113,14 +113,18 @@ export function saysWaiting(waits: WaitsFor, asked: Asked): Said {
   return { cause: said.cause, text: `${lead}${why} ${choosesModel(asked)}` }
 }
 
-function saysState({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
+function saysState({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several, paid, unpaid }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
   const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
   if (state === 'no_model') {
     const at = name ? `“${name}”` : `The ${nameOf(agent)} account on “${computer}”`
-    return { cause: 'chosen_not_ready', text: `${at} doesn’t have ${model}. ${choosesModel({ kind, unsent, refused })}` }
+    const lead = `${at} doesn’t have ${model}.`
+    if (paid && refused) return { cause: 'chosen_not_ready', text: `${lead} “${paid}” has it, but can cost money for each use. ${choosesModel({ kind, unsent, refused })}` }
+    if (paid) return { cause: 'chosen_not_ready', text: `${lead} “${paid}” has it, but can cost money for each use. ${unsent ? `Choose “${paid}” or another model.` : `Send this to “${paid}”, or edit the message to choose another model.`}` }
+    if (unpaid) return { cause: 'chosen_not_ready', text: `${lead} “${unpaid}” in your order has it, but you haven’t said yes to its cost. ${refused ? 'Say yes to it in your order, or choose another model or another account.' : `Say yes to it in your order, and the work begins, or ${unsent ? 'choose another model' : 'edit the message to choose another model'}.`}` }
+    return { cause: 'chosen_not_ready', text: `${lead} ${choosesModel({ kind, unsent, refused })}` }
   }
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
@@ -143,6 +147,7 @@ function saysState({ state, computer, version = null, unchecked, needsCommand, u
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
+  if (state === 'rests' && model && unpaid) return { cause: 'plan_limit', text: `“${unpaid}” in your order has ${model}, but you haven’t said yes to its cost. The work begins when you say yes to it, or when ${several ? 'the first account with this model' : 'this account'} is back from its limit. ${unsent ? 'To start now, you can also choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back.` : `No other account has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
   if (state === 'not_in_order' && hub) return {

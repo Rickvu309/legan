@@ -6,7 +6,7 @@ import { latestRun } from '../../lib/agent/agentSession.ts'
 import { NEW_WORK, byHandAt, modelStill, pickedHere, startPick, type ByHand, type Touched } from './pick.ts'
 import type { AgentAccount, AgentId, AgentRun, AgentSession, Issue, SessionRun, SourcePick, ThisComputer, WorkRunWith } from '../../../../shared/index.ts'
 
-type ModelPick = { agent?: string | undefined; model?: string | null | undefined; usualModel?: true | undefined; machine?: string | null | undefined }
+type ModelPick = { agent?: string | undefined; model?: string | null | undefined; usualModel?: boolean | undefined; machine?: string | null | undefined }
 
 type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; runs: readonly Pick<SessionRun, 'agent' | 'model' | 'startedAt'>[] }
 
@@ -23,7 +23,7 @@ type RunModelInput = {
   pick?: ModelPick | null | undefined
 }
 
-type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer'; usualModel?: true } & ByHand
+type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer'; usualModel?: boolean } & ByHand
 
 export const agentThere = (there: readonly AgentId[], agent: AgentId | undefined): AgentId =>
   there.find(id => id === agent) ?? there.find(id => mayPick(id, 'documents')) ?? agent ?? firstAble('documents')
@@ -81,13 +81,14 @@ export function runModel({ edit, target = {}, agentIds = [], session = null, rec
   const named = from !== 'issue' && wanted?.agent === agent ? known(agent, wanted.model) : null
   const model = from === 'issue' ? kept(agent, issueSession!) : named ?? usual(agent)
   const fills = (from === 'build' || from === 'work') && !!model && (!named || !!wanted?.usualModel)
+  const isPicked = (from === 'build' || from === 'work') && !!named && wanted?.usualModel === false
   const mark = from === 'build' ? byHandAt(issue!.id, agent) : from === 'work' ? byHandAt(NEW_WORK, agent) : {}
-  return { agent, model, from, ...(fills && { usualModel: true as const }), ...mark }
+  return { agent, model, from, ...(fills && { usualModel: true }), ...(isPicked && { usualModel: false }), ...mark }
 }
 
 export const touched = ({ agent, model, from, usualModel, chosen }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {
   if (from !== 'build' && from !== 'work' && !picked?.machine) return null
-  return { agent, model, ...((usualModel || (model && from === 'computer')) && { usualModel: true as const }), ...(picked?.machine && { machine: picked.machine }), ...(chosen && { chosen }) }
+  return { agent, model, ...(model && from === 'computer' ? { usualModel: true } : usualModel !== undefined && { usualModel }), ...(picked?.machine && { machine: picked.machine }), ...(chosen && { chosen }) }
 }
 
 type Target = NonNullable<RunModelInput['target']>
@@ -126,7 +127,7 @@ export const agentsShown = (agentIds: readonly AgentId[], agent: AgentId): reado
 
 export function pickWorkModel(agent: AgentId, model: string, machine?: string | null, isUsual = false): WorkRunWith {
   pickedHere(NEW_WORK, agent)
-  return { agent, model, pickedAgent: true, ...(isUsual && { usualModel: true }), ...(machine && { machine }) }
+  return { agent, model, pickedAgent: true, usualModel: isUsual, ...(machine && { machine }) }
 }
 
 const keepsAgent = (saved: WorkRunWith | undefined) => saved?.agent && (!saved.machine || saved.pickedAgent || !knowsAgent(saved.agent))
@@ -143,7 +144,7 @@ export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: 
   const { agent, model, usualModel: isUsual } = saved
   const { machine } = onListed(saved, computers)
   if (keepsAgent(saved)) {
-    const choice = { agent: agent as AgentId, model, ...(isUsual && { usualModel: isUsual }) }
+    const choice = { agent: agent as AgentId, model, ...(isUsual !== undefined && { usualModel: isUsual }) }
     return machine ? { ...choice, machine } : choice
   }
   if (!machine) return null
@@ -160,7 +161,7 @@ export function moveAccount(pick: Touched, machine: string, there: readonly Agen
   const here = account && !account.stops && (account.own
     ? account.hub?.guest ? account.hub.users.includes(machine) : account.own.readyOn.includes(machine)
     : there.includes(pick.agent) && signIns.some(one => one.machine === machine && one.source === pick.source && one.state === 'ready'))
-  const runWith: WorkRunWith = { agent: pick.agent, model: pick.model, machine, pickedAgent: true }
+  const runWith: WorkRunWith = { agent: pick.agent, model: pick.model, machine, pickedAgent: true, ...(pick.usualModel !== undefined && { usualModel: pick.usualModel }) }
   return { selected: here ? { ...pick, machine } : null, runWith }
 }
 

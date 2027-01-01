@@ -1,6 +1,6 @@
 import type { SourcePlace } from '../../../../shared/index.ts'
-import { follow } from './accountOrder.ts'
-import { modelLabel, takesModel } from './chosenModel.ts'
+import { allLack, costs, follow, unpaidWith } from './accountOrder.ts'
+import { listsModel, modelLabel, takesModel } from './chosenModel.ts'
 import type { Held, Placed, RuleFacts, WaitsFor } from './rule.ts'
 
 const OTHER_REASONS: ReadonlySet<WaitsFor['state']> = new Set(['rests', 'no_model', 'choose', 'only_by_choice', 'not_in_order', 'no_place', 'personal_plan'])
@@ -13,10 +13,24 @@ function withoutModel({ bound, picked }: Held, facts: RuleFacts): Held {
   return { picked, bound: { ...rest, source: to.source, ...(to.account !== undefined && { account: to.account }), ...((next || byOrder.was.brought) && { brought: true }) } }
 }
 
+const YES_FIRST: ReadonlySet<WaitsFor['state']> = new Set(['not_in_order', 'no_place'])
+
+function costing({ bound }: Held, model: string, facts: RuleFacts): Pick<WaitsFor, 'paid' | 'unpaid'> {
+  if (facts.order?.[bound.agent]?.length) {
+    const unpaid = bound.free && bound.only === null ? unpaidWith(bound.agent, facts, bound) : null
+    return unpaid === null ? {} : { unpaid }
+  }
+  const paid = facts.places.find(place => place.agent === bound.agent && place.owner === facts.starter && place.hub === undefined && !place.guest && place.on && place.state === 'ready' && costs(place) && listsModel(place, model))
+  return paid ? { paid: paid.label } : {}
+}
+
 export function becauseOfModel(placed: Placed, held: Held, facts: RuleFacts, place: (held: Held, facts: RuleFacts) => Placed): Placed {
   const { bound } = held
   const { waits } = placed
   const { model } = bound
+  const lacking = model !== undefined && waits && YES_FIRST.has(waits.state) ? allLack(bound.agent, bound, facts, bound) : null
+  if (lacking) return { ...placed, waits: { state: 'no_model', computer: lacking.machineName, ...(lacking.custom && { name: lacking.label }), model: modelLabel(model ?? '') } }
+  if (model !== undefined && waits?.state === 'no_model') return { ...placed, waits: { ...waits, ...costing(held, model, facts) } }
   if (model === undefined || !waits || OTHER_REASONS.has(waits.state)) return placed
   const other = place(withoutModel(held, facts), facts)
   const instead = other.waits ? undefined : facts.computers.find(({ id }) => id === other.machine)?.name

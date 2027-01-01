@@ -5,7 +5,7 @@ import { AGENTS, AGENT_IDS, agentOf, knowsAgent, modelsOf } from '../../lib/agen
 
 export type ByHand = { chosen?: true }
 
-export type Touched = { source?: string; agent: AgentId; model: string | null; usualModel?: true | undefined; machine?: string | null | undefined } & ByHand
+export type Touched = { source?: string; agent: AgentId; model: string | null; usualModel?: boolean | undefined; machine?: string | null | undefined } & ByHand
 
 export const byHand = (agent: AgentId): ByHand => (AGENTS[agent].byChoice ? { chosen: true } : {})
 
@@ -26,7 +26,7 @@ export const byHandAt = (place: string, agent: AgentId): ByHand => (clicks.get(p
 type Ran = { agent?: AgentId | undefined; asked: string | null; source: string | null }
 
 export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { ...pickOf({ source: touched.source }, { source: touched.source }), ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) } : touched
-  ? { agent: touched.agent, model: touched.model, ...(touched.model && touched.usualModel && { usualModel: true }), ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
+  ? { agent: touched.agent, model: touched.model, ...(touched.model && touched.usualModel !== undefined && { usualModel: touched.usualModel }), ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
   : null
 
 export function followUpPick(ran: Ran | null, sessionModel: string | null | undefined, touched: Touched | null = null): SourcePick | null {

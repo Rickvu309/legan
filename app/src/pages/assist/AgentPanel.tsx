@@ -420,7 +420,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const choose = (value: string, agent = choice.agent, isUsual = false) => {
     setAccount(null)
     if (session) return setSessionModel(session.id, value, found.edit)
-    if (issue) return patch('issues', issue.id, { build: { agent, model: value, ...(isUsual && { usualModel: true }), at: new Date().toISOString() } })
+    if (issue) return patch('issues', issue.id, { build: { agent, model: value, usualModel: isUsual, at: new Date().toISOString() } })
     const runWith = pickWorkModel(agent, value, own?.machine, isUsual)
     update(s => ({ workView: { ...s.workView, runWith } }))
   }

@@ -8,7 +8,7 @@ export type MaxFileBytes = 52_428_800
 
 export type IssueFile = { fileId: string; name: string; size: number; text: string; lineCount: number | null; truncated: boolean; damaged?: true }
 
-export type IssueBuild = { agent: string; model: string | null; usualModel?: true; at: string }
+export type IssueBuild = { agent: string; model: string | null; usualModel?: boolean; at: string }
 
 export type MessageSource = { kind: string; from: string; name: string | null }
 
@@ -226,7 +226,7 @@ export type SavedProjectView = SavedViewBase & {
 
 export type SavedView = SavedIssueView | SavedProjectView
 
-export type WorkRunWith = { agent?: string; pickedAgent?: true; model: string | null; usualModel?: true; machine?: string | null }
+export type WorkRunWith = { agent?: string; pickedAgent?: true; model: string | null; usualModel?: boolean; machine?: string | null }
 
 export type WorkView = {
   collapseRunning: boolean

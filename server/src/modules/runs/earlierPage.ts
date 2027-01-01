@@ -9,7 +9,7 @@ type About = { kind: WorkKind; settings: unknown; computers: readonly Pick<Compu
 
 export function pickFromPage<P extends SourcePick | null | undefined>(pick: P, { kind, settings, computers, latest }: About): P {
   const model = pick && namedModel(pick)
-  if (!pick || !model || pick.source || latest?.agent === pick.agent) return pick
+  if (!pick || !model || pick.usualModel !== undefined || pick.source || latest?.agent === pick.agent) return pick
   const setting = settingFor(kind, settings)
   if (setting.agent !== pick.agent || !isAddress(setting.source)) return pick
   const saved = defaultAgent(settings, setting.agent).model

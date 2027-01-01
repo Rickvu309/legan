@@ -3,14 +3,14 @@ import { isAddress } from '../../lib/accounts/accounts.ts'
 import type { Original } from './keptExtras.ts'
 import { modelStill, type Touched } from './pick.ts'
 
-export function changeChoice(original: Original, { agent, model, machine, source }: Touched): Original {
+export function changeChoice(original: Original, { agent, model, usualModel: isUsual, machine, source }: Touched): Original {
   const before = original.pick
   const same = agent === (before?.agent ?? original.agent ?? agent)
   const kept = same && (!source || before?.source === source) && !(model && isAddress(before?.source))
   const value = model ?? (kept ? before?.model ?? original.model ?? null : null)
   const { usualModel, ...had } = before ?? {}
   const pick = kept && before ? { ...had, ...(!model && usualModel && { usualModel }) } as SourcePick : source ? { source, agent, pickedAccount: true as const } : { agent }
-  return { ...original, agent, model: value, ...(machine && { machineId: machine }), pick: { ...pick, model: value, ...(machine && { machine }) } }
+  return { ...original, agent, model: value, ...(machine && { machineId: machine }), pick: { ...pick, model: value, ...(model && isUsual !== undefined && { usualModel: isUsual }), ...(machine && { machine }) } }
 }
 
 export const editPick = (original: Original): SourcePick | null => original.pick ?? null

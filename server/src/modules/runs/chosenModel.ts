@@ -12,6 +12,8 @@ export const hasModel = (place: SourcePlace, model: string): boolean => {
 export const knowsModel = (place: SourcePlace | undefined, model: string | null): boolean =>
   !!place && model !== null && (isHub(place) || (place.custom ? hasModel(place, model) : (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model)))
 
+export const listsModel = (place: SourcePlace, model: string): boolean => (place.custom ? place.custom.model === model : !isHub(place) && !!place.models?.includes(model))
+
 export type NamedTogether = { source: string; model: string }
 export type Wanted = { model?: string | undefined; named?: NamedTogether | undefined }
 

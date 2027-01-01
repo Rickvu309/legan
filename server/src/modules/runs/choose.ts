@@ -5,7 +5,7 @@ import { HttpError } from '../../platform/index.ts'
 import { computerCredential, isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
+import { isPicked, mayWorkAt, nextAfter, unpaidWith, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
 import { accountNow, decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
 import { knowsModel, modelLabel, takesModel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
@@ -24,7 +24,7 @@ const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'messag
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off', 'hub_limit'])
 
 const program = z.enum(AGENT_IDS)
-const rest = { model: modelName.nullish(), usualModel: z.literal(true).optional(), machine: z.string().min(1).max(100).nullish(), chosen: z.literal(true).optional() }
+const rest = { model: modelName.nullish(), usualModel: z.boolean().optional(), machine: z.string().min(1).max(100).nullish(), chosen: z.literal(true).optional() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), account: z.string().regex(/^[\w-]{1,64}$/).optional(), pickedAccount: z.literal(true).optional(), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
@@ -222,8 +222,8 @@ export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKin
 }
 
 export function orderIn(bound: Bound | null): { order?: ByOrder } {
-  const { skipped = [], until, anew, without } = bound?.byOrder ?? {}
-  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }), ...(without !== undefined && { without }) } } : {}
+  const { skipped = [], until, anew, without, unpaid } = bound?.byOrder ?? {}
+  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }), ...(without !== undefined && { without }), ...(unpaid !== undefined && { unpaid }) } } : {}
 }
 
 export function nextFor(kind: WorkKind, starter: string, { agent, source, account, model, modelChosen }: Pick<Earlier, 'agent' | 'source' | 'account' | 'model' | 'modelChosen'>, given: Known, modes: boolean): Pick<SourceAnswer, 'next' | 'noneWith'> {
@@ -232,7 +232,7 @@ export function nextFor(kind: WorkKind, starter: string, { agent, source, accoun
   const asked = modelChosen ? model ?? undefined : undefined
   const next = nextAfter(agent, { source, account }, facts, { model: asked })
   if (next) return { next }
-  return asked !== undefined && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
+  return asked !== undefined && unpaidWith(agent, facts, { model: asked }) === null && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
 }
 
 export function answerFor(asked: Asked, given: Known): SourceAnswer {

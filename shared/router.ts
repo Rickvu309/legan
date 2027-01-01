@@ -20,7 +20,7 @@ export type ComputerReason = 'picked' | 'your_default' | 'holds_conversation' | 
 
 export type HubBecause = 'no_sign_in' | 'no_sign_in_there'
 
-export type SourcePick = ({ source: string; account?: string | undefined; pickedAccount?: true; agent?: AgentId } | { source?: null; pickedAccount?: undefined; agent: AgentId }) & { model?: string | null; usualModel?: true; machine?: string | null; chosen?: true }
+export type SourcePick = ({ source: string; account?: string | undefined; pickedAccount?: true; agent?: AgentId } | { source?: null; pickedAccount?: undefined; agent: AgentId }) & { model?: string | null; usualModel?: boolean; machine?: string | null; chosen?: true }
 
 export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off' | 'hub_limit' | 'source_removed' | 'source_off' | 'sources_off' | 'key_refused' | 'company_settings'
 
@@ -79,7 +79,7 @@ export type AccountOrder = Partial<Record<AgentId, OrderEntry[]>>
 
 export type SkippedAccount = { source: string; account?: string; until: string }
 
-export type ByOrder = { skipped: SkippedAccount[]; until?: string; anew?: true; without?: string }
+export type ByOrder = { skipped: SkippedAccount[]; until?: string; anew?: true; without?: string; unpaid?: string }
 
 export type NextAccount = { source: string; account?: string; label: string; state: SourceState; costs: boolean; model: string | null }
 
