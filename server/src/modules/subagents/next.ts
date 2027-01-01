@@ -4,7 +4,8 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
 import { CANT_START_MS, LOST_MS } from './decide.ts'
-import type { HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
+import type { Brings, HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
+import { endedByItsComputer } from './goesOn.ts'
 import { whyNot } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { requestAt } from './request.ts'
@@ -22,8 +23,8 @@ type Deps = {
 }
 type Chat = { accountId: AccountId; main: string }
 export type Unread = { last: WaitingMessage; count: number; reason: string; endedAt: Date; stoppedBy: StoppedBy | null }
-export type Over = { session: string; ids: string[]; reason: string }
-export type NextMessages = { goes: ReadonlyMap<string, WaitingMessage[]>; over: Over[]; ended: Unread[] }
+export type Over = { session: string; messages: WaitingMessage[]; reason: string; isRestart: boolean }
+export type NextMessages = { goes: ReadonlyMap<string, WaitingMessage[]>; over: Over[]; ended: Unread[]; after: ReadonlyMap<RunId, WaitingMessage> }
 
 const TAKEN_BACK = 'taken_back'
 const WITH_MAIN = 'with_main'
@@ -56,10 +57,11 @@ const isOver = (held: HeldBy | undefined, now: Date): held is HeldBy =>
 const unreadOf = (messages: readonly WaitingMessage[], reason: string, endedAt: Date): Unread =>
   ({ last: messages.at(-1)!, count: messages.length, reason, endedAt, stoppedBy: reason === WITH_MAIN ? WITH_MAIN : null })
 
-export const unreadAfter = (session: string, state: string): string | null => (session.startsWith(SESSION) ? ENDS[state] ?? null : null)
+export const unreadAfter: Brings['unreadAfter'] = (session, { state, reason, stop_requested_at: asked }) =>
+  (session.startsWith(SESSION) && !endedByItsComputer({ state, reason, stopAsked: asked !== null }) ? ENDS[state] ?? null : null)
 
 const brokeAfter = ({ session, sentAt }: WaitingMessage, turns: readonly Progress[]): string | null =>
-  turns.flatMap(({ sessionId, state, endedAt, stopAsked, isMoved }) => (sessionId === session && endedAt && endedAt > sentAt && !isMoved && !(state === 'stopped' && stopAsked) ? ENDS[state] ?? [] : [])).at(-1) ?? null
+  turns.flatMap(turn => (turn.sessionId === session && turn.endedAt && turn.endedAt > sentAt && !turn.isMoved && !(turn.state === 'stopped' && turn.stopAsked) && !endedByItsComputer(turn) ? ENDS[turn.state] ?? [] : [])).at(-1) ?? null
 
 const grouped = <T>(all: readonly T[], keyOf: (one: T) => string): Map<string, T[]> => {
   const groups = new Map<string, T[]>()
@@ -76,14 +78,16 @@ export async function nextMessages(q: Queryable, { line, chats }: Pick<RunsHandl
     const by = held.get(session)
     const broke = new Map(messages.map(message => [message.id, brokeAfter(message, turns)]))
     const reason = isOver(by, now) ? OVER[by.state]! : [...broke.values()].find(Boolean)
-    return reason ? [{ session, reason, ids: messages.filter(({ id }) => isOver(by, now) || broke.get(id)).map(({ id }) => id) }] : []
+    const last = isOver(by, now) && !by.isOwn && turns.find(({ runId }) => runId === by.run)
+    return reason ? [{ session, reason, isRestart: !!last && endedByItsComputer(last), messages: messages.filter(({ id }) => isOver(by, now) || broke.get(id)) }] : []
   })
-  const gone = new Set(over.flatMap(({ ids }) => ids))
+  const gone = new Set(over.flatMap(({ messages }) => messages.map(({ id }) => id)))
   const ended = all.filter(({ state, reason }) => (state === 'refused' || state === 'stopped') && reason !== TAKEN_BACK)
   const together = grouped(ended, ({ session, reason, endedAt }) => JSON.stringify([session, reason, endedAt]))
   return {
     goes: new Map([...waiting].map(([session, messages]) => [session, messages.filter(({ id }) => !gone.has(id))] as const).filter(([, messages]) => messages.length)),
     over,
+    after: new Map(all.flatMap(message => (message.startsAfter && (message.state === 'waiting' || message.state === 'started') ? [[message.startsAfter, message] as const] : []))),
     ended: [...together.values()].map(messages => unreadOf(messages, messages[0]!.reason ?? '', messages[0]!.endedAt ?? messages[0]!.sentAt)),
   }
 }
@@ -121,7 +125,7 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
 
   const end = async (tx: Tx, accountId: AccountId, over: readonly Over[]): Promise<void> => {
     await line.lockChats(tx, accountId, over.map(({ session }) => session))
-    for (const { ids, reason } of over) await line.stop(tx, accountId, ids, reason)
+    for (const { messages, reason } of over) await line.stop(tx, accountId, messages.map(({ id }) => id), reason)
   }
 
   return {
@@ -146,7 +150,7 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
 
     async waiting(tx: Tx, chat: Chat, sessions: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
       const { goes, over } = await nextMessages(tx, runs, chat, clock.now())
-      const idsOf = (session: string) => [...over.flatMap(one => (one.session === session ? one.ids : [])), ...(goes.get(session) ?? []).map(({ id }) => id)]
+      const idsOf = (session: string) => [...over.flatMap(one => (one.session === session ? one.messages : [])), ...goes.get(session) ?? []].map(({ id }) => id)
       return new Map(sessions.map(session => [session, idsOf(session)] as const).filter(([, ids]) => ids.length))
     },
 

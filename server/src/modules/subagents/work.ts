@@ -45,7 +45,7 @@ const GOES_ON: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', '
 const MAY_BE_DONE: ReadonlySet<string> = new Set(['done', 'lost'])
 const STOPPED: Readonly<Record<string, StoppedBy>> = { taken_back: 'main_agent', with_main: 'with_main' }
 const no = (text: string) => new ToolRefused(text)
-const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, isMoved: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
+const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, isMoved: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, heardAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 

@@ -4,6 +4,7 @@ import type { Tx } from '../../../platform/index.ts'
 import { inThisOrder, untilWaiting } from '../../../platform/testing/index.ts'
 import { bench, open, type Bench } from './bench.ts'
 import { turnsIn } from '../../runs/testing/turns.ts'
+import { createAi } from '../ai.ts'
 import { createStore } from '../store.ts'
 import { createStillGoes } from '../stillGoes.ts'
 import { createWakeUp } from '../wake.ts'
@@ -20,7 +21,7 @@ export async function beside(s: Bench): Promise<Other> {
 }
 
 type Its = Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>
-const wakeUpOf = ({ platform, records, machines, runs }: Its) => createWakeUp({ platform, store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {} })
+const wakeUpOf = ({ platform, records, machines, runs }: Its) => createWakeUp({ platform, ai: createAi({ platform, machines, runs }), store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {} })
 export const lookerOf = (its: Its) => wakeUpOf(its).look
 export const stillGoesOf = (its: Its) => createStillGoes({ read: wakeUpOf(its).read, runs: its.runs })
 

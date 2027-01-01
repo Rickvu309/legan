@@ -3,6 +3,7 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { createAi } from './ai.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
@@ -43,7 +44,8 @@ export const subagents: Module<SubagentsHandle> = {
     const store = createStore(platform)
     const records = use(workspace)
     const talks = createTalks({ platform, store, records, runs: work, stillGoes: (...asked) => stillGoes(...asked) })
-    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: async chat => {
+    const ai = createAi({ platform, machines: use(machines), runs: work })
+    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, ai, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
     }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat) })

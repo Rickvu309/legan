@@ -675,6 +675,7 @@
       "testPlan": "saves them before the first one runs",
       "code": "whether the build started from that code",
       "testResult": "Then for each command its exit code",
+      "message": "Which message it was, by its id",
       "done": "the final answer",
       "failed": "what went wrong",
       "stopped": "The work ends",

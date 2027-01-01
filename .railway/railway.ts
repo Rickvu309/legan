@@ -76,6 +76,7 @@ export default defineRailway(() => {
         'api/MCP_HOST',
         'api/SUBAGENTS',
         'api/SUBAGENTS_ACCOUNTS',
+        'api/MESSAGES_NOW',
         'api/BACKEND_ORIGIN',
         'api/LEGAN_LOOPBACK_PROXIES',
       ],

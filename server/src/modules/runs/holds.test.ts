@@ -143,8 +143,8 @@ test('only builds are asked about, with the builds that stopped at the limit in 
   const waits = await s.build({ attempt: 3 })
   s.held.add(waits.id)
   await s.ids()
-  const waiting = [{ run: waits.id, order: 'wor_3', attempt: 3, account: s.source }]
-  assert.deepEqual(s.asked.at(-1), { waiting, limited: [{ run: limited.id, order: 'wor_1', attempt: 1, account: s.source, endedAt, resetsAt }] })
+  const waiting = [{ run: waits.id, order: 'wor_3', attempt: 3, account: s.source, model: null }]
+  assert.deepEqual(s.asked.at(-1), { waiting, limited: [{ run: limited.id, order: 'wor_1', attempt: 1, account: s.source, model: null, endedAt, resetsAt, window: 'five_hour' }] })
   s.platform.clock.advance(10 * 60_000)
   await s.ids()
   assert.deepEqual(s.asked.at(-1), { waiting, limited: [] })

@@ -9,12 +9,12 @@ import type { RunRow, RunView, StartInput } from './store.ts'
 export type WaitingState = 'waiting' | 'handed' | 'read' | 'unclear' | 'started' | 'refused' | 'stopped'
 export type WaitingMessage = {
   id: string; session: string; person: AccountId; from: string | null; writtenBy: WrittenBy | null; key: string; countsFor: string | null
-  message: string; carries: RunId[]; sentAt: Date; state: WaitingState; run: RunId | null; reason: string | null; endedAt: Date | null
+  message: string; carries: RunId[]; sentAt: Date; state: WaitingState; run: RunId | null; reason: string | null; endedAt: Date | null; startsAfter: RunId | null
 }
 export type NewWaiting = Pick<WaitingMessage, 'session' | 'person' | 'from' | 'writtenBy' | 'key' | 'countsFor' | 'message' | 'carries'>
 export type StartNext = { order: 'none'; owner: AccountId; session: string; after: RunId | null }
 
-export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; since: Date; at: Date; resetsAt: string | null }
+export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; since: Date; at: Date; resetsAt: string | null; isOwn: boolean }
 export type MayStart = (tx: Tx, accountId: AccountId, message: WaitingMessage, run: RunView) => Promise<void>
 
 export type Line = {
@@ -34,7 +34,7 @@ type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; show:
 
 export const NEXT_TOPIC = 'runs.line.next'
 
-const FIELDS = `id, session_id as session, person_id as person, from_session as "from", written_by as "writtenBy", request_key as key, counts_for as "countsFor", message, carries, sent_at as "sentAt", ${STATE} as state, run_id as run, reason, ended_at as "endedAt"`
+const FIELDS = `id, session_id as session, person_id as person, from_session as "from", written_by as "writtenBy", request_key as key, counts_for as "countsFor", message, carries, sent_at as "sentAt", ${STATE} as state, run_id as run, reason, ended_at as "endedAt", starts_after as "startsAfter"`
 const FREE: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const WITHDRAWN_MS = 60_000
 const AT_ONCE = 200
@@ -44,10 +44,10 @@ export type GoesOn = (tx: Tx, accountId: AccountId, session: string, last: Newes
 
 class NotNow extends Error {}
 
-type Head = WaitingMessage & { startsAfter: RunId | null; letGoAt: Date; sent: Sent | null; insteadOf: string[] }
+type Head = WaitingMessage & { letGoAt: Date; sent: Sent | null; insteadOf: string[] }
 
 async function head(q: Queryable, accountId: AccountId, session: string): Promise<Head | null> {
-  const { rows } = await q.query<Head>(`select ${FIELDS}, starts_after as "startsAfter", coalesce(let_go_at, sent_at) as "letGoAt", sent, instead_of as "insteadOf" from runs_waiting where account_id = $1 and session_id = $2 and ${WAITS} and paused_at is null order by ${IN_ORDER} limit 1`, [accountId, session])
+  const { rows } = await q.query<Head>(`select ${FIELDS}, coalesce(let_go_at, sent_at) as "letGoAt", sent, instead_of as "insteadOf" from runs_waiting where account_id = $1 and session_id = $2 and ${WAITS} and paused_at is null order by ${IN_ORDER} limit 1`, [accountId, session])
   return rows[0] ?? null
 }
 
@@ -187,14 +187,14 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
 
     async held(q, accountId, sessions) {
       if (!sessions.length) return new Map()
-      const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; since: Date; at: Date; reason: string | null; limit: PlanLimit | null }>(
-        `select first.session_id as session, r.id as run, r.state, r.created_at as since, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
-         from (select distinct on (session_id) session_id, starts_after from runs_waiting where account_id = $1 and session_id = any($2) and ${WAITS} and paused_at is null order by session_id, ${IN_ORDER}) first
+      const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; since: Date; at: Date; reason: string | null; limit: PlanLimit | null; isOwn: boolean }>(
+        `select first.session_id as session, first.own as "isOwn", r.id as run, r.state, r.created_at as since, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
+         from (select distinct on (session_id) session_id, starts_after, from_session is null as own from runs_waiting where account_id = $1 and session_id = any($2) and ${WAITS} and paused_at is null order by session_id, ${IN_ORDER}) first
          cross join lateral (select id, ${stateIn('runs_runs')} as state, lease_expires_at, ended_at, created_at, reason, plan_limit from runs_runs where account_id = $1 and session_id = first.session_id and turn is null order by n desc limit 1) r
          where r.state in ('failed', 'stopped', 'waiting_input', 'lost') and r.id is distinct from first.starts_after`,
         [accountId, sessions],
       )
-      return new Map(rows.map(({ session, run, state, since, at, reason, limit }) => [session, { run, state, since, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
+      return new Map(rows.map(({ session, run, state, since, at, reason, limit, isOwn }) => [session, { run, state, since, isOwn, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
     },
 
     mayStart(check) {

@@ -92,8 +92,9 @@ export function createStart({ platform, store, records, machines, runs, next, lo
       if (newest.get(to)?.state === 'lost' && newest.get(to)?.goesOn) throw refused('lost', 'That sub-agent has lost contact with its computer, so it can’t take a message now. It may go on when the computer is back. You can wait, or start the work again elsewhere.')
     }
     const messages: Pick<NextMessages, 'goes' | 'over'> = rows.length ? await next.of(tx, { accountId, main: main.sessionId }) : { goes: new Map(), over: [] }
-    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task }, newest.get(to), messages.goes.get(to) ?? [])
     const over = messages.over.filter(one => one.session === to)
+    const waiting = to === undefined ? [] : [...over.flatMap(one => (one.isRestart ? one.messages : [])), ...messages.goes.get(to) ?? []]
+    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task }, newest.get(to), waiting)
     const going = rows.filter(row => row.session !== to && (newest.get(row.session)?.goesOn || messages.goes.has(row.session))).length
     if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
     const chats: Pick<RunsHandle['chats'], 'asker'> = { asker: async (q, owner, one) => (one === run ? now : runs.chats.asker(q, owner, one)) }
