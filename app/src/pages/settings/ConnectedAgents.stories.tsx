@@ -444,3 +444,39 @@ export const AgentsUndo = shown('Undo after disconnect', { ...history, undo: und
   await userEvent.click(c.getByRole('button', { name: 'Undo' }))
   await expect(undone).toHaveBeenCalledWith('claude', 'one')
 })
+
+const many = Array.from({length:100},(_,n)=>({id:String(n),at:ago(n*60000),label:'Changed an issue',link:{path:'/issue/'+n,title:LONG.repeat(2)+n},canUndo:true,note:null}))
+export const AgentsHundred = shown('One hundred actions',{...of(agent('long',LONG)),actions:async()=>many},async ({canvasElement})=>{
+  const c=await opened(canvasElement)
+  const button=await c.findByRole('button',{name:/^Actions by/})
+  button.focus()
+  await userEvent.keyboard('{Enter}')
+  await c.findByText(many[99]!.link.title)
+  await expect(c.getAllByRole('button',{name:'Undo'})).toHaveLength(100)
+})
+export const AgentsHundredPhone = phone('pages-connected-agents--agents-hundred','One hundred on phone',many[99]!.link.title)
+export const AgentsNames = shown('Distinct actions',{...history,actions:async()=>many.slice(0,2)},async ({canvasElement})=>{
+  const c=await opened(canvasElement)
+  await userEvent.click(await c.findByRole('button',{name:/^Actions by/}))
+  await c.findByText(many[1]!.link.title)
+  await expect(c.queryAllByRole('button',{name:'Undo'}).length).toBeLessThan(2)
+})
+export const AgentsEmpty = shown('Empty actions',{...history,actions:async()=>[]},async ({canvasElement})=>{
+  const c=await opened(canvasElement)
+  await userEvent.click(await c.findByRole('button',{name:/^Actions by/}))
+  await expect(await c.findByText('No recent actions')).toBeVisible()
+})
+const message='Undone. Kept later changes to description.'
+const feedback=(failed:boolean)=>shown(failed?'Failed undo':'Partial undo',{...history,undo:async()=>{
+  await new Promise(r=>setTimeout(r,300))
+  if(failed) throw new Error('Already undone.')
+  return {message}
+}},async ({canvasElement})=>{
+  const c=await openActions(canvasElement)
+  const button=c.getByRole('button',{name:'Undo'})
+  await userEvent.click(button)
+  await expect(button).toBeDisabled()
+  await expect(await screen.findByText(failed?'Already undone.':message)).toBeVisible()
+})
+export const AgentsPartial=feedback(false)
+export const AgentsFailed=feedback(true)
