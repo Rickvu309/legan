@@ -7,7 +7,7 @@ import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, 
 import type { BringHow, Brings, BroughtPart, Progress, WaitingMessage } from './fromRuns.ts'
 import { AFTER_A_RESTART, createGoesOn, endedBefore, endedByItsComputer, type Family } from './goesOn.ts'
 import type { Ai } from './ai.ts'
-import { deletedOf, deletedProgress, goneRun, isDeleted, keepDeleted } from './deleted.ts'
+import { deletedOf, deletedProgress, goneRun, goneSession, isDeleted, keepDeleted } from './deleted.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
@@ -162,7 +162,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const turns = all.filter(({ sessionId }) => sessionId === main)
     const order = [...names.keys()]
     const parts = all.filter(({ sessionId }) => sessionId !== main).toSorted((a, b) => order.indexOf(a.sessionId) - order.indexOf(b.sessionId))
-    const written = (await toldOf(q, accountId, main)).filter(({ toldIn }) => !repeats || toldIn !== repeats)
+    const ended = new Set<RunId | null>(turns.flatMap(({ runId, state }) => (ENDED.has(state) ? [runId] : [])))
+    const isStillToWrite = ({ run, hasWords, toldIn }: ToldRow) => isDeleted(run) && hasWords && ended.has(toldIn)
+    const written = (await toldOf(q, accountId, main)).filter(row => (!repeats || row.toldIn !== repeats) && !isStillToWrite(row))
     const ends = await runs.chats.endsOf(q, accountId, [...new Set(written.flatMap(({ toldIn }) => toldIn ?? []))])
     const countsIn = (run: RunId | null) => countsOf(run ? ends.get(run) : undefined)
     const told = written.filter(({ toldIn }) => !toldIn || !ends.get(toldIn)?.asksWhat).map(row => ({ ...row, isRead: countsIn(row.toldIn) === 'yes' }))
@@ -270,16 +272,19 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
         const isHere = some || !bringsAny({ what: now, run: seen.at.get(sub)! })
         return [{ sub, given: files[i]!.length, ...partOf(seen, sub, now, what === 'held' ? 'later' : isHere || judged === 'closed' ? judged : 'never') }]
       })
+      const deleted = rows.flatMap(row => (row.hasWords && isDeleted(row.run) ? [goneSession(row.run)] : []))
+      const leftBehind = deleted.length ? (await runs.chats.progress(db, to.accountId, deleted)).map(({ runId }) => runId) : []
       return {
         parts: [...partsOf(parts), ...workingOf(seen)],
         before: hadBefore(seen, had.filter(one => !closed.has(one))),
         notes: notesOf(parts),
         carries: parts.flatMap(({ sub, what, hears: some }) => (some === 'words' && bringsAny({ what, run: seen.at.get(sub)! }) ? [sub] : [])),
-        withheld: rows.flatMap(row => (row.hasWords && words(row.run, row.what === 'held' ? 'done' : row.what, 'all') !== 'words' ? [row.run] : [])),
+        withheld: [...leftBehind, ...rows.flatMap(row => (row.hasWords && words(row.run, row.what === 'held' ? 'done' : row.what, 'all') !== 'words' ? [row.run] : []))],
       }
     },
     mayGoOn: (tx, accountId, main, person) => isOpen(tx, { accountId, main }, person, tx),
-    broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords).map(row => row.run),
+    broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords && !isDeleted(row.run)).map(row => row.run),
+    deletedIn: async (tx, accountId, main, run) => (await toldOf(tx, accountId, main)).filter(row => row.toldIn === run && row.hasWords && isDeleted(row.run)).map(row => row.run),
     leftOut: leaveOut,
     unreadAfter,
     mayRead,
@@ -418,8 +423,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const named = seen?.names.get(session)
     if (!seen || !named || seen.main.state === 'stopped' || seen.main.stopAsked) return
     const ready = new Set(seen.decision.ready.map(({ run }) => run))
-    const turn = seen.turns.find(({ goesOn, state }) => goesOn && state !== 'waiting_input')?.runId
-    const isBrought = (run: RunId) => !!turn && seen.told.some(one => one.run === run && one.toldIn === turn)
+    const turn = seen.turns.find(({ goesOn, state }) => goesOn && state !== 'waiting_input')
+    const inTurn = new Map(seen.told.flatMap(one => (turn && one.toldIn === turn.runId ? [[one.run, one] as const] : [])))
+    const isBrought = (run: RunId) => inTurn.has(run)
     const isAwaited = (sub: SubRun) => ready.has(sub.run) || (sub.isNewest && !ENDED.has(sub.state))
     const its = seen.subs.filter(sub => sub.session === session && sub.isAsked && sub.stoppedBy !== 'with_main' && (isAwaited(sub) || isBrought(sub.run)))
     const start = (await store.latest(tx, accountId, main)).find(row => row.session === session)
@@ -428,7 +434,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const { seen: open } = await readable(seen, [], { accountId, person: start.startedBy, documentId: seen.turns.at(-1)?.documentId ?? null }, tx)
     const { title, isOwnTitle } = open.names.get(session)!
     await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), at: clock.now() })
-    if (turn && !hadMessage && !its.some(isAwaited)) await tell(tx, accountId, main, turn, [{ run: goneRun(session), what: 'stopped', hasWords: false }], clock.now())
+    const hasWords = turn?.state === 'queued' && its.some(({ run }) => inTurn.get(run)?.hasWords)
+    if (turn && (hasWords || (!hadMessage && !its.some(isAwaited)))) await tell(tx, accountId, main, turn.runId, [{ run: goneRun(session), what: 'stopped', hasWords }], clock.now())
   }
 
   return {

@@ -116,6 +116,8 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
+type Settings = Readonly<Record<string, unknown>>
+type SettingsWritten = (tx: Tx, accountId: AccountId, before: Settings | null, after: Settings) => Promise<void>
 type LatestOptions = { tx?: Tx } & ({ startedBy?: AccountId; ownOnly?: false } | { startedBy: AccountId; ownOnly: true })
 type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (documentId: string) => Promise<boolean> }
 
@@ -169,6 +171,7 @@ export type RunsHandle = {
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   brings(provider: Brings): void
+  onSettings(handler: SettingsWritten): void
   asks: Asks
   line: Line
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
@@ -384,8 +387,11 @@ export const runs: Module<RunsHandle> = {
       const found = [...places, ...named].filter(place => holdsSource(place, source))
       return found.length ? found.some(place => place.costs !== false) : null
     }
+    const settingsHandlers: SettingsWritten[] = []
     const chosenIn = (settingsOf: Parameters<typeof closedChoice>[1], field: string) => eachOf(closedChoice(accounts, settingsOf), orderChoice(accountsOf, settingsOf, field))
-    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order') })
+    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order'), async written(tx, { workspace: accountId }, changes) {
+      for (const { id, before, after } of changes) if (id === 'computer') for (const handler of settingsHandlers) await handler(tx, accountId, before, after)
+    } })
     records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value') })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
@@ -906,6 +912,7 @@ export const runs: Module<RunsHandle> = {
         },
         nameOf: chatName, ...createOtherChats(records, store, rules),
       },
+      onSettings: handler => void settingsHandlers.push(handler),
       brings(provider) {
         rules.brings = provider
         platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
