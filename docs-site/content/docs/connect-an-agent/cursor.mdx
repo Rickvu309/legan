@@ -1,0 +1,46 @@
+---
+title: Connect Cursor
+description: Add Legan to Cursor for one project or for all your projects.
+icon: agent
+waits: connections
+---
+
+Choose where Cursor should offer the Legan tools.
+
+## Set it up
+
+<Steps>
+<Step title="Choose a file">
+Open `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` for all projects.
+</Step>
+<Step title="Add Legan">
+
+For a new file, paste this and save. If the file already lists servers, add only the `legan` entry inside `mcpServers`.
+
+```json
+{
+  "mcpServers": {
+    "legan": { "url": "https://mcp.legan.app/mcp" }
+  }
+}
+```
+
+</Step>
+<Step title="Sign in">
+In **Cursor Settings**, open **Tools & MCP**. Enable **legan** and follow the sign-in prompt.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access). Then return to Cursor and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+If Legan is missing, check that you saved the file in the right folder. Check for a missing comma between entries. Reopen the project and check **Tools & MCP** again.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>
