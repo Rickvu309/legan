@@ -12,34 +12,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  compare:
-    name: ${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }} ${{ matrix.codex }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  due:
+    name: ${{ matrix.code }} ${{ matrix.version }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        version: [0.139.0, 0.177.3]
+        os: [ubuntu-24.04]
+        code: [before, after]
         include:
-          - { row: review, try: 1, more: 'claude', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 1, more: 'codex', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 2, more: 'claude', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 2, more: 'codex', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 3, more: 'claude', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 3, more: 'codex', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 4, more: 'claude', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 4, more: 'codex', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 5, more: 'claude', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 5, more: 'codex', codex: 0.177.3, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 1, more: 'claude', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 1, more: 'codex', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 2, more: 'claude', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 2, more: 'codex', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 3, more: 'claude', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 3, more: 'codex', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 4, more: 'claude', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 4, more: 'codex', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 5, more: 'claude', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
-          - { row: review, try: 5, more: 'codex', codex: 0.180.0, marks: 'rule', legan: 18fe42fee05ffff0dadd4dc3a09fa2d3d8692d79 }
+          - { version: 0.139.0, os: macos-latest, code: after }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -47,24 +31,8 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - env:
-          LEGAN_REF: ${{ matrix.legan }}
-        run: |
-          echo "legan $LEGAN_REF" > ci/compare/variants
-          mkdir "$RUNNER_TEMP/variants"
-          while read -r name ref; do
-            git fetch --quiet --depth 1 origin "$ref"
-            git worktree add --detach "$RUNNER_TEMP/variants/$name" FETCH_HEAD
-            node ci/compare/marks-now.mjs "$RUNNER_TEMP/variants/$name" only-rule
-            cp -r ci/compare "$RUNNER_TEMP/variants/$name/ci/compare"
-            for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
-          done < ci/compare/variants
-      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347 @openai/codex@${{ matrix.codex }}
-      - run: echo "AGAIN=2" >> "$GITHUB_ENV"
-      - run: mkdir -p compare-out && LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node "$RUNNER_TEMP/variants/legan/ci/compare/run.mjs" "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ${{ matrix.row }}-${{ matrix.try }}-${{ matrix.more }}-${{ matrix.marks }}-${{ matrix.codex }}
-          path: compare-out
-          retention-days: 7
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
+      - run: |
+          git fetch --quiet --depth 1 origin ${{ matrix.code == 'before' && '0d3c749651855a7aa81ea5f697a62f2186172b6a' || '7962d293baa127922808ae69c203cfba4fc2e660' }}
+          git worktree add --detach "$RUNNER_TEMP/one" FETCH_HEAD
+      - run: LEGAN_CODEX="$RUNNER_TEMP/codex/node_modules/.bin/codex" node ci/compare/codex-due.mjs "$RUNNER_TEMP/one" ${{ matrix.code }}
