@@ -215,6 +215,9 @@
   "workspace/agent/issues.ts": {
     "`${key}:${at}`": []
   },
+  "workspace/agent/lifecycle.ts": {
+    "`${key}:${at}`": []
+  },
   "workspace/agent/projects.ts": {
     "`${key}:update`": []
   },
