@@ -91,12 +91,25 @@ test('a computer chosen by hand still leaves the account open', () => {
   assert.deepEqual(previewOf(message, ready(), {}, true).original, message)
 })
 
-for (const model of ['opus', 'claude-opus-4-6']) test('an ordinary edit keeps ' + model + ' and shows the chat model even without a preview model', () => {
+for (const model of ['opus', 'claude-opus-4-6']) test('an ordinary edit keeps ' + model + ' from the preview and shows Opus', () => {
   const sent = { ...usual, model }
   const session = { agent: 'claude' as const, runs: [{ agent: 'claude' as const, startedAt: '', model }] }
-  const edit = previewOf(sent, ready({ model: null }), {}, true)
+  const edit = previewOf(sent, ready({ model }), {}, true)
   assert.equal(runModel({ session, edit }).model, 'opus')
   assert.deepEqual(edit.original, sent)
+})
+
+for (const [name, first, model] of [
+  ['choosing Haiku before Edit leaves the waiting message on Opus', 'opus', 'opus'],
+  ['choosing Haiku before Edit leaves the waiting message on Default', null, null],
+  ['a later run on Haiku updates the open edit from Opus to Haiku', 'opus', 'haiku'],
+] as const) test(name, () => {
+  const message = { ...usual, model: first }
+  const session = { agent: usual.agent, model: 'haiku', runs: [{ agent: usual.agent, startedAt: '', ...(model && { model }) }] }
+  const edit = previewOf(message, ready({ model }), {}, true)
+  assert.equal(runModel({ session, edit }).model, model)
+  assert.deepEqual(edit.original, { ...message, model })
+  assert.equal(runModel({ session }).model, 'haiku')
 })
 
 test('a hub with no chosen account stays open to its own account order', () => {

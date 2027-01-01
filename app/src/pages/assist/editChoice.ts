@@ -51,7 +51,7 @@ export function forSending(original: Original, chosen: SourceAnswer['chosen']): 
 export type EditPreview = { original: Original; problem: string | null; retry?: () => void }
 
 export function previewOf(original: Original, { chosen, refused }: SourceAnswer, target: Parameters<typeof modelStill>[0], known: boolean, retry?: () => void): EditPreview {
-  const sent = forSending(original, chosen)
+  const sent = !original.pick && known && chosen ? { ...original, model: chosen.model } : forSending(original, chosen)
   const agent = sent.agent ?? sent.pick?.agent
   const model = sent.model ?? sent.pick?.model
   if (!known && retry) return { original: sent, problem: 'Legan couldn’t check the account. Checking again. Please try once more.', retry }

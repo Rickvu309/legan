@@ -69,6 +69,7 @@ export function runModel({ edit, target = {}, agentIds = [], session = null, rec
       return { agent, model: known(agent, model ?? edit.original.model), from: 'session' }
     }
     const agent = run?.agent ?? session.agent ?? fallback
+    if (edit) return { agent, model: known(agent, edit.original.model) ?? usual(agent), from: 'session' }
     return { agent, model: kept(agent, session), from: 'session' }
   }
   const last = issueSession ? latestRun(issueSession) : null
