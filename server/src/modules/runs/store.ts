@@ -4474,6 +4474,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     row.late = next
     const last = heard.findIndex(e => ENDS.has(e.type))
     const end = heard[last]
+    if (end || heard.some(event => event.type === 'message')) await records.mutate(row.account_id, ORIGIN, [], { tx })
     if (!end) {
       if (await heardMessages(tx, platform, row.id, heard)) {
         await showLine(tx, row)

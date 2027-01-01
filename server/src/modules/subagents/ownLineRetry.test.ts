@@ -225,23 +225,28 @@ test('a second refusal keeps the release of the next message', async () => {
   assert.deepEqual(await s.messages(), ['Go', 'Next', 'Two'])
 })
 
-test('a message for a newly created issue can start before its first save', async () => {
-  const s = await own()
-  await s.working()
-  await s.waits('Plan', { issueId: 'issue-fresh' })
-  await s.ends()
-  assert.deepEqual(await s.messages(), ['Go', 'Plan'])
-})
+for (const kind of ['issue', 'project', 'document'] as const) {
+  const id = kind + '-fresh'
+  const target = { [kind + 'Id']: id }
 
-test('a message for a deleted issue waits for a new choice', async () => {
-  const s = await own()
-  await s.write('issues', 'issue-saved', { title: 'Plan' })
-  await s.working()
-  await s.waits('Plan', { issueId: 'issue-saved' })
-  await s.write('issues', 'issue-saved', null)
-  await s.ends()
-  assert.deepEqual([await s.messages(), await s.states()], [['Go'], ['refused']])
-})
+  test('a message for a new ' + kind + ' can start before its first save', async () => {
+    const s = await own()
+    await s.working()
+    await s.waits('Plan', target)
+    await s.ends()
+    assert.deepEqual(await s.messages(), ['Go', 'Plan'])
+  })
+
+  test('a message for a deleted ' + kind + ' waits for a new choice', async () => {
+    const s = await own()
+    await s.write(`${kind}s`, id, { title: 'Plan', name: 'Plan' })
+    await s.working()
+    await s.waits('Plan', target)
+    await s.write(`${kind}s`, id, null)
+    await s.ends()
+    assert.deepEqual([await s.messages(), (await s.line())[0]?.reason], [['Go'], 'target_closed'])
+  })
+}
 
 test('cleaning up an earlier refusal changes the explanation once and keeps the next release', async () => {
   const s = await own()

@@ -4,7 +4,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
-import { nextChange, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
+import { nextChange, refusalTime, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
 import type { GoesOn, Hold, WaitingState } from './waiting.ts'
 
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
@@ -112,7 +112,8 @@ export async function ownItems(q: Queryable, accountId: AccountId, session: stri
 export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `update runs_waiting set paused_at = case when state = 'own_waiting' then ${nextChange('$3')} else paused_at end,
-       ended_at = case when state <> 'own_waiting' then ${nextChange('$3')} else ended_at end,
+       ended_at = case when state = 'refused' then ${nextChange('$3')} end,
+       let_go_at = case when state = 'unclear' then ${nextChange('$3')} else let_go_at end,
        reason = case when state = 'own_waiting' and paused_at is null then 'stopped' else reason end, starts_after = null
      where account_id = $1 and session_id = $2 and from_session is null and state in ('own_waiting', 'refused', 'unclear') and reason is distinct from 'chat_deleted'`,
     [accountId, session, clock.now()])
@@ -204,7 +205,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     const { id, session } = waiting
     const { code, message } = await targetClosed(tx, accountId, waiting) ? TARGET_CLOSED : await says(tx, accountId, waiting, error)
     const now = clock.now()
-    const fields = `reason = $3, said = $4, ended_at = ${nextChange('$5')}`
+    const fields = `reason = $3, said = $4, ${refusalTime('$5')}`
     const values = [accountId, id, code, message, now]
     const { rowCount } = await tx.query(
       `update runs_waiting set ${fields}, state = 'refused', starts_after = null, paused_at = null, run_id = null, leaves_at = null
@@ -290,7 +291,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const row = await own(tx, accountId, person, id)
         if (unlisted(row) || !stillShown(answerOf(row), seen)) return changed(tx, accountId, row)
         if (row.reason === 'costs_now' && !seen) {
-          await tx.query(`update runs_waiting set said = $3, ended_at = ${nextChange('$4')} where account_id = $1 and id = $2`, [accountId, id, RELOAD_FOR_PRICE, clock.now()])
+          await tx.query(`update runs_waiting set said = $3, ${refusalTime('$4')} where account_id = $1 and id = $2`, [accountId, id, RELOAD_FOR_PRICE, clock.now()])
           return changed(tx, accountId, row)
         }
         if (row.state === 'handed') return answerOf(row)
@@ -360,7 +361,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     },
 
     async mayBegin(tx, accountId, words, run) {
-      if (await targetClosed(tx, accountId, words) || (words.sent?.documentId && run.documentId !== words.sent.documentId)) throw new HttpError(409, TARGET_CLOSED.code, TARGET_CLOSED.message)
+      if (await targetClosed(tx, accountId, words)) throw new HttpError(409, TARGET_CLOSED.code, TARGET_CLOSED.message)
       if (await isClosed(tx, accountId, words)) throw new HttpError(409, QUOTE_CLOSED.code, QUOTE_CLOSED.message)
       if (words.sent?.costs === false && await costs(tx, accountId, run.choice?.source ?? null)) throw new HttpError(409, COSTS_NOW.code, COSTS_NOW.message)
     },

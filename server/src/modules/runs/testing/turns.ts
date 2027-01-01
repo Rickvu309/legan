@@ -147,3 +147,8 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Pr
 export async function markChatDeleted(q: Queryable, id: string): Promise<void> {
   await q.query("update runs_waiting set state = 'refused', reason = 'chat_deleted', sent = null, message = '', ended_at = sent_at where id = $1", [id])
 }
+
+export async function readAt(q: Queryable, id: string): Promise<string | undefined> {
+  const { rows } = await q.query<{ at: Date }>("select ended_at as at from runs_waiting where id = $1 and state = 'read'", [id])
+  return rows[0]?.at.toISOString()
+}

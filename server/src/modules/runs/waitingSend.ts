@@ -13,16 +13,18 @@ const CHANGED = 'greatest(sent_at, let_go_at, paused_at, ended_at, handed_at)'
 export const REVISION = `(extract(epoch from ${CHANGED}) * 1000000)::bigint::text as revision`
 export const nextChange = (time: string) => `greatest(${time}::timestamptz, ${CHANGED} + interval '1 microsecond')`
 
+export const refusalTime = (time: string) => `ended_at = case when state <> 'unclear' then ${nextChange(time)} end,
+  let_go_at = case when state = 'unclear' then ${nextChange(time)} else let_go_at end`
+
 export const TARGET_CLOSED = { code: 'target_closed', message: 'You can no longer open the issue, document or project you chose. Choose another one and send the message again.' }
 
-export function targetClosed(records: Pick<WorkspaceHandle, 'openRunSources' | 'known'>) {
+export function targetClosed(records: Pick<WorkspaceHandle, 'closedRunSources'>) {
   return async (tx: Tx, workspace: AccountId, { person, sent }: { person: AccountId; sent: Sent | null }) => {
     const { issueId, documentId, projectId } = sent ?? {}
     const ids = [issueId, documentId, projectId].filter((id): id is string => !!id)
     if (!ids.length) return false
-    const open = await records.openRunSources(tx, { workspace, person }, ids)
-    if (issueId && !open(issueId, 'issues') && (await records.known(workspace, [issueId], { tx })).length) return true
-    return !!((documentId && !open(documentId, 'documents')) || (projectId && !open(projectId, 'projects')))
+    const closed = await records.closedRunSources(tx, { workspace, person }, ids)
+    return !!((issueId && closed(issueId, 'issues')) || (documentId && closed(documentId, 'documents')) || (projectId && closed(projectId, 'projects')))
   }
 }
 
