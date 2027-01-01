@@ -6,8 +6,8 @@ import type { AppState } from '../../lib/store.ts'
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 
 const { getState, startStore, update } = await import('../../lib/store.ts')
-const { alsoStops, buildsOf, buildsSign, startedBuilds, stoppedWithChat, waitsForBuilds, waitsNow } = await import('./builds.ts')
-const { BUILDS, goesOnLine, stoppedLine } = await import('./subagents.ts')
+const { alsoStops, buildsOf, buildsSign, isGoing, startedBuilds, stoppedWithChat, waitsForBuilds, waitsNow } = await import('./builds.ts')
+const { BUILDS, goesOnLine, nextLost, stoppedLine, waitsLabel } = await import('./subagents.ts')
 const { workList } = await import('./workList.ts')
 
 startStore([])
@@ -62,11 +62,34 @@ test('what a chat waits for, in the list and under its builds', () => {
   const says = (...all: Made[]) => waitsNow(chat(), [], known(...all))?.label ?? null
   assert.equal(says(made(1, 'running'), made(2, 'waits'), made(3, 'done')), 'Waiting for 2 builds')
   assert.equal(says(made(1, 'waiting_input'), made(2, 'running')), 'A build needs your answer')
-  assert.equal(says(made(1, 'lost')), null)
+  assert.equal(says(made(1, 'stopping', {}, { stops: false })), 'Waiting for 1 build')
+  assert.equal(says(made(1, 'stopped', moving), made(2, 'queued')), 'Waiting for 2 builds')
+  assert.equal(says(made(1, 'out'), made(2, 'refused')), null)
   assert.equal(says(made(1, 'done'), made(2, 'failed')), null)
   assert.equal(waitsNow(chat('running'), [], known(made(1, 'running'))), null)
   const { loose, groups } = workList({ sessions: [chat()], builds: known(made(1, 'running')), grouping: 'none' })
   assert.equal([...loose, ...groups.flatMap(({ items }) => items)][0]?.subtitle, 'Waiting for 1 build')
+})
+
+test('a chat waits one minute for a build that lost contact, as for a sub-agent and as the server does', () => {
+  const lostAt = Date.parse(at)
+  const [early, over] = [lostAt + 59_999, lostAt + 60_000]
+  const state = known(made(1, 'lost', {}, { lostAt: at }), made(2, 'running'))
+  const alone = known(made(1, 'lost', {}, { lostAt: at }))
+  const label = (now: number) => waitsLabel(waitsForBuilds(chat(), state, now)!, BUILDS)
+  assert.deepEqual([label(early), label(over)], ['Waiting for 2 builds', 'Waiting for 1 build'])
+  assert.deepEqual([waitsForBuilds(chat(), alone, early)?.count, waitsForBuilds(chat(), alone, over)], [1, null])
+  assert.equal(alsoStops(chat('running'), alone), '1 build', 'Stop reaches it also later')
+  assert.equal(waitsForBuilds(chat(), known(made(1, 'lost')), over)?.count, 1, 'it is lost just now, and the next read says since when')
+  assert.deepEqual([nextLost([], early, alone.chatBuilds!['chat']), nextLost([], over, alone.chatBuilds!['chat']), nextLost([], early, known(made(1, 'running')).chatBuilds!['chat'])], [1, null, null])
+})
+
+test('while a build is stopping or has just lost contact, nothing says that the builds have ended or that Legan goes on', () => {
+  const read = { goesOn: 'when_done', ready: 0, until: null } as const
+  for (const state of [known(made(1, 'stopping', {}, { stops: false })), known(made(1, 'lost'))]) {
+    assert.ok(buildsOf('chat', state).some(one => isGoing(one, state)))
+    assert.deepEqual(goesOnLine(read, waitsForBuilds(chat(), state), [], BUILDS), { lead: 'Waiting for 1 build.', text: 'Legan goes on when it is done.' })
+  }
 })
 
 test('the sentences under the list say build, and name the work order that asks', () => {
@@ -78,9 +101,10 @@ test('the sentences under the list say build, and name the work order that asks'
   assert.deepEqual(goesOnLine(null, null, [{ id: 'a', name: 'WO-1' }, { id: 'b', name: 'WO-2' }], BUILDS), { lead: '2 builds need your answer.', text: '' })
 })
 
-test('after a stop the chat says how many builds ended with it', () => {
+test('after a stop the chat names the sub-agents and the builds that ended with it, as its button did', () => {
   const state = known(made(1, 'stopped', {}, { withChat: true }), made(2, 'out', {}, { withChat: true }), made(3, 'stopped'))
-  assert.equal(stoppedLine({}, null, stoppedWithChat('chat', state), BUILDS), 'You stopped Legan and 2 builds.')
+  const builds = stoppedWithChat('chat', state)
+  assert.deepEqual([[0, 0], [0, builds], [1, builds], [2, 1]].map(([a, b]) => stoppedLine({}, null, a!, b)), ['You stopped Legan.', 'You stopped Legan and 2 builds.', 'You stopped Legan, 1 sub-agent and 2 builds.', 'You stopped Legan, 2 sub-agents and 1 build.'])
 })
 
 test('only an own chat that started a build is read, and again when a build of its project begins, moves, waits or ends', () => {

@@ -37,6 +37,7 @@ export type Orders = {
   startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
+  leaveLine(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -82,6 +83,10 @@ const MOVE: Refusals = {
   delivering,
   delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
   canceled,
+}
+
+const LEAVE: Refusals = {
+  building: key => `${key} is already being built, so it’s no longer in line. To end it, stop the build.`,
 }
 
 const CANCEL: Refusals = {
@@ -234,6 +239,13 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
     async line(tx, accountId, id, line) {
       const order = await lock(tx, accountId, id)
       return order.line || line ? settle(tx, accountId, order, { line }) : order
+    },
+
+    async leaveLine(tx, accountId, id) {
+      const order = await lock(tx, accountId, id)
+      if (order.line) return settle(tx, accountId, order, { line: null })
+      allow(order, LEAVE)
+      return order
     },
   }
 }

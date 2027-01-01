@@ -5,6 +5,7 @@ import { api } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { factoryApi } from '../api.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 
@@ -14,9 +15,10 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type ChatState = 'running' | 'done' | 'stopped'
-type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void }
+type Setup = { orders: readonly string[]; state?: ChatState; wokenUp?: string; about?: Partial<SubagentsOfChat>; withChat?: boolean; at?: string; change?: () => void; subagent?: 'running' | 'stopped' }
 
 const CHAT = 'ses-builds'
+const SUBAGENT = 'ses-builds-sub'
 const TITLE = 'Build what is left of the invoice page'
 const PATH = '/requirement/REQ-1'
 const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'waiting_input', 'lost'])
@@ -29,12 +31,12 @@ function buildOf(key: string, withChat: boolean): ChatBuild[] {
   if (!order) return []
   const attempt = attemptOf(order)
   const line = order.line ? 'waits' : attempt ? null : 'out'
-  return [{ order: order.id, attempt: line ? null : attempt!.id, line, stops: line === 'waits' || (!line && LIVE.has(attempt!.state)), ...(withChat && { withChat }) }]
+  return [{ order: order.id, attempt: line ? null : attempt!.id, line, stops: line === 'waits' || (!line && (LIVE.has(attempt!.state) || !!attempt!.moving)), ...(withChat && { withChat }), ...(!line && attempt!.state === 'lost' && { lostAt: new Date().toISOString() }) }]
 }
 
-function answer({ orders, about, withChat = false }: Setup): SubagentsChat {
+function answer({ orders, about, withChat = false, subagent }: Setup): SubagentsChat {
   const builds = orders.flatMap(key => buildOf(key, withChat))
-  return { main: { subagents: [], ready: 0, goesOn: builds.some(one => one.stops) ? 'when_done' : null, until: null, used: { all: 0, cached: 0, notCounted: 0 }, webEnded: null, ...about, builds } }
+  return { main: { subagents: subagent ? [{ session: SUBAGENT, ...(subagent === 'running' ? { state: 'works' } : { state: 'ended', stoppedBy: 'with_main' }) }] : [], ready: 0, goesOn: builds.some(one => one.stops) ? 'when_done' : null, until: null, used: { all: 0, cached: 0, notCounted: 0 }, webEnded: null, ...about, builds } }
 }
 
 function chat({ state = 'done', wokenUp }: Setup): AgentSession {
@@ -46,6 +48,14 @@ function chat({ state = 'done', wokenUp }: Setup): AgentSession {
     id: CHAT, issue: null, document: null, project: 'invoices', title: TITLE, creator: getState().session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: CHAT, plan: null,
     runs: [turn('first', state, 0), ...(wokenUp ? [turn('second', 'done', 20)] : [])],
     activities: [ask, started, ...(state === 'running' ? [] : [end]), ...(wokenUp ? [{ id: 'woken', runId: 'second', at: at(20), type: 'prompt' as const, body: 'Your builds are done.', by: { by: 'legan' as const } }, { id: 'said', runId: 'second', at: at(22), type: 'response' as const, body: wokenUp }] : [])],
+  }
+}
+
+function subagentOf(state: 'running' | 'stopped'): AgentSession {
+  return {
+    id: SUBAGENT, issue: null, document: null, project: 'invoices', parent: CHAT, title: 'Compare the invoice pages of three rivals', creator: getState().session.me, createdAt: at(1), seenAt: at(50), agent: 'codex', sessionId: SUBAGENT, plan: null,
+    runs: [{ id: 'sub-run', state, startedAt: at(1), claimedAt: at(1), agent: 'codex', model: 'gpt-5.6-sol', ...(state === 'stopped' && { endedAt: at(2) }) }],
+    activities: [{ id: 'sub-ask', runId: 'sub-run', at: at(1), type: 'prompt', body: 'Compare the invoice pages of three rivals.', by: { by: 'agent', chat: CHAT } }, ...(state === 'stopped' ? [{ id: 'sub-end', runId: 'sub-run', at: at(2), type: 'response' as const, signal: 'stop' as const, body: 'Stopped.' }] : [])],
   }
 }
 
@@ -62,7 +72,7 @@ function open(setup: Setup) {
       const { workOrders, workAttempts, workReviews, workDeliveries, agentRuns } = data()
       const session = chat(setup)
       update({
-        subagentsHere: true, workOrders, workAttempts, workReviews, workDeliveries, agentRuns, agentSessions: [session],
+        subagentsHere: true, workOrders, workAttempts, workReviews, workDeliveries, agentRuns, agentSessions: [session, ...(setup.subagent ? [subagentOf(setup.subagent)] : [])],
         agentPanel: { key: 'panel-builds', path: PATH, session: CHAT, issue: null, project: 'invoices', sources: [] } as NonNullable<ReturnType<typeof getState>['agentPanel']>,
       })
       patch('workOrders', 'wor-11', { line: { press: 'prs-1', at: at(1), why: { kind: 'merge', orders: ['wor-10'] } } })
@@ -201,17 +211,140 @@ export const InWork: Story = {
   },
 }
 
+const inState = (state: WorkAttempt['state'], more: Partial<WorkAttempt> = {}) => () => patch('workAttempts', orderOf('WO-9')!.latestAttempt!, { state, ...more })
+const saysAlone = async (canvasElement: HTMLElement, words: string) => {
+  const c = await blockIn(canvasElement)
+  await expect(await c.findByText('Waiting for 1 build.', { selector: 'strong' })).toBeVisible()
+  await expect(c.getByText('Legan goes on when it is done.')).toBeVisible()
+  await expect(c.getByRole('status')).toHaveTextContent('Waiting for 1 build.')
+  await expect(c.getByText(words)).toBeVisible()
+  return c
+}
+
+export const Stopping: Story = {
+  ...open({ orders: ['WO-9'], about: { goesOn: 'when_done' }, change: inState('stopping') }),
+  name: 'A build that is stopping is still waited for, and can’t be stopped twice',
+  play: async ({ canvasElement }) => {
+    const c = await saysAlone(canvasElement, 'Stopping')
+    await expect(c.queryByText('Building')).toBeNull()
+    await expect(c.getByRole('button', { name: 'Stop “WO-9”' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+export const LostContact: Story = {
+  ...open({ orders: ['WO-9'], change: () => {
+    inState('lost')()
+    patch('workOrders', 'wor-9', { stage: 'failed' })
+  } }),
+  name: 'A build that lost contact is waited for, and can be stopped',
+  play: async ({ canvasElement }) => {
+    const c = await saysAlone(canvasElement, 'Lost contact')
+    await expect(c.getByRole('button', { name: 'Stop “WO-9”' })).toBeEnabled()
+  },
+}
+
+export const Moving: Story = {
+  ...open({ orders: ['WO-9'], change: inState('stopping', { moving: { machine: 'studio', computer: 'Studio Mac', agent: 'claude', state: 'stopping' } }) }),
+  name: 'A build that moves says where it goes, and can be stopped',
+  play: async ({ canvasElement }) => {
+    const c = await saysAlone(canvasElement, 'Moving to Studio Mac')
+    await expect(c.getByRole('button', { name: 'Stop “WO-9”' })).toBeEnabled()
+  },
+}
+
+export const WaitingForComputer: Story = {
+  ...open({ orders: ['WO-12'] }),
+  name: 'A build waits for a computer',
+  play: async ({ canvasElement }) => {
+    const c = await saysAlone(canvasElement, 'Waiting for a computer')
+    await expect(c.getByRole('button', { name: 'Stop “WO-12”' })).toBeEnabled()
+  },
+}
+
+export const StartedMeanwhile: Story = {
+  ...open({ orders: ['WO-9', 'WO-11'] }),
+  name: 'Taking an order out of the line says so when its build has started, and shows it as building',
+  play: async ({ canvasElement }) => {
+    const c = await blockIn(canvasElement)
+    const leave = await c.findByRole('button', { name: 'Take out of the line, WO-11' })
+    const calls = factoryApi()
+    const { leaveLine } = calls
+    calls.leaveLine = (id, input) => {
+      const works = attemptOf(orderOf('WO-9'))!
+      update(s => ({ workAttempts: [...s.workAttempts!, { ...works, id: 'wor-11:1', order: 'wor-11', run: 'run-wor-11-1', session: 'wo-wor-11' }] }))
+      patch('workOrders', 'wor-11', { line: null, stage: 'running', attempts: 1, latestAttempt: 'wor-11:1' })
+      return leaveLine(id, input)
+    }
+    try {
+      await userEvent.click(leave)
+      await expect(await screen.findByText('WO-11 is already being built, so it’s no longer in line. To end it, stop the build.')).toBeVisible()
+      await expect(screen.queryByText('WO-11 is out of the line')).toBeNull()
+      await expect(await c.findByRole('button', { name: 'Stop “WO-11”' })).toBeVisible()
+      await expect(c.queryByRole('button', { name: 'Take out of the line, WO-11' })).toBeNull()
+      await expect(c.getAllByText('Building')).toHaveLength(2)
+    } finally {
+      calls.leaveLine = leaveLine
+    }
+  },
+}
+
+const TOGETHER = { orders: ['WO-9', 'WO-11'], at: `/work/${CHAT}` }
+
+export const Together: Story = {
+  ...open({ ...TOGETHER, subagent: 'running' }),
+  name: 'A chat waits for a sub-agent and for builds',
+  play: async ({ canvasElement }) => {
+    await expect(await (await blockIn(canvasElement)).findByText('Waiting for 2 builds.', { selector: 'strong' })).toBeVisible()
+    const c = within(await within(canvasElement).findByRole('region', { name: 'Sub-agents' }))
+    await expect(c.getByText('Waiting for 1 sub-agent.', { selector: 'strong' })).toBeVisible()
+  },
+}
+
+export const TogetherWorking: Story = {
+  ...open({ ...TOGETHER, subagent: 'running', state: 'running' }),
+  name: 'Stop names the sub-agent and the builds that it also stops',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Stop, also 1 sub-agent and 2 builds' })).toBeVisible()
+  },
+}
+
+export const TogetherStopped: Story = {
+  ...open({ ...TOGETHER, subagent: 'stopped', state: 'stopped', withChat: true, change: () => {
+    patch('workOrders', 'wor-11', { line: null })
+    inState('stopped')()
+  } }),
+  name: 'After a stop the chat names the sub-agent and the builds that ended with it',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('You stopped Legan, 1 sub-agent and 2 builds.')).toBeVisible()
+  },
+}
+
+const nothingCut = async (canvasElement: HTMLElement, story: string) => {
+  const { doc, win } = await frameReady(canvasElement, story, found => found.querySelector('.ses-subs a'))
+  for (const block of await within(doc.body).findAllByRole('region', { name: /^(Builds|Sub-agents)$/ })) {
+    for (const one of [...within(block).getAllByRole('link'), ...within(block).getAllByRole('button')]) {
+      await fits(one)
+      await expect(one.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
+    }
+  }
+  await fits(doc.documentElement)
+  return within(doc.body)
+}
+
+export const TogetherPhone: Story = {
+  ...inFrame('pages-factory-chat-builds--together', 375, 'A chat with a sub-agent and builds on a phone'),
+  name: 'On a phone a sub-agent and builds fit together',
+  play: async ({ canvasElement }) => {
+    const c = await nothingCut(canvasElement, 'pages-factory-chat-builds--together')
+    await expect(c.getAllByRole('region', { name: /^(Builds|Sub-agents)$/ })).toHaveLength(2)
+  },
+}
+
 export const WaitingPhone: Story = {
   ...inFrame('pages-factory-chat-builds--waiting-dark', 320, 'A chat with builds on a phone'),
   name: 'On a phone nothing is cut',
   play: async ({ canvasElement }) => {
-    const { doc, win } = await frameReady(canvasElement, 'pages-factory-chat-builds--waiting-dark', found => found.querySelector('.ses-subs a'))
-    const c = await blockIn(doc.body)
-    await c.findByText('Waiting for 2 builds.', { selector: 'strong' })
-    for (const one of [...c.getAllByRole('link'), ...c.getAllByRole('button')]) {
-      await fits(one)
-      await expect(one.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
-    }
-    await fits(doc.documentElement)
+    const c = await nothingCut(canvasElement, 'pages-factory-chat-builds--waiting-dark')
+    await expect(await c.findByText('Waiting for 2 builds.', { selector: 'strong' })).toBeVisible()
   },
 }

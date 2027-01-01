@@ -123,7 +123,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     leaveLine: async (by, order, input) => {
       const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
-        return orders.line(tx, by.workspace, id, null)
+        return orders.leaveLine(tx, by.workspace, id)
       })
       return { workOrder, isNew }
     },
