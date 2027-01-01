@@ -21,6 +21,17 @@ export async function keepTold(tx: Tx, { runId, call }: Call, told: string): Pro
   if (call) await tx.query('update subagents_runs set calls = calls || jsonb_build_object($2::text, $3::text) where run_id = $1', [runId, call, told])
 }
 
+export const messagePart = <Held extends Call>(held: Held, { chat, message, kind }: { chat: string; message: string; kind?: string | undefined }): Held => partOf(held, 'message', chat, message, kind ?? '')
+
+export type Made = { key: string; note: string | null }
+
+export async function madeBy(q: Queryable, held: Call): Promise<Made | null> {
+  const told = await toldBefore(q, partOf(held, 'question'))
+  return told === null ? null : JSON.parse(told) as Made
+}
+
+export const keepMade = (tx: Tx, held: Call, made: Made): Promise<void> => keepTold(tx, partOf(held, 'question'), JSON.stringify(made))
+
 export async function once<Told extends string | null>(tx: Tx, held: Call, act: () => Promise<Told>): Promise<string | Told> {
   const before = await toldBefore(tx, held)
   if (before !== null) return before

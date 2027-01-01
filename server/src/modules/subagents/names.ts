@@ -1,6 +1,7 @@
 import type { AgentId, ListedAgent } from '../../../../shared/index.ts'
 import { AGENT_IDS, listed } from '../../platform/agents/agentList.ts'
 import { shortened } from '../../platform/index.ts'
+import { cleaned } from '../runs/index.ts'
 
 const UNSEEN = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu
 const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}\s]+/gu
@@ -9,7 +10,7 @@ const MOST = 500
 
 export const oneLine = (text: string): string => text.replace(UNSEEN, '').replace(BREAKS, ' ').trim()
 
-export const plainName = (name: string): string => oneLine(name.replace(QUOTES, ' '))
+export const plainName = (name: string): string => cleaned(oneLine(name.replace(QUOTES, ' ')))
 
 export const quoted = (name: string, most = MOST): string => `“${shortened(plainName(name), most)}”`
 

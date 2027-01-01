@@ -6,8 +6,11 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
+import { NO_YES_FOR_FILES } from './askText.ts'
+import type { AskFiles } from './askFiles.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
+import { createFilesAlong, type Along } from './filesAlong.ts'
 import { createKeys, type Holding } from './keys.ts'
 import type { MoveSuggestions } from './moveSuggestions.ts'
 import { namedOnly } from './namedOnly.ts'
@@ -31,9 +34,9 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
+type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
 
-export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, askFiles, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -61,12 +64,16 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     if (!ids[0]) throw new ToolRefused(missing(name))
     return { id: ids[0], mustAsk: isShutHere }
   })
-  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>): Promise<string> => {
+  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>, { files, made }: Partial<Along> = {}): Promise<string> => {
     const { id, mustAsk } = await chatNamed(holding, name)
+    if (made) return send(id)
+    if (mustAsk && kind !== 'work' && (files?.length || (await asking.effective(holding, id, kind, [])).length)) throw new ToolRefused(NO_YES_FOR_FILES)
     return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
   }
+  const along = createFilesAlong({ db, runs: work, askFiles, asking })
   const toChats = (signal: AbortSignal): ToChat => ({
-    ask: (holding, name, question, asksInCall, kind) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind)),
+    ...along,
+    ask: (holding, name, question, asksInCall, kind, its, note) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind, its, note), its),
     work: (holding, name, message) => sends(holding, name, 'work', message, id => giving.send(holding, id, message)),
     takeBack: async (holding, name) => {
       const { id } = await chatNamed(holding, name, true)
