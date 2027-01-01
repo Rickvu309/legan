@@ -122,3 +122,17 @@ test('a replacement computer keeps the chosen account when it is available there
   const result = await resolveEdit(original.pick, async pick => pick?.machine ? unavailable : ready({ machine: 'laptop', source: pick?.source ?? 'claude/two' }), true)
   assert.deepEqual(forSending(original, result.chosen).pick, { ...original.pick, machine: 'laptop' })
 })
+
+for (const place of ['message', 'account']) test('the agent named by the ' + place + ' decides which models are offered', () => {
+  const { agent, pick: { agent: _agent, ...pick }, ...rest } = original
+  const edit = previewOf({ ...rest, ...(place === 'message' && { agent }), model: 'retired', pick: { ...pick, ...(place === 'account' && { agent }), model: 'retired' } }, ready({ model: null }), {}, true)
+  assert.deepEqual([edit.original.model, edit.original.pick?.model], [null, null])
+})
+
+test('an account that could not be checked says so and offers another check', () => {
+  const retry = () => {}
+  const edit = previewOf(original, ready(), {}, false, retry)
+  assert.match(edit.problem!, /Checking again/)
+  assert.equal(edit.retry, retry)
+  assert.deepEqual(edit.original, original)
+})
