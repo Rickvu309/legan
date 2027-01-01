@@ -77,7 +77,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     const { accountId, project } = place
     const mine = await suggestions.mine(tx, place)
     const { replaces } = input
-    if (replaces !== undefined && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
+    if (replaces !== undefined && !mine.some(item => item.id === replaces && item.kind === input.kind && !item.of)) throw notFound()
     const waitsFor = (ids: readonly string[]): ReadonlySet<string> => {
       const all = new Set(ids)
       for (const id of all) {
