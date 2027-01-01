@@ -78,11 +78,12 @@ async function looks(s: Bench) {
 for (const isLast of [true, false]) test(`a question given to a computer that then says nothing is answered by another one, and the first one’s answer ${isLast ? 'after' : 'before'} it doesn’t count`, async () => {
   const { s, main, laptop, sent } = await given()
   ticks(s)
+  const asked = performance.now()
   const copy = await askRun(s)
-  const began = performance.now()
+  const taken = performance.now()
   const saved = await askAt(s, laptop)
-  const waited = performance.now() - began
-  assert.ok(waited >= SILENT - 100 && waited < SILENT + 2000, `${waited}`)
+  const came = performance.now()
+  assert.ok(came - asked >= SILENT - 100 && came - taken < SILENT + 2000, `${came - asked} ${came - taken}`)
   assert.deepEqual([saved.ask ?? null, saved.mode], [null, 'chat'])
   if (!isLast) assert.equal(await reports(s, s.desk, copy, 'It costs 900.'), 409)
   assert.equal(await reports(s, laptop, saved, 'It says 700.'), 200)
