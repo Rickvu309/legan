@@ -18,4 +18,4 @@ public:
   testing: [testing/wishes.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [subagents_asks, subagents_counts, subagents_reviews, subagents_runs, subagents_starts, subagents_talks, subagents_told, subagents_wishes]
+owns_tables: [subagents_asks, subagents_counts, subagents_deleted, subagents_reviews, subagents_runs, subagents_starts, subagents_talks, subagents_told, subagents_wishes]

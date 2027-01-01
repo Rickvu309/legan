@@ -60,7 +60,7 @@ export const subagents: Module<SubagentsHandle> = {
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
-    const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving] })
+    const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
@@ -111,7 +111,7 @@ export const subagents: Module<SubagentsHandle> = {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_deleted: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
     }
   },
 }
