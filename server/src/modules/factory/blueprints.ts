@@ -68,7 +68,7 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   if (data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${data.key} is archived. Restore it before you approve it.`)
   const ids = links.safeParse(data.requirements)
   if (!ids.success) throw new HttpError(422, 'invalid_links', `The requirements linked to ${data.key} can’t be read. Link them again, then approve.`)
-  if (!ids.data.length) throw new HttpError(422, 'requirement_required', `Link a requirement to ${data.key} first.`)
+  if (id === '' && (!ids.data.length)) throw new HttpError(422, 'requirement_required', `Link a requirement to ${data.key} first.`)
   const requirements = await linked(factory, tx, accountId, data.project, ids.data)
   const text = body.safeParse(data.body ?? [])
   if (text.success && !text.data.some(written)) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
