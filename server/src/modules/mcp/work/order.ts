@@ -23,12 +23,11 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     const found = await read.idOf(tx, call.actor, explicit ? 'attempt' : 'work_order', asked)
     if (!found) throw new ToolRefused(MISSING)
     const order = explicit ? found.split(':')[0]! : found
-    await scope.require({ workOrders: [order] })
     const current = (await records.get(workspace, 'workOrders', order, { tx }))?.data
     const attempt = explicit ? found : current?.latestAttempt
     const line = !explicit && current?.line && !current.line.left
     const before = { workOrders: [order], ...(attempt && { workAttempts: [attempt] }) }
-    await scope.require(before)
+    await scope.keep([], () => ({}))
     const data = attempt ? (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data : null
     return { order, attempt, line, before, data }
   })
