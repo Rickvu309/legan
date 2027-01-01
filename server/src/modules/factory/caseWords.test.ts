@@ -215,6 +215,36 @@ test('a step is found in whatever signs it is written, in the text and in the ca
   assert.equal(copiedFrom([quoted.replace('seven', 'eight')], inCase(quoted), []), null)
 })
 
+test('a step is found behind backslashes and with a path in it', () => {
+  const path = 'Open the folder C:\\temp\\seven and count every file that is there'
+  for (const [what, text, action] of [
+    ['escaped marks', phrase.replace('seventh', '\\*seventh\\*'), phrase],
+    ['an escaped mark in the step', phrase, phrase.replace('seventh', '\\*seventh\\*')],
+    ['an escaped reference', phrase.replace('seventh', '\\&#115;eventh'), phrase],
+    ['a path', path, path],
+    ['a path with each backslash escaped', path.replaceAll('\\', '\\\\'), path],
+    ['a path with references', path.replaceAll('\\', '&#92;'), path],
+  ] as const) assert.equal(copiedFrom([text], inCase(action), [])?.name, 'TC-1', what)
+})
+
+for (const [what, written] of [
+  ['numbers', (n: number) => `&#${n + 20_000};`],
+  ['made-up names', (n: number) => `&zq${n}x;`],
+] as const) {
+  test(`a text with 20,000 different ${what} as references is read in less than 100 ms, and a step in it is found`, () => {
+    const text = Array.from({ length: 20_000 }, (_, n) => written(n)).join('').padEnd(200_000, ' and more')
+    assert.equal(text.length, 200_000)
+    const best = Math.min(...[1, 2, 3].map(() => {
+      const started = performance.now()
+      assert.equal(copiedFrom([''], inCase(text), []), null)
+      return performance.now() - started
+    }))
+    assert.ok(best < 100, `${Math.round(best)} ms`)
+    const hidden = [...phrase].map(sign => `&#${sign.charCodeAt(0)};`).join('')
+    assert.equal(copiedFrom([`${text} ${hidden} ${text}`], inCase(phrase), [])?.name, 'TC-1')
+  })
+}
+
 test('a long text is compared with very many steps in one pass over it', () => {
   const cases = Array.from({ length: 40_000 }, (_, n) => ({ name: `TC-${n}`, steps: [{ id: 's1', action: `Step ${n} opens the outbox and counts every letter in it`, expected: '' }] }))
   const text = 'A client gets one reminder in the morning. '.repeat(10_000)

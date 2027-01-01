@@ -1,4 +1,4 @@
-import { fromMarkdown } from 'mdast-util-from-markdown'
+import { decodeString } from 'micromark-util-decode-string'
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { DataOf, FactoryRecordKind, FactorySuggestion, KnownCases, TestStep } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -12,7 +12,6 @@ const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu
 const MARKS = /[*_`~\\]/g
 const QUOTES = /(?:['"\u02b9-\u02bc\u02ee\u2032-\u2037\u301d-\u301f]|[\p{Pi}\p{Pf}\u201a\u201e])+/gu
 const DASHES = /[\p{Pd}\u2212]+/gu
-const ENTITY = /&(?:#x[\da-f]{1,6}|#\d{1,7}|[a-z][\da-z]{1,31});/gi
 
 export type Text = { [K in 'title' | 'body' | 'criteria' | 'outOfScope']?: unknown }
 export type CaseText = { name: string; preconditions?: string | undefined; steps?: readonly TestStep[] | undefined }
@@ -20,20 +19,8 @@ export type CaseText = { name: string; preconditions?: string | undefined; steps
 const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 const fieldOf = (value: unknown, field: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[field] : undefined)
 
-function decoded(value: string): string {
-  const entities = value.includes('&') ? [...new Set(value.match(ENTITY))] : []
-  if (!entities.length) return value
-  const signs = new Map<string, string>()
-  for (const node of fromMarkdown(entities.map(one => `# ${one}x`).join('\n')).children) {
-    const text = 'children' in node && node.children[0]
-    const entity = entities[signs.size]!
-    signs.set(entity, text && text.type === 'text' ? text.value.slice(0, -1) : entity)
-  }
-  return value.replace(ENTITY, entity => signs.get(entity) ?? entity)
-}
-
 const plain = (value: unknown): string => (typeof value === 'string'
-  ? decoded(value).replace(UNSEEN, '').split(LINES).map(line => line.replace(LINE_MARK, '')).join(' ')
+  ? decodeString(value.replaceAll('\\', '')).replace(UNSEEN, '').split(LINES).map(line => line.replace(LINE_MARK, '')).join(' ')
     .replaceAll('´', "'").normalize('NFKC').replace(MARKS, '').replace(QUOTES, "'").replace(DASHES, '-').replace(/\s\s+|[^\S ]/g, ' ').trim().toLowerCase()
   : '')
 
