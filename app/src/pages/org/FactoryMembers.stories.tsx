@@ -76,7 +76,7 @@ export const Off: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body)
     await userEvent.click((await rowOf(canvasElement, 'Alex')).getByRole('switch', { name: 'Factory for Alex' }))
-    const dialog = within(await body.findByRole('dialog', { name: 'Turn off Factory for Alex?' }))
+    const dialog = within(await body.findByRole('alertdialog', { name: 'Turn off Factory for Alex?' }))
     await expect(dialog.getByText('Their waiting and running Factory work stops.')).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Turn off' }))
     await waitFor(() => expect(body.getByRole('switch', { name: 'Factory for Alex' })).not.toBeChecked())

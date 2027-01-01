@@ -10,6 +10,7 @@ type Profile = { id: string; rev: number; data: Record<string, unknown> }
 
 const session = async (who: Person) => (await who.ok<Session>('GET', '/auth/session')).factory === true
 const status = (who: Person) => who.ok<Status>('GET', '/factory')
+const told = async (who: Person) => (await who.ok<{ factoryMembers?: true }>('GET', '/auth/session')).factoryMembers === true
 const profile = async (reader: Person, of: Person) => {
   const found = (await reader.all('people')).find(one => one.id.endsWith(of.accountId)) as Profile | undefined
   assert.ok(found, `${reader.name} finds no profile of ${of.name}`)
@@ -176,7 +177,6 @@ test('an open page of the member hears the change and its session then shows the
 
 test('the session tells everybody in the workspace whether members can be given the software factory, so a page needs no other request', async () => {
   const { owner, admin, member, open } = await kestrel()
-  const told = async (who: Person) => (await who.ok<{ factoryMembers?: true }>('GET', '/auth/session')).factoryMembers === true
   for (const who of [owner, admin, member]) assert.equal(await told(who), false, who.name)
   open()
   for (const who of [owner, admin, member]) assert.equal(await told(who), true, who.name)
