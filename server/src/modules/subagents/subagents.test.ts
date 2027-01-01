@@ -53,9 +53,9 @@ for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], fals
     const before = await count()
     await handles.runs.start(me, { sessionId: 'ses-1', message: 'Prices of March', startedBy: person })
     const look = async () => {
-      const after = await count()
-      const tables = new Set([...Object.keys(before), ...Object.keys(after)])
-      const changed = [...tables].map(table => (after[table] ?? 0) - (before[table] ?? 0)).filter(Boolean)
+      const current = await count()
+      const tables = new Set([...Object.keys(before), ...Object.keys(current)])
+      const changed = [...tables].map(table => (current[table] ?? 0) - (before[table] ?? 0)).filter(Boolean)
       return [changed, (await handles!.runs.search.look({ workspace: me, person }, 'prices', null, 10)).length]
     }
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])

@@ -2,14 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
-import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
+import { fixtureColleague, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 type Compare = Extract<WorkSpec, { action: 'compare' }>
 
@@ -601,9 +600,7 @@ for (const same of [true, false]) {
     const s = await bench()
     await s.merge()
     const next = await linkAgain(s)
-    const starter = somebodyElse()
-    await membersFor(s.platform.db, s.person.accountId).allowSeveral()
-    await fixtureMember(s.platform.db, s.person.accountId, starter)
+    const starter = await fixtureColleague(s)
     await setStarter(s.platform.db, s.person.accountId, starter, { build: true })
     await giveDeskTo(s, starter)
     if (same) await giveDeskTo(s, starter, next.machineId)
