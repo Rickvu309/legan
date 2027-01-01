@@ -19,7 +19,7 @@ async function messages(t: TestContext, address = 'owner@example.invalid') {
     }
     const membership = people.membershipIn
     people.membershipIn = (tx, reader) => workspace && reader.workspace === workspace
-      ? Promise.resolve({ role: reader.person === workspace ? 'Owner' : 'Member', sole: false, rightsRevision: '1' })
+      ? Promise.resolve({ role: reader.person === workspace ? 'Owner' : 'Member', sole: false, rightsRevision: '1', factory: false })
       : membership(tx, reader)
     return people
   })

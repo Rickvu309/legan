@@ -41,7 +41,7 @@ test('only the workspace Owner manages email and Telegram connections', async t 
     const membership = people.membershipIn
     people.membershipIn = async (tx, reader) => {
       const role = roles.get(reader.person)
-      return role ? { role, sole: false, rightsRevision: '1' } : membership(tx, reader)
+      return role ? { role, sole: false, rightsRevision: '1', factory: false } : membership(tx, reader)
     }
     return people
   })

@@ -127,7 +127,8 @@ export function dataFor(record: Read, reader: Reader, places: Places): Workspace
       const teams = [...places.teams].flatMap(([team, place]) => place.members.includes(reader.person) ? [team] : [])
       return { ...data, teams: teams.toSorted() }
     }
-    if (Array.isArray(data['teams'])) return { ...data, teams: data['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) }
+    const shown = places.role === 'Owner' || places.role === 'Admin' ? data : Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'factory'))
+    return Array.isArray(shown['teams']) ? { ...shown, teams: shown['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) } : shown
   }
   if (places.role === 'Owner') return data
   if (collection === 'automations') return only(data, AUTOMATION_NAMED)
