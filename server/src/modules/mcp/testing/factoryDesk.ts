@@ -18,6 +18,7 @@ import { waitingKinds } from '../kinds/waiting.ts'
 import { createServed, type Served } from '../served.ts'
 import { findTools } from '../tools/find.ts'
 import { planTools } from '../tools/plan.ts'
+import { removeTools } from '../tools/remove.ts'
 import { suggestTools } from '../tools/suggest.ts'
 import { waitTools } from '../tools/wait.ts'
 import type { Parts } from '../types.ts'
@@ -55,7 +56,7 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
       line = use(factory)
       const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan: reaching(line.plan), suggest: reaching(line.suggest) }, needs: use(needs), served } as unknown as Parts)
       const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
-      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts), ...suggestTools(parts)]
+      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts), ...suggestTools(parts), ...removeTools(parts)]
     },
   })
   assert.ok(served && stored && line)
