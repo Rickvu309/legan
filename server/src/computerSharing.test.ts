@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseId } from './platform/index.ts'
 import { LATEST_RUNNER_VERSION } from './modules/machines/index.ts'
-<<<<<<< HEAD
-=======
 import { waitFor } from './platform/testing/index.ts'
->>>>>>> origin/leg-1132-manage-computers
 import { invitedWorkspace } from './testing/invited.ts'
 import { REPO, SHARED_REPORT, standInComputer } from './testing/standInComputer.ts'
 
@@ -48,8 +45,6 @@ async function setup(repoProblem = '/home/member/private-project') {
   return { ...place, desk, team, path, copy, set, answer, current }
 }
 
-<<<<<<< HEAD
-=======
 test('a computer’s connector sees team details only while they can read that team', async () => {
   const { owner, member, team, desk, copy, set, answer, current } = await setup()
   await owner.put('teams', 'secret-plans', { name: 'Secret Plans', access: 'private', members: ['mv'] })
@@ -95,7 +90,6 @@ test('pairing a live computer again keeps its open sharing request', async () =>
   assert.equal((await answer(owner, asked.requestedAt, true)).status, 404)
 })
 
->>>>>>> origin/leg-1132-manage-computers
 test('a sharing request can be replaced, declined, withdrawn, or approved once', async () => {
   const { owner, admin, colleague, member, team, desk, path, copy, set, answer, current } = await setup()
   assert.equal(await copy(admin), undefined)
@@ -161,16 +155,12 @@ test('an Admin can share their computer and waiting chats and documents say wher
     assert.equal(run.requestedMachineId, machine)
     waiting.push(run.id)
   }
-<<<<<<< HEAD
-  await admin.ok('PUT', '/machines/' + machine + '/audience', { kind: 'workspace' })
-=======
   const path = '/machines/' + machine + '/audience'
   await admin.ok('PUT', path, { kind: 'workspace' })
   await admin.ok('PUT', path, { kind: 'person' })
   await platform.outbox.drain()
   for (const id of waiting) assert.equal((await runs.get(owner.accountId, id))?.state, 'queued')
   await admin.ok('PUT', path, { kind: 'workspace' })
->>>>>>> origin/leg-1132-manage-computers
   await platform.outbox.drain()
   const { computers } = await owner.ok<{ computers: Computer[] }>('GET', '/machines')
   const shown = computers.find(computer => computer.id === machine)
@@ -200,8 +190,6 @@ test('a sharing approval checks the connector’s team and the computer’s read
   assert.equal((await answer(owner, replacement.requestedAt, true)).status, 404)
 })
 
-<<<<<<< HEAD
-=======
 for (const retained of [false, true]) test(`a removed ${retained ? 'retained' : 'shared'} computer connects again for one person`, async () => {
   const { owner, member, admin, desk, send, path, set, answer, current } = await setup()
   assert.equal((await set(member, { kind: 'workspace' })).status, 200)
@@ -223,7 +211,6 @@ for (const retained of [false, true]) test(`a removed ${retained ? 'retained' : 
   assert.ok(!(await list(admin)).computers.some(computer => computer.id === machineId))
 })
 
->>>>>>> origin/leg-1132-manage-computers
 async function buildsAt(place: Awaited<ReturnType<typeof setup>>) {
   const { owner, member, colleague, desk, platform, fresh, runs } = place
   const workspace = owner.accountId
@@ -244,8 +231,6 @@ async function buildsAt(place: Awaited<ReturnType<typeof setup>>) {
   })
 }
 
-<<<<<<< HEAD
-=======
 test('a build keeps waiting if access returns before the stop is sent', async () => {
   const place = await setup('')
   const { owner, admin, member, team, platform, runs, set, answer, current } = place
@@ -278,7 +263,6 @@ test('a shared runner can extend its lease during an unrelated workspace write',
   })
 })
 
->>>>>>> origin/leg-1132-manage-computers
 test('a shared computer keeps its address and another person’s work when its connector leaves', async () => {
   const place = await setup('')
   const { owner, member, desk, copy, computers, set, answer, current, path, runs } = place

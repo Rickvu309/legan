@@ -83,11 +83,7 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
       const unnamed = signIn.unnamed && signIn.refusal === 'account_unnamed' && state === 'agent_not_ready' && { unnamed: signIn.unnamed }
-<<<<<<< HEAD
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.planPerson ?? computer.owner, ...(computer.audience && { audience: computer.audience }), ...(credential && { credential }), state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: !!computer.proxy }
-=======
       return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.planPerson ?? computer.owner, ...(computer.audience && { audience: computer.audience }), ...(credential && { credential }), state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), ...modelsAt(computer, agent), shares: !!computer.proxy }
->>>>>>> origin/leg-1132-manage-computers
     })),
   }
 }

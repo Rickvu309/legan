@@ -69,11 +69,7 @@ export type Store = {
   heartbeat(machineId: MachineId, report: Report): Promise<Scope | null>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   listFor(accountId: AccountId, person: AccountId, managing?: boolean): Promise<Computer[]>
-<<<<<<< HEAD
-  affectedAudiences(tx: Tx, accountId: AccountId, machine: MachineId | null, teams: readonly string[]): Promise<{ id: MachineId; owner: AccountId; audience: ComputerAudienceFacts }[]>
-=======
   affectedAudiences(tx: Tx, accountId: AccountId, machines: readonly MachineId[], teams: readonly string[], hold?: boolean): Promise<{ id: MachineId; owner: AccountId; audience: ComputerAudienceFacts }[]>
->>>>>>> origin/leg-1132-manage-computers
   setAudience(accountId: AccountId, machineId: MachineId, audience: Scope, team: string | null): Promise<boolean>
   changeAudience(accountId: AccountId, machineId: MachineId, person: AccountId, change: AudienceChange): Promise<void>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -271,17 +267,6 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
           if (!earlier.revoked) await holdLater(tx, before.machineId)
           if (sameAccount) {
-<<<<<<< HEAD
-            await tx.query(
-              `update machines_computers entry set audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id,
-                 paused_at = case when $3 then entry.paused_at else was.paused_at end,
-                 at_once = case when $3 then entry.at_once else was.at_once end,
-                 same_as = case when $3 then entry.same_as else was.same_as end
-               from machines_computers was where entry.id = $2 and was.id = $1`,
-              [before.machineId, machineId, earlier.revoked],
-            )
-            await (earlier.revoked ? comeBack : takeOver)(tx, before, { accountId, machineId, name: input.name })
-=======
             const next = { accountId, machineId, name: input.name }
             if (!earlier.revoked) {
               await tx.query(
@@ -293,7 +278,6 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
               )
               await takeOver(tx, before, next)
             } else if (earlier.audience === 'person') await comeBack(tx, before, next)
->>>>>>> origin/leg-1132-manage-computers
             await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
             if (!earlier.revoked) await settleLater(tx, await laterThan(tx, before.machineId), true)
           }
@@ -363,20 +347,12 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
       return rows.map(toComputer)
     },
 
-<<<<<<< HEAD
-    async affectedAudiences(tx, accountId, machine, teams) {
-      const { rows } = await tx.query<{ id: MachineId; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
-        `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
-         from machines_computers c where account_id = $1 and revoked_at is null
-           and (id = $2 or (audience = 'team' and audience_team = any($3)))`, [accountId, machine, teams],
-=======
     async affectedAudiences(tx, accountId, machines, teams, hold = false) {
       const { rows } = await tx.query<{ id: MachineId; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
         `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
          from machines_computers c where account_id = $1 and revoked_at is null
            and (id = any($2) or (audience = 'team' and audience_team = any($3)))
          ${hold ? 'order by id for share' : ''}`, [accountId, machines, teams],
->>>>>>> origin/leg-1132-manage-computers
       )
       return rows.map(({ audience_facts: audience, ...row }) => ({ ...row, audience }))
     },
@@ -403,11 +379,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
           const connector = await access.role(tx, accountId, row.owner)
           if (connector !== 'Member' && connector !== 'Admin' && connector !== 'Owner') throw gone()
           await access.lock(tx, accountId)
-<<<<<<< HEAD
-          if (request.team !== null) checkShareTeam(accountId, await access.team(tx, accountId, request.team), row.owner)
-=======
           if (request.team !== null) checkShareTeam(accountId, await access.team(tx, accountId, request.team), row.owner, true)
->>>>>>> origin/leg-1132-manage-computers
           await qualifies(tx, accountId, row)
           return updateAudience(tx, accountId, machineId, request.kind, request.team)
         }
@@ -490,12 +462,8 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
         await takeOver(tx, before, { accountId, machineId, name: now.name })
         await tx.query(
           `update machines_computers entry set paused_at = coalesce(entry.paused_at, was.paused_at), at_once = case when entry.at_once = $3 then was.at_once else entry.at_once end, same_as = was.same_as,
-<<<<<<< HEAD
-             audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id
-=======
              audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id,
              audience_request = was.audience_request, audience_requested_at = was.audience_requested_at
->>>>>>> origin/leg-1132-manage-computers
            from machines_computers was where entry.id = $2 and was.id = $1`,
           [was.id, machineId, AT_ONCE],
         )

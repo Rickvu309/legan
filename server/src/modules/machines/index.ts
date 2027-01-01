@@ -188,12 +188,8 @@ const forPage = ({ owner: _owner, audience: _audience, missing = [], ...shown }:
 
 function forReader(computer: Computer, page: PageAgents, person: AccountId, control = false) {
   if (detailsBelongTo(computer, person)) return forPage(computer, page)
-<<<<<<< HEAD
-  const { agents, ...work } = workView(computer)
-=======
   const scope = computer.management
   const { agents, ...work } = workView(computer, scope && { kind: scope.audience, teamName: scope.audience_team_name })
->>>>>>> origin/leg-1132-manage-computers
   return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)), ...(control && { pausedAt: computer.pausedAt, atOnce: computer.atOnce }) }
 }
 type Told = z.output<ReturnType<typeof pollBody>>
@@ -249,14 +245,10 @@ export const machines: Module<MachinesHandle> = {
             ...('pausedAt' in data && { pausedAt: data['pausedAt'] }), ...('atOnce' in data && { atOnce: data['atOnce'] }),
           }, reader.person, ownSources.inUse(reader.workspace))
           if (detailsBelongTo({ owner: computer.owner, planPerson: computer.plan_person_id }, reader.person)) visible.set(row, { ...data, ...(!row.deleted && manages) })
-<<<<<<< HEAD
-          else if (manages || mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : { ...workView(data), ...manages })
-=======
           else if (manages || mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) {
             const scope = { kind: computer.audience, teamName: computer.audience_team_name }
             visible.set(row, row.deleted ? {} : { ...workView(data, scope), ...manages })
           }
->>>>>>> origin/leg-1132-manage-computers
         }
         return visible
       },
