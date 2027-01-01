@@ -7,6 +7,7 @@ import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
+import { issueResult } from './issues.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
 import { isOnTheMove } from './moving.ts'
@@ -276,6 +277,7 @@ const repository = z.string().trim().min(1).max(300)
 
 const createBody = z.object({
   requestId,
+  issueRun: recordId.optional(),
   project: recordId,
   blueprint: recordId.nullish(),
   title,
@@ -317,7 +319,7 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
   if (!found?.data.said?.alsoFound[finding]) throw new HttpError(422, 'finding_not_found', 'What the agent found isn’t there any more. Make the work order without it.')
 }
 
-type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId'> & { tests?: KnownCases | undefined }
+type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId' | 'issueRun'> & { githubIssue?: NonNullable<WorkOrder['githubIssue']>; tests?: KnownCases | undefined }
 
 export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
@@ -403,8 +405,18 @@ export function createWorkOrders(factory: Factory): Lane {
       app.post('/factory/work-orders', oneRecord, async c => {
         const reader = await requireReader(c)
         const accountId = reader.workspace
-        const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const { requestId: request, issueRun, ...input } = createBody.parse(await c.req.json())
+        const receipt = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, async tx => {
+          if (!issueRun) return createWorkOrderIn(factory, tx, accountId, input)
+          const snapshot = await issueResult(factory, accountId, reader.person, issueRun, tx)
+          if (!snapshot || !('issue' in snapshot)) throw new HttpError(422, 'issue_required', 'Choose an issue first.')
+          const made = await createWorkOrderIn(factory, tx, accountId, { ...input, githubIssue: snapshot.issue })
+          return { id: made.id, issueRun }
+        })
+        if (('issueRun' in receipt ? receipt.issueRun : undefined) !== issueRun) throw new HttpError(409, 'issue_changed', 'This request was already used for a different issue.')
+        const workOrder = 'issueRun' in receipt
+          ? await store.forAction(reader, recordScope('workOrders', receipt.id), async tx => (await store.require(accountId, 'workOrders', receipt.id, tx)).data)
+          : receipt
         return c.json({ workOrder })
       })
 

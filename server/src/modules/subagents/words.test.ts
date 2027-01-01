@@ -8,6 +8,9 @@ const part = (text: string, more: Partial<Part> = {}): Part => ({
   run: { runId: 'run_1' as RunId, state: 'done', text, question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [], ...more.run },
 })
 
+const gives = (name: string, paths: readonly string[]): Part => part('', { name, run: { files: paths.map((path, i) => ({ fileId: `file_${i}` as FileId, path })) } as unknown as Part['run'] })
+const namesOf = (...parts: Part[]) => filesFor(parts).map(files => files.map(({ path }) => path))
+
 test('each answer has room for 8,000 characters, all together for 24,000, and short ones leave their room to long ones', () => {
   assert.deepEqual([EACH_CHARS, ALL_CHARS], [8_000, 24_000])
   assert.deepEqual(shares([50_000, 10]), [8_000, 10])
@@ -64,6 +67,15 @@ test('the room for files is shared, and each line tells the real number', () => 
 
 test('two files with one name in two folders both come, under their own names', () => {
   assert.deepEqual(filesFor([made('A1', ['north/report.md', 'south/report.md', 'a/b/notes', 'c/notes'])])[0]!.map(({ path }) => path), ['A1/report.md', 'A1/report (2).md', 'A1/notes', 'A1/notes (2)'])
+})
+
+test('two results of one sub-agent never give two files one name, and a file that does not go along takes none', () => {
+  const A1 = gives('A1', ['a/n.md'])
+  assert.deepEqual(namesOf(A1, gives('A2', ['n.md']), gives('A1', ['b/n.md', 'm.md'])), [['A1/n.md'], ['A2/n.md'], ['A1/n (2).md', 'A1/m.md']])
+  const full = Array.from({ length: MOST_FILES }, (_, i) => `${i}.md`)
+  const both = namesOf(gives('A1', [...full, 'late.md']), gives('A1', ['late.md'])).flat()
+  assert.equal(new Set(both).size, MOST_FILES)
+  assert.ok(both.includes('A1/late.md'))
 })
 
 const saysStopped = (more: Partial<Part>, stopAsked = false) => partsOf([part('', { what: 'stopped', ...more, run: { ...part('').run, stopAsked } })])[0]!.says

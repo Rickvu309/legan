@@ -1,7 +1,7 @@
 import { WORKSPACE_LIMITS } from '../workspace/index.ts'
 
 const EVENT_BYTES = 256 * 1024
-const TYPED = new Set(['seq', 'at', 'costUsd', 'durationMs', 'tokens', 'read', 'result', 'checked', 'evidence', 'compared', 'pullRequest', 'feedback', 'said'])
+const TYPED = new Set(['seq', 'at', 'costUsd', 'durationMs', 'tokens', 'read', 'result', 'checked', 'evidence', 'compared', 'pullRequest', 'feedback', 'issueRead', 'said'])
 
 export function forReplay<T extends Record<string, unknown>>(event: T): T {
   const text = JSON.stringify(event)

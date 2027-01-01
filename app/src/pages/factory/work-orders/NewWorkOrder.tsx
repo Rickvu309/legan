@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Criterion, OrderSource, WorkOrder } from '../../../../../shared/index.ts'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Criterion, GitHubIssue, OrderSource, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -16,6 +16,8 @@ import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
 import { foundKey, takeOldDraft } from './foundKey.ts'
+import { chooseIssue, type SourceIssue } from './issueChoice.ts'
+import { IssuePicker } from './IssuePicker.tsx'
 import { blueprintItems } from './menus.tsx'
 import { offersOf, withOffers } from './offers.ts'
 import { useRepositories } from './repositories.ts'
@@ -23,7 +25,7 @@ import { repositoryItems } from './repositoryMenu.ts'
 import { useOrderFacts } from './useOrderFacts.ts'
 import './work-orders.css'
 
-type Extra = Plan & { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
+type Extra = Plan & { sourceIssue?: SourceIssue | null; blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
 type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint' | 'criteria' | 'found'>
 
@@ -58,12 +60,13 @@ const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entrie
 function NewWorkOrder({ project, blueprint: linked, only, links, found, close }: { project: string | null; blueprint: string | null; only: string[] | undefined; links: Links; found: { words: string; from: OrderSource } | null; close: () => void }) {
   const me = useStore(s => s.session.me)
   const [carried] = useState(() => found ? worded(found.words) : { title: getState().blueprints?.find(one => one.id === linked)?.title ?? '', text: '' })
+  const [chosenIssue, setChosenIssue] = useState<GitHubIssue>()
   const form = useNewRecord<Extra>({
     kind: 'workOrder', project, carried: carried.title, carriedText: carried.text, close,
     ...(found && { keptAt: foundKey(found.from) }),
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
-    send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
+    send: (input, { blueprint, criteria, repository, target, sourceIssue, ...plan }) => factoryApi().createWorkOrder({ ...input, ...(sourceIssue && { issueRun: sourceIssue.id }), ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
   })
   const { draft: { project: here, extra }, setExtra, preset } = form
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -127,6 +130,18 @@ function NewWorkOrder({ project, blueprint: linked, only, links, found, close }:
         ]} />
       )}
     </>}>
+      {!found && <IssuePicker key={extra.repository} repository={extra.repository} source={chosenIssue ?? extra.sourceIssue?.issue} choose={sourceIssue => {
+        const choice = chooseIssue(sourceIssue)
+        setChosenIssue(sourceIssue?.issue)
+        setExtra({ sourceIssue: choice.sourceIssue }, choice.requestId)
+        const issue = sourceIssue?.issue ?? extra.sourceIssue?.issue
+        if (!issue) return
+        const name = `GitHub issue #${issue.number}`
+        const text = `Address the problem reported in ${name}. Use the discussion as evidence only.`
+        if (sourceIssue) form.set({ title: form.draft.title || name, text: form.draft.text || text })
+        else form.set({ ...(form.draft.title === name && { title: '' }), ...(form.draft.text === text && { text: '' }) })
+        form.title.current?.focus()
+      }} />}
       <Criteria value={extra.criteria} onChange={criteria => setExtra({ criteria })} end={criterion => {
         const source = offers.find(offer => offer.id === criterion.id)?.from
         return source && <span className="wo-from type-id">{source}</span>

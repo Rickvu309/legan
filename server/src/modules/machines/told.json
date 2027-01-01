@@ -769,5 +769,45 @@
       "path": "each file that a suggested blueprint names",
       "mark": "whether it is in that commit, new or not found"
     }
+  },
+  "../runs/work.ts issueChoice": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "number": "issue number",
+      "title": "its title",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueWords": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "author": "who wrote it",
+      "text": "the text",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueList": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "choices": "up to 15 matches",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts githubIssue": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "text": "the text",
+      "repository": "the repository",
+      "url": "its link",
+      "readAt": "when it was read",
+      "comments": "up to eight comments",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts issueDetail": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "issue": "the chosen issue"
+    }
   }
 }

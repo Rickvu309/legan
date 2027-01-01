@@ -85,14 +85,14 @@ function freeName(name: string, taken: Set<string>): string {
   return free
 }
 
-export function namedFiles({ name, what, run }: Pick<Part, 'name' | 'what' | 'run'>): BroughtFile[] {
-  const taken = new Set<string>()
-  return filesOf({ what, run }).map(({ fileId, path }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: run.runId }))
+function namedFiles({ name, what, run }: Pick<Part, 'name' | 'what' | 'run'>, most: number, taken: Set<string>): BroughtFile[] {
+  return filesOf({ what, run }).slice(0, most).map(({ fileId, path }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: run.runId }))
 }
 
 export function filesFor(parts: readonly Pick<Part, 'name' | 'what' | 'run' | 'hears'>[]): BroughtFile[][] {
   const room = shares(parts.map(part => (part.hears === 'words' ? filesOf(part).length : 0)), MOST_FILES, MOST_FILES)
-  return parts.map((part, i) => namedFiles(part).slice(0, room[i]))
+  const taken = new Map(parts.map(({ name }) => [name, new Set<string>()]))
+  return parts.map((part, i) => namedFiles(part, room[i]!, taken.get(part.name)!))
 }
 
 function filesLine(made: number, given: number, name: string): string | false {

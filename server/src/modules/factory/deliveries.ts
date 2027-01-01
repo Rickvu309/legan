@@ -83,7 +83,13 @@ export function createDeliveries(factory: Factory): Lane {
     return all.some(({ data }) => data?.evidence?.redacted)
   }
 
-  const prepare = async (tx: Tx, reader: Reader, attemptId: string): Promise<Prepared> => {
+  const isDefault = async (tx: Tx, { workspace, person }: Reader, { target: pick, repository }: WorkAttempt, branch: string): Promise<boolean> => {
+    const { machine } = await factory.machines.followed(tx, workspace, person, pick)
+    const computer = await records.get(workspace, 'computers', machine, { tx })
+    return computer?.data?.repos?.find(repo => repo.key === repository)?.defaultBranch === branch
+  }
+
+  const prepare = async (tx: Tx, reader: Reader, attemptId: string, target?: string): Promise<Prepared> => {
     const accountId = reader.workspace
     const attempt = await attempts.content(accountId, attemptId, tx)
     if (!attempt) throw notFound()
@@ -102,10 +108,12 @@ export function createDeliveries(factory: Factory): Lane {
     const requirements = []
     for (const pin of pins.requirements) requirements.push(await traced(pin))
     const keyed = await everHeldKey(tx, accountId, attempt.order, order.data.attempts)
+    const issue = order.data.githubIssue
     return {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
+        repository: attempt.repository, ...(issue && { source: { repository: issue.repository, number: issue.number, closes: !target || await isDefault(tx, reader, attempt, target) } }),
         order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
@@ -127,7 +135,7 @@ export function createDeliveries(factory: Factory): Lane {
   const deliver = async (reader: Reader, attemptId: string, request: string, choices?: PullOptions): Promise<WorkDelivery> => {
     const { workspace: accountId, person } = reader
     const scope = recordScope('workAttempts', attemptId)
-    const ready = await store.forAction(reader, scope, tx => prepare(tx, reader, attemptId))
+    const ready = await store.forAction(reader, scope, tx => prepare(tx, reader, attemptId, choices?.target))
     if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     return store.onceFor(reader, scope, `delivery:${attemptId}:${request}`, async tx => {
       const order = await orders.lock(tx, accountId, ready.attempt.order)

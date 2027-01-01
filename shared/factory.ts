@@ -142,7 +142,13 @@ export type LineReason =
 
 export type WorkLine = { press: string; at: string; why: LineReason }
 
+export type IssueChoice = { number: number; title: string; cut: boolean }
+export type IssueWords = { author: string; text: string; cut: boolean }
+export type GitHubIssue = IssueChoice & IssueWords & { repository: string; url: string; readAt: string; comments: IssueWords[]; omitted: number }
+export type IssueRead = { choices: IssueChoice[]; omitted: number } | { issue: GitHubIssue }
+
 export type WorkOrder = FactoryRecord & Planning & {
+  githubIssue?: GitHubIssue
   outOfScope: string
   criteria: Criterion[]
   ready: boolean
@@ -303,6 +309,7 @@ export type WorkUnfinished = { commit: string; files?: number; left?: number; fi
 export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 
 export type WorkSpec =
+  | { action: 'issues'; order: null; key: null; attempt: null; repository: string; query: string | number }
   | {
     action: 'build'
     order: string

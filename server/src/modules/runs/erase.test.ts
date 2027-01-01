@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import { startModules, type ModuleHandle, type Platform } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform, waitFor } from '../../platform/testing/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { claimedRun, MODULES, setup } from './testing/setup.ts'
 
 const field = (name: string, value: string) => `--b\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
@@ -60,4 +61,19 @@ test('the erase locks the runs of the account first, then deletes events, artifa
   assert.equal((await waitFor('the artifact upload to finish after the erase', Promise.resolve(uploading))).status, 404)
   assert.deepEqual((await s.platform.db.query('select path from runs_artifacts')).rows, [])
   assert.deepEqual(await countAccount(platform, handles, accountId), { rows: {}, rawMails: 0 }, 'the uploaded file went too')
+})
+
+test('erasing the reader clears issue results even in a workspace that stays', async t => {
+  const s = await setup()
+  const { accountId, spec } = await claimedRun(s)
+  const person = await testSignIn(s.app, s.platform, 'reader@example.com')
+  await s.platform.db.query("update runs_runs set started_by = $1, work = '{\"action\":\"issues\",\"query\":\"private search\"}', issue_read = '{\"choices\":[],\"omitted\":0}' where id = $2", [person.accountId, spec.id])
+  assert.equal(await s.runs.issueRead(accountId, accountId, spec.id), null)
+  assert.ok((await s.runs.issueRead(accountId, person.accountId, spec.id))?.result)
+  const own = await testPlatform({ database: s.platform.database, start: s.platform.clock.now() })
+  t.after(() => own.close())
+  const handles = startModules(MODULES, own)
+  await eraseAccount(own, handles, person.accountId, { settleMs: 0, stopMs: 0 })
+  assert.equal((await s.runs.issueRead(accountId, person.accountId, spec.id))?.result, null)
+  assert.ok(!JSON.stringify((await s.platform.db.query('select work from runs_runs where id = $1', [spec.id])).rows).includes('private search'))
 })

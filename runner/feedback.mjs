@@ -1,10 +1,12 @@
 import { StringDecoder } from 'node:string_decoder'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { stripVTControlCharacters } from 'node:util'
+import { clean, safeText, terminalText, visible } from './githubText.mjs'
 import { firstPart } from './cut.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { hiding, redact } from './redact.mjs'
+
+export { hideHtml } from './githubText.mjs'
 
 const TIMEOUT_MS = 2 * 60 * 1000
 const MAX_OUTPUT = 1024 * 1024
@@ -29,10 +31,8 @@ const LOG_CHARS = 4_000
 const ALL_LOGS = 20_000
 const MAX_LOG_BYTES = 2_000_000
 const EVENT_MAX = 180_000
-const RAW_MAX = 100_000
+const shownText = (raw, secrets, { html = false } = {}) => clean(raw, secrets, TEXT_MAX, { html, reportChanges: false })
 const LEGAN_COMMENT = '<!-- legan-comment -->'
-const INVISIBLE = /(?<=\p{Emoji})[\uFE0E\uFE0F]|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=[\p{L}\p{M}])(?<![a-zA-Z])[\u200C\u200D](?=[\p{L}\p{M}])|([\p{Cc}\p{Default_Ignorable_Code_Point}\u2800\u061C])/gu
-const visible = line => line.replace(INVISIBLE, (match, remove) => remove ? '' : match)
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/
 const MEMBERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 const REVIEW_STATE = { CHANGES_REQUESTED: 'changes_requested', COMMENTED: 'commented', APPROVED: 'approved' }
@@ -122,20 +122,6 @@ function lastStatus(headers) {
   return Number(found.at(-1)?.[1] ?? 0)
 }
 
-function terminalText(raw) {
-  const text = String(raw ?? '')
-  let from = 0
-  const parts = []
-  for (let at = text.indexOf('\x1B]'); at >= 0; at = text.indexOf('\x1B]', from)) {
-    parts.push(text.slice(from, at))
-    from = at + 2
-    while (from < text.length && !'\x1B\x07\x9C\r\n'.includes(text[from])) from++
-    if (text.startsWith('\x1B\\', from)) from += 2
-    else if (text[from] === '\x07' || text[from] === '\x9C') from++
-  }
-  return stripVTControlCharacters(parts.join('') + text.slice(from))
-}
-
 function splitResponse(stdout) {
   const text = terminalText(stdout)
   if (!text.startsWith('HTTP/')) return { status: 0, headers: '', body: text }
@@ -174,52 +160,6 @@ function problemOf(result, name) {
 
 const parsed = text => {
   try { return JSON.parse(text) } catch { return null }
-}
-
-function cleanLines(text) {
-  return terminalText(text).split(/\r?\n|[\v\f\u0085\u2028\u2029]/).map(line => visible(line.replace(/\t/g, '  '))).join('\n')
-}
-
-export function hideHtml(text) {
-  const open = /<!--|<(script|style|iframe)\b/gi
-  let from = 0
-  const pieces = []
-  for (let found; (found = open.exec(text));) {
-    let end = found.index
-    while (end > from && (text[end - 1] === ' ' || text[end - 1] === '\t')) end--
-    pieces.push(text.slice(from, end))
-    if (found[1]) {
-      const close = new RegExp(`</${found[1]}\\s*>`, 'gi')
-      close.lastIndex = open.lastIndex
-      if (!close.test(text)) { from = text.length; break }
-      from = close.lastIndex
-    } else {
-      const at = text.indexOf('-->', open.lastIndex)
-      if (at < 0) { from = text.length; break }
-      from = at + 3
-    }
-    while (text[from] === ' ' || text[from] === '\t') from++
-    if (end < found.index || text[from - 1] === ' ' || text[from - 1] === '\t') pieces.push(' ')
-    open.lastIndex = from
-  }
-  return (pieces.join('') + text.slice(from)).replace(/<(?=!--|(?:script|style|iframe)\b)/gi, '&lt;')
-}
-
-function safeText(text, secrets) {
-  const shown = redact(text, secrets)
-  const plain = shown.replace(/\p{Default_Ignorable_Code_Point}/gu, '')
-  if (plain === shown) return shown
-  const hidden = redact(plain, secrets)
-  return hidden === plain ? shown : hidden
-}
-
-function shownText(raw, secrets, { html = false } = {}) {
-  const cutEarly = String(raw ?? '').length > RAW_MAX
-  const plain = cleanLines(String(raw ?? '').slice(0, RAW_MAX))
-  const text = safeText(html ? hideHtml(plain) : plain, secrets).trim()
-  if (!text) return { text: '', cut: false }
-  const kept = firstPart(text, TEXT_MAX)
-  return { text: kept, cut: cutEarly || kept.length < text.length }
 }
 
 function httpsUrl(raw, secrets) {

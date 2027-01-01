@@ -32,7 +32,7 @@ export type Line = {
   of(q: Queryable, accountId: AccountId, from: string): Promise<WaitingMessage[]>
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
   stopInside(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
-  notStarted(q: Queryable, accountId: AccountId, countsFor: string): Promise<WaitingMessage[]>
+  countFor(q: Queryable, accountId: AccountId, countsFor: string, prefix: string): Promise<number>
   hold(tx: Tx, accountId: AccountId, session: string): Promise<unknown>
   lockChats(tx: Tx, accountId: AccountId, sessions: readonly string[]): Promise<void>
   begin(next: StartNext): Promise<void>
@@ -276,8 +276,9 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
       return (await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and from_session = $2 order by n`, [accountId, from])).rows
     },
 
-    async notStarted(q, accountId, countsFor) {
-      return (await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and counts_for = $2 and state <> 'started' order by n`, [accountId, countsFor])).rows
+    async countFor(q, accountId, countsFor, prefix) {
+      const { rows } = await q.query<{ n: number }>('select count(*)::int as n from runs_waiting where account_id = $1 and counts_for = $2 and starts_with(request_key, $3)', [accountId, countsFor, prefix])
+      return rows[0]!.n
     },
 
     async lockChats(tx, accountId, sessions) {

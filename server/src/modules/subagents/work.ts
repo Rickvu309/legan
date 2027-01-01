@@ -11,7 +11,8 @@ import type { HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import { firstRequest, whyNot, type First } from './mayWrite.ts'
-import { messagesOf, toSubagent } from './next.ts'
+import { countBeforeSend } from './requestUsage.ts'
+import { toSubagent } from './next.ts'
 import { NotStarted } from './refused.ts'
 import { talkStoppedText } from './askText.ts'
 import { isStopped } from './reviews.ts'
@@ -122,7 +123,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     if (!first.isWhole) throw no('Legan can’t tell any more which chat this work came from, because an earlier turn is gone, so you can’t give work to another chat here. Do it here, or ask the person to go on with a new message.')
     if (await isStopped(tx, { accountId: held.workspace, main: held.session, asked, request: first.run })) throw no(talkStoppedText(search.nameOf(asked)))
     await mayGive(tx, held, asked, first.chats)
-    if (await messagesOf(tx, { store, runs }, held.workspace, first.run) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    if (await countBeforeSend(tx, runs.line, held.workspace, first.run) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
   }
 
   async function putInLine(tx: Tx, { workspace: accountId, person, session: main, runId }: Pick<Holding, 'workspace' | 'person' | 'session' | 'runId'>, asked: string, message: string, request: RunId): Promise<RunId> {

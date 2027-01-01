@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunSpec } from '../machines/index.ts'
 import { asker, askRun, asksOf, office, oldChat, question } from './testing/asks.ts'
+import { messagesOf } from './requestUsage.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
 
 const PRICES = 'chat-prices00'
@@ -45,6 +46,7 @@ test('a question that its computer doesn’t take is answered from the saved mes
   assert.match((await told).text, /It could read only the messages of that chat, not its files\.[\s\S]*It says 700\./)
   assert.deepEqual(await asksAt(s, s.desk), [], 'the first computer comes back and gets nothing')
   assert.deepEqual((await asksOf(s, main)).map(({ tries }) => tries), [2])
+  assert.equal(await messagesOf(s.platform.db, s.runs.line, s.me, main.id), 1)
 })
 
 test('a computer that takes the question in the last moment is the one that answers', async () => {
