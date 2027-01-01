@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { LOOKS_FOR_A_STOP, turnsIn, WRITES_LINE } from '../runs/testing/turns.ts'
 import { asker, askRun, asksOf, leaves, office, question, send, wakesOf } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { laptopFor, movesTo } from './testing/moving.ts'
+import { points, round, TEXT } from './testing/reviews.ts'
 import { beforeQuery, beside, meetAtQuery, settle } from './testing/sideBySide.ts'
 import { family } from './testing/turns.ts'
 import { calm, give, PRICES, TASK, TO, turnsOf, working, workplace } from './testing/work.ts'
@@ -194,4 +196,22 @@ for (const moment of ['first look', 'last look'] as const) test(`a next message 
   assert.deepEqual(turns.map(({ state }) => state), ['waiting_input'])
   assert.equal((await s.poll(s.desk)).some(({ sessionId }) => sessionId === sub!.session), false)
   assert.equal((await s.subagents.waits(s.me, s.me, main.sessionId))?.subagents[0]?.state, 'asks_you')
+})
+
+test('a sub-agent gets the answer to its question while a review is open: the start opens no second transaction inside its own', async () => {
+  const { s, main } = await workplace()
+  const spec = await s.works((await s.started(main.id)).run)
+  await round(s, main, TEXT, points(1))
+  await s.report(spec, [{ type: 'question', text: 'Which date?' }])
+  const { db } = s.platform
+  const open = db.tx.bind(db)
+  const inside = new AsyncLocalStorage<true>()
+  let nested = 0
+  db.tx = (work, ...more) => {
+    if (inside.getStore()) nested++
+    return open(tx => inside.run(true, () => work(tx)), ...more)
+  }
+  const { text, isError } = await send(s, main, 'message_chat', { messages: [{ chat: 'A1', message: 'Monday' }] }).told()
+  assert.ok(!isError, text)
+  assert.equal(nested, 0)
 })

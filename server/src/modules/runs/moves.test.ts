@@ -92,7 +92,7 @@ test('work that ends before the stop keeps its answer, and nothing moves', async
   await ends({ type: 'done', text: 'All of it.' })
   await s.outbox()
   const now = await s.run(run.id)
-  assert.deepEqual([now.state, now.moving?.state, now.text, (await all()).length], ['done', 'finished', 'All of it.', 1])
+  assert.deepEqual([now.state, now.stopRequested, now.moving?.state, now.text, (await all()).length], ['done', false, 'finished', 'All of it.', 1])
 })
 
 test('a move can be canceled until the computer has been told to stop', async () => {

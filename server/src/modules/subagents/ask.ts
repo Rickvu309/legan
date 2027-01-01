@@ -24,6 +24,7 @@ import { givesText, ONLY_NAMED } from './rights.ts'
 import { standingOf } from './rounds.ts'
 import { settingOf } from './setting.ts'
 import { markedFiles, type Going } from './shownFiles.ts'
+import { isThere as isChatThere } from './talkPairs.ts'
 import { askId, filesOf, talkOf, type AskRow, type Stopping, type Store } from './store.ts'
 import type { Agreed } from './wishes.ts'
 import { closedTo } from './titles.ts'
@@ -163,7 +164,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     await ai.checkAsked(db, accountId, { ...plan.chosen, model: plan.nextModel }, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
 
-  const isThere = async (tx: Tx, accountId: AccountId, session: string): Promise<boolean> => !!(await records.get(accountId, 'agentSessions', session, { tx }))?.data
+  const isThere = (tx: Tx, accountId: AccountId, session: string): Promise<boolean> => isChatThere({ records }, accountId, session, { tx })
 
   const holdWorkspace = async (tx: Tx, accountId: AccountId): Promise<void> => void await records.mutate(accountId, 'server:subagents', [], { tx })
 
@@ -572,9 +573,10 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     },
 
     async removed(accountId, session) {
-      await this.stop(accountId, session, () => true)
+      await this.stop(accountId, session, async (_row, tx) => !await isThere(tx, accountId, session))
       await db.tx(async tx => {
         await store.hold(tx, accountId, session)
+        if (await isThere(tx, accountId, session)) return
         const talks = await store.talksOf(tx, accountId, session)
         if (talks.length) await asks.forget(tx, accountId, talks)
         await forgetReviews(tx, accountId, session)
@@ -582,6 +584,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const askers = new Set((await store.askersOf(db, accountId, session)).map(({ main }) => main))
       for (const main of askers) await db.tx(async tx => {
         await store.hold(tx, accountId, main)
+        if (await isThere(tx, accountId, session)) return
         const its = (await store.asks(tx, accountId, main)).filter(row => row.asked === session)
         await asks.drop(tx, accountId, its.map(({ run }) => run), askRefusal(CHAT_DELETED))
       })

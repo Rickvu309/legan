@@ -1,4 +1,4 @@
-import type { AccountId, Module, Queryable, RunId } from '../../platform/index.ts'
+import type { AccountId, Module, Queryable, RunId, Tx } from '../../platform/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -64,7 +64,7 @@ export const subagents: Module<SubagentsHandle> = {
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
     work.onSettings(talks.settingsWritten)
-    const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
+    const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, records, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     work.brings({ ...wakeUp.brings, atTake })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
     const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
@@ -89,9 +89,9 @@ export const subagents: Module<SubagentsHandle> = {
       await talks.removed(payload.accountId, payload.sessionId)
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
-    const questionFor = (q: Queryable, accountId: AccountId, main: string, session: string) => wakeUp.questionFor(q, { accountId, main }, session)
+    const questionFor = (q: Queryable, accountId: AccountId, main: string, session: string, tx?: Tx) => wakeUp.questionFor(q, { accountId, main }, session, tx)
     const handle: SubagentsHandle = {
-      start: createStart({ platform, store, records, machines: use(machines), runs: work, next, questionFor, lookLater: wakeUp.later.add }),
+      start: createStart({ platform, store, records, machines: use(machines), runs: work, next, questionFor: (tx, ...asked) => questionFor(tx, ...asked, tx), lookLater: wakeUp.later.add }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
         if (!main) return []

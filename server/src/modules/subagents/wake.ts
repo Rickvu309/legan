@@ -424,8 +424,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     return { subagents: all.filter(one => !isAsked(one)), ...(asked.length > 0 && { asked }), ready: ready.filter(({ run, what, session }) => !isUnread(seen.at.get(run)!) && !seen.names.get(session)?.isWish && (what === 'done' || what === 'failed')).length, goesOn, until: until?.toISOString() ?? null }
   }
 
-  async function questionFor(q: Queryable, chat: Chat, session: string): Promise<SubRun['question']> {
-    const seen = await read(q, chat)
+  async function questionFor(q: Queryable, chat: Chat, session: string, tx?: Tx): Promise<SubRun['question']> {
+    const seen = await read(q, chat, tx ? { tx } : {})
     return seen?.subs.find(sub => sub.session === session && sub.isNewest)?.question ?? null
   }
 

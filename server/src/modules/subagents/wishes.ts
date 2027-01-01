@@ -9,6 +9,7 @@ import { reachIn } from './rights.ts'
 import { settingOf } from './setting.ts'
 import { coversFiles, markedFiles, shownFiles, valueOf, type Going, type WishFile } from './shownFiles.ts'
 import type { Store } from './store.ts'
+import { isThere } from './talkPairs.ts'
 import { closedTo } from './titles.ts'
 
 type Refusal = { reason: string; text: string }
@@ -281,10 +282,11 @@ export function createWishes({ platform: { db, clock }, store, records, runs, as
     async removed(accountId: AccountId, session: string): Promise<void> {
       await db.tx(async tx => {
         await store.hold(tx, accountId, session)
+        if (await isThere({ records }, accountId, session, { tx })) return sign(tx, { accountId, main: session }, newId('req'))
         await tx.query('delete from subagents_wishes where account_id = $1 and main_session = $2', [accountId, session])
       })
       const { rows } = await db.query<{ main: string }>(`select distinct main_session as main from subagents_wishes where account_id = $1 and asked_session = $2 and state = 'open' order by 1`, [accountId, session])
-      for (const { main } of rows) await close(accountId, main, 'chat_gone', open => open.filter(({ asked }) => asked === session))
+      for (const { main } of rows) await close(accountId, main, 'chat_gone', async (open, tx) => await isThere({ records }, accountId, session, { tx }) ? [] : open.filter(({ asked }) => asked === session))
     },
   }
 }

@@ -229,7 +229,10 @@ test('two servers get a yes at once and send once', async () => {
 for (const [name, act, state] of [
   ['a no', (t: Awaited<ReturnType<typeof two>>, id: string) => t.server().no(t.reader, t.main, id), 'no'],
   ['a stop', (t: Awaited<ReturnType<typeof two>>) => t.server().stopped(t.s.me as AccountId, t.main), 'gone'],
-  ['a deletion', (t: Awaited<ReturnType<typeof two>>) => t.server().removed(t.s.me as AccountId, t.asked), 'gone'],
+  ['a deletion', async (t: Awaited<ReturnType<typeof two>>) => {
+    await t.s.write('agentSessions', t.asked, null)
+    await t.server().removed(t.s.me as AccountId, t.asked)
+  }, 'gone'],
 ] as const) test(`${name} on another server that comes before the message goes out wins, and nothing is sent`, async () => {
   const t = await two()
   const id = await t.opened()
@@ -239,4 +242,16 @@ for (const [name, act, state] of [
   await race.begun()
   assert.equal((await yes)?.state, state)
   assert.equal(race.sent(), 0)
+})
+
+for (const restored of ['the chat that asks', 'the other chat'] as const) test(`${restored} is deleted and comes back before the deletion is handled: the request still waits for the person and is shown`, async () => {
+  const t = await two()
+  const id = await t.opened()
+  const session = restored === 'the other chat' ? t.asked : t.main
+  const { title } = (await t.s.records.get(t.s.me, 'agentSessions', session))!.data!
+  await t.s.write('agentSessions', session, null)
+  await t.s.write('agentSessions', session, { title })
+  await t.s.drain()
+  assert.deepEqual(await t.sign(), [id])
+  assert.deepEqual((await t.rows()).map(({ state }) => state), ['open'])
 })

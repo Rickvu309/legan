@@ -234,6 +234,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     async removed(accountId: AccountId, session: string): Promise<void> {
       await db.tx(async tx => {
         await store.hold(tx, accountId, session)
+        if (await isThere(accountId, session, { tx })) return sign(tx, accountId, [session])
         const { rows } = await tx.query<{ asked: string }>('delete from subagents_talks where account_id = $1 and main_session = $2 returning asked_session as asked', [accountId, session])
         await sign(tx, accountId, rows.map(({ asked }) => asked))
       })

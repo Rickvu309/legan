@@ -1,4 +1,4 @@
-import { HttpError, whole, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -23,7 +23,7 @@ export type Call = { seen?: Seen; started?: number }
 type Main = NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>
 type Look = { main: Main; chat: Record<string, unknown>; requestRun: RunId; first: RunId; usual: Setting; going: number; sent: number; place: Place | null; over: readonly Over[]; latest: LatestStart | undefined }
 type Seen = Look & { run: RunId; message: string; facts: Known }
-type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; next: Next; questionFor: (q: Queryable, accountId: AccountId, main: string, session: string) => Promise<'main' | 'person' | null>; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
+type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; next: Next; questionFor: (tx: Tx, accountId: AccountId, main: string, session: string) => Promise<'main' | 'person' | null>; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
 
 type NewestRun = Awaited<ReturnType<RunsHandle['chats']['newest']>> extends ReadonlyMap<string, infer One> ? One : never
 export type Done = { before?: (tx: Tx) => Promise<string | null>; keep: (tx: Tx, note: string | undefined, place?: Place) => Promise<void> }
