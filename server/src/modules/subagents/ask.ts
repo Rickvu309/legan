@@ -15,7 +15,7 @@ import type { Along } from './filesAlong.ts'
 import type { Holding } from './keys.ts'
 import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
 import { NotNow, NotStarted, RefusedFor } from './refused.ts'
-import { isRefused, MARK_UNSEEN } from './workText.ts'
+import { isRefused, MARK_UNSEEN, type Refusal } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
 import { countBeforeSend } from './requestUsage.ts'
 import { requestAt } from './request.ts'
@@ -101,6 +101,8 @@ const notStopped = (row: AskRow | undefined): boolean => !!row && !row.stoppedBy
 
 const isSameHistory = (one: History, other: History): boolean => one.last === other.last && one.isOutside === other.isOutside && [...one.known].join() === [...other.known].join()
 
+const CHAT_DELETED = 'chat_deleted' satisfies Refusal
+
 export function createAsking({ platform, store, records, machines, runs, askFiles, lookLater, waitMs = ANSWER_WAIT_MS }: Deps): Asking {
   const { db, clock } = platform
   const { search, asks, chats } = runs
@@ -161,11 +163,15 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     await ai.checkAsked(db, accountId, { ...plan.chosen, model: plan.nextModel }, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
 
+  const isThere = async (tx: Tx, accountId: AccountId, session: string): Promise<boolean> => !!(await records.get(accountId, 'agentSessions', session, { tx }))?.data
+
   const holdWorkspace = async (tx: Tx, accountId: AccountId): Promise<void> => void await records.mutate(accountId, 'server:subagents', [], { tx })
 
   asks.mayArrive(async (tx, accountId, { run, of: asked, by: main, person, source, account, outside }) => {
     const row = await store.ask(tx, accountId, { run })
     if (!row) return askRefusal('chat_closed')
+    if (await chats.wasStopped(tx, accountId, row.mainRun)) return 'stays'
+    if (!await isThere(tx, accountId, asked)) return askRefusal(CHAT_DELETED)
     const along = filesOf(row)
     if (along.length) await holdWorkspace(tx, accountId)
     const its = await askFiles.look(tx, { accountId, person }, along)
@@ -220,6 +226,8 @@ export function createAsking({ platform, store, records, machines, runs, askFile
         if (!run) throw new ChangedMeanwhile()
         await also(tx, run, { files, carried })
         await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
+        await holdWorkspace(tx, accountId)
+        if (!await isThere(tx, accountId, asked)) throw missing(search.nameOf(asked))
         return true
       }).catch((error: unknown) => {
         if (error instanceof ChangedMeanwhile) return false
@@ -259,8 +267,8 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   async function endsFor(tx: Tx, accountId: AccountId, { run, asked }: AskRow, error: unknown): Promise<boolean> {
     if (!notStopped(await store.ask(tx, accountId, { run }) ?? undefined)) return false
     const reason = error instanceof NotStarted ? error.answer.reason : error instanceof RefusedFor ? error.reason : isShut(error) ? 'chat_closed' : null
-    const isThere = reason === 'chat_deleted' && !!(await records.get(accountId, 'agentSessions', asked, { tx }))?.data
-    await asks.endsFor(tx, accountId, run, isRefused(reason) ? askRefusal(isThere ? 'chat_closed' : reason) : { reason: reason ?? 'not_sent', error: error instanceof ToolRefused || error instanceof NotStarted ? error.message : 'Legan couldn’t send it there.' }, error instanceof NotStarted ? error.answer.until ?? null : null)
+    const isOnlyClosed = reason === CHAT_DELETED && await isThere(tx, accountId, asked)
+    await asks.endsFor(tx, accountId, run, isRefused(reason) ? askRefusal(isOnlyClosed ? 'chat_closed' : reason) : { reason: reason ?? 'not_sent', error: error instanceof ToolRefused || error instanceof NotStarted ? error.message : 'Legan couldn’t send it there.' }, error instanceof NotStarted ? error.answer.until ?? null : null)
     return true
   }
 
@@ -572,7 +580,11 @@ export function createAsking({ platform, store, records, machines, runs, askFile
         await forgetReviews(tx, accountId, session)
       })
       const askers = new Set((await store.askersOf(db, accountId, session)).map(({ main }) => main))
-      for (const main of askers) await this.stop(accountId, main, row => row.asked === session)
+      for (const main of askers) await db.tx(async tx => {
+        await store.hold(tx, accountId, main)
+        const its = (await store.asks(tx, accountId, main)).filter(row => row.asked === session)
+        await asks.drop(tx, accountId, its.map(({ run }) => run), askRefusal(CHAT_DELETED))
+      })
     },
   }
 }

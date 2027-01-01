@@ -18,7 +18,7 @@ import { givesText } from './rights.ts'
 import { settingOf } from './setting.ts'
 import { sendEach, type ToSend } from './several.ts'
 import { shortName, subagentNamed } from './shortNames.ts'
-import type { Call } from './start.ts'
+import { FOR_THE_PERSON, type Call } from './start.ts'
 import { startIds, type Store } from './store.ts'
 import { closed } from './tools.ts'
 import { findAi } from './wantedAi.ts'
@@ -151,7 +151,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
       return kept ? saidBefore(who, kept) : answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null)
     }
     if (answer.reason === 'stopped') throw closed()
-    throw new ToolRefused(answer.text)
+    throw new ToolRefused(answer.reason === FOR_THE_PERSON ? forThePerson(who) : answer.text)
   }
 
   return [

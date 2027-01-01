@@ -5,7 +5,7 @@ import { once } from './calls.ts'
 import type { Holding } from './keys.ts'
 import type { Next } from './next.ts'
 import { askedBy } from './wake.ts'
-import type { StartRow, StoppedBy, Stopping, Store } from './store.ts'
+import { SESSION, type StartRow, type StoppedBy, type Stopping, type Store } from './store.ts'
 
 type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'line' | 'stopTogether'>; next: Pick<Next, 'waiting' | 'stop'>; others: readonly Pick<Asking, 'stopping'>[]; keepIfWaited: (tx: Tx, accountId: AccountId, main: string, session: string) => Promise<void> }
 type Asked = Pick<StartRow, 'startedBy' | 'mainRun'> & { session?: string }
@@ -61,6 +61,10 @@ export function createStop({ platform, store, runs, next, others, keepIfWaited }
   const stopThose = (...[accountId, mainSession, by, which, more]: [AccountId, string, StoppedBy, Which, More?]): Promise<number> => platform.db.tx(async tx => (await stopIn(tx, accountId, mainSession, by, which, more)).chats)
 
   return {
+    async atTake(tx: Tx, accountId: AccountId, sessionId: string, writer: RunId): Promise<'goes' | 'stays' | 'back'> {
+      if (!await runs.chats.wasStopped(tx, accountId, writer)) return 'goes'
+      return sessionId.startsWith(SESSION) ? 'stays' : 'back'
+    },
     async stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: Exclude<StoppedBy, 'with_main'>): Promise<boolean> {
       return await stopThose(accountId, mainSession, by, ofOne(session, person)) > 0
     },

@@ -22,6 +22,7 @@ export type Brings = {
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
   unreadAfter(sessionId: string, ended: BeforeIt): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
+  atTake(tx: Tx, accountId: AccountId, sessionId: string, writer: RunId): Promise<'goes' | 'stays' | 'back'>
   mayGoOn(tx: Tx, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
   mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void>
   looks(about: SubagentsLook): Promise<void>

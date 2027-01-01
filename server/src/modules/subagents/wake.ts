@@ -235,7 +235,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     return { seen: { ...seen, names }, closed, hears: hearsOf }
   }
 
-  const brings: Brings = {
+  const brings: Omit<Brings, 'atTake'> = {
     looks: about => looksFor(about),
     rules: (sessionId, { by }, before) => (!sessionId.startsWith(SESSION) ? WORK_RULES
       : by === 'agent' && before && endedByItsComputer({ ...before, stopAsked: before.stop_requested_at !== null }) ? `${QUESTION_RULES}\n${MESSAGE_AFTER_A_RESTART}` : QUESTION_RULES),
