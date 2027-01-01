@@ -153,7 +153,7 @@ export type WorkspaceHandle = {
   closedIssues(accountId: AccountId, ids: readonly string[], options?: Reading & { onlyKnown?: boolean }): Promise<ReadonlySet<string>>
   closedDocuments(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<ReadonlyMap<string, string[]>>
   atTake(tx: Tx, accountId: AccountId, ids: readonly string[]): ReturnType<typeof readAtTake>
-  anyOutside(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<boolean>
+  anyOutside(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<boolean>
   closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Reading & RefOptions): Promise<(R & { gone: boolean; again: boolean })[]>
   readonly unknownOrigin: string
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>

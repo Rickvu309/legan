@@ -4,7 +4,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { sawChatsIn } from './carried.ts'
 import { heldReach, losesWeb, reachOf, type RunMode } from './reach.ts'
 
-export type WasGiven = { read: string[]; given: string[]; files: string[]; project_id: string | null }
+export type WasGiven = { read: string[]; given: string[]; files: string[]; projects: string[] }
 export type OutsideNow = (accountId: AccountId, runIds: readonly RunId[], options?: { tx?: Tx }) => Promise<ReadonlySet<RunId>>
 
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((one): one is string => typeof one === 'string' && one !== '')
@@ -20,7 +20,7 @@ export function createOutsideNow(records: Pick<WorkspaceHandle, 'list' | 'isOuts
       return new Map(found.flatMap(({ id, data, deleted }) => (data && !deleted ? [[id, data] as const] : [])))
     }
     const given = all.flatMap(({ read, given: ids }) => [...read, ...ids])
-    const [issues, projects] = [await look('issues', given, ['document']), await look('projects', all.flatMap(run => run.project_id ?? []), [])]
+    const [issues, projects] = [await look('issues', given, ['document']), await look('projects', all.flatMap(run => run.projects), [])]
     const pageOf = new Map([...issues].flatMap(([id, data]) => texts(data['document']).map(page => [id, page] as const)))
     const documents = await look('documents', [...given, ...pageOf.values()], ['issue', 'copiedFor'])
     const files = [...new Set(all.flatMap(run => run.files))] as FileId[]
@@ -30,7 +30,7 @@ export function createOutsideNow(records: Pick<WorkspaceHandle, 'list' | 'isOuts
       const ids = new Set(rows.flatMap(row => row.given))
       const behind = new Set([...ids].flatMap(id => [...texts(documents.get(id)?.['issue']), ...texts(documents.get(id)?.['copiedFor']), ...(ids.has(pageOf.get(id) ?? '') ? [id] : [])]))
       const read = [...rows.flatMap(row => row.read), ...[...ids].filter(id => !behind.has(id))]
-      return [...read, ...read.flatMap(id => pageOf.get(id) ?? []), ...rows.flatMap(row => [...row.files, ...texts(row.project_id)])].some(id => marked.has(id))
+      return [...read, ...read.flatMap(id => pageOf.get(id) ?? []), ...rows.flatMap(row => [...row.files, ...row.projects])].some(id => marked.has(id))
     }
     return new Set([...had].flatMap(([run, rows]) => (isOutside(rows) ? [run] : [])))
   }

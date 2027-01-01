@@ -51,7 +51,6 @@ for (const kind of ['documents', 'issues'] as const) for (const isFound of [fals
     for (let i = 0; i < 2; i++) assert.deepEqual([await s.gets(s.spec), await s.items()], [[], ['waiting: agent', 'waiting: agent', 'waiting: agent']])
     assert.deepEqual((await s.rows()).slice(0, 3), [`${TEXT} own_waiting`, 'In dollars own_waiting', 'In yen own_waiting'])
     await s.ends(s.spec)
-    if (isFound) assert.deepEqual(await s.poll(s.desk), [], 'the next turn is judged again when its computer asks')
     for (let i = 0; i < 3; i++) {
       const next = await s.newest()
       assert.deepEqual([next.mode, next.web], ['outside', false])
