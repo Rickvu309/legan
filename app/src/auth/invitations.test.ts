@@ -101,10 +101,13 @@ test('only a session with an invitation asks once and shows one notice per start
   await checkInvitations({}, api.list, show)
   assert.deepEqual([calls.length, notices], [0, []])
   await checkInvitations({ invited: true }, api.list, show)
-  assert.deepEqual([calls.length, notices], [1, ['You have invitations']])
+  assert.deepEqual([calls.length, notices], [1, ['You have 2 invitations']])
   notices.pop()
   await checkInvitations({ invited: true }, api.list, show)
-  assert.deepEqual([calls.length, notices], [2, ['You have invitations']])
+  assert.deepEqual([calls.length, notices], [2, ['You have 2 invitations']])
+  notices.pop()
+  await checkInvitations({ invited: true }, server(200, inbox([invitation])).api.list, show)
+  assert.deepEqual(notices, [`You’re invited to ${invitation.workspace}`])
 })
 
 test('a busy workspace allows the same name to be submitted again', async () => {
