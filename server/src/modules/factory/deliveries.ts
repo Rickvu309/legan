@@ -113,7 +113,7 @@ export function createDeliveries(factory: Factory): Lane {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
         base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(quiet && { quiet }), ...(onto && { onto }),
       },
-    }, { tx })
+    }, { tx, background: quiet })
   }
 
   const deliver = async (reader: Reader, attemptId: string, request: string): Promise<WorkDelivery> => {

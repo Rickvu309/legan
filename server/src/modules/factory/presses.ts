@@ -210,7 +210,7 @@ export function createOrderPresses(factory: Factory) {
         if (!await workStillOpen(records, tx, accountId, open.who, open.project, open.id)) throw accessEnded()
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId })
+        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId, background: true })
         if (!await workStillOpen(records, tx, accountId, open.who, open.project, open.id, true)) throw accessEnded()
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id

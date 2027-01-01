@@ -71,7 +71,7 @@ export function createMoves(factory: Factory): Lane {
     const order = await orders.lock(tx, accountId, id)
     if (!await workStillOpen(records, tx, accountId, person, order.project, asked.runId)) throw accessEnded()
     const own = (await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }])
+    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }], { background: true })
     const sessions = await runs.buildSessions(tx, accountId, person, [id])
     const current = sessions.get(id)!
     if (current.sessionId !== own.sessionId || current.openBuilds.some(run => !own.openBuilds.some(old => old.id === run.id && old.session === run.session))) throw new MoveChanged()

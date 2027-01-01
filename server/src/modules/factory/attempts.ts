@@ -108,14 +108,14 @@ export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 export type BuildSession = NonNullable<ReturnType<Awaited<ReturnType<Factory['runs']['buildSessions']>>['get']>>
 export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>> & { sessions?: ReadonlyMap<string, BuildSession> }
 
-export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
-  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
+export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId, background = false): HeldBuilds => ({
+  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person, background }),
   owns: async asked => {
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     return !!await machines.ownComputer(tx, accountId, person, machine)
   },
   target: ask => machines.target(tx, accountId, person, ask),
-  start: input => runs.start(accountId, input, { tx }),
+  start: input => runs.start(accountId, input, { tx, background }),
 })
 
 export type Starts = {
@@ -123,7 +123,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; background?: boolean }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -215,7 +215,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs

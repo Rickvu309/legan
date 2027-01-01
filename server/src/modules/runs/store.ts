@@ -309,6 +309,7 @@ const SOURCE_CLOSED = { reason: 'source_closed', error: 'A source is no longer a
 export const FACTORY_ACCESS_LOST = { reason: 'factory_access_lost', error: 'The person who started this work can’t use Factory in this project any more.' } as const
 const FACTORY_ACCESS_TOPIC = 'runs.factory_access_lost'
 const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace
+const asksFactory = (workspace: AccountId, person: AccountId, background: boolean) => !background || factoryTracked(workspace, person)
 export const WORK_TOPIC = 'runs.changed.factory'
 export type WorkRunChanged = { runId: RunId; accountId: AccountId }
 export const NOTICES_TOPIC = 'runs.changed.bot'
@@ -1473,7 +1474,7 @@ export type HeldBuilds = {
 }
 export type Resolve = {
   (accountId: AccountId, ask: ResolveAsk, options: { tx?: undefined; person: AccountId }): Promise<SourceAnswer>
-  (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId }): Promise<SourceAnswer>
+  (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId; background?: boolean }): Promise<SourceAnswer>
 }
 
 type Machine = { machineId: MachineId; accountId: AccountId }
@@ -1485,7 +1486,7 @@ export type Store = {
   holdStarter(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   factorySession(tx: Tx, reader: Reader, session: string | null | undefined, project?: string | null, factory?: boolean): Promise<void>
-  queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
+  queueWork(tx: Tx, accountId: AccountId, input: WorkInput, options?: { background?: boolean }): Promise<RunView>
   resolve: Resolve
   choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices>
   answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView>
@@ -1517,7 +1518,7 @@ export type Store = {
   openChats: OpenChats
   closedFactoryChats(tx: Tx, reader: Reader, sessions: readonly string[] | null): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
-  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
+  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>, options?: { background?: boolean }): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
   move(accountId: AccountId, person: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
   moveWork(accountId: AccountId, person: AccountId, runId: RunId, pick: SourcePick): Promise<RunView>
@@ -2130,11 +2131,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     (row.work?.action === 'build' || (row.work?.action === 'deliver' && (!row.work.pullRequest || !!row.work.onto)))
 
   const factoryRunClosed = async (tx: Tx, row: FactoryStarter & Pick<RunRow, 'id'>, settled = false) => {
-    if (!row.work && !row.factory) return false
-    const tracked = factoryTracked(row.account_id, row.started_by)
-    if (row.work?.action !== 'compare' && !tracked) return false
-    const open = await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, row, settled && tracked)
-    return !open || (tracked && (await records.factoryWorkEnded.has(tx, row.account_id, [row.id])).has(row.id))
+    if ((!row.work && !row.factory) || !factoryTracked(row.account_id, row.started_by)) return false
+    const open = await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, row, settled)
+    return !open || (await records.factoryWorkEnded.has(tx, row.account_id, [row.id])).has(row.id)
   }
 
   type Revoked = { accountId: AccountId; runs: RunId[]; messages: string[] }
@@ -2192,11 +2191,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if ((!projects.length && reader.person !== reader.workspace) || !await records.mayUseFactory(tx, reader, projects)) throw notFound()
   }
 
-  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, starts, ...about }: ResolveAsk, { tx, person }: { tx?: Tx; person: AccountId }): Promise<SourceAnswer> {
+  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, starts, ...about }: ResolveAsk, { tx, person, background = false }: { tx?: Tx; person: AccountId; background?: boolean }): Promise<SourceAnswer> {
     const builds = kind === 'build' || kind === 'test'
     const last = sessionId && kind !== 'test' ? await (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null
     const reader = { workspace: accountId, person }
-    if (builds || kind === 'factory_chat' || last?.factory || last?.work) {
+    if (asksFactory(accountId, person, background) && (builds || kind === 'factory_chat' || last?.factory || last?.work)) {
       const check = async (now: Tx) => {
         const projects = [...new Set([about.projectId, last?.project_id].filter(id => typeof id === 'string'))]
         if (!await records.mayUseFactory(now, reader, projects)) throw notFound()
@@ -3294,7 +3293,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (membership ? membership.role === 'Guest' : (await accounts.membersIn(tx, workspace)).length > 0) throw notFound()
   }
 
-  async function byRequest(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'requestId' | 'startedBy' | 'fromLine'> & { work?: WorkSpec }, answer = false): Promise<RunRow | null> {
+  async function byRequest(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'requestId' | 'startedBy' | 'fromLine'> & { work?: WorkSpec }, answer = false, background = false): Promise<RunRow | null> {
     const { requestId, startedBy, work: job } = input
     if (!requestId) return null
     const { rows: [found] } = await tx.query<RunRow & { reserved: boolean }>(
@@ -3306,12 +3305,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row && job && (row.work?.action !== job.action || row.work.order !== job.order || row.work.attempt !== job.attempt)) {
       if (answer || requestId.includes('/')) throw notFound()
       input.requestId = requestId + '/' + job.action
-      return byRequest(tx, accountId, input, false)
+      return byRequest(tx, accountId, input, false, background)
     }
     if (row) {
       await holdStarter(tx, accountId, startedBy)
       if (row.started_by !== startedBy || await sourceClosed(tx, row)) throw notFound()
-      if (!await factoryRunOpen(tx, { workspace: accountId, person: startedBy }, row)) throw notFound()
+      if (asksFactory(accountId, startedBy, background) && !await factoryRunOpen(tx, { workspace: accountId, person: startedBy }, row)) throw notFound()
     }
     return row
   }
@@ -3504,9 +3503,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
-  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, again = null, resume, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false }: { answers?: RunId | null; again?: RunId | null; resume?: (latest: RunRow) => Promise<Resumed>; looks?: Looks; sessionsHeld?: boolean } = {}): Promise<RunView> {
+  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, again = null, resume, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false, background = false }: { answers?: RunId | null; again?: RunId | null; resume?: (latest: RunRow) => Promise<Resumed>; looks?: Looks; sessionsHeld?: boolean; background?: boolean } = {}): Promise<RunView> {
     const reader = { workspace: accountId, person: input.startedBy }
-    if (!await factoryRunOpen(tx, reader, { project_id: input.projectId, work: input.work, factory: null })) throw notFound()
+    if (asksFactory(accountId, input.startedBy, background) && !await factoryRunOpen(tx, reader, { project_id: input.projectId, work: input.work, factory: null })) throw notFound()
     const held = await looks.mayClaim(input.machineId)
     await holdStarter(tx, accountId, input.startedBy)
     const openBuilds = input.openBuilds ?? []
@@ -3529,7 +3528,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (!asked || await factoryRunClosed(tx, asked, true)) throw notFound()
       requireStarter(asked.started_by, input.startedBy, 'answer')
     }
-    const repeat = await byRequest(tx, accountId, input, answers !== null)
+    const repeat = await byRequest(tx, accountId, input, answers !== null, background)
     if (repeat) return view(repeat)
     const computers = await looks.computers()
     const removed = () => new HttpError(409, machines.removed.reason, answers ? 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' : machines.removed.text)
@@ -3927,7 +3926,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return [...new Set([...lost.rows.map(({ machine }) => machine), ...used])].filter(id => typeof id === 'string')
   }
 
-  async function holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds> {
+  async function holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>, { background = false } = {}): Promise<HeldBuilds> {
     await tx.query('savepoint runs_builds')
     const entries = machines.buildEntries(tx, accountId, person)
     let ids = await computersFor(tx, accountId, person, await builds(), looksIn(tx, accountId, person, entries), entries)
@@ -3956,7 +3955,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             return (await looks.computers()).some(c => c.id === machine && mayUse(c, person))
           },
           target: looks.target,
-          queue: input => queueWork(tx, accountId, input, { looks, sessionsHeld: true }),
+          queue: input => queueWork(tx, accountId, input, { looks, sessionsHeld: true, background }),
         }
       }
       await tx.query('rollback to savepoint runs_builds')
