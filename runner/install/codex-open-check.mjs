@@ -231,7 +231,8 @@ if (import.meta.main) {
       const requests = []
       for (const opens of [false, true]) {
         const { body } = await turn('listed', { sample, opens, expectOpen: opens })
-        const { model, tools, instructions, reasoning } = JSON.parse(body)
+        const { model, tools, input, reasoning } = JSON.parse(body)
+        const instructions = JSON.stringify(input.filter(({ role }) => role !== 'user').map(({ role, content }) => ({ role, content }))).replaceAll(/legan-run-\w+|legan_task_[\w-]+|listed-\w+/g, 'TEMP')
         assert.equal(model, sample.slug)
         assert.ok(tools.length && instructions.includes(sample.instructions) && reasoning?.effort)
         requests.push({ tools, instructions, effort: reasoning.effort })
