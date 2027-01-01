@@ -667,3 +667,50 @@ export const TableMenuLeavesTheBrowsers: Story = {
     await waitFor(() => expect(button, 'the caret left the table').toBeDisabled())
   },
 }
+
+export const UnsafeDesignSource: Story = {
+  args: {
+    initial: [
+      '<script>document.title="changed"</script>',
+      '<div onclick="alert(1)">Click</div>',
+      '<!-- hidden -->',
+      '<img src="/private">',
+      '<style>body{background:url(/private)}</style>',
+      '<meta http-equiv="refresh" content="0;url=/private">',
+    ].map((html, i) => ({ type: 'code', id: String(i), text: `<!doctype html><html data-design><head><title>Unsafe</title></head><body>${html}</body></html>` })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getAllByText(/Preview unavailable/)).toHaveLength(6)
+    await expect(canvas.getAllByRole('textbox', { name: 'Code' })).toHaveLength(6)
+    await expect(canvasElement.querySelector('iframe')).toBeNull()
+  },
+}
+
+const sampleDesign = '<!doctype html><html data-design><head><title>Invoice — Empty</title></head><body>No invoices</body></html>'
+
+export const EditAroundDesign: Story = {
+  args: {
+    initial: [
+      { type: 'p', id: 'before', text: 'Before' },
+      { type: 'code', id: 'design', text: sampleDesign },
+      { type: 'p', id: 'after', text: 'After' },
+      { type: 'code', id: 'unfinished', text: sampleDesign.slice(0, -1) },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const after = at(canvasElement, 'after')
+    caretAt(after, 0)
+    await userEvent.keyboard('{Backspace}')
+    await expect(after).toHaveTextContent('After')
+    await expect(saved).not.toHaveBeenCalled()
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(at(canvasElement, 'before')).toHaveFocus()
+    const code = at(canvasElement, 'unfinished')
+    caretAt(code, sampleDesign.length - 1)
+    await userEvent.keyboard('>')
+    await expect(code).toHaveFocus()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Preview' }))
+    await expect(canvasElement.querySelectorAll('iframe')).toHaveLength(2)
+  },
+}

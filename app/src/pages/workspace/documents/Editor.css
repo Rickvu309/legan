@@ -93,3 +93,10 @@
 .ws-editor [data-changed] { position: relative; }
 .ws-editor [data-changed]::after { content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-3)); top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 .ws-editor.ws-marks-new [data-changed]::after { animation: fade var(--duration-base) var(--ease-out); }
+
+.ed-code-bar:has(.ed-design-name) { height: auto; min-height: 40px; padding-block: 4px; }
+.ed-design-name { margin-right: auto; padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.ed-design-frame { display: block; width: 100%; height: 320px; border: 0; background: Canvas; }
+.ed-design-actions { display: flex; justify-content: flex-end; padding: var(--space-2); border-top: 1px solid var(--separator); }
+.dialog.ed-design-dialog { max-height: calc(100dvh - 32px); }
+.ed-design-dialog .ed-design-frame { height: calc(100dvh - 128px); }
