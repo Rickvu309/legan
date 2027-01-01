@@ -327,3 +327,41 @@ test('a project stays while work is active before a link exists', async t => {
   assert.match((await b.undo('made')).content[0].text, /new work/)
   assert.ok(await b.records.get(b.place, 'projects', id))
 })
+
+test('work linked to a created record prevents its removal', async t => {
+  const b = await setup(t)
+  const create = async (request_id: string, kind: string) => {
+    const sent = kind === 'issue' ? await b.agent.use('save_issue', { title: request_id, team: 'crew', request_id })
+      : kind === 'project' ? await b.agent.use('save_project', { name: request_id, team: 'crew', request_id })
+        : await b.agent.use('save_document', { title: request_id, project: 'launch', text: 'Plan', request_id })
+    return String(factOf(sent)['id'])
+  }
+  const links = [
+    ['issue', 'documents', (id: string) => ({ title: 'Note', body: [{ type: 'issue', ref: id }] })],
+    ['issue', 'storeValues', (id: string) => ({ value: [{ kind: 'issue', id }] })],
+    ['document', 'projects', (id: string) => ({ name: 'Links', resources: [id] })],
+    ['document', 'issues', (id: string) => issue('Links', { links: [id] })],
+    ['document', 'library', (id: string) => ({ doc: id })],
+    ['document', 'storeValues', (id: string) => ({ value: [id] })],
+    ['project', 'initiatives', (id: string) => ({ name: 'List', projects: [id] })],
+    ['project', 'issues', (id: string) => issue('Work', { project: id })],
+  ] as const
+  for (const [kind, collection, data] of links) {
+    const target = kind + '-' + collection
+    const id = await create(target, kind)
+    const key = collection === 'storeValues' ? kind === 'issue' ? 'favorites' : 'pins' : 'link-' + target
+    await b.put(b.place, [[collection, key, data(id)]])
+    assert.match((await b.undo(target, 'undo-' + target)).content[0].text, /new work/, target)
+  }
+})
+
+test('a missing label and a parent that would make a cycle are kept out', async t => {
+  const b = await setup(t)
+  await b.put(b.place, [['labels', 'old', { name: 'Old' }], ['issues', 'above', issue('Above')]])
+  await b.patch(b.place, 'issues', 'ONE', { labels: ['old'], parent: 'above' })
+  factOf(await b.agent.use('save_issue', { id: 'ONE', expected: 2, parent: null, remove_labels: ['old'], title: 'New', request_id: 'move' }))
+  await b.drop(b.place, 'labels', 'old')
+  await b.patch(b.place, 'issues', 'above', { parent: 'ONE' })
+  assert.deepEqual(factOf(await b.undo('move'))['skipped'], ['parent', 'labels'])
+  assert.equal((await b.read())?.title, 'Original')
+})
