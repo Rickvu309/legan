@@ -64,7 +64,7 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 
 export const LOGIN = '~/.legan/bin/legan account login'
 
-const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order' | 'no_model'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),
@@ -97,11 +97,17 @@ export function saysLine({ ahead, any, kept }: { ahead: number; any?: true; kept
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
+const EDIT_TO_CHOOSE = 'Edit the message to choose another model.'
+
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
   const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
+  if (state === 'no_model') {
+    const at = name ? `“${name}”` : `The ${nameOf(agent)} account on “${computer}”`
+    return { cause: 'chosen_not_ready', text: `${at} doesn’t have ${model}. ${refused ? 'Choose another model or another account.' : builds ? 'Choose another model, then build again.' : unsent ? 'Choose another model.' : EDIT_TO_CHOOSE}` }
+  }
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -123,6 +129,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
+  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back.` : `No other account has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
   if (state === 'not_in_order' && hub) return {
     cause: 'agent_not_ready',

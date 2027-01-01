@@ -937,8 +937,8 @@ async function turnTextBefore(tx: Queryable, runId: RunId, after: number): Promi
 
 const OWN_DEFAULT = 'default'
 
-export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'>, agents: readonly ComputerAgent[]): string | null {
-  if (listedAgent(row.agent)?.models === 'any' || row.model === null || usesOwn(row)) return row.model
+export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'> & Partial<Pick<RunRow, 'bound'>>, agents: readonly ComputerAgent[]): string | null {
+  if (listedAgent(row.agent)?.models === 'any' || row.model === null || usesOwn(row) || row.bound?.model === row.model) return row.model
   return agents.find(a => a.id === row.agent)?.models?.includes(row.model) ? row.model : null
 }
 
@@ -1135,7 +1135,7 @@ const lockSessions = async (tx: Tx, accountId: AccountId, sessionIds: readonly s
   const { rows } = await tx.query<{ id: string }>('select distinct id from unnest($1::text[]) id order by id', [sessionIds])
   for (const { id } of rows) await lockSession(tx, accountId, id)
 }
-const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: isHubKey(row.source) && isHubKey(row.bound?.source) ? row.bound.source : row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row) })
+const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: isHubKey(row.source) && isHubKey(row.bound?.source) ? row.bound.source : row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row), ...(row.bound?.model !== undefined && row.bound.model === row.model && { modelChosen: true }) })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const sessionsFree = `select s.id from unnest($2::text[]) s(id) where not exists (select 1 from runs_runs r where r.account_id = $1 and r.session_id = s.id and r.turn is null
@@ -2133,8 +2133,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const closed = await closedAnswer(tx ?? db, { accountId, person }, { kind: judged?.factory ? 'factory_chat' : kind, pick, earlier: latest && earlierOf(latest) }, known)
     if (closed) return closed
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
-    const stopped = latest && known.order && (latest.state === 'queued' || (latest.state === 'failed' && latest.reason === PLAN_LIMIT)) ? nextFor(kind, person, earlierOf(latest), known, needsModes(run)) : null
-    const answer = { ...answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest), free: await isFree(tx ?? db, accountId, latest?.session_id, known) }, known), ...(stopped && { next: stopped }) }
+    const stopped = latest && known.order && (latest.state === 'queued' || (latest.state === 'failed' && latest.reason === PLAN_LIMIT)) ? nextFor(kind, person, earlierOf(latest), known, needsModes(run)) : {}
+    const answer = { ...answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest), free: await isFree(tx ?? db, accountId, latest?.session_id, known) }, known), ...stopped }
     const agent = answer.chosen?.agent
     return agent && refusesOutside({ ...run, agent }, known.holds) ? { chosen: null, waiting: null, refused: { reason: notHeldBy(known.holds).reason, text: notHeldBy(known.holds).error, machine: null, account: null } } : askedFirst(tx ?? db, { accountId, person, settings: settings.settings, door }, answer, pick ?? null)
   }

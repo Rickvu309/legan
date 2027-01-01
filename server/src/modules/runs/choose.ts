@@ -3,10 +3,11 @@ import { z } from 'zod'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
 import { isHubKey, type MachinesHandle } from '../machines/index.ts'
-import type { AgentAbility, AgentId, ByOrder, NextAccount, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
 import { accountNow, decide, mayUse, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
+import { modelLabel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
@@ -23,7 +24,7 @@ const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'messag
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off', 'hub_limit'])
 
 const program = z.enum(AGENT_IDS)
-const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish(), chosen: z.literal(true).optional() }
+const rest = { model: modelName.nullish(), usualModel: z.literal(true).optional(), machine: z.string().min(1).max(100).nullish(), chosen: z.literal(true).optional() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), account: z.string().regex(/^[\w-]{1,64}$/).optional(), pickedAccount: z.literal(true).optional(), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
@@ -162,10 +163,12 @@ const names = (source: string | null | undefined): boolean => isAddress(source ?
 
 function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
   if (!pick || pick.model !== undefined) return pick ?? null
+  const agent = [...known.places, ...known.named ?? []].find(place => place.source === pick.source || place.own === pick.source)?.agent
+  if (earlier?.modelChosen && (!agent || agent === earlier.agent)) return { ...pick, model: earlier.model }
   if (names(pick.source)) return { ...pick, model: null }
-  const agent = known.places.find(place => place.source === pick.source || place.own === pick.source)?.agent
   const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
-  return { ...pick, model: keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model }
+  const model = keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model
+  return { ...pick, model, ...withUsual(model, false) }
 }
 
 const OF_PLACE: ReadonlySet<WaitsFor['state']> = new Set(['no_repository', 'no_place', 'offline', 'paused'])
@@ -210,13 +213,17 @@ export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKin
 }
 
 export function orderIn(bound: Bound | null): { order?: ByOrder } {
-  const { skipped = [], until, anew } = bound?.byOrder ?? {}
-  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }) } } : {}
+  const { skipped = [], until, anew, without } = bound?.byOrder ?? {}
+  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }), ...(without !== undefined && { without }) } } : {}
 }
 
-export function nextFor(kind: WorkKind, starter: string, { agent, source, account }: Pick<Earlier, 'agent' | 'source' | 'account'>, given: Known, modes: boolean): NextAccount | null {
-  if (OWN_ACCOUNT_ONLY.has(kind) || given.orderOf !== starter) return null
-  return nextAfter(agent, { source, account }, factsFor(kind, starter, visibleTo(kind, starter, given), { modes }))
+export function nextFor(kind: WorkKind, starter: string, { agent, source, account, model, modelChosen }: Pick<Earlier, 'agent' | 'source' | 'account' | 'model' | 'modelChosen'>, given: Known, modes: boolean): Pick<SourceAnswer, 'next' | 'noneWith'> {
+  if (OWN_ACCOUNT_ONLY.has(kind) || given.orderOf !== starter) return {}
+  const facts = factsFor(kind, starter, visibleTo(kind, starter, given), { modes })
+  const asked = modelChosen ? model ?? undefined : undefined
+  const next = nextAfter(agent, { source, account }, facts, asked)
+  if (next) return { next }
+  return asked !== undefined && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(agent, asked) } : {}
 }
 
 export function answerFor(asked: Asked, given: Known): SourceAnswer {
@@ -225,7 +232,7 @@ export function answerFor(asked: Asked, given: Known): SourceAnswer {
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
   const { agent, source, label, model, machine, reason, because, lender, bound, picked, hubBecause } = decision
   return {
-    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...(isPicked(picked, { source, account: bound?.account }, known) && { pickedAccount: true as const }), ...(bound?.brought && { brought: true as const }), ...orderIn(bound) },
+    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...(isPicked(picked, { source, account: bound?.account }, known) && { pickedAccount: true as const }), ...(bound?.brought && { brought: true as const }), ...(bound?.model !== undefined && { modelChosen: true as const }), ...orderIn(bound) },
     waiting: bound && says(asked.kind, bound, decision, known, { outside: asked.outside, unsent: true }),
     refused: null,
   }

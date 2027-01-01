@@ -2,6 +2,7 @@ import type { AgentId, PlanLimit, QueuedCause, SourcePick, SourceReason, WorkKin
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { Writer } from './carried.ts'
 import type { RunFile } from './context.ts'
+import { withUsual } from './chosenModel.ts'
 import { accountOf } from './marks.ts'
 import { nextModel } from './nextModel.ts'
 import { isPicked, type PickedAccount } from './accountOrder.ts'
@@ -23,7 +24,7 @@ type Row = Omit<Progress, 'resetsAt' | 'moved' | 'nextModel'> & Placed & { limit
 const pickOf = ({ agent, asked, bound, source_reason: reason, picked_account: picked }: Omit<Placed, 'reported'>): SourcePick | null => {
   if (!bound || (reason !== 'sent_by_hand' && reason !== 'picked')) return null
   const at = bound.source === null ? null : { source: bound.source, ...accountOf({ source: bound.source, bound }) }
-  const more = { ...(asked !== null && { model: asked }), ...(bound.only !== null && { machine: bound.only }), chosen: true as const }
+  const more = { ...(asked !== null && { model: asked }), ...withUsual(asked, bound.model === asked), ...(bound.only !== null && { machine: bound.only }), chosen: true as const }
   return at && isPicked(picked, at, { places: [] }) ? { agent, ...at, pickedAccount: true as const, ...more } : { agent, ...more }
 }
 

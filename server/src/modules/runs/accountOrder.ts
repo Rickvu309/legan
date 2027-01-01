@@ -1,5 +1,6 @@
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
+import { hasModel } from './chosenModel.ts'
 
 export type OrderFacts = { order?: AccountOrder; rests?: ReadonlyMap<string, string>; named?: readonly SourcePlace[] }
 
@@ -27,14 +28,14 @@ const BEST: Partial<Record<SourcePlace['state'], number>> = { ready: 0, offline:
 const rank = ({ state }: SourcePlace): number => BEST[state] ?? 1
 
 export type Start = { source: string | null; account?: string | undefined }
-export type Followed = { place: SourcePlace; skipped: SkippedAccount[]; until: string | null }
+export type Followed = { place: SourcePlace; skipped: SkippedAccount[]; until: string | null; without?: true }
 
 const sameAccount = (place: SourcePlace, source: string, account: string | undefined): boolean => holds(place, source) && place.account === account
 
-const listedIn = (agent: AgentId, facts: Accounts & OrderFacts): { place: SourcePlace; may: boolean }[] =>
+const listedIn = (agent: AgentId, facts: Accounts & OrderFacts, model?: string): { place: SourcePlace; may: boolean; lacks: boolean }[] =>
   (facts.order?.[agent] ?? []).flatMap(entry => {
     const found = placesOf(entry, agent, facts)
-    return found[0] ? [{ place: found[0], may: !unpaidIn(entry, found) }] : []
+    return found[0] ? [{ place: found[0], may: !unpaidIn(entry, found), lacks: model !== undefined && !found.some(place => hasModel(place, model)) }] : []
   })
 
 export const mayStay = (agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): boolean =>
@@ -56,23 +57,24 @@ export function mayWorkAt(agent: AgentId, { source, account, brought, picked }: 
   return source === null || isPicked(picked, { source, account }, facts) || !facts.order?.[agent]?.length || isFree() || mayStay(agent, { source, account }, facts)
 }
 
-export function nextAfter(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): NextAccount | null {
-  const place = listedIn(agent, facts).find(({ place: one, may }) => may && !facts.rests?.has(one.source) && !(source !== null && sameAccount(one, source, account)))?.place
+export function nextAfter(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, model?: string): NextAccount | null {
+  const place = listedIn(agent, facts, model).find(({ place: one, may, lacks }) => may && !lacks && !facts.rests?.has(one.source) && !(source !== null && sameAccount(one, source, account)))?.place
   return place ? { source: place.source, label: place.label, state: place.state, costs: costs(place), model: place.custom?.model ?? null, ...(place.account !== undefined && { account: place.account }) } : null
 }
 
-export function follow(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): Followed | null {
+export function follow(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, model?: string): Followed | null {
   const { rests = new Map<string, string>() } = facts
-  const listed = listedIn(agent, facts)
+  const listed = listedIn(agent, facts, model)
   const begins = source === null ? null : listed.find(({ place }) => sameAccount(place, source, account))
   if (begins === undefined || (begins && !rests.has(begins.place.source))) return null
-  const usable = listed.filter(({ may }) => may).map(({ place }) => place)
+  const usable = listed.filter(({ may, lacks }) => may && !lacks).map(({ place }) => place)
   const all = begins ? [begins.place, ...usable.filter(place => place !== begins.place)] : usable
   const at = all.findIndex(place => !rests.has(place.source))
   const skipped = (at < 0 ? all : all.slice(0, at)).map(place => ({ source: place.source, until: rests.get(place.source) ?? '', ...(place.account !== undefined && { account: place.account }) }))
   const place = all[Math.max(at, 0)]
   if (!place) return null
-  return { place, skipped, until: at < 0 ? skipped.map(({ until }) => until).toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null : null }
+  const without = at < 0 && listed.some(one => one.may && one.lacks && one !== begins)
+  return { place, skipped, ...(without && { without }), until: at < 0 ? skipped.map(({ until }) => until).toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null : null }
 }
 
 export function accountsToOrder({ places, named = [], starter }: Accounts, rests: ReadonlyMap<string, string>): OrderAccount[] {

@@ -39,6 +39,7 @@ export const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, strin
   choose: NOT_NOW,
   only_by_choice: NOT_NOW,
   not_in_order: NOT_NOW,
+  no_model: 'the model is not there',
   rests: 'every account in the order of this person has reached its limit',
 }
 
