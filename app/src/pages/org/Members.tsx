@@ -209,7 +209,7 @@ export function Members({ query = {} }: { query?: { invite?: string } }) {
       <div className="omembers">
         <div className="otools">{tools}<div className="spacer" />{buttons}</div>
         {table}
-        {available('billing') && <div className="mem-muted">{count} of {plan === 'Free' ? 3 : plan === 'Business' ? 25 : 5} seats used</div>}
+        {available('billing') && <div className="mem-muted mem-seats">{count} of {plan === 'Free' ? 3 : plan === 'Business' ? 25 : 5} seats used</div>}
       </div>
     </Panel>
   )
@@ -376,13 +376,15 @@ export function Person({ params }: { params: { id: string } }) {
 }
 
 function switchTeam(person: PersonRecord, team: TeamRecord, on: boolean) {
+  const isIn = () => !!getState().teams.find(t => t.id === team.id)?.members?.includes(person.id)
+  const before = isIn()
   update(s => {
     const current = s.teams.find(t => t.id === team.id)
     if (!current?.members || !teamRights(current, s.session.me, s.workspace.role).membership(person.id)) return {}
     const saved = accessSaved(s, person.id, s.session.me, new Map([[team.id, on]]))
     return s.workspaceInvites === undefined ? saved : { teams: saved.teams }
   })
-  toast(on ? `${firstName(person)} joined ${team.name}` : `${firstName(person)} left ${team.name}`)
+  if (isIn() !== before) toast(on ? `${firstName(person)} joined ${team.name}` : `${firstName(person)} left ${team.name}`)
 }
 
 function PersonTeams({ person }: { person: PersonRecord }) {

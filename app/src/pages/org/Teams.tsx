@@ -156,7 +156,7 @@ export function Teams() {
       <div className="omembers">
         <div className="otools">
           <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable /></div>
-          <Select value={member} onChange={setMember} options={MEMBERSHIP} ariaLabel="Show" size="md" />
+          <Select value={member} onChange={setMember} options={MEMBERSHIP} ariaLabel="Show teams" size="md" />
           <div className="spacer" />
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>

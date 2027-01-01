@@ -288,8 +288,9 @@ export const Moved: Story = {
     await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Open accounts' }))
-    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/settings/computers/mach-studio'))
+    await waitFor(() => expect(getRoute().path).toBe('/router/computer/mach-studio'))
     await waitFor(() => expect(canvasElement.querySelector('[data-part="account"][data-pointed]')).toHaveFocus())
+    await expect(canvas.getByRole('link', { name: /^Back to / })).toBeVisible()
     await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
   },
 }
