@@ -8,8 +8,8 @@ import { activitySources, gateIn, visibleIn } from './visible.ts'
 const workspace = newId('acct')
 const person = newId('acct')
 const reader = { workspace, person }
-const member = async () => ({ role: 'Member', sole: false, rightsRevision: '0' } as const)
-const owner = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' } as const)
+const member = async () => ({ role: 'Member', sole: false, rightsRevision: '0', factory: false } as const)
+const owner = async () => ({ role: 'Owner', sole: false, rightsRevision: '0', factory: false } as const)
 const row = (collection: string, id: string, data: Record<string, unknown> = {}, rev = 1): WorkspaceRecord => ({ collection, id, data, rev, deleted: false })
 
 async function fixture(t: TestContext, run: (tx: Tx) => Promise<void>) {
@@ -75,7 +75,7 @@ test('membership precedes workspace and owner reads and file text follows file a
   assert.deepEqual(await visibleIn(tx, reader, async () => null, rows), [])
   assert.deepEqual(await visibleIn(tx, reader, member, rows), [template, row('projects', 'project', { team: null, files: [{ fileId: 'file' }] })])
   assert.deepEqual(await visibleIn(tx, reader, owner, [settings]), [settings])
-  assert.deepEqual(await visibleIn(tx, reader, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }), rows), rows)
+  assert.deepEqual(await visibleIn(tx, reader, async () => ({ role: 'Owner', sole: true, rightsRevision: '0', factory: false }), rows), rows)
 }))
 
 test('each entry in a source list names a live readable document', t => fixture(t, async tx => {
@@ -123,7 +123,7 @@ test('a reader gate reuses membership and places across batches in its transacti
     },
   }
   let calls = 0
-  const membership = { role: 'Member', sole: false, rightsRevision: '9007199254740993' } as const
+  const membership = { role: 'Member', sole: false, rightsRevision: '9007199254740993', factory: false } as const
   const gate = await gateIn(measured, reader, async (current, who) => {
     assert.equal(current, measured)
     assert.deepEqual(who, reader)
@@ -161,7 +161,7 @@ test('membership and person checks precede access to computer records', t => fix
   const kinds = ['computers', 'agentAccounts', 'hubs', 'hubUses', 'hubPlans', 'aiSources']
   const rows = kinds.flatMap(kind => [row(kind, 'one', { person }), { ...row(kind, 'two'), deleted: true, data: null }])
   const template = row('documentTemplates', 'template')
-  for (const membership of [member, owner, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' } as const)]) {
+  for (const membership of [member, owner, async () => ({ role: 'Owner', sole: true, rightsRevision: '0', factory: false } as const)]) {
     const gate = await gateIn(tx, reader, membership)
     assert.ok(gate)
     assert.deepEqual(await gate.filter([...rows, template]), [{ ordinal: rows.length, record: template }])
@@ -170,7 +170,7 @@ test('membership and person checks precede access to computer records', t => fix
 
 test('a guest alone in a workspace keeps guest rights in every batch', t => fixture(t, async tx => {
   const closed = row('documents', 'private')
-  const gate = await gateIn(tx, reader, async () => ({ role: 'Guest', sole: true, rightsRevision: '0' }))
+  const gate = await gateIn(tx, reader, async () => ({ role: 'Guest', sole: true, rightsRevision: '0', factory: false }))
   assert.deepEqual(await gate?.filter([closed, row('settings', 'one'), row('computers', 'one'), row('documentTemplates', 'one')]), [{ ordinal: 3, record: row('documentTemplates', 'one') }])
 }))
 
@@ -178,7 +178,7 @@ test('a kind that is completed when it is read gives each record its data, and i
   const [first, later, unknown, plain] = [row('hubUses', 'same', { n: 1 }), row('hubUses', 'same', { n: 2 }, 2), row('hubUses', 'unknown'), row('hubs', 'plain')]
   const gone: WorkspaceRecord = { ...row('hubUses', 'gone'), data: null, deleted: true }
   const calls: (readonly WorkspaceRecord[])[] = []
-  for (const membership of [member, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' } as const)]) {
+  for (const membership of [member, async () => ({ role: 'Owner', sole: true, rightsRevision: '0', factory: false } as const)]) {
     const gate = await gateIn(tx, reader, membership, undefined, new Map([['hubUses', async (current, who, records) => {
       assert.equal(current, tx)
       assert.deepEqual(who, reader)
@@ -220,7 +220,7 @@ test('a member sees only activity on readable items and the batch looks up its i
   const before = calls
   assert.deepEqual((await gate.filter(batch)).map(one => one.record), [line, later])
   assert.equal(calls - before, 1)
-  assert.deepEqual(await visibleIn(measured, { workspace, person: workspace }, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }), batch, activitySources), batch)
+  assert.deepEqual(await visibleIn(measured, { workspace, person: workspace }, async () => ({ role: 'Owner', sole: true, rightsRevision: '0', factory: false }), batch, activitySources), batch)
   assert.equal(calls - before, 1)
 }))
 
