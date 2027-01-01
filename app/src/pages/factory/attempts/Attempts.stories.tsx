@@ -719,6 +719,40 @@ export const MoveABuild: Story = {
   },
 }
 
+export const MoveAfterCancel: Story = {
+  ...scene({ stage: 'running', attempts: [WORKS] }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const api = factoryApi()
+    const { moveAttempt } = api
+    const requests: string[] = []
+    try {
+      api.moveAttempt = async (id, input) => {
+        requests.push(input.requestId!)
+        const answer = await moveAttempt(id, input)
+        if (requests.length === 1) throw new ApiError({ code: 'network', status: 0 })
+        return answer
+      }
+      const press = async () => {
+        await userEvent.click(await next.findByRole('button', { name: 'Move to another computer' }))
+        const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+        const button = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
+        await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+        await userEvent.click(button)
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      }
+      await press()
+      await userEvent.click(await next.findByRole('button', { name: 'Cancel the move' }))
+      await waitFor(() => expect(attempts()[0]!.state).toBe('running'))
+      await press()
+      await waitFor(() => expect(attempts()[0]!.moving?.state).toBe('stopping'))
+      await expect(new Set(requests).size).toBe(2)
+    } finally {
+      api.moveAttempt = moveAttempt
+    }
+  },
+}
+
 export const MoveDialog: Story = {
   ...scene({ stage: 'running', attempts: [WORKS] }),
   play: async ({ canvasElement }) => {

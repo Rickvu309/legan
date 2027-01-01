@@ -6,13 +6,14 @@ import type { AgentSession, RunState, WaitingItem, WaitingText } from '../../../
 
 const standIns = new Map([
   ['/lib/mode.ts', 'export const remoteMode = () => true, shownHost = () => ""'],
-  ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = () => {}'],
+  ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = text => { globalThis.notices?.push(text) }'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
   ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, flushDrafts = () => true, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
   ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
-  ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
+  ['/uploads/uploads.ts', 'export const useUploads = () => {}'],
+  ['/uploads/takenAway.ts', 'export const createTakenAway = () => ({ back() {}, has: () => false, say() {} })'],
   ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
   ['/assist/outsideChoice.tsx', 'export const OutsidePlace = null, useOutsideChoice = () => ({})'],
 ])
@@ -25,7 +26,7 @@ const hooks = registerHooks({
 const { getState, update } = await import('../../lib/store.ts')
 const { followUp, scriptSaves, setSessionModel, stopRun } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
-const { backToBox, keptReplies, replyDraftKey, retryReply, scriptRuns, sentAgainWith, unsentReply } = await import('./replies.ts')
+const { backToBox, editReply, keptReplies, replyDraftKey, retryReply, scriptRuns, sentAgainWith, unsentReply } = await import('./replies.ts')
 const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
 const { editWaiting, putInBox } = await import('./lateEdit.ts')
@@ -530,7 +531,7 @@ for (const reason of ['away', 'late_report']) test(reason + ' gives only the nex
   assert.doesNotMatch(whyWaits(one, chatOf('running'), []).text, /start it/)
 })
 
-for (const sent of [{ agent: 'codex' } as const, { model: 'opus' }, { pick: { agent: 'claude', machine: 'desk' } } as const]) test('Edit keeps just the saved ' + Object.keys(sent)[0], async t => {
+for (const sent of [{ agent: 'codex' } as const, { model: 'opus' }, { machineId: 'desk' }, { pick: { agent: 'claude', machine: 'desk' } } as const]) test('Edit keeps just the saved ' + Object.keys(sent)[0], async t => {
   const actions = open(t, 'running')
   putInBox(ID, { text: 'Plan', sent, insteadOf: ['one'] })
   followUp(ID, draft())
@@ -617,6 +618,228 @@ for (const [name, again] of Object.entries(tries)) for (const times of [1, 2]) t
   answers[0]!.give({ id: 'run-2', state: 'queued' })
   await settled()
   assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', 'run-2']])
+  answers[1]!.give()
+  await settled()
+})
+
+const runs = (sent: Sent[]) => sent.map(one => [one.message, one.duringRun])
+const withRun = (requestId: string, state: RunState): AgentSession => ({ ...chatOf(state), runs: [{ ...chatOf(state).runs[0]!, id: 'run-2', requestId }] })
+
+test('a message after a Stop that did not arrive names the run that goes on', async t => {
+  const { sent, answers } = open(t, 'running', {}, async () => { throw Object.assign(new Error('offline'), { network: true }) })
+  await assert.rejects(stopRun(ID), /offline/)
+  followUp(ID, 'After')
+  await settled()
+  assert.deepEqual(runs(sent), [['After', 'run-1']])
+  answers[0]!.give()
+  await settled()
+})
+
+test('a message to a chat that is stopping names no run', async t => {
+  const { sent, answers } = open(t, 'stopping')
+  followUp(ID, 'After')
+  await settled()
+  assert.deepEqual(runs(sent), [['After', undefined]])
+  answers[0]!.give()
+  await settled()
+})
+
+test('a message names the run of the one before it, which was written after a Stop', async t => {
+  const { sent, answers } = open(t, 'running')
+  await stopRun(ID)
+  update({ agentSessions: [chatOf('stopped')] })
+  followUp(ID, 'First')
+  await settled()
+  followUp(ID, 'Second')
+  answers[0]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  assert.deepEqual(runs(sent), [['First', undefined], ['Second', 'run-2']])
+  answers[1]!.give()
+  await settled()
+})
+
+for (const state of ['running', 'done'] as const) test('First is in the chat as ' + state + ' before its answer, and the next message names ' + (state === 'done' ? 'no run' : 'no stopped run'), async t => {
+  const { sent, answers } = open(t, 'done')
+  followUp(ID, 'First')
+  await settled()
+  const stopped = state === 'running' ? stopRun(ID) : null
+  update({ agentSessions: [withRun(sent[0]!.requestId, state)] })
+  followUp(ID, 'Second')
+  await settled()
+  answers[0]!.give({ id: 'run-2', state })
+  await stopped
+  await settled()
+  assert.deepEqual(runs(sent), [['First', undefined], ['Second', undefined]])
+  answers[1]!.give()
+  await settled()
+})
+
+test('a message names no earlier run while the one before it is not in the chat yet', async t => {
+  const { sent, answers } = open(t, 'done')
+  followUp(ID, 'First')
+  await settled()
+  answers[0]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  update({ agentSessions: [withRun(sent[0]!.requestId, 'running')] })
+  followUp(ID, 'Second')
+  await settled()
+  answers[1]!.give({ id: 'run-3', state: 'queued' })
+  await settled()
+  update({ agentSessions: [withRun(sent[0]!.requestId, 'done')] })
+  followUp(ID, 'Third')
+  await settled()
+  assert.deepEqual(runs(sent), [['First', undefined], ['Second', 'run-2'], ['Third', undefined]])
+  answers[2]!.give()
+  await settled()
+})
+
+test('a message that is sent again keeps its own run while another one is on its way', async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'First')
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  update({ agentSessions: [chatOf('done')] })
+  followUp(ID, 'Other')
+  await settled()
+  const reply = unsentReply(ID, sent[0]!.requestId)!
+  followUp(ID, reply.text, sentAgainWith(reply))
+  answers[1]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  assert.deepEqual(runs(sent), [['First', 'run-1'], ['Other', undefined], ['First', 'run-1']])
+  answers[2]!.give()
+  await settled()
+})
+
+for (const state of ['running', 'done'] as const) {
+  for (const answered of ['removed', 'read', 'started', 'question']) test(`the page forgets the words of a message that is ${answered} at once, in a chat that is ${state}`, async t => {
+    const { sent, answers } = open(t, state)
+    followUp(ID, 'First')
+    await settled()
+    answers[0]!.give({ waiting: { id: 'wait-1', requestId: sent[0]!.requestId, state: answered } })
+    await settled()
+    assert.deepEqual([shown(), getState().waitingTexts], [[], {}])
+  })
+
+  test('a message that is already listed leaves with the list, after its answer, in a chat that is ' + state, async t => {
+    const { sent, answers } = open(t, state)
+    followUp(ID, 'First')
+    await settled()
+    const { requestId } = sent[0]!
+    update({ agentSessions: [chatOf('running', [item(requestId)])] })
+    answers[0]!.give()
+    await settled()
+    assert.deepEqual(shown(), ['First'])
+    update({ agentSessions: [chatOf('running')] })
+    assert.deepEqual(shown(), [])
+  })
+}
+
+for (const ends of ['a run', 'a refusal']) test('a message to a quiet chat leaves no copy of its words after ' + ends, async t => {
+  const { answers } = open(t, 'done')
+  followUp(ID, 'First')
+  await settled()
+  if (ends === 'a run') answers[0]!.give({ id: 'run-2', state: 'queued' })
+  else answers[0]!.fail({ status: 409 })
+  await settled()
+  assert.deepEqual(getState().waitingTexts, {})
+})
+
+test('two messages that wait after a long time are put in line together', () => {
+  const line = [item('one', 'paused', { reason: 'away' }), item('two', 'paused', { reason: 'away' })]
+  assert.deepEqual(lineAloud(chatOf('running'), line).map(({ text }) => text), ['Your messages wait, because more than an hour passed. Press Send to put them in line.'])
+})
+
+test('Try again leaves the same quote in another edit', async t => {
+  const { sent, answers } = open(t, 'running')
+  const quote = { label: 'Plan it', text: 'By train', runId: 'run-1' }
+  followUp(ID, 'First', { quote })
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  backToBox(ID, { text: 'Other', quote, with: { insteadOf: ['two'] } })
+  const reply = unsentReply(ID, sent[0]!.requestId)!
+  followUp(ID, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
+  await settled()
+  assert.deepEqual([draft(), extrasOf(replyDraftKey(ID)).quote?.text], ['Other', 'By train'])
+  answers[1]!.give()
+  await settled()
+})
+
+test('Try again of a plain message takes nothing from an edit with the same words', async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'Plan')
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  putInBox(ID, { text: 'Plan', sent: { ...opus, sources: ['doc-2'] }, insteadOf: ['two'] })
+  const reply = unsentReply(ID, sent[0]!.requestId)!
+  followUp(ID, reply.text, sentAgainWith(reply))
+  await settled()
+  assert.deepEqual(sent[1], sent[0])
+  answers[1]!.give()
+  await settled()
+})
+
+test('Edit sends the choices and the files that the box shows', async t => {
+  const { sent, answers } = open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent: { ...opus, files: [{ fileId: 'file-1', name: 'plan.txt', size: 3 }] }, insteadOf: ['one'] })
+  const pick = { ...opus.pick, source: 'claude/third', model: 'haiku' }
+  followUp(ID, draft(), { preview: { original: { ...opus, model: 'haiku', pick }, problem: null } })
+  await settled()
+  const first = sent[0] as Sent & { files?: { fileId: string }[] }
+  assert.deepEqual(first, { ...first, model: 'haiku', pick })
+  assert.deepEqual(first.files?.map(({ fileId }) => fileId), ['file-1'])
+  answers[0]!.give()
+  await settled()
+})
+
+test('Edit stays in the box while its choices can not be used, says why and checks again', t => {
+  const { sent } = open(t, 'running')
+  const notices: string[] = []
+  Object.assign(globalThis, { notices })
+  t.after(() => Object.assign(globalThis, { notices: undefined }))
+  let checks = 0
+  putInBox(ID, { text: 'Plan', sent: opus, insteadOf: ['one'] })
+  assert.equal(followUp(ID, draft(), { preview: { original: opus, problem: 'Choose another account.', retry: () => { checks++ } } }), false)
+  assert.deepEqual([sent.length, draft(), notices, checks], [0, 'Plan', ['Choose another account.'], 1])
+})
+
+test('a new model joins the choices that the edit shows', t => {
+  open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent: opus, insteadOf: ['one'] })
+  const pick = { ...opus.pick, source: 'claude/third' }
+  setSessionModel(ID, 'haiku', { original: { ...opus, pick }, problem: null })
+  assert.deepEqual(extrasOf(replyDraftKey(ID)).original, { ...opus, model: 'haiku', pick: { ...pick, model: 'haiku' } })
+})
+
+test('a new model belongs to the chat again once the edit is cleared, also when a source stays', t => {
+  open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent: { ...opus, sources: ['doc-2'] }, insteadOf: ['one'] })
+  typeDraft(replyDraftKey(ID), '')
+  setSessionModel(ID, 'haiku')
+  assert.deepEqual([extrasOf(replyDraftKey(ID)).sources, chat().model], [['doc-2'], 'haiku'])
+})
+
+for (const way of ['Try again', 'Edit']) test('a refused edit keeps its choices for ' + way, async t => {
+  const { sent, answers } = open(t, 'done')
+  putInBox(ID, { text: 'Plan', sent: opus, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  answers[0]!.fail({ status: 409, code: 'not_waiting' })
+  await settled()
+  const { requestId } = sent[0]!
+  const reply = unsentReply(ID, requestId)!
+  assert.equal(reply.reason, 'refused')
+  if (way === 'Edit') {
+    editReply(ID, requestId)
+    assert.deepEqual([draft(), extrasOf(replyDraftKey(ID)).original], ['Plan', opus])
+    return
+  }
+  followUp(ID, reply.text, sentAgainWith(reply))
+  await settled()
+  assert.notEqual(sent[1]!.requestId, requestId)
+  assert.deepEqual(sent[1], { ...sent[1], ...opus })
   answers[1]!.give()
   await settled()
 })
