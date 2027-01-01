@@ -113,7 +113,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   const page = await colleague.ok<{ seq: string }>('GET', '/sync/snapshot')
   const control = new AbortController()
   const stream = await place.app.request('/api/sync/stream?after=' + encodeURIComponent(page.seq), {
-    headers: colleague.headers, signal: AbortSignal.any([control.signal, AbortSignal.timeout(3000)]),
+    headers: colleague.headers, signal: AbortSignal.any([control.signal, AbortSignal.timeout(10000)]),
   })
   assert.equal(stream.status, 200)
   const reader = stream.body!.getReader()

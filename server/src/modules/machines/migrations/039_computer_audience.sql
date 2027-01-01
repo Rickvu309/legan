@@ -10,10 +10,20 @@ alter table machines_computers
 
 create function machines_member_role(workspace text, person text) returns text
 language sql stable as $$
-  select role from identity_members where account_id = workspace and person_id = person
-  union all
-  select 'Owner' from identity_accounts where id = workspace and id = person
-    and not exists (select from identity_workspaces where account_id = workspace)
+  select coalesce(
+    (select role from identity_members where account_id = workspace and person_id = person),
+    case when person = workspace and exists (select from identity_accounts where id = workspace)
+      and not exists (select from identity_workspaces where account_id = workspace) then 'Owner' end
+  )
+$$;
+
+create function machines_workspace_roles(workspace text) returns jsonb
+language sql stable as $$
+  select coalesce(
+    (select jsonb_object_agg(person_id, role) from identity_members where account_id = workspace),
+    case when machines_member_role(workspace, workspace) = 'Owner' then jsonb_build_object(workspace, 'Owner') end,
+    '{}'::jsonb
+  )
 $$;
 
 create function machines_may_use(kind text, team text, owner text, workspace text, starter text) returns boolean
@@ -30,7 +40,7 @@ language sql stable as $$
   end
 $$;
 
-create function machines_audience_facts(workspace text, owner text, kind text, team text) returns jsonb
+create function machines_audience_facts(workspace text, owner text, kind text, team text, roles jsonb) returns jsonb
 language sql stable as $$
   select jsonb_build_object(
     'workspace', workspace,
@@ -38,8 +48,7 @@ language sql stable as $$
     'team', case when kind = 'team' then (
       select data from workspace_records where account_id = workspace and collection = 'teams' and id = team and not deleted
     ) end,
-    'roles', case when kind = 'person' then jsonb_build_object(owner, machines_member_role(workspace, owner))
-      else coalesce((select jsonb_object_agg(person_id, role) from identity_members where account_id = workspace), '{}') end
+    'roles', case when kind = 'person' then jsonb_build_object(owner, roles->owner) else roles end
   )
 $$;
 
@@ -113,21 +122,22 @@ create trigger machines_computer_audience_changed
 create function machines_computer_record_changed() returns trigger
 language plpgsql as $$
 declare
+  record_now workspace_records%rowtype := case when tg_op = 'DELETE' then old else new end;
   computer text;
 begin
-  if new.collection = 'computers' then
-    if position(chr(31) in new.id) = 0 and exists (
-      select from machines_computers where account_id = new.account_id and id = new.id and audience <> 'person'
+  if record_now.collection = 'computers' then
+    if position(chr(31) in record_now.id) = 0 and exists (
+      select from machines_computers where account_id = record_now.account_id and id = record_now.id and audience <> 'person'
     ) then
-      perform machines_share_computer(new.account_id, new.id);
+      perform machines_share_computer(record_now.account_id, record_now.id);
     end if;
-  elsif new.collection = 'teams' then
+  elsif record_now.collection = 'teams' then
     if tg_op = 'UPDATE' and (old.data, old.deleted) is not distinct from (new.data, new.deleted) then return null; end if;
-    for computer in select id from machines_computers where account_id = new.account_id and audience_team = new.id and revoked_at is null
+    for computer in select id from machines_computers where account_id = record_now.account_id and audience_team = record_now.id and revoked_at is null
     loop
-      perform machines_share_computer(new.account_id, computer);
+      perform machines_share_computer(record_now.account_id, computer);
     end loop;
-    if found then perform pg_notify('runs_work', new.account_id); end if;
+    if found then perform pg_notify('runs_work', record_now.account_id); end if;
   end if;
   return null;
 end
@@ -136,6 +146,11 @@ $$;
 create trigger machines_computer_record_changed
   after insert or update of data, deleted on workspace_records
   for each row when (new.collection in ('teams', 'computers'))
+  execute function machines_computer_record_changed();
+
+create trigger machines_computer_record_removed
+  after delete on workspace_records
+  for each row when (old.collection in ('teams', 'computers'))
   execute function machines_computer_record_changed();
 
 create function machines_computer_membership_changed() returns trigger

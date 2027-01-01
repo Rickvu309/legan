@@ -44,7 +44,7 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     assert.equal(written?.status, 'applied')
   }
   const { code } = await computers.createPairingCode(owner)
-  const response = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Workbench', os: 'Linux' }) })
+  const response = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Workbench', os: 'Linux', audience: 'workspace' }) })
   assert.equal(response.status, 200)
   const { machineId } = await response.json() as { machineId: string }
   type Answer = { owner: string; starter: string; audience_facts: ComputerAudienceFacts; allowed: boolean }
@@ -57,7 +57,7 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     ['team', 'open', [owner, inside, outside, admin]],
     ['workspace', null, [owner, inside, outside, admin]],
   ] as const) {
-    await setComputerAudience(db, machineId, kind, team)
+    if (kind !== 'person') await setComputerAudience(db, machineId, kind, team)
     const { rows } = await db.query<Answer>(`select c.owner_id as owner, people.starter, ${audienceFactsSql('c')}, ${mayUseComputerSql('c', 'people.starter')} as allowed
       from machines_computers c cross join unnest($2::text[]) with ordinality as people(starter, position)
       where c.id = $1 order by people.position`, [machineId, people])

@@ -121,7 +121,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
   }
 
   const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
-  const WITH_AUDIENCE = `${COLUMNS}, ${audienceFactsSql('c')}`
+  const WITH_AUDIENCE = `${COLUMNS}, ${audienceFactsSql('c', '$1')}`
 
   async function settle(tx: Tx, machineId: MachineId, turnOn: boolean) {
     const { rows } = await tx.query<{ id: MachineId; name: string; account_id: AccountId }>('update machines_computers set same_as = null where id = $1 returning id, name, account_id', [machineId])

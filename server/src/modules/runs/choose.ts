@@ -84,11 +84,12 @@ type Visible = Known & { ownComputers: Known['computers'] }
 function visibleTo(kind: WorkKind, starter: string, given: Known): Visible {
   const visible = visibleFor(kind, starter, given)
   const own = visible.computers.filter(c => mayUse(c, starter))
-  const owned = own.filter(c => c.owner === starter)
+  const shared = own.some(c => c.owner !== starter)
+  const owned = shared ? own.filter(c => c.owner === starter) : own
   const personal = given.forComputers(new Set(owned.map(c => c.id)))
-  const places = visible.places.map(place => place.owner === starter || place.hub !== undefined ? place : {
+  const places = shared ? visible.places.map(place => place.owner === starter || place.hub !== undefined ? place : {
     ...place, label: nameOf(place.agent), shares: false,
-  })
+  }) : visible.places
   return { ...visible, places, ownComputers: own, ...personal }
 }
 
