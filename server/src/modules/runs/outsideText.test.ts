@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleaned, outsideBlock, withBlocks, withoutQuotes, type Span } from './outsideText.ts'
+import { cleaned, outsideBlock, quoteSpans, withBlocks, withoutQuotes, type Span } from './outsideText.ts'
 
 const START = /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>/g
 const END = /<<<END_TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>/g
@@ -98,4 +98,24 @@ test('with room left for one unit before a sign of two, the text ends without a 
     const said = withBlocks('123456789😀 and more', spans, 10)
     assert.ok(said.isWellFormed() && !said.includes('\ufffd') && said.includes('[…]'), JSON.stringify(said))
   }
+})
+
+test('a quote with Windows line ends is the same quote, at the same words', () => {
+  const quote = '> **From “Plan”**\n> First\n>\n> Last'
+  for (const [text, count] of [
+    [`${quote}\n\nWhat is this?`, 1], [`Look:\n\n${quote}\n\nAnd:\n\n${quote}\n \nWhat is this?`, 2], [quote, 1], [`${quote}\n`, 1],
+    [`Right before\n${quote}`, 0], ['> **From** “Plan”\n> Words', 0],
+  ] as const) {
+    const other = text.replaceAll('\n', '\r\n')
+    const shifted = quoteSpans(text, true).map(([from, to]) => [from, to].map(at => at + text.slice(0, at).split('\n').length - 1))
+    assert.equal(shifted.length, count, text)
+    assert.deepEqual(quoteSpans(other, true), shifted)
+    assert.deepEqual(quoteSpans(other).length, quoteSpans(text).length)
+    assert.equal(withoutQuotes(other).text.replaceAll('\r\n', '\n'), withoutQuotes(text).text)
+  }
+  const many = '\r'.repeat(100_000)
+  assert.deepEqual(quoteSpans(`> **From “Plan”**${many}\n> Words`, true), [[0, 100_025]])
+  const from = performance.now()
+  quoteSpans(`${many}a`)
+  assert.ok(performance.now() - from < 1000)
 })
