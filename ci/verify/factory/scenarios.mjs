@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { finishIssue, inspectBuild, outsideAgent, press, reached } from './outsideAgent.mjs'
+import { finishIssue, inspectBuild, losingAnswers, outsideAgent, press, reached, tryEveryTool } from './outsideAgent.mjs'
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
 import { request } from 'node:http'
@@ -974,6 +974,49 @@ async function pendingWait(agent, id) {
 }
 
 const OUTSIDE = {
+  async repeat({ w, agent: client }) {
+    const agent = losingAnswers(client)
+    const { id: project } = await agent.use('save_project', { name: 'Inventory' })
+    const { id: issue } = await agent.use('save_issue', { project, title: 'Show low stock' })
+    const document = await agent.use('save_document', { project, title: 'Stock report', text: 'Check the stock every morning.' })
+    const target = requestId()
+    await agent.use('delete', { kind: 'document', id: document.id, revision: document.rev, request_id: target })
+    await agent.use('undo', { target })
+    assert.equal((await agent.read(document.id)).title, document.title)
+    const why = 'Keep shelves full.'
+    const suggestion = await agent.use('suggest_record', { kind: 'requirement', project, title: 'Reorder', text: 'Order more stock.', why })
+    await agent.use('take_back', { id: suggestion.id })
+    await finishIssue(agent, issue, w.bench.key)
+    assert.equal(pulls(w).length, 1)
+    const { items: [requirement] } = await agent.use('find', { project, kind: 'requirement' })
+    const { id, mark } = await agent.read(requirement.id)
+    await agent.use('suggest_text', { id, mark, title: 'Restock each morning', why })
+    const stop = await startedBy(agent, await w.order('stall'))
+    await reached(agent, stop, 'running')
+    await agent.use('stop_work', { id: stop, kind: 'work_order' })
+    await reached(agent, stop, 'stopped')
+    const { id: machine } = await w.computer('build')
+    await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
+    await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
+    const pair = [await w.order('limit'), await w.order('limit')]
+    const { started } = await agent.use('start_work', buildWith(pair))
+    assert.equal(started.length, 2)
+    const held = await until(async () => {
+      for (const order of pair) if ((await w.attempt(order))?.hold) return order + ':1'
+    }, 'the second build to be held')
+    await agent.use('go_on', { id: held })
+    await reached(agent, held, 'failed')
+    const checks = await startedBy(agent, await w.order('good'))
+    await reached(agent, checks, 'done')
+    await agent.use('run_checks', { id: checks })
+    await until(async () => (await agent.read(checks)).parts.some(part => part.part === 'check' && part.status === 'passed'), 'the check to pass')
+    agent.covered()
+  },
+  async scope({ agent, connect, w }) {
+    await agent.use('save_project', { name: 'Near shelf' })
+    const limited = await connect('Osprey', 'Near shelf')
+    await tryEveryTool(limited, agent, w.bench.key)
+  },
   async race({ agent, connect, issue }) {
     const other = await connect('Osprey')
     const agents = [agent, other]

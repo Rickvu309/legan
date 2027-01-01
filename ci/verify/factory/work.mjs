@@ -85,6 +85,10 @@ export const WORK = {
       agent.stop(1)
     },
   },
+  limit: {
+    what: 'the account reaches its limit during a build',
+    act: agent => agent.limit(),
+  },
   stall: {
     what: 'writes a file, then goes silent until it is stopped',
     act: agent => {
@@ -181,6 +185,10 @@ export function doWork(step, prompt, { out, end }) {
       writeFileSync(path, content)
       const shown = Buffer.isBuffer(content) ? '(binary)' : content.slice(-2000)
       use(added ? 'Write' : 'Edit', added ? { file_path: join(process.cwd(), path), content: shown } : { file_path: join(process.cwd(), path), old_string: '', new_string: shown })
+    },
+    limit: () => {
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour' } })
+      result('Limit reached.', true)
     },
     finish: text => result(text, false),
     fail: text => result(text, true),
