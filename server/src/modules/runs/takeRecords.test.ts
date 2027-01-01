@@ -149,6 +149,97 @@ for (const kind of ['a chat', 'a chat of the factory'] as const) test(`text that
   assert.deepEqual(taken.map(({ id, mode, web }) => [id, mode, web]), [kind === 'a chat' ? [run.id, 'outside', false] : [run.id, 'work', false]])
 })
 
+type Desk = Awaited<ReturnType<typeof desk>>
+
+async function listed(s: Desk, { given, watched }: { given: string[]; watched: string[] }) {
+  s.runs.material(async (_tx, run) => (run.requestId === 'yes' ? { text: 'Notes', given, watched } : null))
+  return s.send({ requestId: 'yes' })
+}
+
+const isTaken = async (s: Desk, id: string, web: boolean) => {
+  const spec = await s.take()
+  assert.deepEqual([spec.id, spec.mode, spec.web], [id, web ? 'work' : 'outside', web])
+  return spec
+}
+
+for (const [what, id, collection, marked] of [['document', 'doc-a', 'documents', 'doc-a'], ['issue', 'TWO', 'issues', 'TWO'], ['page of an issue', 'TWO', 'documents', 'page']] as const) test(`a turn keeps the web next to a ${what} that it only heard of, also when it is given out again and in the next turns`, async () => {
+  const s = await desk()
+  await s.mark(collection, marked)
+  const run = await listed(s, { given: [id, 'ONE'], watched: [id] })
+  await isTaken(s, run.id, true)
+  for (let i = 0; i < 2; i++) {
+    s.platform.clock.advance(20_000)
+    await isTaken(s, run.id, true)
+  }
+  s.platform.clock.advance(20_000)
+  await s.finish(await isTaken(s, run.id, true))
+  for (const message of ['Go on', 'And more']) await s.finish(await isTaken(s, (await s.send({ message })).id, true))
+})
+
+test('a message that goes on with a stopped turn keeps the web next to a record that the turn only heard of', async () => {
+  const s = await desk()
+  await s.mark('documents', 'doc-a')
+  const first = await listed(s, { given: ['doc-a'], watched: ['doc-a'] })
+  await s.runs.stop(s.accountId, first.id)
+  const next = await s.send({ message: 'Continue' })
+  assert.match((await isTaken(s, next.id, true)).prompt, /Notes/)
+})
+
+test('a record that a turn heard of and read takes the web away', async () => {
+  const s = await desk()
+  const run = await listed(s, { given: ['doc-a', 'ONE'], watched: ['doc-a'] })
+  await isTaken(s, run.id, true)
+  await s.mark('issues', 'ONE')
+  s.platform.clock.advance(20_000)
+  assert.deepEqual(await s.polls(), [])
+  await isTaken(s, run.id, false)
+})
+
+for (const reads of [false, true]) test(`a chat that reads a chat which ${reads ? 'read a record takes that record over as read' : 'only heard of a record keeps the web next to it'}`, async () => {
+  const s = await desk()
+  const first = await listed(s, { given: ['doc-a'], watched: ['doc-a'] })
+  await s.finish(await isTaken(s, first.id, true))
+  if (reads) await s.finish(await isTaken(s, (await s.send({ sources: ['doc-a'] })).id, true))
+  const reader = await s.send({ sessionId: 'ses-reader' })
+  const spec = await isTaken(s, reader.id, true)
+  const texts = (await s.kept()).flatMap(run => (run.id === reader.id ? [] : [run.id as typeof reader.id]))
+  const see = (ids: typeof texts) => s.platform.db.tx(tx => s.runs.search.saw(tx, s.accountId, reader.id, { shown: true, texts: ids, chats: ['ses-take'] }))
+  assert.equal(await see(texts.slice(0, 1)), true)
+  assert.equal(await see(texts), true)
+  assert.equal(await see(texts.slice(0, 1)), true)
+  await s.finish(spec)
+  const next = await s.send({ sessionId: 'ses-reader', message: 'Go on' })
+  await s.mark('documents', 'doc-a')
+  if (reads) assert.deepEqual(await s.polls(), [])
+  await isTaken(s, next.id, !reads)
+})
+
+for (const reads of [false, true]) test(`a new chat that takes over from one which ${reads ? 'read' : 'only heard of'} a record ${reads ? 'loses' : 'keeps'} the web when that record is marked`, async () => {
+  const s = await desk()
+  const first = await listed(s, { given: ['doc-a'], watched: reads ? [] : ['doc-a'] })
+  await s.finish(await isTaken(s, first.id, true))
+  const next = await s.send({ sessionId: 'ses-next', carries: [first.id] })
+  await s.mark('documents', 'doc-a')
+  if (reads) assert.deepEqual(await s.polls(), [])
+  await isTaken(s, next.id, !reads)
+})
+
+test('a turn that is held back at the start goes out in the same open poll without another event', async t => {
+  const s = await desk()
+  const run = await s.send({ sources: ['doc-a'] })
+  const { anyOutside } = s.records
+  let isFirst = true
+  t.mock.method(s.records, 'anyOutside', async (...asked: Parameters<typeof anyOutside>) => {
+    const answer = await anyOutside(...asked)
+    if (isFirst) await s.mark('documents', 'doc-a')
+    isFirst = false
+    return answer
+  })
+  const { commands } = await s.heldPoll(3000, s.token, [], [CLAUDE], { closes: true })
+  assert.deepEqual(await commands, [])
+  await isTaken(s, run.id, false)
+})
+
 test('a person’s own document keeps the web when only its issue holds text from someone else', async () => {
   const s = await desk()
   const run = await s.send({ sources: ['own'] })
