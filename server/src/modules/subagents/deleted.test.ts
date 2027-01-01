@@ -7,7 +7,7 @@ import { family } from './testing/turns.ts'
 import { scene } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
 
-const NEWS = /was deleted by the person, so there will be no result\. (It didn’t read [^.]*\. )?Don’t start the same work again unless the person asks for it\./
+const NEWS = /was deleted by the person, so there will be no result\. Don’t start the same work again unless the person asks for it\./
 const removes = async (s: Bench, session: string) => {
   await s.write('agentSessions', session, null)
   await calm(s)
@@ -128,6 +128,35 @@ test('a deletion after the main chat was stopped wakes nothing and is not told',
   assert.deepEqual([(await f.wakes()).length, count(await f.turns()), await kept(s)], [0, 0, []])
 })
 
+test('a turn that had the result is run again after the deletion, tells it once, and a second failure doesn’t lose it', async () => {
+  const s = await bench()
+  const f = await family(s, 1)
+  await s.done(f.main)
+  await s.done(f.specs[0]!, { text: 'SECRET RESULT' })
+  await calm(s)
+  const fails = async (id: string) => {
+    await s.report(await s.works(id), [{ type: 'failed', error: 'Broke.' }])
+    await calm(s)
+  }
+  const [wake] = await f.wakes()
+  await s.works(wake!.id)
+  await removes(s, f.subs[0]!.session)
+  await fails(wake!.id)
+  const tells = async () => {
+    const { prompt } = (await f.turns()).at(-1)!
+    return [NEWS.test(prompt), /SECRET RESULT/.test(prompt)]
+  }
+  const again = await s.runs.rerun(s.me, wake!.id as RunId, { startedBy: s.me })
+  assert.deepEqual(await tells(), [true, false])
+  await fails(again.id)
+  const next = await f.write()
+  assert.deepEqual(await tells(), [true, false])
+  await s.done(await s.works(next.id))
+  await calm(s)
+  await f.write('And then?')
+  assert.deepEqual(await tells(), [false, false])
+})
+
 test('a sub-agent that was stopped with the main chat is deleted without a word, also when the turn that heard of the stop failed', async () => {
   const s = await bench()
   const f = await family(s, 1)
@@ -165,11 +194,10 @@ test('a deleted sub-agent with a message that waits is told once, and the messag
   const all = await wakes()
   assert.equal(all.length, 1)
   assert.match(all[0]!.prompt, NEWS)
-  assert.match(all[0]!.prompt, /no result\. It didn’t read the message that you sent while it worked\. Don’t start/)
-  assert.doesNotMatch(all[0]!.prompt, /Send it again/)
+  assert.doesNotMatch(all[0]!.prompt, /didn’t read/)
 })
 
-test('the messages of a deleted sub-agent are only counted in its deletion, and those of another one keep their own text', async () => {
+test('the messages of a deleted sub-agent are no news, and those of another one keep their own text', async () => {
   const { s, sub, specs, says, ends, wakes } = await scene(3)
   await says('Next')
   await says('And then')
@@ -181,12 +209,13 @@ test('the messages of a deleted sub-agent are only counted in its deletion, and 
   await ends()
   const all = await wakes()
   assert.equal(all.length, 1)
-  assert.match(all[0]!.prompt, /A1 .*no result\. It didn’t read the 2 messages that you sent while it worked\. Don’t start/)
+  assert.match(all[0]!.prompt, NEWS)
+  assert.doesNotMatch(all[0]!.prompt, /A1 .*didn’t read/)
   assert.equal(all[0]!.prompt.match(/Send (it|them) again/g)?.join(), 'Send it again')
   assert.match(all[0]!.prompt, /A2 .*didn’t read the message that you sent while it worked, because its turn before that failed\. Send it again/)
 })
 
-for (const end of ['fails', 'is done'] as const) test(`a sub-agent whose result came to a turn that still works is deleted, and that turn ${end}`, async () => {
+for (const end of ['fails', 'is stopped by the person', 'is done'] as const) test(`a sub-agent whose result came to a turn that still works is deleted, and that turn ${end}`, async () => {
   const s = await bench()
   const f = await family(s, 2)
   await s.done(f.main)
@@ -196,12 +225,14 @@ for (const end of ['fails', 'is done'] as const) test(`a sub-agent whose result 
   assert.match(wake!.prompt, /SECRET RESULT/)
   const works = await s.works(wake!.id)
   await removes(s, f.subs[0]!.session)
-  if (end === 'fails') await s.report(works, [{ type: 'failed', error: 'Broke.' }])
-  else await s.done(works)
+  if (end === 'is stopped by the person') await s.runs.stop(s.me, wake!.id as RunId)
+  if (end === 'is done') await s.done(works)
+  else await s.report(works, [end === 'fails' ? { type: 'failed', error: 'Broke.' } : { type: 'stopped' }])
   await calm(s)
+  assert.equal((await f.wakes()).length, 1)
   await f.write()
   const last = (await f.turns()).at(-1)!
-  assert.deepEqual([NEWS.test(last.prompt), /SECRET RESULT/.test(last.prompt), /Two\./.test(last.prompt)], end === 'fails' ? [true, false, true] : [false, false, false])
+  assert.deepEqual([NEWS.test(last.prompt), /SECRET RESULT/.test(last.prompt), /Two\./.test(last.prompt)], end === 'is done' ? [false, false, false] : [true, false, true])
   await s.done(await s.works(last.id))
   await calm(s)
   await f.write('And then?')

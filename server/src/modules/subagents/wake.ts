@@ -28,7 +28,7 @@ import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, 
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line' | 'get'>; ai: Pick<Ai, 'check'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>; endOver: Next['endOver'] }
 type Chat = { accountId: AccountId; main: string }
 type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true; isDeleted?: true }
-type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unread: ReadonlyMap<RunId, number>; hasOver: boolean; decision: Decision }
+type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; hasOver: boolean; decision: Decision }
 
 const IN_LINE = 'wait_'
 const MESSAGE_AFTER_A_RESTART = `${AFTER_A_RESTART} Finish what you were doing, and do what this message asks.`
@@ -170,8 +170,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const messages = first ? await nextMessages(q, runs, chat, clock.now()) : null
     const resumed = new Map(parts.flatMap(run => { const by = endedByItsComputer(run) && messages?.after.get(run.runId); return by ? [[by.run, run.runId] as const] : [] }))
     const wentOn = new Set<RunId | null>([...parts.map(endedBefore), ...resumed.values()])
-    const isGone = new Set(deleted.map(({ session }) => session))
-    const unread = (messages?.ended ?? []).filter(({ last }) => names.has(last.session) && !isGone.has(last.session)).map(one => ({ ...unreadNews(one, told), count: one.count }))
+    const unread = (messages?.ended ?? []).filter(({ last }) => names.has(last.session) && !names.get(last.session)!.isDeleted).map(one => unreadNews(one, told))
     const starting = parts.flatMap(run => (newest.get(run.sessionId) === run.runId && ENDED.has(run.state) ? messages?.goes.get(run.sessionId)?.slice(0, 1) ?? [] : [])).map(waitsNow)
     const startsNext = new Set(starting.map(({ sub }) => sub.session))
     const isFollowed = (run: Progress, i: number) => !!messages?.goes.has(run.sessionId) || parts.slice(i + 1).some(next => next.sessionId === run.sessionId && asked.has(next.runId))
@@ -206,7 +205,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!person) return null
     const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { runs }, accountId, main, asks, tx)]
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
-    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, unread: new Map(unread.map(({ sub, count }) => [sub.run, count])), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
+    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }
 
   const goOn = createGoesOn({ platform, store, records, runs, ai, read })
@@ -424,7 +423,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!its.length || !start) return
     const { seen: open } = await readable(seen, [], { accountId, person: start.startedBy, documentId: seen.turns.at(-1)?.documentId ?? null }, tx)
     const { title, isOwnTitle } = open.names.get(session)!
-    await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), unread: its.reduce((sum, { run }) => sum + (seen.unread.get(run) ?? 0), 0), at: clock.now() })
+    await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), at: clock.now() })
     if (turn && !its.some(isAwaited)) await tell(tx, accountId, main, turn, [{ run: goneRun(session), what: 'stopped', hasWords: false }], clock.now())
   }
 
