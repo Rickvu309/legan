@@ -5,7 +5,6 @@ import { WORKSPACE_LIMITS, type Mutation } from '../../workspace/index.ts'
 import { linksIn, type Collection } from '../links.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
-
 import { LOGGED, LOST } from './remove.ts'
 
 type Sources = Pick<ToolParts, 'records' | 'documents' | 'factory' | 'runs'>
@@ -68,8 +67,9 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
     if (!collection || !after) throw new ToolRefused(MISSING)
     return { collection, id, before, after }
   })
-  const batch = await records.forAgents.returning(tx, grant, changes, key)
-  if (!batch) throw new ToolRefused(MISSING)
+  const returning = await records.forAgents.returning(tx, grant, changes, key)
+  if (!returning) throw new ToolRefused(MISSING)
+  const { batch } = returning
   const named = { issues: new Set<string>(), documents: new Set<string>(), projects: new Set<string>(), files: new Set<string>() }
   const root = batch[0]!
   for (const { collection, id, data } of batch) {
@@ -82,16 +82,12 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
   }
   const before = Object.fromEntries(Object.entries(named).map(([kind, ids]) => [kind, [...ids].filter(id => kind !== root.collection || id !== root.id)]))
   return scope.change(before, async () => {
-    const touched: Touched[] = []
     const size = WORKSPACE_LIMITS.mutationsPerBatch
     for (let at = 0; at < batch.length; at += size) {
-      const saved = await records.mutate<string>(grant, 'browser', batch.slice(at, at + size), { tx })
-      for (const one of saved) {
-        if (one.status !== 'applied') throw new ToolRefused(MISSING)
-        const { rev, id, collection } = one.record
-        touched.push({ kind: LOGGED[collection]!, id, before: rev - 1, after: rev })
-      }
+      const saved = await records.mutate<string>(grant, 'browser', batch.slice(at, at + size), { tx, restoring: true })
+      if (saved.some(one => one.status !== 'applied')) throw new ToolRefused(MISSING)
     }
+    const touched = (await returning.restored()).map(({ collection, ...one }) => ({ kind: LOGGED[collection]!, ...one }))
     await scope.require({ [root.collection]: [root.id] })
     return { records: touched, facts: { threads: !!outcome.facts['threads'] } }
   })
@@ -174,7 +170,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
     }
     const size = WORKSPACE_LIMITS.mutationsPerBatch
     for (let at = 0; at < batch.length; at += size) {
-      const results = await records.mutate<string>(grant, 'browser', batch.slice(at, at + size), { tx })
+      const results = await records.mutate<string>(grant, 'browser', batch.slice(at, at + size), { tx, restoring: true })
       for (const saved of results) {
         if (saved.status !== 'applied') throw new ToolRefused(MISSING)
         const { id, collection: place, rev } = saved.record
