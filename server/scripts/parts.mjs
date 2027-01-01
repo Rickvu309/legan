@@ -21,9 +21,9 @@ function finishOf(paths) {
 
 const total = paths => paths.reduce((sum, path) => sum + secondsOf(path), 0)
 
-export function partsOf(n) {
+function split(files, n) {
   const parts = Array.from({ length: n }, () => [])
-  const slowestFirst = testFiles().toSorted((a, b) => secondsOf(b) - secondsOf(a) || (a < b ? -1 : 1))
+  const slowestFirst = files.toSorted((a, b) => secondsOf(b) - secondsOf(a) || (a < b ? -1 : 1))
   for (const path of slowestFirst) {
     const costs = parts.map(part => ({ part, finish: finishOf([...part, path]), before: total(part) }))
     costs.reduce((best, cost) => cost.finish < best.finish || (cost.finish === best.finish && cost.before < best.before) ? cost : best).part.push(path)
@@ -33,7 +33,7 @@ export function partsOf(n) {
 
 export function filesOf(...args) {
   const [k, n] = args.join(' ').match(/^([1-9]\d?)\/([1-9]\d?)$/)?.slice(1).map(Number) ?? []
-  const files = k <= n ? partsOf(n)[k - 1] : []
+  const files = k <= n ? split(testFiles(), n)[k - 1] : []
   if (!files.length) throw new Error(`No part "${args.join(' ')}" of the server tests. Name one as k/n, such as 1/5, and no test file with it.`)
   return files
 }

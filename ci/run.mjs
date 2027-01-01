@@ -373,7 +373,8 @@ const serverStatic = [
   cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
   cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
-const stackFiles = stackTests(root).join(' ')
+const testPaths = files => files.map(file => `'${file.replaceAll("'", "'\\''")}'`).join(' ')
+const stackFiles = testPaths(stackTests(root))
 const SITE = {
   pages: [
     atRoot('site:build', 'bun run --cwd site build:preview'),
@@ -395,7 +396,7 @@ const SITE = {
 }
 const ciFiles = ciTests.tests === 'all' ? testFiles(root) : ciTests.tests
 const ciSteps = part => {
-  const files = staticFiles(part, ciFiles).join(' ')
+  const files = testPaths(staticFiles(part, ciFiles))
   if (!files) return []
   const half = STATIC_HALVES[part]?.half
   if (!half) return [atRoot('ci:tests', `node --test ${files}`)]

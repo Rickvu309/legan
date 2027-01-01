@@ -3,13 +3,14 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { partsOf } from '../server/scripts/parts.mjs'
 import { SERVER_PARTS } from './changes.mjs'
 import { isTest, runnerDefaults } from './checks/lanes.mjs'
 
 const root = join(import.meta.dirname, '..')
 const script = join(root, 'server/scripts/test.mjs')
 const split = join(root, 'server/scripts/parts.mjs')
+const partFiles = (k, n) => execFileSync(process.execPath, [split, `${k}/${n}`], { encoding: 'utf8' }).trim().split('\n')
+const partsOf = n => Array.from({ length: n }, (_, i) => partFiles(i + 1, n))
 const parts = partsOf(SERVER_PARTS)
 
 test('the parts together hold every server test file once', () => {
@@ -19,9 +20,7 @@ test('the parts together hold every server test file once', () => {
 })
 
 test('the same tree always splits the same way, and the slowest files with a recorded time start in different parts', () => {
-  assert.deepEqual(partsOf(SERVER_PARTS), parts)
-  const firstPart = execFileSync(process.execPath, [split, `1/${SERVER_PARTS}`], { encoding: 'utf8' })
-  assert.deepEqual(firstPart.trim().split('\n'), parts[0])
+  assert.deepEqual(partFiles(1, SERVER_PARTS), parts[0])
   const seconds = JSON.parse(readFileSync(join(root, 'server/scripts/seconds.json'), 'utf8'))
   const first = parts.map(files => seconds[files[0]]).filter(Boolean)
   const slowest = Object.entries(seconds).filter(([path]) => parts.flat().includes(path)).map(([, s]) => s).sort((a, b) => b - a)

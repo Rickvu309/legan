@@ -72,7 +72,6 @@ test('the server counts a past day by the rule the page counts today with', () =
 test('the history of each demo project ends on the counts its page shows', () => {
   startStore([demo.seeded, ...areas, ...pages, demo.added])
   const { projects, issues, projectHistory } = getState()
-  assert.ok(typeof projectHistory === 'object')
   const last = Object.fromEntries(Object.entries(projectHistory).map(([id, days]) => [id, days.at(-1)]))
   const counted = projectsWithProgress(projects, issues).filter(p => p.issues)
   assert.deepEqual(Object.keys(last).toSorted(), counted.map(p => p.id).toSorted())
