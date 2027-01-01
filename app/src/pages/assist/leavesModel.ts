@@ -27,6 +27,3 @@ export function modelAfterLeaving(run: Leaves | undefined, to: To, { computers =
   const model = usual?.[to.agent]
   return model && model !== 'default' && (!reports || has(model)) ? called(model) : DEFAULT
 }
-
-export const withModel = (description: string | undefined, model: string | null): string | undefined =>
-  model === null ? description : description ? `${description}, with ${model}` : `With ${model}`

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentRun } from '../../../../shared/index.ts'
-import { modelAfterLeaving, withModel } from './leavesModel.ts'
+import { modelAfterLeaving } from './leavesModel.ts'
 
 const known = {
   computers: [{ id: 'desk', name: 'Desktop', agents: [{ id: 'codex', name: 'Codex', version: '1', model: null, models: ['gpt-6-luna'] }] }],
@@ -27,5 +27,4 @@ test('a job that leaves a hub or an own address says which model it goes on with
 test('a job at a plain account says nothing about the model', () => {
   assert.equal(modelAfterLeaving(ran('claude/mark/two', 'claude', 'opus'), claude, known), null)
   assert.equal(modelAfterLeaving(undefined, claude, known), null)
-  assert.deepEqual([withModel('Charged per use', null), withModel('Charged per use', 'Opus'), withModel(undefined, 'Opus')], ['Charged per use', 'Charged per use, with Opus', 'With Opus'])
 })
