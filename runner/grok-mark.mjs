@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { closeResponse } from './close-response.mjs'
 import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokProgram, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
@@ -77,8 +78,8 @@ async function listen() {
   const server = createServer((req, res) => {
     req.on('error', () => {})
     res.on('error', () => {})
-    const answer = status => res.writeHead(status, { 'content-type': 'application/x-protobuf', ...(status !== 200 && { connection: 'close' }) }).end()
-    if (req.method !== 'POST' || req.url !== '/v1/logs' || !knows(req.headers[SECRET])) { req.resume(); return answer(404) }
+    res.setHeader('content-type', 'application/x-protobuf')
+    if (req.method !== 'POST' || req.url !== '/v1/logs' || !knows(req.headers[SECRET])) return closeResponse(res, 404)
     const parts = []
     let bytes = 0
     req.on('data', part => {
@@ -88,7 +89,7 @@ async function listen() {
     }).on('end', () => {
       try { heard.push(...namedIn(Buffer.concat(parts))) } catch { heard.push(null) }
       parts.length = 0
-      answer(200)
+      res.writeHead(200).end()
       if (heard.length) waiting.abort()
     })
   })
