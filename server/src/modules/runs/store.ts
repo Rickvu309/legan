@@ -3456,8 +3456,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await requireSwitchedOn()
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
       if (reach.mode === 'outside' && !input.issueId) {
-        const before = (await records.get(accountId, SESSIONS_COLLECTION, input.sessionId, { tx }))?.data
-        const changes: Record<string, unknown> = { ...(gathered.carried.outside && !before?.['brought'] && { brought: true }), ...(!reach.web && before?.['web'] && { web: null }) }
+        const chatNow = (await records.get(accountId, SESSIONS_COLLECTION, input.sessionId, { tx }))?.data
+        const changes: Record<string, unknown> = { ...(gathered.carried.outside && !chatNow?.['brought'] && { brought: true }), ...(!reach.web && chatNow?.['web'] && { web: null }) }
         if (Object.keys(changes).length) await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:${id}:web-ended`, collection: SESSIONS_COLLECTION, id: input.sessionId, op: 'patch', data: changes }], { tx })
       }
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
