@@ -266,12 +266,13 @@ for (const where of ['this computer', 'another computer']) test(`a waiting build
   const s = await withSecondPerson()
   const here = where === 'this computer'
   await (here ? s.press('two') : s.there('two'))
+  await factoryMember(s, s.lan.accountId)
   await s.giveToLan()
-  await s.share()
+  assert.equal((await s.sync(s.person, { mutationId: 'close-team', collection: 'teams', id: 'studio', op: 'patch', data: { access: 'private', members: [s.person.accountId] } }))?.status, 'applied')
   assert.deepEqual(await (here ? s.desk : s.laptop).claim(), [])
   await s.platform.outbox.drain()
-  const { state, reason } = await s.attempt(2)
-  assert.deepEqual([state, reason], ['stopped', 'source_closed'])
+  const { state, reason, error } = await s.attempt(2)
+  assert.deepEqual([state, reason, error], ['stopped', 'factory_access_lost', 'The person who started this work can’t use Factory in this project any more.'])
 })
 
 test('a build that already runs gets no permission once its starter may not see the work order', async () => {
