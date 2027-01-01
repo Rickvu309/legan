@@ -61,7 +61,7 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
   })
   assert.ok(served && stored && line)
   const { c, records } = b
-  const [memory, store, { read: reads }] = [served, stored, line]
+  const [memory, store, { read: reads, suggest }] = [served, stored, line]
   const owner = await c.person()
   const place = owner.workspace
   c.platform.mayBuild(place, true)
@@ -124,5 +124,5 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
     assert.ok(mark)
     return mark
   }
-  return { ...b, halfway, owner, place, served: memory, reads, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  return { ...b, halfway, owner, place, served: memory, reads, suggest, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }

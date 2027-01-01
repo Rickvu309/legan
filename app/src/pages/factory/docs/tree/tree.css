@@ -1,5 +1,7 @@
 .doc-tree-page { --control-md: var(--space-11); --control-sm: var(--control-touch); --text-sm: var(--text-lg); --text-xs: var(--text-md); padding: 0 var(--space-3) var(--space-10); }
 
+.doc-tree-page > .fac-sug { margin-top: var(--space-3); }
+
 .doc-start-agents { max-width: 600px; margin: 0 auto; padding: var(--space-5) var(--space-5) 0; }
 .doc-start-agents:empty { display: none; }
 

@@ -327,14 +327,10 @@ test('a new record names only records and suggestions of its own project, and th
 
 test('sixty new records that wait in a project that is deleted or closed to the connection do not count in another project', async t => {
   const d = await desk(t)
-  const { db } = d.c
+  const nothing = async () => {}
   const fill = async (by: Joined) => {
-    const id = factOf(await askNew(by, 'requirement', { project: 'later' }))['id']
-    const data = await d.stored('factorySuggestions', id)
-    for (let n = 1; n < 60; n++) {
-      await d.save('put', 'factorySuggestions', `${String(id)}_${n}`, data)
-      await db.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [d.place, `${String(id)}_${n}`, by.id])
-    }
+    const actor = { ...d.owner, agent: { id: by.id, name: 'Stand-in' }, still: nothing, done: nothing }
+    for (let n = 0; n < 60; n++) await d.suggest.record(actor, { requestId: `${by.id}-${n}`, project: 'later', kind: 'requirement', title: `Title ${n}`, body: [], why: WHY })
     refused(await askNew(by, 'requirement', { project: 'later', title: 'One more' }), /^There are already 60 new records waiting/)
   }
   const [one, two] = [await d.connect(d.owner), await d.connect(d.owner)]
