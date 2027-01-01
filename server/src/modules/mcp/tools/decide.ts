@@ -19,7 +19,7 @@ const reviewId = z.string().min(1).max(128)
 const reviewInput = {
   id: attempt, after: reviewId.optional().describe('Latest review id, if any.'),
   decision: z.enum(['accept', 'request_changes']),
-  criteria: z.array(z.strictObject({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), reason: z.string().trim().min(1).max(2000) })).max(100),
+  criteria: z.array(z.strictObject({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), reason: z.string() })).max(100),
   note: z.string().max(20000).optional(),
 }
 const deliverInput = { id: attempt, review: reviewId }
