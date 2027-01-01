@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Chosen, Level } from '../../lib/agentChoices/agentChoice.ts'
+import { createGrantsApi } from '../../lib/remote/grants/grants.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 
 export type Allowed = { level: Level; projects: Chosen; repositories: Chosen }
 export type Connection = Allowed & { id: string; agent: string; isNamed: boolean; returnsTo: string | null; connectedAt: string; usedAt: string | null; seen: string; endedAt?: string }
 export type Connected = { connections: readonly Connection[]; projects: readonly { id: string; name: string }[]; repositories: readonly string[] }
 
-type Answer = Awaited<ReturnType<ReturnType<typeof api>['grants']['address']>>
+const grants = createGrantsApi((url, init) => api().signedIn(url, init))
+
+type Answer = Awaited<ReturnType<typeof grants.address>>
 
 const UNREACHABLE = 'Couldn’t reach Legan. Check your connection, then try again.'
 const CLOSED = 'agents_closed'
@@ -31,12 +34,12 @@ async function taken<T>(asked: Promise<Answer>): Promise<T> {
 type Action = { id: string; at: string; label: string; link?: { path: string; title: string }; canUndo: boolean; note: string | null }
 
 export const agentCalls = {
-  actions: (id: string): Promise<Action[]> => taken(api().grants.actions(id)),
-  undo: (id: string, target: string): Promise<{ message: string }> => taken(api().grants.undo(id, target)),
-  address: async (): Promise<string | null> => (remote() ? (await taken<{ address: string | null }>(api().grants.address())).address : null),
-  list: (): Promise<Connected> => taken(api().grants.connections()),
-  change: async ({ id, seen }: Connection, allowed: Allowed): Promise<string> => (await taken<{ seen: string }>(api().grants.change(id, seen, allowed))).seen,
-  disconnect: (id: string): Promise<null> => taken(api().grants.disconnect(id)),
+  actions: (id: string): Promise<Action[]> => taken(grants.actions(id)),
+  undo: (id: string, target: string): Promise<{ message: string }> => taken(grants.undo(id, target)),
+  address: async (): Promise<string | null> => (remote() ? (await taken<{ address: string | null }>(grants.address())).address : null),
+  list: (): Promise<Connected> => taken(grants.connections()),
+  change: async ({ id, seen }: Connection, allowed: Allowed): Promise<string> => (await taken<{ seen: string }>(grants.change(id, seen, allowed))).seen,
+  disconnect: (id: string): Promise<null> => taken(grants.disconnect(id)),
 }
 
 export const lastAddress: { known?: string | null } = {}
