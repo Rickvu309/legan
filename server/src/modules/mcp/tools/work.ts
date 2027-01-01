@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { AGENT_IDS } from '../../../platform/agents/agentList.ts'
+import { modelName } from '../../machines/index.ts'
 import type { AgentTool, ToolParts, WorkTarget, WriteTool } from '../types.ts'
 
 const LONGEST_ID = 200
@@ -27,7 +28,7 @@ const toolsFor = ({ targets, identity: { canBeSeen }, runs: { chats: { messageLi
     kind,
     ids: z.array(id).min(1).max(MOST_IDS),
     agent: z.enum(AGENT_IDS).optional(),
-    model: z.string().trim().min(1).max(100).optional(),
+    model: z.string().trim().min(1).max(100).refine(value => modelName.safeParse(value).success, 'Give a valid model name.').optional(),
     computer: name.optional(),
   }
   const start: WriteTool<typeof startInput> = {
