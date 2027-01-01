@@ -498,6 +498,6 @@ export const SharedComputer: Story = {
     await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await waitFor(() => expect(menu.getByText(/^Shared\./)).toBeVisible())
-    await expect(menu.getByText('Studio Mac')).toBeVisible()
+    await waitFor(() => expect(menu.getByText('Studio Mac')).toBeVisible())
   },
 }

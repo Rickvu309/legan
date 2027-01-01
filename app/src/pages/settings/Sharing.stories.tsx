@@ -164,7 +164,7 @@ export const RequestChanged: Story = {
     const d = await dialog()
     await expect(d.getByText(/^People on the Advisory team can then: run builds here with this computer’s AI key/)).toBeVisible()
     await userEvent.click(d.getByRole('button', { name: 'Allow' }))
-    await expect(await screen.findByText('The sharing request changed. Read it again before answering.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('The sharing request changed. Read it again before answering.')).toBeVisible())
   },
 }
 
@@ -229,7 +229,7 @@ export const MemberConnectedShared: Story = {
     await expect(who.getByText('The Advisory team')).toBeVisible()
     await expect(who.queryByRole('button', { name: 'Change' })).toBeNull()
     await userEvent.click(who.getByRole('button', { name: 'Use it only for me' }))
-    await expect(await screen.findByText(/Work that other people started here ends now/)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/Work that other people started here ends now/)).toBeVisible())
     await expect(c.queryByRole('button', { name: /^Jobs at once: / })).toBeNull()
   },
 }
