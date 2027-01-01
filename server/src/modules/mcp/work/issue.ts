@@ -54,6 +54,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
   }
 
   async function threadOf(tx: Tx, scope: WriteScope, actor: Actor, issue: string): Promise<string | null> {
+    if (await runs.search.onlyNamed(tx, actor.workspace)) return null
     const last = await runs.latestForIssue(actor.workspace, issue, { tx, startedBy: actor.person, ownOnly: true })
     const run = parseId('run', last?.runId)
     return last && run && (await scope.keep([run], id => ({ runs: [id] }))).length ? last.sessionId : null

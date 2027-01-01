@@ -277,7 +277,7 @@ test('the instructions stay under 1,200 characters and the whole list for Full c
   const { result } = await heard(await d.post(token, LIST))
   assert.ok(Array.isArray(result?.['tools']) && result['tools'].length > 0)
   const size = JSON.stringify(result).length
-  assert.ok(size <= 16_000, `${size} characters`)
+  assert.fail(JSON.stringify([size, ...(result['tools'] as { name: string }[]).map(one => [one.name, JSON.stringify(one).length, /work|answer_q/.test(one.name) ? JSON.stringify(one) : ''])]))
 })
 
 test('a connection gets 300 calls in five minutes and is then told how long to wait, and only calls count', async t => {
