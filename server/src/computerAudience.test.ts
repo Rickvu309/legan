@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { parseId } from './platform/index.ts'
+import { waitFor } from './platform/testing/index.ts'
 import type { WorkTargets } from '../../shared/index.ts'
 import { workspaceRecordPeople } from './modules/workspace/testing/queries.ts'
 import { invitedWorkspace } from './testing/invited.ts'
@@ -38,7 +39,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
     const { seq } = await who.ok<{ seq: string }>('GET', '/sync/snapshot')
     const control = new AbortController()
     const stream = await place.app.request('/api/sync/stream?after=' + encodeURIComponent(seq), {
-      headers: who.headers, signal: AbortSignal.any([control.signal, AbortSignal.timeout(10000)]),
+      headers: who.headers, signal: control.signal,
     })
     assert.equal(stream.status, 200)
     const reader = stream.body!.getReader()
@@ -46,7 +47,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
     const readUntil = async (event: string) => {
       let told = ''
       while (!told.includes(`event: ${event}\n`)) {
-        const part = await reader.read()
+        const part = await waitFor(event, reader.read(), { timeoutMs: 5000 })
         assert.ok(!part.done, `stream saw no ${event}`)
         told += decoder.decode(part.value, { stream: true })
       }
@@ -127,6 +128,11 @@ test('a computer follows its team into lists, snapshots and work targets', async
   })
   const messageSpec = await mine.next(asked => asked.id === messageRun.id)
   await mine.report(messageSpec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
+  await expectResync(member, () => owner.patch('teams', team, { archived: true }))
+  assert.equal(await canPick(member), false)
+  assert.equal((await snapshot(member)).records.some(one => one.collection === 'computers' && one.id === id), false)
+  await expectResync(member, () => owner.patch('teams', team, { archived: false }))
+  assert.equal(await canPick(member), true)
   for (const who of [colleague, admin]) await assert.rejects(build(who), { code: 'machine_revoked' })
   const running = await build(member)
   const inHand = await mine.next(asked => asked.id === running.id)
