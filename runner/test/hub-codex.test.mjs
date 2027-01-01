@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
+import { codexProfileOf } from '../agents.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { createDoor } from '../hub.mjs'
 import { repo } from '../repos.mjs'
@@ -273,7 +274,10 @@ for (const kind of KINDS) {
 }
 
 const OUTSIDE = { mode: 'outside', web: false }
-const settingsIn = args => args.filter(arg => arg !== '-c' && !/^model_providers?[.=]/.test(arg))
+function settingsIn(args) {
+  const profile = codexProfileOf(args)
+  return args.filter(arg => arg !== '-c' && !/^model_providers?[.=]/.test(arg)).map(arg => arg.replaceAll(profile, 'profile'))
+}
 
 test('Codex work with a text from someone else gets the same rights through a hub as without one, and only the key of the hub', UNIX, async t => {
   const hub = await standInHub(t)

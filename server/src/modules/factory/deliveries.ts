@@ -1,8 +1,8 @@
-import { recordScope, requireFactory } from './access.ts'
+import { workStillOpen, recordScope, requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
-import type { RunView } from '../runs/index.ts'
+import type { PullOptions, PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
 import { attemptId as idOfAttempt } from './attempts.ts'
 import { requestId } from './content.ts'
 import type { Reader } from '../workspace/index.ts'
@@ -20,6 +20,14 @@ type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base
 type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; workDeliveries: WorkDelivery }
 
 const askBody = z.object({ requestId })
+const branchName = z.string().max(200).regex(/^[a-z0-9_][a-z0-9._/-]*$/i).refine(value => !value.endsWith('.') && value.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock') && !part.includes('..')))
+const reviewer = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i).refine(value => !value.includes('--'))
+const reviewerList = z.array(reviewer).min(1).max(10).refine(names => new Set(names.map(name => name.toLowerCase())).size === names.length)
+const options = z.strictObject({ target: branchName.optional(), draft: z.literal(true).optional(), reviewers: reviewerList.optional() })
+  .refine(value => Object.keys(value).length > 0)
+  .transform(({ target, draft, reviewers }): PullOptions => ({ ...(target && { target }), ...(draft && { draft }), ...(reviewers && { reviewers }) }))
+const deliverBody = askBody.extend({ options: options.optional() })
+
 const LIVE: ReadonlySet<WorkDelivery['state']> = new Set(['queued', 'delivering'])
 
 const notAccepted = (n: number) => new HttpError(409, 'not_accepted', `Accept attempt ${n} before you deliver it.`)
@@ -104,19 +112,19 @@ export function createDeliveries(factory: Factory): Lane {
     }
   }
 
-  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false, onto?: { number: number; head: string }) => {
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest' | 'options'>; title: string; body: string; base: string }, quiet = false, onto?: { number: number; head: string }) => {
     const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
     return runs.start(accountId, {
       startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
       agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
-        base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(quiet && { quiet }), ...(onto && { onto }),
+        base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(quiet && { quiet }), ...(!onto && delivery.pullRequest?.target && { needsTarget: true }), ...(!delivery.pullRequest && delivery.options && { options: delivery.options }), ...(onto && { onto }),
       },
     }, { tx, background: quiet })
   }
 
-  const deliver = async (reader: Reader, attemptId: string, request: string): Promise<WorkDelivery> => {
+  const deliver = async (reader: Reader, attemptId: string, request: string, choices?: PullOptions): Promise<WorkDelivery> => {
     const { workspace: accountId, person } = reader
     const scope = recordScope('workAttempts', attemptId)
     const ready = await store.forAction(reader, scope, tx => prepare(tx, reader, attemptId))
@@ -126,6 +134,7 @@ export function createDeliveries(factory: Factory): Lane {
       const attempt = await attempts.content(accountId, attemptId, tx)
       await requireFactory(records, tx, reader, [order.project])
       if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
+      if (choices && attempt.onto) throw new HttpError(409, 'pull_request_open', 'Change the options for an existing pull request on GitHub.')
       if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
       const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
@@ -143,7 +152,7 @@ export function createDeliveries(factory: Factory): Lane {
       const now = clock.now()
       const delivery: WorkDelivery = {
         id: newId('dlv', now.getTime()), project: order.project, order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
-        branch: ready.branch, head: ready.head, pullRequest: known?.state === 'open' ? known : null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
+        ...(choices && { options: choices }), branch: ready.branch, head: ready.head, pullRequest: known?.state === 'open' ? known : null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
       }
       const run = await startRun(tx, accountId, person, `deliver:${delivery.id}`, onto ? `Update pull request #${onto.number}` : `Deliver attempt ${attempt.n}`, { ...ready, order, delivery }, false, onto)
       const queued = { ...delivery, run: run.id }
@@ -168,8 +177,12 @@ export function createDeliveries(factory: Factory): Lane {
   const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, accountId, person, deliveryId, request, true))
 
   const learnHead = async (tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<void> => {
-    if (!delivery.pullRequest || (await pullOf(tx, accountId, delivery.order))?.run) return
+    if (!delivery.pullRequest || delivery.unseen?.reason === FACTORY_ACCESS_LOST.reason || (await pullOf(tx, accountId, delivery.order))?.run) return
     const starter = (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId
+    if (starter !== accountId) {
+      const order = await store.read(accountId, 'workOrders', delivery.order, tx)
+      if (!order || !await workStillOpen(records, tx, accountId, starter, order.data.project, delivery.id, true)) return
+    }
     const started = await check(tx, accountId, starter, delivery.id, `learn:${delivery.id}:${delivery.pullRequest.head}`, true)
     const row = await pullOf(tx, accountId, delivery.order)
     if (row) await plan(tx, accountId, clock.now(), row, true, { run: started.id, misses: 0 })
@@ -186,7 +199,7 @@ export function createDeliveries(factory: Factory): Lane {
         const seen = run.state === 'done' && run.pullRequest ? seenBy(run.pullRequest, run.endedAt) : null
         const known = delivery.pullRequest
         const followNumber = known && known.branch !== delivery.branch ? known.number : undefined
-        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery, followNumber) || seen.seenAt < (await pulls.lastSeen(tx, accountId, delivery) ?? '')) {
+        if (!seen || !known || (known.target && !seen.target) || seen.number !== known.number || !belongs(seen, delivery, followNumber) || seen.seenAt < (await pulls.lastSeen(tx, accountId, delivery) ?? '')) {
           if (work.quiet) await pulls.missed(tx, accountId, delivery, run)
           return null
         }
@@ -244,8 +257,8 @@ export function createDeliveries(factory: Factory): Lane {
       })
       app.post('/factory/attempts/:id/deliver', async c => {
         const reader = await requireReader(c)
-        const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json({ delivery: await deliver(reader, idIn(c), records.replayKey(reader, request)) })
+        const { requestId: request, options: choices } = deliverBody.parse(await c.req.json())
+        return c.json({ delivery: await deliver(reader, idIn(c), records.replayKey(reader, request), choices) })
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
         const reader = await requireReader(c)

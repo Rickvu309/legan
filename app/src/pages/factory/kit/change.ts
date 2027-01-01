@@ -34,12 +34,13 @@ export const waitingOn = (blockedBy: readonly string[], orders: ReadonlyMap<stri
   const order = orders.get(id)
   if (!order || order.stage === 'canceled') return []
   const { state, pull } = changeOf(order, deliveries)
-  return state === 'merged' ? [] : [{ order, pull }]
+  return state === 'merged' && !pull?.otherBranch ? [] : [{ order, pull }]
 })
 
 export const unmergedOf = ({ blockedBy = [] }: Pick<WorkOrder, 'blockedBy'>, orders: ReadonlyMap<string, WorkOrder>, deliveries: readonly WorkDelivery[]): string[] => blockedBy.filter(id => {
   const order = orders.get(id)
-  return !order || changeOf(order, deliveries).state !== 'merged'
+  const pull = order && changeOf(order, deliveries).pull
+  return pull?.state !== 'merged' || !!pull.otherBranch
 })
 
 export const changesOf = (orders: readonly WorkOrder[], deliveries: readonly WorkDelivery[]): ReadonlyMap<string, Change> => new Map(orders.map(one => [one.id, changeOf(one, deliveries)]))

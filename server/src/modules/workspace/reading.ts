@@ -12,6 +12,7 @@ export { personIn, storedPerson } from './recordAccess.ts'
 type Reading = {
   role: PersonRole | 'Owner' | null
   sole: boolean
+  projectOpen(id: string): boolean
   documentRole(data: unknown): DocAccessRole | null
   recordFor(record: WorkspaceRecord): WorkspaceRecord | null
   numbersFor(numbers: Readonly<Record<string, number>>, records: readonly WorkspaceRecord[]): Record<string, number>
@@ -86,6 +87,40 @@ async function placesIn(tx: Tx, workspace: Reader['workspace']) {
   return { teams, projects }
 }
 
+export type ChangedPlace = { collection: string; id: string; before: Readonly<Record<string, unknown>> | null; after: Readonly<Record<string, unknown>> | null }
+
+export async function lostProjectReaders(tx: Tx, workspace: Reader['workspace'], changes: readonly ChangedPlace[], people: readonly { person: Reader['person']; role: PersonRole | 'Owner' }[]) {
+  const now = await placesIn(tx, workspace)
+  const before = { teams: new Map(now.teams), projects: new Map(now.projects) }
+  const changedProjects = new Set<string>()
+  const changedTeams = new Set<string>()
+  for (const change of changes) {
+    const { collection, id: named, before: previous } = change
+    if (collection === 'teams') {
+      changedTeams.add(named)
+      if (previous) before.teams.set(named, previous as NonNullable<ReturnType<PlacesOf['teams']>>)
+      else before.teams.delete(named)
+    }
+    if (collection === 'projects') {
+      changedProjects.add(named)
+      if (previous) before.projects.set(named, previous as NonNullable<ReturnType<PlacesOf['projects']>>)
+      else before.projects.delete(named)
+    }
+  }
+  for (const [projectId, { team }] of before.projects) {
+    if (team && changedTeams.has(team)) changedProjects.add(projectId)
+  }
+  return people.flatMap(({ person, role }) => {
+    const reader = { workspace, person }
+    const open = (places: typeof now, projectId: string): boolean => {
+      const data = places.projects.get(projectId)
+      return !!data && mayRead({ collection: 'projects', id: projectId, data }, reader, { ...places, role })
+    }
+    const projects = [...changedProjects].filter(projectId => open(before, projectId) && !open(now, projectId))
+    return projects.length ? [{ person, projects }] : []
+  })
+}
+
 export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
   return member.sole && member.role === 'Owner'
 }
@@ -140,8 +175,8 @@ export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
 
 export async function readingIn(tx: Tx, reader: Reader, membershipIn: IdentityHandle['membershipIn']): Promise<Reading> {
   const member = await membershipIn(tx, reader)
-  if (!member) return { role: null, sole: false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
-  if (soleOwner(member)) return { ...member, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
+  if (!member) return { role: null, sole: false, projectOpen: () => false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
+  if (soleOwner(member)) return { ...member, projectOpen: () => true, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
   const rolesOf = await placeRolesIn(tx, reader.workspace)
   return { ...member, sole: false, ...rolesOf(reader, member.role, member.factory) }
 }

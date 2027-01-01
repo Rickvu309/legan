@@ -86,11 +86,11 @@ test('a computer follows its team into lists, snapshots and work targets', async
   }
   await runsOn(owner)
   await runsOn(member)
-  const chat = await runs.start(workspace, {
-    startedBy: member.accountId, sessionId: fresh(), requestId: fresh(), message: 'Draft a short update', chat: true, pick,
+  const messageRun = await runs.start(workspace, {
+    startedBy: member.accountId, sessionId: fresh(), requestId: fresh(), message: 'Draft a short update', pick,
   })
-  const chatSpec = await mine.next(asked => asked.id === chat.id)
-  await mine.report(chatSpec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
+  const messageSpec = await mine.next(asked => asked.id === messageRun.id)
+  await mine.report(messageSpec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
   for (const who of [colleague, admin]) await assert.rejects(build(who), { code: 'machine_revoked' })
   const running = await build(member)
   const inHand = await mine.next(asked => asked.id === running.id)

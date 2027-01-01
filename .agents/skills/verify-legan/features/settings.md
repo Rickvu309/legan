@@ -1,6 +1,6 @@
 # Settings
 
-A person renames the workspace and its address, edits their profile, and sets how Legan looks and notifies. Every settings page is a full page with its own sidebar. Computers are on Router, and Email and Telegram are under Bot.
+A person renames the workspace and its address, edits their profile, and sets how Legan looks and notifies. Every settings page is a full page with its own sidebar, in four groups: My account, Workspace, Office and Factory. Members, Teams and Computers in that sidebar open `/members`, `/teams` and Router. Email and Telegram are under Bot.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ A person renames the workspace and its address, edits their profile, and sets ho
 ## How to get to it (user POV)
 
 - The workspace menu, then "Workspace settings", or `/settings`.
-- `/settings/workspace`, `/settings/account` (called "Profile"), `/settings/members`, `/settings/connections`.
+- `/settings/workspace`, `/settings/account` (called "Profile"), `/settings/connections`. `/settings/members` leads to `/members`, `/settings/members/<id>` to `/person/<id>` and `/settings/teams` to `/teams`. A team's settings stay at `/settings/teams/<id>`.
 
 ## Driving it with verify-legan
 

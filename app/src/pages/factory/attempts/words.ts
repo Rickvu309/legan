@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkLook } from '../review/words.ts'
 import { checkRows, filesOf } from './checks.ts'
@@ -38,6 +39,7 @@ export function gist(attempt: WorkAttempt): string {
     const reason = reasonOf(attempt)
     return reason && (/[!?…]$/.test(reason) ? reason : `${reason}.`)
   }
+  if (attempt.state === 'stopped' && attempt.reason === 'factory_access_lost') return FACTORY_ACCESS_WORDS
   if (attempt.state === 'stopped' && attempt.reason === 'factory_off') return 'The software factory was turned off.'
   if (attempt.state === 'stopped' && attempt.reason === 'build_not_open') return NOT_OPEN
   if (!attempt.evidence) return ''

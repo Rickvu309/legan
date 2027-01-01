@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokProgram, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
@@ -139,7 +139,7 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lastMs, s
     const { child, closed } = launched
     const answers = new Map()
     child.stderr.resume()
-    createInterface({ input: child.stdout }).on('line', line => { const said = parsed(line); answers.get(said?.id)?.(said) })
+    readJsonLines(child.stdout, line => { const said = parsed(line); answers.get(said?.id)?.(said) })
     let busy = null
     const ends = Promise.race([closed, once(over, 'abort')]).then(result => { busy = result?.busy ?? null; return null }, () => null)
     let id = 0
@@ -221,7 +221,8 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
   let since = null
   let holds = false
   const passed = () => performance.now() - since
-  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
+  const late = () => passed() >= (holds ? heldMs.at(-1) : giveUpMs)
+  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : late() ? 0 : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
   const watch = async () => {
     while (!signal.aborted) {
       await sleep(since === null ? lookMs : next(), null, { signal, ref: false }).catch(() => {})
@@ -236,7 +237,7 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
       clearTimeout(timer)
       if (signal.aborted) return
       if (now.mark === kept.mark) { look = now.look; since = null; continue }
-      if (!now.mark && (cut.signal.aborted || (holds && passed() >= heldMs.at(-1)))) return onChanged({ state: 'unanswered' })
+      if (!now.mark && (cut.signal.aborted || late())) return onChanged({ state: 'unanswered' })
       if (now.mark || [first, now].every(({ state }) => grokAnswered(state))) return onChanged(now)
     }
   }

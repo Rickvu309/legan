@@ -33,7 +33,7 @@ async function rejected() {
   const there = (requestId: string) => s.press(requestId, { machine: laptop.machineId, account: laptop.account })
   const ask = async (spec: RunSpec, by: Desk = laptop, leaseToken = spec.leaseToken) => {
     const res = await s.request(`/api/runner/runs/${spec.id}/code`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by.token}` }, body: JSON.stringify({ leaseToken }) })
-    return { status: res.status, body: await res.json() as { grant?: string; error?: { code: string } } }
+    return { status: res.status, body: await res.json() as { grant?: string; error?: { code: string; message: string } } }
   }
   const open = async (grant: string, commit = HEAD) => {
     const res = await s.request('/api/runner/code/open', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${laptop.token}` }, body: JSON.stringify({ grant, address: '100.64.0.7', repository: REPO, commit }) })
@@ -266,12 +266,13 @@ for (const where of ['this computer', 'another computer']) test(`a waiting build
   const s = await withSecondPerson()
   const here = where === 'this computer'
   await (here ? s.press('two') : s.there('two'))
+  await factoryMember(s, s.lan.accountId)
   await s.giveToLan()
-  await s.share()
+  assert.equal((await s.sync(s.person, { mutationId: 'close-team', collection: 'teams', id: 'studio', op: 'patch', data: { access: 'private', members: [s.person.accountId] } }))?.status, 'applied')
   assert.deepEqual(await (here ? s.desk : s.laptop).claim(), [])
   await s.platform.outbox.drain()
-  const { state, reason } = await s.attempt(2)
-  assert.deepEqual([state, reason], ['stopped', 'source_closed'])
+  const { state, reason, error } = await s.attempt(2)
+  assert.deepEqual([state, reason, error], ['stopped', 'factory_access_lost', 'The person who started this work can’t use Factory in this project any more.'])
 })
 
 test('a build that already runs gets no permission once its starter may not see the work order', async () => {
@@ -283,5 +284,5 @@ test('a build that already runs gets no permission once its starter may not see 
   assert.equal((await s.ask(spec)).status, 200)
   assert.equal((await s.call(s.person, 'PATCH', '/members/' + s.lan.accountId, { factory: false })).status, 200)
   const refused = await s.ask(spec)
-  assert.deepEqual([refused.status, refused.body.error?.code], [403, 'grant_refused'])
+  assert.deepEqual([refused.status, refused.body.error?.code, refused.body.error?.message], [403, 'factory_access_lost', 'The person who started this work can’t use Factory in this project any more.'])
 })

@@ -73,8 +73,8 @@ async function work() {
   const step = partStep(prompt)
   const log = logTo(calls)
   const talks = talkStep(prompt)
-  const resume = ['fork', 'resume'].includes(args[1]) ? args.at(-2) : null
-  const session = args[1] === 'fork' ? timedId() : resume ?? randomUUID()
+  const resume = ['fork', 'resume'].includes(args[3]) ? args.at(-2) : null
+  const session = args[3] === 'fork' ? timedId() : resume ?? randomUUID()
   log({ chat: talks ?? 'part', part: step?.name, session, resume, marker: 'chat', agent: 'codex', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
   process.on('SIGTERM', () => process.exit(143))
   out({ type: 'thread.started', thread_id: session })

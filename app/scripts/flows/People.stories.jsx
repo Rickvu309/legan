@@ -1,5 +1,4 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { navigate } from '../../src/lib/router.ts'
 import { page } from '../../src/pages/StoryPage.tsx'
 
 export default { title: 'Checks/People', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -26,26 +25,26 @@ export const TeamInvitation = {
 }
 
 export const ArchiveAndRestore = {
-  ...page('/settings/teams'),
+  ...page('/teams'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     async function action(name) {
       await userEvent.click(await c.findByRole('button', { name: 'More for Advisory' }))
       await userEvent.click(await screen.findByRole('menuitem', { name }))
     }
+    async function show(view) {
+      await userEvent.click(c.getByRole('button', { name: /^Show teams:/ }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: view }))
+    }
     await action('Make private')
     await expect(await c.findByRole('row', { name: /Advisory.*Private/ })).toBeVisible()
     await action('Archive team')
     await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
-    await waitFor(() => expect(c.queryByRole('link', { name: 'Advisory ADV' })).toBeNull())
-    navigate('/teams')
-    await c.findByRole('table', { name: 'Teams' })
-    await expect(c.queryByRole('row', { name: /Advisory/ })).toBeNull()
-    navigate('/settings/teams')
-    await userEvent.click(await c.findByRole('button', { name: 'Show teams: Active' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Archived' }))
+    await waitFor(() => expect(c.queryByRole('row', { name: /Advisory/ })).toBeNull())
+    await show('Archived')
     await action('Restore team')
-    navigate('/teams')
+    await waitFor(() => expect(c.queryByRole('row', { name: /Advisory/ })).toBeNull())
+    await show('Active')
     await expect(await c.findByRole('row', { name: /Advisory.*Private/ })).toBeVisible()
   },
 }

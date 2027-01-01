@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { PersonRole } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
-const { joinTeam, startTeam } = await import('./teamChanges.ts')
+const { accessSaved, joinTeam, startTeam } = await import('./teamChanges.ts')
 
 const state = (isShared: boolean) => ({
   workspace: { isShared, role: 'Member' }, teams: [{ id: 'ops', name: 'Operations', members: ['b'], joined: false }],
@@ -29,4 +30,23 @@ test('a team whose members aren’t known can be joined, which changes only that
   const outside = { ...state(true), teams: [given] } as unknown as AppState
   assert.deepEqual(joinTeam(outside, 'ops', 'a', true), { teams: [{ ...given, joined: true }] })
   assert.deepEqual(joinTeam({ ...outside, teams: [{ ...given, joined: true }] } as unknown as AppState, 'ops', 'a', false), {})
+})
+
+test('saved access changes only the teams that were switched', () => {
+  const role: PersonRole = 'Member'
+  const now = {
+    people: [{ id: 'an', role, teams: ['law', 'tax'] }, { id: 'me', role: 'Admin' as PersonRole }],
+    teams: [{ id: 'law', members: ['me', 'an'] }, { id: 'tax', members: ['an'] }, { id: 'ops', members: ['me'] }, { id: 'new', members: [] }],
+  }
+  const saved = accessSaved(now, 'an', 'me', new Map([['law', false], ['ops', true]]))
+  assert.deepEqual(saved.people, [{ id: 'an', role, teams: ['tax', 'ops'] }, now.people[1]])
+  assert.deepEqual(saved.teams, [{ id: 'law', members: ['me'] }, now.teams[1], { id: 'ops', members: ['me', 'an'] }, now.teams[3]])
+  assert.deepEqual(accessSaved(now, 'an', 'me', new Map()), now)
+  assert.deepEqual(accessSaved(now, 'me', 'me', new Map([['tax', true]])).teams[1], { id: 'tax', members: ['an', 'me'], joined: true })
+})
+
+test('saved access leaves a team alone whose members aren’t known', () => {
+  const now = { people: [{ id: 'an', role: 'Member' as PersonRole, teams: [] }], teams: [{ id: 'ops' }, { id: 'law', members: [] }] }
+  const saved = accessSaved(now, 'an', 'me', new Map([['ops', true], ['law', true]]))
+  assert.deepEqual(saved, { people: [{ id: 'an', role: 'Member', teams: ['law'] }], teams: [{ id: 'ops' }, { id: 'law', members: ['an'] }] })
 })

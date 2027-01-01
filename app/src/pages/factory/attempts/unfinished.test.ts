@@ -30,6 +30,9 @@ test('unfinished code is offered only on the start it was made from', () => {
   assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, head: 'b'.repeat(40) }), false)
   assert.equal(startsWhere(attempt(2, { onto: pull }), null), false)
   assert.equal(startsWhere(attempt(1), pull), false)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, target: 'main' }), true)
+  assert.equal(startsWhere(attempt(2, { onto: pull }), { ...pull, target: 'release', otherBranch: true }), false)
+  assert.equal(startsWhere(attempt(2, { onto: { ...pull, target: 'main' } }), { ...pull, target: 'release', otherBranch: true }), false)
   assert.equal(leftOutNote(attempt(2)), 'The pull request changed after attempt 2 started, so the next build can’t go on from what attempt 2 had written.')
 })
 

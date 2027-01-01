@@ -14,6 +14,8 @@ const REFUSED = {
   subagents_off: 'sub-agents were turned off',
   only_named: 'the person lets you use only the chats that they name with @ in this chat',
   not_agreed: 'the person has to agree first now, and has not agreed to this',
+  said_no: 'the person said no to your request about that chat',
+  mark_unseen: 'a file of this message now holds text from someone else',
   chat_closed: 'this chat may no longer use that chat',
   chat_deleted: 'that chat was deleted',
   files_closed: 'one of the files that you sent was deleted or is private now',
@@ -23,6 +25,8 @@ const REFUSED = {
 export type Refusal = keyof typeof REFUSED
 
 export const isRefused = (reason: string | null): reason is Refusal => reason !== null && Object.hasOwn(REFUSED, reason)
+export const MARK_UNSEEN = 'mark_unseen' satisfies Refusal
+export const notAgain = (reason: string | null): string => (reason === MARK_UNSEEN ? 'You can send the same message again, and then Legan asks the person again.' : 'Don’t send it again.')
 export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason] : because(reason) ?? 'Legan couldn’t start it there')
 
 const back = (name: string): string => `take it back with stop_subagent and the name ${name}, and give the work to another chat`

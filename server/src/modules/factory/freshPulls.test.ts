@@ -8,7 +8,7 @@ import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
-import { fixtureColleague, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 
@@ -280,7 +280,7 @@ for (const same of [true, false]) {
   test(same ? 'a scheduled refresh follows the computer of the person who started the build' : 'a scheduled refresh stops when the new entry belongs to someone else', async () => {
     const t = await pulls()
     const next = await t.computer(t.person, 'New desk', t.desk.token)
-    const starter = await fixtureColleague(t)
+    const starter = await factoryMember(t)
     await setStarter(t.db, t.accountId, starter, { build: true })
     await giveDeskTo(t, starter)
     if (same) await giveDeskTo(t, starter, next.machineId)
@@ -592,4 +592,19 @@ test('the hourly limit in GitHub’s own words is named, and gives way, like the
   assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
   await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
   assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
+})
+
+test('an automatic check of a known target waits for a runner that reports it', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { target: 'main', seenAt: t.clock.now().toISOString() })
+  await t.waiting()
+  t.clock.advance(5 * MINUTE)
+  const old = () => t.desk.claim([], { version: '0.2.260' })
+  assert.deepEqual(await old(), [])
+  await t.round()
+  assert.deepEqual(await old(), [])
+  const [run] = await t.beat()
+  assert.ok(run?.work?.action === 'deliver' && run.work.quiet && run.work.needsTarget)
+  await t.answer(run, { state: 'merged' })
+  assert.equal((await t.delivery())?.pullRequest?.state, 'open')
 })

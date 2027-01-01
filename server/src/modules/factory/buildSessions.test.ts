@@ -2,14 +2,18 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { newId } from '../../platform/index.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
-import { fixtureColleague } from './testing/twoPeople.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
 
 async function conversation(s: Bench, other: boolean, state: 'queued' | 'running' | 'done' | 'waiting_input', sessionId = `wo-${s.id}`) {
   const { accountId } = s.person
-  const startedBy = other ? await fixtureColleague(s) : accountId
+  const startedBy = other ? newId('acct') : accountId
+  if (other) {
+    await membersFor(s.platform.db, accountId).allowSeveral()
+    await fixtureMember(s.platform.db, accountId, startedBy)
+  }
   const on = other ? await s.computer(s.person, 'Laptop', undefined, startedBy) : s.desk
   const run = await s.runs.start(accountId, { sessionId, requestId: 'conversation', message: 'Plan tomorrow', startedBy, machineId: on.machineId, agent: 'claude' })
   if (state !== 'queued') {

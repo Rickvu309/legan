@@ -400,7 +400,19 @@ test('each Factory address follows the project and the reader', async () => {
 
   const reader = { workspace, person: inside.accountId }
   assert.ok((await search.look(reader, 'Plover schedules', null, 10)).some(hit => hit.sessionId === sent.sessionId))
+  const { workOrder: runningOrder } = await make('work-orders', { ...body, blueprint: blueprint.id, repository: REPO })
+  assert.ok(runningOrder)
+  await make(`work-orders/${runningOrder.id}/ready`, {})
+  const { attempt: running } = await make(`work-orders/${runningOrder.id}/attempts`, { pick: memberPick, anyway: true })
+  assert.ok(running?.run)
+  const active = await memberDesk.next(isFor(runningOrder.id))
+  await memberDesk.report(active, { type: 'started' })
   await first.ok('PATCH', '/members/' + inside.accountId, { factory: false })
+  await platform.outbox.drain()
+  const ended = (await first.all('workAttempts')).find(({ id }) => id === running.id)
+  assert.equal(ended?.data['state'], 'stopped')
+  assert.match(String(ended?.data['error']), /can’t use Factory in this project any more/)
+  assert.equal((await first.all('workAttempts')).find(({ id }) => id === attempt.id)?.data['state'], 'done')
   for (const path of ['/runs/' + chat.id, '/runs/' + chat.id + '/events', '/factory/attempts/' + attempt.id]) {
     const refused = await inside.ask('GET', { path })
     assert.equal(refused.status, 404, path)

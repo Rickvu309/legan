@@ -36,7 +36,7 @@ function stateOf({ state, tests, queuedReason, error, stopRequested }: Job): Pic
     case 'queued': return { state: 'queued', reason: queuedReason }
     case 'running': return { state: tests ? 'running' : 'planning', reason: null }
     case 'stopping': return { state: 'stopping', reason: null }
-    case 'stopped': return { state: 'stopped', reason: null }
+    case 'stopped': return { state: 'stopped', reason: error }
     case 'done': return tests && done === tests.plan.length ? { state: 'ended', reason: null } : broke('The computer didn’t send every result. Update Legan on it, then try again.')
     case 'lost': return stopRequested ? { state: 'stopped', reason: null } : broke(LOST)
     case 'failed':

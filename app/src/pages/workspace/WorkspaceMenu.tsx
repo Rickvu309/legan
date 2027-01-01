@@ -204,7 +204,7 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
     { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
-    { id: 'members', label: invites ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
+    { id: 'members', label: invites ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/members') },
     { separator: true },
     ...(list.length > 1 ? [{
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: list.some(w => w.role) ? 300 : 220,

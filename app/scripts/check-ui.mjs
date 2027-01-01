@@ -17,13 +17,13 @@ const file = resolve(positionals[0] || 'dist/index.html')
 const CORE_ROUTES = [
   '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/ADV-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
   '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
-  '/inbox', '/work', '/reviews', '/search?q=tax', '/settings', '/settings/account', '/settings/labels', '/settings/members',
+  '/inbox', '/work', '/reviews', '/search?q=tax', '/settings', '/settings/account', '/settings/labels',
   '/team/cl/documents', '/team/cl/projects', '/workspace?tab=documents', '/documents?tab=shared', '/documents/recently-deleted', '/document/invoice-policy',
   '/project/q1-launch?tab=issues', '/project/q1-launch?tab=updates', '/view/launch-by-owner', '/view/waiting-on-me',
   '/automation/new', '/automation/weekly-launch-digest', '/person/ln', '/agent', '/work/run-mkt1',
   '/review/ADV-1', '/review/ADV-1?view=compare', '/review/FIN-32', '/review/ADV-82',
   '/settings/preferences', '/settings/import', '/settings/import/map', '/settings/audit', '/settings/billing',
-  '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
+  '/settings/agents', '/settings/connections/gmail', '/settings/teams/mkt', '/settings/templates/new',
   '/design-system',
 ]
 const pages = new URL('../src/pages/', import.meta.url)
@@ -390,7 +390,7 @@ const TASKS = [
   ...['/issue/ADV-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowEditor })),
   { route: '/issue/ADV-1', width: 320, fresh: true, check: narrowEditor },
-  ...['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']
+  ...['/settings/account', '/settings/labels', '/settings/templates', '/members', '/teams', '/views', '/automations']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowTable })),
 ]
 

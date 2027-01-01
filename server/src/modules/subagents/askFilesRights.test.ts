@@ -173,7 +173,7 @@ test('the question keeps the document that an earlier turn made out of a file, s
   assert.ok((await givenOf(s.platform.db, copy.id as RunId)).includes('B'))
 })
 
-test('a yes covers no files: when the person wants to be asked again while such a question waits, it is not given', async () => {
+test('a yes to a message without files covers none: when the person wants to be asked again while such a question waits, it is not given', async () => {
   const t = await agreeing()
   const fileId = await makes(t.s, t.main, 'offer.md', WORDS)
   await t.write(t.main, 'ask')
@@ -192,9 +192,9 @@ test('each look asks if this person may open the file', async () => {
   const s = await studio()
   const theirs = await s.beginTheirs('ses-theirs00', 'Mine')
   const file = { id: await makes(s as unknown as Bench, theirs, 'salary.md', WORDS, { token: s.theirs }) as FileId, name: 'salary.md' }
-  const askFiles = createAskFiles({ platform: s.platform, files: s.files, records: s.records, runs: s.runs })
-  const isOpenTo = async (person: typeof s.me, main: string) => (await askFiles.seen({ accountId: s.me, person, main }, [file])).open.length
-  assert.deepEqual([await isOpenTo(s.member.accountId, 'ses-theirs00'), await isOpenTo(s.me, 'ses-theirs00'), await isOpenTo(s.me, 'ses-asks0000')], [1, 0, 0])
+  const askFiles = createAskFiles({ platform: s.platform, files: s.files, records: s.records })
+  const isOpenTo = async (person: typeof s.me) => (await askFiles.seen({ accountId: s.me, person }, [file])).open.length
+  assert.deepEqual([await isOpenTo(s.member.accountId), await isOpenTo(s.me)], [1, 0])
 })
 
 test('a refusal says the name that the agent wrote, and never the path of a file that is closed now', async () => {

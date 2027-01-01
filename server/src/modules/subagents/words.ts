@@ -6,13 +6,13 @@ import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
 import { oneLine, quoted } from './names.ts'
-import { isRefused, refusedBecause, workSays } from './workText.ts'
+import { isRefused, notAgain, refusedBecause, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; maybeRead?: string }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -25,7 +25,7 @@ export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made
 
 const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
   if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
-  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. Don’t send it again.`
+  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. ${notAgain(run.reason)}`
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
   if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
@@ -127,6 +127,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const line = [
       `${labelOf(part)} ${says(part)}`,
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
+      (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
       part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,

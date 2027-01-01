@@ -12,6 +12,7 @@ import { createAgentTests } from './agentTests.ts'
 import { attemptFields, createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
+import { visibleFits } from './fits.ts'
 import { createCompares } from './compares.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
@@ -55,8 +56,9 @@ export const factory: Module<FactoryHandle> = {
       owner: 'factory', reads: 'place',
       serverCreated: true,
       openWhile: factoryOn,
+      whenRead: visibleFits(records),
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })

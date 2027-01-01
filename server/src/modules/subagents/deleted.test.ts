@@ -197,6 +197,15 @@ test('a deleted sub-agent with a message that waits is told once, and the messag
   assert.doesNotMatch(all[0]!.prompt, /didn’t read/)
 })
 
+test('a main agent that waits is woken by the deletion and not by the message that waited', async () => {
+  const { s, sub, says, ends, wakes } = await scene()
+  await says('Next')
+  await ends()
+  await removes(s, sub.session)
+  const all = await wakes()
+  assert.deepEqual([all.length, count(all), all.filter(({ prompt }) => /didn’t read/.test(prompt)).length], [1, 1, 0])
+})
+
 test('the messages of a deleted sub-agent are no news, and those of another one keep their own text', async () => {
   const { s, sub, specs, says, ends, wakes } = await scene(3)
   await says('Next')

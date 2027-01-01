@@ -718,6 +718,29 @@ export const SCENARIOS = {
       assert.equal(await w.stage(order), 'accepted')
     },
   },
+  'factory-access-ends': {
+    what: 'a member’s running build stops when their Factory grant ends and leaves GitHub untouched',
+    async run(w) {
+      const order = await w.order('stall')
+      await w.write([{ collection: 'projects', id: await w.project(), op: 'patch', data: { team: null } }])
+      const member = await w.member()
+      const target = await w.connect('build', { who: member.api })
+      const pressed = await w.press(order, target, requestId(), member.api)
+      assert.equal(pressed.status, 200, pressed.message)
+      const call = await agentStarted(w, 'build')
+      const remote = () => git(w.bench.remote, 'for-each-ref', '--format=%(refname)', 'refs/heads')
+      const before = remote()
+      await w.must('PATCH', `/members/${member.account}`, { factory: false })
+      const stopped = await w.ended(order)
+      assert.deepEqual([stopped.state, stopped.reason], ['stopped', 'factory_access_lost'])
+      assert.match(stopped.error, /can’t use Factory in this project any more/)
+      await until(() => !alive(call.pid), 'the member’s agent to end', 10_000)
+      assert.equal(remote(), before)
+      assert.equal(pulls(w).length, 0)
+      await until(async () => (await w.read('workOrders', order))?.stage === 'failed', 'the order to show that the attempt has stopped')
+      return stopped.error
+    },
+  },
   'not-on-the-list': {
     what: 'a person whose workspace may not build writes the whole plan, and is refused at Build',
     async run(w) {

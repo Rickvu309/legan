@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
@@ -58,7 +58,10 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
-const CODEX_PROFILE = 'legan_document'
+const documentProfile = () => `legan_task_${randomUUID().replaceAll('-', '')}`
+
+export const codexProfileOf = args => JSON.parse(args.find(arg => arg.startsWith('default_permissions=')).slice('default_permissions='.length))
+
 const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_SKILLS = ['skills.include_instructions=false']
@@ -73,9 +76,9 @@ const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untruste
 export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
-    'exec', ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    'exec', '-C', task, ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
-    ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
+    ...codexProfile(documentProfile(), reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
     ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
@@ -356,7 +359,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: kept.child.stdout }).on('line', line => {
+    readJsonLines(kept.child.stdout, line => {
       if (refused) return
       refused = refusalIn(line)
       if (refused) return kept.stop()
@@ -485,8 +488,11 @@ async function sandboxOf(command, scratch) {
     const around = await realpath(await mkdtemp(join(scratch, '.sandbox-check-')))
     const [task, secret, escape] = ['task', 'secret.txt', 'escape.txt'].map(name => join(around, name))
     const inside = join(task, 'inside.txt')
-    const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(CODEX_PROFILE, installOf(command), { [task]: 'write' }), 'sandbox', '-P', CODEX_PROFILE, '--', ...shell]
-    const run = line => quiet(command, [...args, line], task, 30000)
+    const run = line => {
+      const profile = documentProfile()
+      const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(profile, installOf(command), { [task]: 'write' }), 'sandbox', '-P', profile, '--', ...shell]
+      return quiet(command, [...args, line], task, 30000)
+    }
     try {
       await mkdir(task)
       await writeFile(secret, 'outside')

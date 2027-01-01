@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { landedHead } from '../kit/landed.ts'
@@ -74,6 +75,7 @@ type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, ((machine: string, computer: Place) => Reason) | null> = {
   runner_outdated: (machine, computer) => notYet('runner_outdated', `Legan on ${machine} is too old. ${howItUpdates('compares', computer ?? null)}`),
+  factory_access_lost: () => cannot('factory_access_lost', FACTORY_ACCESS_WORDS),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
   not_by_itself: () => NO_MORE,
   too_many: null,

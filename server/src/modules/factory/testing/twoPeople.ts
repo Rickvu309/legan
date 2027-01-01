@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { WorkCheck, WorkSpec } from '../../../../../shared/index.ts'
 import { newId, type AccountId } from '../../../platform/index.ts'
 import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
-import { fixtureMember, membersFor } from '../../identity/testing/members.ts'
+import { membersFor } from '../../identity/testing/members.ts'
 import { ownedBy } from '../../machines/testing/install.ts'
 import { keptJobs, keptRuns } from '../../runs/testing/kept.ts'
 import { evidence, setupBuilds } from './builds.ts'
@@ -12,14 +12,7 @@ type Answer = { status: number; body: object }
 
 export const somebodyElse = (): AccountId => newId('acct')
 
-export async function fixtureColleague({ platform, person: { accountId } }: Pick<Bench, 'platform' | 'person'>): Promise<AccountId> {
-  const colleague = somebodyElse()
-  await membersFor(platform.db, accountId).allowSeveral()
-  await fixtureMember(platform.db, accountId, colleague)
-  return colleague
-}
-
-export async function factoryMember(s: Awaited<ReturnType<typeof setupBuilds>>, existing?: AccountId) {
+export async function factoryMember(s: Pick<Awaited<ReturnType<typeof setupBuilds>>, 'platform' | 'person' | 'someone' | 'call' | 'sync'>, existing?: AccountId) {
   const workspace = s.person.accountId
   const person = existing ?? (await s.someone('member@example.com', 'their-project')).accountId
   s.platform.config.invitesOpenFor = new Set([workspace])
