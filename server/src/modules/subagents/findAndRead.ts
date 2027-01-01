@@ -78,7 +78,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
       return await consent.withdraw(holding, id) ?? giving.takeBack(holding, id)
     },
   })
-  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder), moves.tool(holder)]
+  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal), readsNow: () => platform.config.messagesNow }, holder), moves.tool(holder)]
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
