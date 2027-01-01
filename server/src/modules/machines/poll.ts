@@ -83,6 +83,8 @@ const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal
 const silenceSchema = z.object({ why: z.enum(['asleep', 'restarted', 'not_running', 'no_internet']), agoMs: z.number().min(0) })
 
 export const pollBody = (loopback: boolean) => z.object({
+  sharedComputer: z.literal(true).optional().catch(undefined),
+  sharedLinux: z.boolean().optional().catch(undefined),
   agents: z.array(agentSchema).max(10),
   agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),

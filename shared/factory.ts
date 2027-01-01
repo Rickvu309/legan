@@ -219,7 +219,7 @@ export type OtherFits = PairFits & { order: string; attempt: string; head: strin
 
 export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPair[] }
 
-export type FitsWait = 'factory_access_lost' | 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
+export type FitsWait = 'factory_access_lost' | 'runner_outdated' | 'machine_revoked' | 'shared_compare' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
 
 export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged?: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
 
@@ -338,6 +338,7 @@ export type WorkSpec =
     branch: string
     base: string
     head: string
+    acceptedHead?: string
     title: string
     body: string
     pullRequest: number | null
@@ -389,6 +390,16 @@ export type WorkSpec =
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'shared_account'
+  | 'shared_addresses'
+  | 'shared_agent'
+  | 'shared_code'
+  | 'shared_platform'
+  | 'shared_sandbox'
+  | 'shared_session'
+  | 'shared_update'
+  | 'shared_work'
+  | 'shared_workflows'
   | 'factory_access_lost'
   | 'factory_off'
   | 'build_not_open'

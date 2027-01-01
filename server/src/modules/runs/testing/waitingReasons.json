@@ -173,8 +173,8 @@
       "“My gateway” doesn’t have GPT-6 Luna. Edit the message to choose another model."
     ],
     [
-      "This computer has only its owner’s own plan for this agent. An Admin can add an API key.",
-      "This computer has only its owner’s own plan for this agent. An Admin can add an API key."
+      "This computer has only its owner’s own plan for this agent. An Admin can add an AI address with an API key or a local model.",
+      "This computer has only its owner’s own plan for this agent. An Admin can add an AI address with an API key or a local model."
     ],
     [
       "No other account has GPT-6 Luna. The work begins when this account is back from its limit. Edit the message to choose another model.",

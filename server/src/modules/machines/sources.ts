@@ -75,7 +75,7 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
 
 export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
   return {
-    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, ...(c.audience && { audience: c.audience }), state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, ...(c.audience && { audience: c.audience }), ...(c.audience && c.audience.kind !== 'person' && { os: c.os, commands: c.commands, runnerVersion: c.runnerVersion, sharedLinux: c.sharedLinux ?? null, sharedAgentVersions: Object.fromEntries(c.agents.map(program => [program.id, program.version])) }), state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
     places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
       const { id, version, agent, label, on, credential } = signIn
       const state = placeState(computer, signIn, signIn.refusal)

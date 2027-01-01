@@ -69,7 +69,7 @@ export type SourcePlace = {
   asks?: true
 }
 
-export type SourceComputer = { id: string; name: string; owner: string; audience?: ComputerAudienceFacts; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
+export type SourceComputer = { id: string; name: string; owner: string; audience?: ComputerAudienceFacts; os?: string; commands?: boolean | null; runnerVersion?: string | null; sharedLinux?: boolean | null; sharedAgentVersions?: Readonly<Record<string, string | null>>; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
 
 export type OrderPaid = { at: string; rev?: number }
 

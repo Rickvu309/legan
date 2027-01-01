@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
-import { computerCredential, isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, sharedRuns, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, unpaidHas, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
@@ -15,9 +15,9 @@ import { AGENT_UNKNOWN, computersPage, isAddress, LOGIN, notForBuilds, onlyWith,
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
-export type Known = SourceFacts & Awaited<ReturnType<MachinesHandle['hubs']['others']>>['state'] & OrderFacts & { orderOf?: string; settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; holds: Holds; gaps: ReadonlyMap<string, Gap>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => TooOld | null }
+export type Known = SourceFacts & Awaited<ReturnType<MachinesHandle['hubs']['others']>>['state'] & OrderFacts & { sharedAddresses?: boolean; orderOf?: string; settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; holds: Holds; gaps: ReadonlyMap<string, Gap>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => TooOld | null }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean; spread?: boolean; mark?: Mark }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean; spread?: boolean; mark?: Mark; action?: WorkSpec['action']; online?: boolean; install?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -49,14 +49,31 @@ export const mayWorkNow = (kind: WorkKind, starter: string, { agent, ...account 
 
 function factsFor(kind: WorkKind, starter: string, known: Known, { modes = false, outside = false }: Pick<Asked, 'modes' | 'outside'>): RuleFacts {
   const at = (place: SourcePlace): RulePlace => (NEEDS_RUNNER.has(kind) ? placeNow(place, known, modes, outside) : { ...place, state: place.buildState ?? place.state })
+  const fits = (place: SourcePlace) => {
+    if (!place.audience || place.audience.kind === 'person') return true
+    const computer = known.computers.find(one => one.id === place.machine)
+    return !!computer && !sharedRuns.sharedWorkBlock(computer, { kind, addresses: known.sharedAddresses === true, source: sharedRuns.sharedSource(place) })
+  }
   return {
     starter,
     computers: known.computers,
     home: defaultComputer(known.settings),
-    places: known.places.map(at),
-    ...(known.named && { named: known.named.map(at) }),
+    places: known.places.filter(fits).map(at),
+    ...(known.named && { named: known.named.filter(fits).map(at) }),
     ...(known.order && known.orderOf === starter && { order: known.order, rests: known.rests ?? new Map<string, string>() }),
   }
+}
+
+function refusingShared(asked: Asked, known: Known) {
+  const machine = asked.pick?.machine ?? asked.machine
+  const computer = known.computers.find(one => one.id === machine && mayUse(one, asked.starter))
+  if (!computer?.audience || computer.audience.kind === 'person') return null
+  const places = known.places.filter(place => place.machine === machine && (!asked.pick?.source || [place.source, place.own].includes(asked.pick.source)) && (!asked.pick?.agent || place.agent === asked.pick.agent))
+  const checks = { ...(asked.online !== undefined && { online: asked.online }), ...(asked.install !== undefined && { install: asked.install }) }
+  const question = { kind: asked.kind, addresses: known.sharedAddresses === true, ...(asked.action && { action: asked.action }), ...checks }
+  if (!places.length) return sharedRuns.sharedWorkBlock(computer, question)
+  const blocked = places.map(place => sharedRuns.sharedWorkBlock(computer, { ...question, source: sharedRuns.sharedSource(place) }))
+  return blocked.some(one => !one) ? null : blocked[0] ?? null
 }
 
 export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
@@ -202,6 +219,8 @@ function decided(all: Asked, known: Known): Decision {
 }
 
 export function choose(asked: Asked, given: Known): Choice {
+  const shared = refusingShared(asked, given)
+  if (shared) throw new HttpError(422, shared.reason, shared.text)
   const known = visibleTo(asked.kind, asked.starter, given)
   const decision = decided(asked, known)
   if ('refused' in decision) {
@@ -234,6 +253,8 @@ export function nextFor(kind: WorkKind, starter: string, { agent, source, accoun
 }
 
 export function answerFor(asked: Asked, given: Known): SourceAnswer {
+  const shared = refusingShared(asked, given)
+  if (shared) return { chosen: null, waiting: null, refused: { reason: shared.reason, text: shared.text, machine: asked.pick?.machine ?? asked.machine ?? null, account: null } }
   const known = visibleTo(asked.kind, asked.starter, given)
   const decision = decided(asked, known)
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
