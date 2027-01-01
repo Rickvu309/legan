@@ -18,7 +18,7 @@ const WORKS = 'Work is still going on here, so nothing was deleted. Stop it or w
 const OUT_OF_SIGHT = 'This connection can’t open everything that would change with it, so nothing was deleted. A person can delete it in Legan.'
 const TOO_MANY = `More than ${MOST_TOUCHED.toLocaleString('en-US')} records would change with it, which is more than one call can do, so nothing was deleted. A person can delete it in Legan.`
 const IN_BIN = 'A person can restore it for 30 days under Recently deleted, in Documents.'
-const NO_BIN = 'It is not in a bin, so no page brings it back. Legan keeps its history.'
+const NO_BIN = 'It is not in a bin. For 24 hours, undo can bring it back: give it the request_id of this call.'
 const LOST = 'Messages that still waited in its threads are gone for good.'
 
 const input = {
@@ -42,12 +42,15 @@ export function removeTools({ records: { forAgents }, runs, factory }: Pick<Tool
       await scope.require(named)
       const leaving = await forAgents.leaving(tx, grant, PLACES[kind], id)
       if (!leaving) throw new ToolRefused(MISSING)
+      const runsHere = kind === 'document' ? [] : await runs.workOn(tx, workspace, kind === 'issue' ? { issue: id } : { project: id })
+      const builds = kind === 'project' ? await factory.buildsIn(tx, workspace, id) : []
+      const work = [...runsHere.map(({ id: run, order }): Named => (order ? { workOrders: [order] } : { runs: [run] })), ...builds.map((order): Named => ({ workOrders: [order] }))]
+      const asked = [leaving.named, ...work]
+      if ((await scope.keep(asked, one => one)).length < asked.length) throw new ToolRefused(OUT_OF_SIGHT)
       if (leaving.rev !== revision) throw new ToolRefused(`This ${kind} is at revision ${leaving.rev} now, not ${revision}, so nothing was deleted. Read it again before you decide.`)
       if (leaving.isSample) throw new ToolRefused(IS_SAMPLE)
-      if (kind === 'issue' && await runs.isWorkingOn(tx, workspace, { issue: id })) throw new ToolRefused(WORKS)
-      if (kind === 'project' && (await runs.isWorkingOn(tx, workspace, { project: id }) || await factory.isBuilding(tx, workspace, id))) throw new ToolRefused(WORKS)
+      if (work.length) throw new ToolRefused(WORKS)
       if (leaving.changes.length > MOST_TOUCHED) throw new ToolRefused(TOO_MANY)
-      if (!(await scope.keep([leaving.named], one => one)).length) throw new ToolRefused(OUT_OF_SIGHT)
       const touched = await scope.change(leaving.named, () => forAgents.remove(tx, grant, call.actor.agent, call.key, leaving))
       const outcome: Outcome = {
         records: touched.map(({ collection, ...one }) => ({ kind: LOGGED[collection] ?? collection, ...one })),
