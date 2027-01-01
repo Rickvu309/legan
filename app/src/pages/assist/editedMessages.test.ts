@@ -130,6 +130,21 @@ test('an answer goes with the model that the person changed in the reply box', a
   assert.deepEqual(answered.map(([, { text, pick }]) => [text, pick]), [['By train', { agent: 'claude', model: 'haiku' }]])
 })
 
+test('an answer goes with the model that was picked for it alone', async t => {
+  const { answered } = open(t, 'waiting_input')
+  followUp(ID, 'By train', { touched: { agent: 'claude', model: 'haiku' } })
+  await settled()
+  assert.deepEqual(answered.map(([, { pick }]) => pick), [{ agent: 'claude', model: 'haiku' }])
+})
+
+test('a message goes on with the model that worked when the chosen one is no longer offered', async t => {
+  const { sent } = open(t, 'succeeded')
+  setSessionModel(ID, 'gone')
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual(sent.map(({ message, model }) => [message, model]), [['By train', 'sonnet']])
+})
+
 test('an answer names no model when the box shows the one that asked', async t => {
   const { answered } = open(t, 'waiting_input')
   setSessionModel(ID, 'haiku')

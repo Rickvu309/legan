@@ -1,4 +1,5 @@
 import type { AgentSession, SourcePick } from '../../../../shared/index.ts'
+import { isAddress } from '../../lib/accounts/accounts.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
 import { AGENTS, modelShortName, recordAgents } from '../../lib/agent/computer.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -33,6 +34,9 @@ export function otherModelLine(chat: Chat, state: State, edit?: EditPreview): st
   const model = pick?.model ?? edit?.original.model
   const nameOf = (id: typeof agent, value: string | null | undefined) => modelShortName(value, id) ?? value
   const [next, before] = [nameOf(agent, model), nameOf(run.agent, asked)]
-  if (agent === run.agent ? !next || next === before : false) return null
-  return `Your reply goes to ${next ?? AGENTS[agent].label}. ${before ?? AGENTS[run.agent].label} did the work so far.`
+  const same = agent === run.agent
+  const usesDefault = pick && before && !isAddress(pick.source)
+  if (same && (next ? next === before : !usesDefault)) return null
+  const label = AGENTS[agent].label
+  return `Your reply goes to ${next ?? (same ? `the default model of ${label}` : label)}. ${before ?? AGENTS[run.agent].label} did the work so far.`
 }
