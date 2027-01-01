@@ -111,10 +111,11 @@ test('undo of a delete restores links, history, favourites, threads and inbox ro
   const { agent, undo, place, records, put, say, read } = await setup(t)
   await put(place, [
     ['issues', 'child', issue('Child', { parent: 'ONE' })],
-    ['agentSessions', 'thread', { title: 'Plan', issue: 'ONE', activities: [], runs: [] }],
     ['inbox', 'notice', { kind: 'run', issue: 'ONE', line: 'Done', read: true }],
     ['storeValues', 'favorites', { value: [{ kind: 'issue', id: 'ONE' }] }],
   ])
+  const [thread] = await records.mutate<string>(place, 'server:runs', [{ mutationId: 'runs:thread', collection: 'agentSessions', id: 'thread', op: 'put', data: { title: 'Plan', issue: 'ONE', activities: [], runs: [] } }])
+  assert.equal(thread?.status, 'applied')
   await say(place, 'reply', { who: 'mv', issue: 'ONE', text: 'History' })
   factOf(await agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
   assert.equal(await read(), undefined)
