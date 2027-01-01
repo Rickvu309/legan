@@ -123,7 +123,8 @@ export const Invited: Story = {
     const screen = within(canvasElement.ownerDocument.body)
     await userEvent.type(await screen.findByLabelText('Email addresses'), 'new@example.test')
     await userEvent.click(inDialog(screen, 'Invite'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toHaveFocus())
+    await waitFor(() => expect(inDialog(screen, 'Done')).toHaveFocus())
+    await expect(screen.getByText(/^Tell them to sign in at/)).toHaveTextContent(`Tell them to sign in at ${location.host} with this email.`)
     await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
     await expect(within(screen.getByRole('dialog', { name: 'Invite people' })).queryByRole('button', { name: 'Invite' })).toBeNull()
@@ -135,7 +136,7 @@ export const InvitationDetail: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
     await waitFor(() => expect(screen.getByRole('heading', { name: 'design@example.test' })).toBeVisible())
-    await expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled()
+    await expect(screen.getByText(/^Tell them to sign in at/)).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
   },
 }

@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
+import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
@@ -13,18 +13,9 @@ const endDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numer
 const listeners = new Set<() => void>()
 const refresh = () => listeners.forEach(load => load())
 
-const copyLink = () => copyWithToast(location.origin, 'Link copied')
-
-const linkText = <p>Send them the link. They must use the invited email.</p>
-
-function SendLink() {
-  const allowed = useStore(canInvite)
-  if (!allowed) return null
-  return <div className="invitation-signin">
-    {linkText}
-    <Button kind="primary" onClick={copyLink}>Copy link</Button>
-  </div>
-}
+const host = <b>{location.host}</b>
+const tellOne = <p>Tell them to sign in at {host} with this email.</p>
+const tellSome = <p>Tell the people you invited to sign in at {host} with the same email.</p>
 
 export function InvitePeople({ close, warning }: { close: () => void; warning: ReactNode }) {
   const people = useStore(s => s.people)
@@ -80,11 +71,11 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     setText(next.remaining)
     setBusy(false)
   }
-  const note = !allowed ? null : sent ? linkText : saysWhatTheySee({ people, me, role }) && warning
+  const note = !allowed ? null : sent ? (done && results.length === 1 ? tellOne : tellSome) : saysWhatTheySee({ people, me, role }) && warning
   return <Dialog onClose={dismiss} title="Invite people" footer={<>
     {note && <div className="invitation-note">{note}</div>}
-    {sent && allowed && <Button key="copy" kind={done ? 'primary' : 'secondary'} autoFocus={done} onClick={copyLink}>Copy link</Button>}
-    {!done && <Button key="invite" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Inviting…' : list.length > 1 ? `Invite ${list.length} people` : 'Invite'}</Button>}
+    {done ? <Button key="done" kind="primary" autoFocus onClick={dismiss}>Done</Button>
+      : <Button key="invite" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Inviting…' : list.length > 1 ? `Invite ${list.length} people` : 'Invite'}</Button>}
   </>}>
     <div className="dialog-body invitation-body">
       {!done && <div className="invitation-to">
@@ -172,6 +163,7 @@ const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pend
 
 export function PendingInvitations({ list, retry, id, search = '', role = 'all' }: ReturnType<typeof usePendingInvitations> & { id?: string; search?: string; role?: string }) {
   const [open, setOpen] = useState(true)
+  const allowed = useStore(canInvite)
   const detail = id !== undefined
   const query = search.toLowerCase()
   const items = Array.isArray(list) ? list.filter(i => detail ? id === i.id : (role === 'all' || role === 'Pending' || role === i.role) && (!query || i.address.toLowerCase().includes(query))) : []
@@ -182,7 +174,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
-    {detail && items.length > 0 && <SendLink />}
+    {detail && allowed && items.length > 0 && tellOne}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content
 }

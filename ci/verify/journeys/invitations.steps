@@ -21,8 +21,7 @@ click button Invite
 fill textbox Your name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
 click button Invite
-find button Copy link
-click button Close
+click button Done
 see colleague@verify-legan.test
 tab A
 open /app/invitations
@@ -170,8 +169,7 @@ click button Invite
 fill textbox Email addresses = colleague@verify-legan.test
 find-no textbox Your name
 click button Invite
-find button Copy link
-click button Close
+click button Done
 tab A
 open /app/invitations
 see Taylor invited you as a Member

@@ -36,7 +36,7 @@ test('each distinct address gets its own answer and only unsent ones stay in the
     return { status: address === 'b' ? 'member' : address === 'c' ? 'invalid' : address === 'd' ? 'full' : 'sent' }
   })
   assert.deepEqual(calls, ['a@example.test', 'b', 'c', 'd', 'e'])
-  assert.deepEqual(results.map(r => r.message), ['Invited', 'Already a member', 'Check the email address.', '50 invitations are open. Withdraw one first.', 'Try again in 2 minutes.'])
+  assert.deepEqual(results.map(r => r.message), ['Invited', 'Already a member', 'Check the email address.', '50 invitations are pending. Withdraw one first.', 'Try again in 2 minutes.'])
   assert.equal(remaining, 'b, c, d, e')
 })
 

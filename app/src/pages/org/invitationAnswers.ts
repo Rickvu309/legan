@@ -22,13 +22,13 @@ function message(answer: Answer): string {
   switch (answer.status) {
     case 'sent': return 'Invited'
     case 'member': return 'Already a member'
-    case 'full': return '50 invitations are open. Withdraw one first.'
+    case 'full': return '50 invitations are pending. Withdraw one first.'
     case 'invalid': return 'Check the email address.'
     case 'wait': {
       const minutes = Math.max(1, Math.ceil(answer.retryAfter / 60))
       return 'Try again in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.')
     }
-    default: return 'Try again.'
+    default: return 'Couldn’t invite. Try again.'
   }
 }
 
