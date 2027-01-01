@@ -102,7 +102,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const late = new AbortController()
     const timer = setTimeout(() => late.abort(), longest.answerMs)
     const closing = setTimeout(place.closed, longest.databaseMs)
-    const signal = AbortSignal.any([gone, shutdown, ended, late.signal])
+    const signal = AbortSignal.any([gone, ended, late.signal])
     const cuts = isWrite ? late.signal : signal
     const answer = db.endingAt(performance.now() + longest.databaseMs, () => calls.use(grant, name, given, signal), () => place.inDatabase(cuts)).finally(() => {
       clearTimeout(closing)
