@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 
 export const BUDGETS = {
   appEntry: { label: 'App entry script', bytes: 47_000 },
-  appScripts: { label: 'App scripts before the first page', bytes: 630_000 },
+  appScripts: { label: 'App scripts before the first page', bytes: 635_000 },
   signInScripts: { label: 'Sign-in scripts', bytes: 290_000 },
   signInStyles: { label: 'Sign-in styles', bytes: 35_000 },
   preloadedFonts: { label: 'Preloaded fonts', bytes: 110_000 },

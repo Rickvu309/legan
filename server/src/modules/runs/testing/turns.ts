@@ -81,6 +81,7 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
 
+export const ADDS_TURN = /^\s*insert into runs_runs\b/
 export const CHANGES_TURN = /update runs_runs set/
 export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
 export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
@@ -144,6 +145,23 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Pr
   return act()
 })
 
+export const ENDS_A_WAITING_MESSAGE = /update runs_waiting set state = 'stopped', reason = \$3/
+
+export function keepsWaitingLikeAnEarlierServer(db: Db): void {
+  const { tx } = db
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => (/update runs_waiting set state = 'stopped', reason = \$4/.test(sql) ? { rows: [], rowCount: 0 } : query(sql, values))) as typeof held.query
+    return work(held)
+  }, ...more)
+}
+
+export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/
+export const HOLDS_TURNS = /from runs_runs where account_id = \$1 and id = any\(\$2\) order by n for update/
+export const TURNS_MAY_CHANGE = /r\.chosen <> '\[\]'/
+export const CHANGES_A_TURN = /^\s*update runs_runs set/
+export const LOCKS_CHATS = /from unnest\(\$1::text\[\]\) as chat\(session\)/
+
 export async function giveResults(db: Queryable, run: RunId, files: readonly { fileId: string; path: string; document?: string }[]): Promise<void> {
   await db.query('update runs_runs set result_files = $2 where id = $1', [run, JSON.stringify(files)])
 }
@@ -158,3 +176,5 @@ export async function readAt(q: Queryable, id: string): Promise<string | undefin
   const { rows } = await q.query<{ at: Date }>("select ended_at as at from runs_waiting where id = $1 and state = 'read'", [id])
   return rows[0]?.at.toISOString()
 }
+
+export const signInOf = async (q: Queryable, run: RunId): Promise<string | null> => (await q.query<{ account: string | null }>('select sign_in as account from runs_runs where id = $1', [run])).rows[0]!.account
