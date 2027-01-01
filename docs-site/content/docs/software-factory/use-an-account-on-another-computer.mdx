@@ -47,7 +47,7 @@ To find out for certain, press **Check connection** on that line. The button is 
 1. Legan gives this one build a permission that works once.
 2. The computer with the code sends the request and a copy of the files at that commit to the other one, over Tailscale.
 3. The computer with the account asks Legan whether the permission is good. Then it runs the agent in a temporary folder.
-4. The changes come back, and the temporary folder is deleted.
+4. The changes come back, and the temporary folder is deleted. If you stop the build, the agent ends at once and what it has written comes back the same way, for at most a minute.
 5. Your checks run on the computer with the code.
 
 The proxy listens only on that computer's Tailscale address, so it can't be reached from the internet or from your local network. Reaching it isn't enough either: without a permission from Legan, it refuses.

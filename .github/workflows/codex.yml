@@ -37,6 +37,10 @@ on:
       - ci/verify/factory/grok.mjs
       - ci/verify/factory/programs-*.mjs
       - ci/verify/factory/team-server.mjs
+      - server/src/modules/subagents/ask.ts
+      - server/src/modules/subagents/askText.ts
+      - server/src/modules/subagents/reviews.ts
+      - server/src/modules/subagents/rounds.ts
       - server/src/modules/subagents/runTools.ts
       - server/src/modules/subagents/start.ts
       - server/src/modules/subagents/wake.ts
@@ -209,7 +213,7 @@ jobs:
     name: Chats start sub-agents on each other (${{ matrix.versions }} programs)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
+    env: &real-programs
       LEGAN_REAL_PROCESS_TESTS: '1'
       LEGAN_CHECK_SUDO: '1'
     strategy:
@@ -223,10 +227,12 @@ jobs:
       - *clean
       - *retry
       - *fallback
-      - uses: ./.github/actions/setup-app
+      - &app
+        uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - env:
+      - &programs
+        env:
           CLAUDE: ${{ matrix.claude }}
           CODEX: ${{ matrix.codex }}
           GROK: ${{ matrix.grok }}
@@ -243,6 +249,26 @@ jobs:
             echo "LEGAN_REAL_GROK=$PWD/grok-program/grok"
           } >> "$GITHUB_ENV"
       - run: node ci/verify/factory/programs-check.mjs
+
+  reviews:
+    name: Chats review for each other (${{ matrix.versions }} programs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: *real-programs
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { versions: oldest, claude: '2.1.319', codex: '0.177.3', grok: '1.0.121' }
+          - { versions: newest, claude: latest, codex: latest, grok: latest }
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *app
+      - *programs
+      - run: node ci/verify/factory/programs-review.mjs
 
   grok-tools:
     name: Grok Build ${{ matrix.version }} uses the tools of Legan
@@ -318,7 +344,7 @@ jobs:
 
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, skills, words, sub-agents, grok-tools, setup, open-input]
+    needs: [stays-inside, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

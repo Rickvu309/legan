@@ -1310,6 +1310,7 @@ export type Also = (tx: Tx, run: RunView) => Promise<void>
 
 export type QueueInput = {
   still?: Still
+  hasChecked?: boolean
   also?: Also
   begun?: string | null
   parent?: string
@@ -3155,7 +3156,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   })
 
   async function queueOnce(accountId: AccountId, given: QueueInput, how: BringHow = 'all'): Promise<RunView | 'news' | null> {
-    if (given.still) await db.tx(given.still)
+    if (given.still && !given.hasChecked) await db.tx(given.still)
     const to: BringTo = { accountId, sessionId: given.sessionId, person: given.startedBy, documentId: given.documentId, repeats: given.repeats ?? null }
     const brought = await rules.brings?.ready(to, how) ?? null
     const sent = brought ? { ...given, brought, wasBrought: true, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
@@ -3612,7 +3613,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     },
   })
 
-  const startMoved = createMoved<RunRow>({ inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
+  const startMoved = createMoved<RunRow>({ now: () => clock.now(), inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
 
   async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
     return db.tx(async tx => {

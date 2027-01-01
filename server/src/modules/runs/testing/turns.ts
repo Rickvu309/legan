@@ -131,8 +131,8 @@ export async function writeInside(q: Queryable, run: RunId | string, message: st
   return row!.id
 }
 
-export const insideOf = async (q: Queryable): Promise<{ message: string; state: string; reason: string | null; sent: unknown }[]> =>
-  (await q.query<{ message: string; state: string; reason: string | null; sent: unknown }>('select message, state, reason, sent from runs_waiting order by n')).rows
+export const insideOf = async (q: Queryable): Promise<{ message: string; state: string; reason: string | null; sent: unknown; leaves: boolean }[]> =>
+  (await q.query<{ message: string; state: string; reason: string | null; sent: unknown; leaves: boolean }>('select message, state, reason, sent, leaves_at is not null as leaves from runs_waiting order by n')).rows
 
 export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Date): Promise<void> {
   await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])

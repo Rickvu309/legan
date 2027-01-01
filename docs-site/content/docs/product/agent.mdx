@@ -122,11 +122,11 @@ Open the **Legan agent** profile from the rail to see its access under **Permiss
 
 ## Your other chats
 
-When your request needs it, an agent can find another chat of yours, read it, ask it something or give it work. You choose how far that goes: open **Settings**, then **AI & agents**, and look under **Your other chats**.
+When your request needs it, an agent can find another chat of yours, read it, ask it something, let it review a text or give it work. You choose how far that goes: open **Settings**, then **AI & agents**, and look under **Your other chats**.
 
 | Choice | What an agent can do |
 | --- | --- |
-| **Any of my chats** | It looks in your other chats when your request needs them. |
+| **Any of my chats** | It looks in your other chats when your request needs them. This is the choice until you change it. |
 | **Ask me first** | It sees only the titles and times of your other chats. Legan asks you before it reads one, writes to it or gives it work. |
 | **Only chats I name** | It gets only the chats that you name with `@` in your message. |
 
@@ -135,12 +135,36 @@ An agent can always use the [sub-agents](/product/sub-agents) it started, which 
 - **Find and read** also works while sub-agents are off. Asking a chat and giving it work needs them on.
 - **Ask** gets its answer from a copy of the chat. The chat itself doesn't change.
 - **Give work** starts the next turn of that chat.
+- **Review** has the other chat check a text in rounds, until the two agree, for up to five rounds.
+
+Each answer, each round of a review and each piece of work uses the plan of the AI of the other chat.
 
 An agent can write to up to five chats in one step. If a chat runs on an account that can cost money for each use, an agent writes to it only when you name that chat with `@`, when its own chat runs on the same account, or when you chose that account for sub-agents in **Router**.
 
 For one request, agents can send 20 messages to other chats. Then the chat says so. If the request isn't done yet, select **Go on** to let Legan send more.
 
+### See and stop a talk
+
+Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message.
+
+<Screenshot story="pages-talks--agreed-still" alt="Talks with other chats: one review waits for its answer in round 2 of 5, and another ended with Agreed after 2 rounds" />
+
+Select **Stop** to end a talk. Work that the other chat has already begun goes on. To stop it, open that chat and select **Stop responding**.
+
+If you don't stop it, a review ends with one of these:
+
+| What you see | What it means |
+| --- | --- |
+| **Agreed after 2 rounds** | The other agent said that it agrees. Read its last answer when it matters. |
+| **Not agreed: you decide** | Five rounds are over, or the same point stayed open twice. Select **Show talk** to see what is still open and what your chat says. Then write in your chat what it should do. |
+| **Ended with 1 point open** | Your chat finished before the two agreed. To go on, ask for it in your chat. |
+| **Couldn't answer.** | The other chat failed, and the line says why. Put that right, such as an offline computer. Then ask for the review again. |
+
+### When Legan asks you first
+
 With **Ask me first**, the chat shows **Needs input** when an agent wants to use another chat. Open it to see which chat it is and the whole message, then select **Send** or **Don't send**. To let an agent only read, select **Allow** or **Don't allow**.
+
+<Screenshot story="pages-ask-first--review-still" alt="Claude Code wants a review from another chat. The card shows the name of that chat, the whole message, and the buttons Send and Don't send" />
 
 - **A yes counts until your next message.** Until then the agent can use that chat again without a question. If you agreed to a message, it can also read that chat. If you agreed to work, it can also write to it.
 - **A no counts until your next message too.** The agent goes on without that chat.

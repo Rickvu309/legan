@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
-import { checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, partOf, toldBefore } from './calls.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
@@ -13,6 +13,7 @@ import { uniqueNames } from './names.ts'
 import { givesText } from './rights.ts'
 import { sendEach, type ToSend } from './several.ts'
 import { shortName, subagentNamed } from './shortNames.ts'
+import type { Call } from './start.ts'
 import { startIds, type Store } from './store.ts'
 import { closed } from './tools.ts'
 import { findAi } from './wantedAi.ts'
@@ -50,8 +51,9 @@ const messageSchema = z.strictObject({
   kind: z.enum(['ask', 'review', 'work']).optional().describe('For a chat-… only, and needed there: “ask” for a question, “review” when that chat should check your text until it agrees, “work” when that chat should do something.'),
 })
 
-function filesNamed(names: readonly string[], all: readonly RunFile[]): { files: string[] } | { refused: string } {
+function filesNamed(names: readonly string[], all: readonly RunFile[]): { files: string[]; byName: string[] } | { refused: string } {
   const files: string[] = []
+  const byName: string[] = []
   for (const name of names) {
     const wanted = name.replace(/^\.\//, '')
     const exact = all.filter(file => file.path === wanted || file.fileId === wanted)
@@ -59,8 +61,9 @@ function filesNamed(names: readonly string[], all: readonly RunFile[]): { files:
     if (found.length > 1) return { refused: `${JSON.stringify(name)} fits ${found.length} files. Name one of them: ${found.slice(0, SHOWN).map(({ path }) => JSON.stringify(path)).join(', ')}.` }
     if (!found[0]) return { refused: `This chat has no file named ${JSON.stringify(name)} that Legan can give away. ${all.length ? `It has ${all.slice(-SHOWN).map(({ path }) => JSON.stringify(path)).join(', ')}.` : 'It has none.'} You can also write what matters into the task.` }
     files.push(found[0].fileId)
+    if (found[0].fileId !== wanted) byName.push(found[0].path)
   }
-  return { files }
+  return { files, byName }
 }
 
 function placeOf(run: RunView, choices: Choices): { ai: string; computer: string | null } {
@@ -105,22 +108,23 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return new Set(texts)
   })
 
-  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean): Promise<RefusedPart | Begun> {
+  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean, call: Call): Promise<RefusedPart | Begun> {
     const { key, title, task, documents } = part
     const refusal = (refused: string): RefusedPart => ({ title, refused })
     const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
     if ('refused' in ai) return refusal(ai.refused)
-    const given = isKnown ? { files: [] } : filesNamed(part.files ?? [], files)
+    const given = isKnown ? { files: [], byName: [] } : filesNamed(part.files ?? [], files)
     if ('refused' in given) return refusal(given.refused)
     const one = partOf(held, 'start', key)
+    const own = notesOf(ai.note, !held.filesSent && given.byName.length > 0 && asItWasText(given.byName))
     const answer = await subagents.start(held.workspace, {
       run: held.runId, key, title, task, files: given.files, each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
-    }, (tx, note) => keepTold(tx, one, notesOf(ai.note, note)))
+    }, (tx, note) => keepTold(tx, one, notesOf(own, note)), call)
     if (answer.ok) {
       const before = answer.isNew ? null : await toldBefore(db, one)
-      return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? ai.note : before, answer.note) || null }
+      return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? own : before, answer.note) || null }
     }
     if (answer.reason === 'stopped') throw closed()
     const all = choices.flatMap(({ agents }) => agents)
@@ -159,6 +163,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     tool('start_subagent', `Start one or more sub-agents, up to ${AT_ONCE} at once. Each is a new chat of this person that sees only its task, not this chat, so write down everything it needs. Name an agent, model or computer only if it matters; otherwise the person’s default and a free computer are used. You don’t have to call list_computers first. This tool answers at once, before the work is done. Then end your turn: Legan starts your next turn with their answers.`, {
       reads: false,
       repeats: true,
+      files: 'subagents',
       input: z.strictObject({
         subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`),
         each: z.boolean().optional().describe('True starts your next turn each time one of these is done. Use it only when each answer is of use before the others are there. Without it, you get all answers together.'),
@@ -174,9 +179,10 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         const known = new Set(before.map(({ session }) => session))
         const keys = new Set<string>()
         const done: (RefusedPart | Begun)[] = []
+        const call: Call = {}
         for (const part of parts) {
           if (keys.has(part.key)) done.push({ title: part.title, refused: 'Another part of this call has the same key. Give each part its own key.' })
-          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each))
+          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each, call))
           keys.add(part.key)
         }
         const now = await listed(held)

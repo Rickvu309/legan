@@ -103,6 +103,18 @@ test('files go along by their name in the folder, and an unknown one gives the n
   assert.deepEqual((await s.run((await subs(s, main.id))[0]!.run)).inputs.map(({ fileId }) => fileId), inputs.map(({ fileId }) => fileId))
 })
 
+test('a file by its name is told as it was when the turn began, unless the computer looked at it first or the call has its id', async () => {
+  const s = await bench()
+  const inputs = [await s.file('plan.md'), await s.file('offer.md')]
+  const main = await s.main({ inputs })
+  const [older, newer] = [await toolsOf(s, main.id), await toolsOf(s, main.id, undefined, { filesSent: true })]
+  const said = await older.begin({ key: 'one', files: ['plan.md', inputs[1]!.fileId] })
+  assert.match(said, /“inputs\/plan\.md” went along as it was when this turn began\. What you changed since then is not in it\./)
+  assert.doesNotMatch(said, /offer/)
+  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along as/)
+  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along as/)
+})
+
 test('the person’s own hub is offered and used without a paid key, and with one only as the default for sub-agents', async () => {
   for (const kinds of [['key'], ['local'], ['local', 'key']] as const) {
     const s = await bench()
@@ -440,4 +452,50 @@ test('a model that a computer never named starts, and the answer says who decide
   const { begin } = await toolsOf(s, main.id)
   assert.match(await begin({ agent: 'Codex', model: 'gpt-nope' }), /^Started 1 of 1\.[^]*“Desk” didn’t tell Legan its models, so Codex decides whether it has “gpt-nope”\./)
   assert.equal((await s.run((await subs(s, main.id))[0]!.run)).requestedModel, 'gpt-nope')
+})
+
+test('parts of one call fill what is left at once, and each other one says why it did not start', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  await s.started(main.id)
+  const said = await begin({}, {}, {})
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 2”: This chat already has 3 sub-agents at work/)
+  assert.equal((await subs(s, main.id)).length, 3)
+})
+
+test('what changes between two parts of one call counts for the later part, and a part that is refused changes nothing for the next', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.settings({ not: [sourceOf('codex')] })
+    return run
+  }
+  const said = await begin({ agent: 'claude' }, { agent: 'codex' }, { agent: 'claude' })
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 1”: .*turned off for sub-agents/)
+})
+
+test('Stop between two parts of one call: the later parts start nothing, and the first is stopped with its chat', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { use } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.runs.stop(s.me, main.id as RunId)
+    return run
+  }
+  const parts = ['one', 'two', 'three'].map(key => ({ key, title: key, task: 'Read it' }))
+  await assert.rejects(use('start_subagent', { subagents: parts }), /the run that used them has ended/)
+  await s.drain()
+  const all = await subs(s, main.id)
+  assert.deepEqual(all.map(({ title }) => title), ['one'])
+  assert.equal((await s.run(all[0]!.run)).state, 'stopped')
 })

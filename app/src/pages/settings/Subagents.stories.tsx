@@ -1,3 +1,4 @@
+import { useEffect, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AiSource, Computer, SubagentSettings } from '../../../../shared/index.ts'
@@ -147,6 +148,28 @@ export const GrokNotChosenYet: Story = {
     await expect(now()).toEqual({ on: true })
     await expect(c.getByText('Sub-agents can use it after you choose it once yourself.')).toBeVisible()
   },
+}
+
+function Scrolled({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const scroll = () => {
+      const headings = [...document.querySelectorAll('h2')]
+      if (!headings.some(one => one.textContent === 'AI that sub-agents may use')) return
+      headings.find(one => one.textContent === 'Sub-agents')?.scrollIntoView({ block: 'start' })
+      watch.disconnect()
+    }
+    const watch = new MutationObserver(scroll)
+    watch.observe(document.body, { childList: true, subtree: true })
+    scroll()
+    return () => watch.disconnect()
+  }, [])
+  return children
+}
+
+export const ThreeAiStill: Story = {
+  ...page(SETTINGS, { setup: () => { withGrok().setup(); update({ aiSources: [] }) } }),
+  name: 'Sub-agents are on with three AI, still',
+  decorators: [Story => <Scrolled><Story /></Scrolled>],
 }
 
 export const DefaultIsOff: Story = {

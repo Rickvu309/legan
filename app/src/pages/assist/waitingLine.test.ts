@@ -212,6 +212,7 @@ test('each waiting message says what it waits for, and offers Send only when not
   assert.deepEqual(says('failed', second, [item('a', 'paused'), second]), ['Waits, because the work before it failed.', true])
   assert.deepEqual(says('lost'), ['Waits, because the computer lost contact.', true])
   assert.deepEqual(says('stopped', item('a', 'paused')), ['Waits, because you stopped Legan.', true])
+  assert.deepEqual(says('done', item('a', 'paused', { reason: 'away' })), ['Waits, because Legan was away for a while. Send it if you still want it.', true])
   const stopped = (more: object) => whyWaits(second, { runs: [{ ...chatOf('stopped').runs[0]!, ...more }] }, [item('a', 'paused'), second])
   assert.deepEqual(stopped({}), { text: 'Starts in a moment.', canSend: false }, 'sent after Stop')
   assert.deepEqual(stopped({ interrupted: true }), { text: 'Waits, because the work before it stopped.', canSend: true })
@@ -277,6 +278,9 @@ test('why messages wait is said once for the chat, and each refused message once
   assert.deepEqual(said('failed', [item('a')]), ['Your message waits, because the work before it failed.'])
   assert.deepEqual(said('failed', [item('a'), item('b')]), ['Your messages wait, because the work before them failed.'])
   assert.deepEqual(said('done', [item('a', 'refused', { reason: 'x', says: 'A file is gone.' }), item('b', 'paused')]), ['A message wasn’t sent. A file is gone.'])
+  const away = (id: string) => item(id, 'paused', { reason: 'away' })
+  assert.deepEqual(said('done', [away('a')]), ['Your message waits, because Legan was away for a while. Send it if you still want it.'])
+  assert.deepEqual(said('done', [away('a'), away('b')]), ['Your messages wait, because Legan was away for a while. Send them if you still want them.'])
   assert.deepEqual([said('done', [item('a')]), said('running', [])], [[], []])
   const key = (line: WaitingItem[]) => lineAloud(chatOf('running'), line)[0]!.key
   assert.equal(key([item('a')]), key([item('a'), item('b')]), 'one more message is not said again')
