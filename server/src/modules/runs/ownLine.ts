@@ -82,6 +82,7 @@ const FIELDS = `id, session_id as session, person_id as person, request_key as k
 
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const QUOTE_CLOSED = { code: 'quote_closed', message: 'What you quoted is no longer open to Legan, so this wasn’t sent. Take the quote out and send it again.' }
+const RELOAD_FOR_PRICE = 'The AI for this message costs money per use now. Reload this page, then send it again if you want that.'
 const COSTS_NOW = { code: 'costs_now', message: 'The AI for this message costs money per use now. It didn’t when you sent this, so Legan didn’t start it. Send it again if you want that.' }
 
 const stateOf = ({ state, paused, reason }: Pick<Row, 'state' | 'paused' | 'reason'>): WaitingAnswer['state'] =>
@@ -288,7 +289,10 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const last = await hold(tx, accountId, before.session)
         const row = await own(tx, accountId, person, id)
         if (unlisted(row) || !stillShown(answerOf(row), seen)) return changed(tx, accountId, row)
-        if (row.reason === 'costs_now' && !seen) return { ...await changed(tx, accountId, row), says: 'Reload this page to send the message at the new price.' }
+        if (row.reason === 'costs_now' && !seen) {
+          await tx.query(`update runs_waiting set said = $3, ended_at = ${nextChange('$4')} where account_id = $1 and id = $2`, [accountId, id, RELOAD_FOR_PRICE, clock.now()])
+          return changed(tx, accountId, row)
+        }
         if (row.state === 'handed') return answerOf(row)
         if (last?.state === 'waiting_input') return { ...answerOf(row), state: 'question' as const }
         const refusal = now.no ?? (row.sent?.costs === false && now.paid && row.reason !== 'costs_now' ? COSTS_NOW : null)
