@@ -29,6 +29,7 @@ function simulate(seed: number) {
   const jobs: Job[] = Array.from({ length: 3 + below(4) }, (_, i) => ({ run: `run-${i}`, model: one(MODELS)!, state: 'queued' }))
   const said: string[] = [jobs.map(({ model }) => model).join(' ')]
   let holds: Hold[] = []
+  const untold = new Map<string, 'room' | 'over'>()
   let now = 0
   let made = 0
   const at = () => new Date(now)
@@ -73,6 +74,12 @@ function simulate(seed: number) {
     said.push(`${job.run} ${how}`)
     to(rules[how](world(), job.run))
   }
+  const endsUntold = (job: Job | undefined) => {
+    if (!job) return
+    job.state = 'over'
+    untold.set(job.run, one(['room', 'over'] as const)!)
+    said.push(`${job.run} ${untold.get(job.run)} untold`)
+  }
   const limit = (window: string) => {
     const job = one(inState('running').filter(({ model }) => window === ACCOUNT || model !== 'sonnet'))
     if (!job) return
@@ -85,7 +92,9 @@ function simulate(seed: number) {
   const pass = (ms: number) => {
     now += ms
     said.push(`+${ms / MINUTE}m`)
+    for (const freed of new Set(holds.map(hold => hold.freed))) if (freed && untold.has(freed)) to(rules[untold.get(freed)!](world(), freed))
     to(rules.look(world()))
+    assert.ok(holds.every(({ freed }) => !freed || jobs.find(({ run }) => run === freed)?.state !== 'over'), `no hold keeps a build that is gone as its trial, ${why()}`)
   }
   const goOn = () => {
     const hold = inState('queued').map(shown).find(found => found && !found.freed && !found.start_at)
@@ -102,6 +111,7 @@ function simulate(seed: number) {
     () => ends(one(inState('running')), 'over'),
     () => ends(one(inState('queued')), 'over'),
     () => pass(one([30 * MINUTE, HOUR, 4 * HOUR])!),
+    () => endsUntold(one(jobs.filter(job => job.state !== 'over'))),
     goOn,
   ]
   for (let i = 0; i < 25; i++) one(events)!()
@@ -140,4 +150,11 @@ test('a hold of the account whose time is over, while every build waits for Go o
 test('a build that tries for two holds and ends without an answer leaves both, and the same next one tries for both', () => {
   const holds = [hold('account', { ...past, freed: 'a' }), hold('opus', { ...past, window_name: OPUS, freed: 'a' })]
   assert.deepEqual(rules.over({ holds, queued: [b, c], now }, 'a').map(({ id, freed }) => [id, freed]), [['account', 'b'], ['opus', 'b']])
+})
+
+const tries = (queued: Build[], window: string | null) => rules.look({ holds: [hold('one', { ...past, window_name: window })], queued, now })[0]?.freed
+
+test('a limit of one model tries a build on that model first, and one without a model only when there is no other', () => {
+  const nameless: Build = { run: 'nameless', model: null }
+  assert.deepEqual([tries([nameless, a], OPUS), tries([nameless], OPUS), tries([nameless, a], null)], ['a', 'nameless', 'nameless'])
 })
