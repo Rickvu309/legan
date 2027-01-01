@@ -113,7 +113,7 @@ export function createAi({ platform, machines, runs }: Deps) {
       throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Router. Until then, choose another AI.` })
     }
     const now = platform.clock.now()
-    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
+    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, model, now))?.resetsAt
     if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${time(until)}. Choose another AI, or ask again after that time.` })
   }
 
@@ -121,7 +121,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (!source) return
     await checkCosts(q, accountId, { source, account: bound?.account ?? null }, { main, usual, isNamed: named })
     const now = platform.clock.now()
-    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
+    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, model, now))?.resetsAt
     if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${until}, so it can’t answer now. Read the chat with read_chat instead.` })
   }
 

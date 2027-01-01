@@ -28,7 +28,7 @@ import { createHubUses } from './hub-uses.ts'
 import { createTailscaleSignIns } from './tailscale-sign-in.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { createLeft, createPlansLeft, fullUntil } from './left.ts'
+import { createLeft, createPlansLeft, fullUntil, limits } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
@@ -128,6 +128,7 @@ export type MachinesHandle = {
   addresses: Addresses
   left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
   fullUntil: typeof fullUntil
+  limits: typeof limits
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   code: CodeGrants
@@ -489,6 +490,7 @@ export const machines: Module<MachinesHandle> = {
       addresses: ownSources,
       left: (accountId, person) => plansLeft(accountId, person),
       fullUntil,
+      limits,
       account: signIns.now,
       grants: permits.grants,
       code: codeGrants.code,

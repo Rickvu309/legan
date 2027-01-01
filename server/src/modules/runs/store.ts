@@ -13,7 +13,7 @@ import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, plac
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
 import { carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
-import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
+import { planLimit, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
@@ -2088,7 +2088,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const [jobs, unasked, full] = await Promise.all([
       jobsNow(db, accountId, known, unreadSince),
       unaskedAgents(agent => asksFirst(db, who, agent, null)),
-      fullPlans(known, async source => (await machines.fullUntil(db, accountId, { source, model: null }, now))?.toISOString() ?? (await chatStore.limit(db, accountId, source, now))?.resetsAt),
+      fullPlans(known, async source => (await machines.fullUntil(db, accountId, { source, model: null }, now))?.toISOString() ?? (await planLimit(machines.limits)(db, accountId, source, 'every model', now))?.resetsAt),
     ])
     return choicesOf({ known, computers, costs: place => machines.costsMoney(place, signIns), full, person, outside, left, unasked, load: loadOf(...jobs) })
   }

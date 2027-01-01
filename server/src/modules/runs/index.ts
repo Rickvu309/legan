@@ -12,7 +12,7 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
-import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
+import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, planLimit, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
 import { createOwnLine, lineIn, type OwnLine, type Sent } from './ownLine.ts'
@@ -769,7 +769,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes },
+      chats: { ...chats, limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {
