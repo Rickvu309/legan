@@ -5,10 +5,11 @@ import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { PromptBubble } from './kit/bubbles.tsx'
+import { LEFT_OUT, beginEdit, forgetEdit, leaveEdit, putInBox } from './lateEdit.ts'
 import { letGo } from './letGo.ts'
 import { insideTurn, takesNow, type Inside, type SendWay } from './messagesNow.ts'
-import { backToBox, focusReply, usePendingReplies } from './replies.ts'
-import { hostedRuns } from './sessions.ts'
+import { focusReply, usePendingReplies } from './replies.ts'
+import { hostedRuns, readWaiting } from './sessions.ts'
 import { lineOf, readText, othersLine, setTaken, whyWaits, type Shown } from './waitingLine.ts'
 import './waitingLine.css'
 
@@ -24,34 +25,33 @@ type Box = RefObject<HTMLTextAreaElement | null> | null
 
 type Back = WaitingText & { insteadOf: string[] }
 
-function intoBox(session: string, { text, sent, insteadOf }: Pick<Back, 'text' | 'sent' | 'insteadOf'>, box: Box): void {
-  backToBox(session, {
-    text, quote: null,
-    with: {
-      quoted: (sent.quote ?? []).map(({ run, document }) => ({ ...(run && { runId: run }), ...(document && { documentId: document }) })),
-      sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf,
-    },
-  })
+function intoBox(session: string, back: Back, box: Box): void {
+  putInBox(session, back)
   if (box) box.current?.focus()
   else focusReply(session)
 }
 
-async function takeBack(session: string, { id, requestId, state }: Shown, giveUp: (isShown: boolean) => void): Promise<Back | null> {
-  const insteadOf = [...getState().waitingTexts?.[requestId]?.insteadOf ?? [], requestId]
+async function takeBack(session: string, { id, requestId, state }: Shown, isEdit = false): Promise<Back | null> {
+  const before = getState().waitingTexts?.[requestId]?.insteadOf ?? []
   const askBack = async () => await hostedRuns()?.waiting?.remove(id).catch(() => null) ?? null
+  forgetEdit(requestId)
   setTaken(requestId, state !== 'handed')
   let back = await askBack()
   if (back?.state === 'handed') {
     setTaken(requestId, false)
+    if (isEdit) beginEdit(requestId, { session, id, insteadOf: before })
     const { item, stuck } = await letGo(session, requestId)
     const isUnclear = item?.state === 'unclear'
     if (!stuck && !isUnclear) back = await askBack()
-    if (stuck || isUnclear || back?.state === 'handed') {
-      giveUp(isUnclear || stuck === 'lost')
+    const isOpen = !!stuck || isUnclear || back?.state === 'handed'
+    if (back && !isOpen) forgetEdit(requestId)
+    if (isEdit) leaveEdit(requestId, readWaiting)
+    if (isOpen) {
+      if (!isUnclear && stuck !== 'lost') toast(NOT_YET)
       return null
     }
   }
-  if (back?.state === 'removed') return { ...back, insteadOf }
+  if (back?.state === 'removed') return { ...back, insteadOf: [...before, requestId] }
   setTaken(requestId, false)
   const late = back?.state === 'read' ? READ : back?.run ? STARTED : null
   toast(late ?? FAILED, late ? {} : { tone: 'error', replaceKey: 'waiting-failed' })
@@ -59,19 +59,15 @@ async function takeBack(session: string, { id, requestId, state }: Shown, giveUp
 }
 
 async function remove(session: string, item: Shown, box: Box): Promise<void> {
-  const back = await takeBack(session, item, isShown => { if (!isShown) toast(NOT_YET) })
+  const back = await takeBack(session, item)
   if (back) toast('Message removed', back.text ? { action: 'Edit', onAction: () => intoBox(session, back, box) } : {})
 }
 
 async function edit(session: string, item: Shown, box: Box): Promise<void> {
-  const back = await takeBack(session, item, () => {
-    const text = getState().waitingTexts?.[item.requestId]?.text
-    if (text) intoBox(session, { text, sent: {}, insteadOf: [] }, box)
-    toast(text ? `${NOT_YET} Its text is now in the reply box too.` : NOT_YET)
-  })
+  const back = await takeBack(session, item, true)
   if (!back) return
   intoBox(session, back, box)
-  if (back.withoutQuotes) toast('What you quoted is no longer open to Legan, so it was left out.')
+  if (back.withoutQuotes) toast(LEFT_OUT)
 }
 
 async function send({ id, state, says }: Shown, way?: SendWay): Promise<void> {

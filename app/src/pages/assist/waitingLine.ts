@@ -38,7 +38,7 @@ export const setTaken = (requestId: string, isTaken: boolean): void => update(s 
   return { takenBack: isTaken ? [...others, requestId] : others }
 })
 
-const hasRun = (chat: Chat, requestId: string): boolean => chat.runs.some(run => run.requestId === requestId) || !!chat.activities?.some(one => one.inside && one.requestId === requestId)
+export const hasRun = (chat: Chat, requestId: string): boolean => chat.runs.some(run => run.requestId === requestId) || !!chat.activities?.some(one => one.inside && one.requestId === requestId)
 
 const refusedFor = ({ state, reason = '' }: Pick<WaitingItem, 'state' | 'reason'>): string | undefined => (state === 'refused' ? reason : undefined)
 

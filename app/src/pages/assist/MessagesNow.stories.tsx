@@ -71,7 +71,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
         change(chat => ({ line: (chat.line ?? []).filter(one => one.id !== id) }))
         return { ...textOf(id), state: tooLate ? 'read' : 'removed' }
       }
-      const waiting = { read: async (id: string) => textOf(id), send: answer('send', 'waiting'), now: answer('now', 'handed'), remove }
+      const waiting = { read: async (id: string) => ({ ...textOf(id), ...(removals < 0 && { state: 'removed' as const }) }), send: answer('send', 'waiting'), now: answer('now', 'handed'), remove }
       scriptRuns({ start, stop: start, answer: start, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
       return () => scriptRuns(null)
     },
@@ -226,7 +226,7 @@ export const Lost: Story = {
 }
 
 const MAYBE = 'Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.'
-const IN_BOX = 'Legan couldn’t take this message back yet. Its text is now in the reply box too.'
+const IS_BACK = 'Your message was taken back. It is in the reply box now.'
 const isLost = () => change(({ runs }) => ({ runs: runs.map(run => ({ ...run, state: 'lost', lostAt: at(9) })) }))
 
 const heardIn = (canvasElement: HTMLElement) => {
@@ -239,7 +239,7 @@ const heardIn = (canvasElement: HTMLElement) => {
 
 export const LostWhileTakenBack: Story = {
   ...open([HANDED]),
-  name: 'When the computer is lost before a message came back, the chat says so once, and Edit puts the text into the reply box',
+  name: 'When the computer is lost before a message came back, the chat says so once, and the text comes into the reply box when it is taken back',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement);
     (await named(c, `Edit: ${TRAIN}`)).focus()
@@ -251,28 +251,30 @@ export const LostWhileTakenBack: Story = {
     await expect(await c.findByText(MAYBE)).toBeVisible()
     await expect(c.queryByRole('button')).toBeNull()
     await waitFor(() => expect(status).toHaveTextContent(MAYBE))
-    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN), { timeout: 8000 })
-    await waitFor(() => expect(screen.getByText(IN_BOX)).toBeVisible())
-    await expect(await box(canvasElement)).toHaveFocus()
+    await new Promise(resolve => setTimeout(resolve, 4000))
     await expect(c.getByText(MAYBE)).toBeVisible()
+    await expect(await box(canvasElement)).toHaveValue('')
+    await expect(await box(canvasElement)).toHaveFocus()
     await expect(times(MAYBE)).toBe(1)
+    removals = -1
     change(() => ({ line: [] }))
-    await waitFor(() => expect(within(canvasElement).queryByText(MAYBE, { selector: 'li *' })).toBeNull())
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+    await waitFor(() => expect(screen.getByText(IS_BACK)).toBeVisible())
+    await expect(within(canvasElement).queryByText(MAYBE, { selector: 'li *' })).toBeNull()
   },
 }
 
 export const EditEndsUnclear: Story = {
   ...open([HANDED]),
-  name: 'When nobody can say if a message was read, Edit says so and keeps the text',
+  name: 'When nobody can say if a message was read, Edit leaves the choice to the person and adds nothing to the reply box',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await userEvent.click(await named(c, `Edit: ${TRAIN}`))
     await expect(await c.findByText('Taking it back…')).toBeVisible()
     change(chat => ({ line: (chat.line ?? []).map(({ leaving: _leaving, ...item }) => ({ ...item, state: 'unclear' as const })) }))
-    await waitFor(() => expect(screen.getByText(IN_BOX)).toBeVisible())
-    await expect(await box(canvasElement)).toHaveValue(TRAIN)
-    await expect(await box(canvasElement)).toHaveFocus()
     await named(c, `Send again: ${TRAIN}`)
+    await expect(await box(canvasElement)).toHaveValue('')
+    await expect(await box(canvasElement)).toHaveFocus()
   },
 }
 

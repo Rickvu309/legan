@@ -1,4 +1,4 @@
-import type { AgentId, AgentSession, Issue, IssueFile, NewActivityItem, NewInboxItem, NotificationSettings, SourcePick, WaitingAnswer } from '../../../../shared/index.ts'
+import type { AgentId, AgentSession, Issue, IssueFile, NewActivityItem, NewInboxItem, NotificationSettings, SourcePick, WaitingAnswer, WaitingText } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { pickOf } from '../../lib/order/order.ts'
 import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
@@ -32,6 +32,7 @@ import { arrived, forgetReply, addStop, dropStop, haltReply, isInLane, keepReply
 import { forgetWaiting, goesOnByItself, nextFor } from './waitingReplies.ts'
 import { takesNow } from './messagesNow.ts'
 import { takesLine, tendLine } from './waitingLine.ts'
+import { tendEdits } from './lateEdit.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
@@ -244,6 +245,8 @@ function failure(error: Failure): string {
 const setPending = (id: string, fn: (pending: PendingStart | undefined) => PendingStart | undefined): void => update(setStart('pendingWork', id, fn))
 
 export const hostedRuns = (): HostedRuns | null => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
+
+export const readWaiting = async (id: string): Promise<WaitingText> => hostedRuns()!.waiting!.read(id)
 
 function unsent(id: string, error: Failure): false {
   if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error), code: error?.code }))
@@ -665,6 +668,7 @@ function tendReplies(): void {
   const state = getState() as AppState | undefined
   if (!state) return
   tendLine(state)
+  tendEdits(state, readWaiting)
   for (const [id, reply] of keptReplies(state)) {
     const session = sessionById(state, id)
     if (session && arrived(session, reply)) {
