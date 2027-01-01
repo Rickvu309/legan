@@ -36,7 +36,7 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
       if (seenOf(now) !== seen) return 'connection_changed'
       if (!mayChoose(choice, places, now)) return 'choice_gone'
       const { level, projects, repositories } = choice
-      await tx.query('update grants_grants set level = $2, projects = $3, repositories = $4 where id = $1', [id, level, listed(projects), listed(repositories)])
+      await tx.query('update grants_grants set level = $2, projects = $3, repositories = $4 where id = $1', [id, level, listed(now.projects), listed(repositories)])
       return { ...now, level, projects, repositories }
     })
   },
