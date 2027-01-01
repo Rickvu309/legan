@@ -81,7 +81,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     const waitsFor = (ids: readonly string[]): ReadonlySet<string> => {
       const all = new Set(ids)
       for (const id of all) {
-        const record = mine.find(item => item.id === id && item.state === 'open')?.record
+        const record = mine.find(item => item.id === id)?.record
         for (const next of [record?.parent, ...(record?.blockedBy ?? [])]) if (next) all.add(next)
       }
       return all
@@ -92,7 +92,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     }
     const linked = async (kind: NewRecord['kind'], ids: readonly string[]): Promise<string[]> => {
       const real = ids.filter(id => !isSuggestionId(id))
-      await inProject(tx, accountId, COLLECTION[kind], project, real, `A ${NOUN[kind]} that this names`)
+      await inProject(tx, accountId, COLLECTION[kind], project, real.slice(99), `A ${NOUN[kind]} that this names`)
       return [...new Set(ids.map(id => {
         if (!isSuggestionId(id)) return id
         if (!mine.some(item => item.id === id)) throw notFound()
@@ -133,7 +133,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
         const { key, project } = data
         if (markOf(data) !== mark) throw new HttpError(409, 'record_changed', `${key} changed since you read it, so nothing was suggested. Read it again, then suggest against the text it has now.`)
         refuseArchived(data)
-        if (kind === 'blueprint' && written.criteria) throw new HttpError(422, 'no_criteria', 'A blueprint has no acceptance criteria. They belong to its requirements.')
+        if (kind === 'blueprint' && written.criteria && !key) throw new HttpError(422, 'no_criteria', 'A blueprint has no acceptance criteria. They belong to its requirements.')
         const place = placeOf(actor, project)
         const record = { ...openRecord(kind, id, key, { ...data }), kind }
         const working = withOpen(record, (await suggestions.mine(tx, place)).find(item => item.of === id && item.state === 'open') ?? null)
