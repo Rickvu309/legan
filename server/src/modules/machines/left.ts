@@ -41,7 +41,7 @@ const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: fac
 
 const OF_ONE_MODEL = /^(?:five_hour|seven_day)_([a-z]+)$/
 
-const limits = (window: string, model: string | null): boolean => {
+export const limits = (window: string, model: string | null): boolean => {
   const only = OF_ONE_MODEL.exec(window)?.[1]
   return !only || !!model?.toLowerCase().includes(only)
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bench } from './testing/bench.ts'
+import { wakesOf } from './testing/asks.ts'
 import { family } from './testing/turns.ts'
 
 const HOUR = 3_600_000
@@ -64,4 +65,35 @@ test('a wake-up that failed at the plan limit is said again when the limit ends,
   await s.drain()
   assert.equal((await wakes()).length, 2)
   assert.match((await wakes())[1]!.prompt, /Kept\./)
+})
+
+const opusIsFull = (now: Date) => [{ type: 'failed', error: 'Limit', reason: 'plan_limit', limit: { window: 'seven_day_opus', resetsAt: new Date(now.getTime() + 48 * HOUR).toISOString() } }]
+const on = (model: string) => ({ pick: { agent: 'claude' as const, model } })
+
+for (const [model, atOnce] of [['claude-sonnet-5-6', 1], ['claude-opus-5-6', 0]] as const) {
+  test(`after a sub-agent reached the weekly limit of Opus, a main chat on ${model} goes on ${atOnce ? 'at once' : 'when the limit ends'}`, async () => {
+    const s = await bench()
+    const main = await s.main({ pick: { agent: 'claude', model, chosen: true } })
+    const full = await s.started(main.id, on('claude-opus-5-6'))
+    const spec = await s.works(full.run)
+    await s.done(await s.works(main.id))
+    s.platform.clock.advance(1)
+    await s.report(spec, opusIsFull(s.platform.clock.now()))
+    await s.drain()
+    assert.equal((await wakesOf(s, main)).length, atOnce)
+    s.platform.clock.advance(49 * HOUR)
+    await s.drain()
+    assert.equal((await wakesOf(s, main)).length, 1)
+  })
+}
+
+test('the main chat answers a sub-agent on Sonnet after another one reached the weekly limit of Opus', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const [asks, full] = [await s.started(main.id, on('claude-sonnet-5-6')), await s.started(main.id, on('claude-opus-5-6'))]
+  await s.report(await s.works(asks.run), [{ type: 'question', text: 'Which shelf?' }])
+  s.platform.clock.advance(1)
+  await s.report(await s.works(full.run), opusIsFull(s.platform.clock.now()))
+  const answered = await s.started(main.id, { to: asks.session, title: 'Part', task: 'The left one.' })
+  assert.match((await s.works(answered.run)).prompt, /The left one/)
 })
