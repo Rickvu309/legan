@@ -10,11 +10,12 @@ const WAYS = ['follow-up', 'answer', 'rerun', 'move'] as const
 type Way = (typeof WAYS)[number]
 type Posted = { status: number; body: { error?: { code: string; message: string } } }
 
+const pick = ({ machineId }: Paired) => ({ source: SHARED, machine: machineId })
+
 async function chatOf(way: Way, issueId: string | null) {
   const s = await bench({ router: true })
   const { accountId } = s.person
   const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
-  const pick = ({ machineId }: Paired) => ({ source: SHARED, machine: machineId })
   const change = (name: string, changes: readonly Omit<Mutation, 'mutationId'>[]) => s.records.mutate(accountId, 'browser', changes.map((one, at) => ({ ...one, mutationId: `${name}-${at}` }) as Mutation))
   await change('made', [
     { collection: 'projects', id: 'launch', op: 'put', data: { name: 'Launch', members: [] } },
