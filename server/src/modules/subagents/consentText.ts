@@ -4,6 +4,7 @@ import { MOST_OPEN } from './limits.ts'
 const COMES: Record<SubagentsWishKind, string> = { read: 'their answer', ask: 'the answer of that chat, or with a no', work: 'what that chat did, or with a no' }
 
 export const ASK_FIRST = 'The person agrees first before you read another chat or write to it, unless they name it with @ in this chat. So this shows only titles and times, and only titles were searched. Use read_chat or message_chat with the short name, and Legan asks the person.'
+export const NAMED_IN_REQUEST = 'The person agrees first before another chat is read, unless they name it with @ in the request you work on. So this shows only titles and times, and only titles were searched. You can’t ask them from here: if you need one of these chats, say so in your answer.'
 export const NAME_IT = 'The person agrees first before you use another chat, and you can’t ask them from here. If you need that chat, say so in your answer, and ask the person to name it with @ in a message.'
 
 export const openedText = (name: string, kind: SubagentsWishKind): string =>

@@ -1640,7 +1640,7 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
     if (!a.body?.trim() || a.signal || a.about === 'result' || !include(a)) return []
     const isLeftOut = !!a.runId && without.includes(a.runId)
     if (a.type === 'prompt') {
-      if (a.by?.by === 'legan') return []
+      if (a.by?.by === 'legan' || (a.by && isLeftOut)) return []
       const { text, quoted } = isLeftOut ? withoutQuotes(a.body, a.quoted) : { text: a.body, quoted: a.quoted }
       const unstarted = status(a.runId)
       return text.trim() ? [{ from: a.by ? 'agent' : 'person', text, ...(unstarted && { unstarted }), ...(quoted && { quoted }) }] : []
