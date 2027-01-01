@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { stackTests, testFiles } from './tests.mjs'
 import { HALF, PARTS, runnable } from './site-lane.mjs'
 
 const root = join(import.meta.dirname, '..')
@@ -36,9 +37,12 @@ test('the pages part runs every script of the check of site/, and both groups of
 })
 
 test('the two halves of the stack tests take the same files and the same pattern, one the names that match it and one the rest', () => {
-  assert.ok(body.includes("`node --test --test-name-pattern='${STACK_HALF}' ${DEV_TESTS}`"))
-  assert.ok(body.includes("`node --test --test-skip-pattern='${STACK_HALF}' ${DEV_TESTS}`"))
-  const texts = readdirSync(join(root, 'ci/dev')).filter(name => name.endsWith('.test.mjs')).map(name => [name, read(`ci/dev/${name}`)])
+  assert.ok(body.includes("`node --test --test-name-pattern='${STACK_HALF}' ${stackFiles}`"))
+  assert.ok(body.includes("`node --test --test-skip-pattern='${STACK_HALF}' ${stackFiles}`"))
+  const files = stackTests(root)
+  const dev = readdirSync(join(root, 'ci/dev')).filter(name => name.endsWith('.test.mjs')).map(name => `ci/dev/${name}`)
+  assert.deepEqual([...files, ...testFiles(root).filter(file => file.startsWith('ci/dev/'))].sort(), dev.sort())
+  const texts = files.map(file => [file, read(file)])
   for (const [name, text] of texts) assert.doesNotMatch(text, /\bt\.test\(|\b(?:describe|suite)\(/, `${name} nests tests, and a nested name that matches the pattern inside a parent that does not would run in both halves`)
   const names = texts.flatMap(([, text]) => [...text.matchAll(/^test\((['"`])(.+?)\1/gm)].map(([, , title]) => title))
   const named = names.filter(name => new RegExp(HALF).test(name)).length

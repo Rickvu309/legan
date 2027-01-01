@@ -33,6 +33,7 @@ import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { unfinishedBody } from './unfinished.ts'
 import { createHandOver } from './handOver.ts'
+import { ANSWER_AGAIN_TOPIC, type AnswerAgain } from './answered.ts'
 import { BUILD_MOVE_TOPIC, type BuildMoves } from './buildMoves.ts'
 import { MOVE_TOPIC, type MoveAsked } from './moves.ts'
 import {
@@ -119,7 +120,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; insteadOf?: readonly string[] | undefined; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
@@ -140,6 +141,8 @@ export type RunsHandle = {
   waitingForHub(accountId: AccountId, hub: string): Promise<number>
   buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
+  keptCode(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef, commit: string): Promise<RunView['unfinished']>
+  stillSaves(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<boolean>
   buildSessions(tx: Tx, accountId: AccountId, person: AccountId, orders: string[]): Promise<Map<string, BuildSession>>
   answersOf(tx: Tx, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
@@ -316,7 +319,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
+const answerBody = z.object({ requestId: pageRequest, insteadOf: z.array(requestId).max(100).optional(), pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
 const moveBody = z.object({ pick })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
@@ -419,6 +422,7 @@ export const runs: Module<RunsHandle> = {
     platform.outbox.on<IssuesGone>(ISSUES_GONE_TOPIC, ({ payload }) => store.issuesGone(payload))
     platform.outbox.on<SourceMoved>(SOURCE_MOVED_TOPIC, ({ payload }) => store.sourceMoved(payload))
     platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
+    platform.outbox.on<AnswerAgain>(ANSWER_AGAIN_TOPIC, ({ payload }) => store.answerAgain(payload))
     platform.outbox.on<FilesLooked>(FILES_LOOKED_TOPIC, ({ payload }) => store.filesLooked(payload))
 
     let sweeps = 0
@@ -639,6 +643,10 @@ export const runs: Module<RunsHandle> = {
       return store.queue(accountId, {
         ...(input.knows && { knows: input.knows }),
         ...(still && { still }),
+        ...(input.requestId && input.insteadOf?.length && {
+          insteadOf: input.insteadOf,
+          also: line.own.direct(accountId, { session: run.sessionId, person, requestId: input.requestId, insteadOf: input.insteadOf }, false),
+        }),
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
         issueId: run.issueId,
@@ -853,6 +861,8 @@ export const runs: Module<RunsHandle> = {
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildStarters: store.buildStarters,
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
+      keptCode: (tx, accountId, attempt, commit) => store.keptCode(tx, accountId, attempt, commit),
+      stillSaves: (tx, accountId, attempt) => store.stillSaves(tx, accountId, attempt),
       buildSessions,
       answersOf: store.answersOf,
       textAbove: (accountId, runId, { tx } = {}) => store.textAbove(tx ?? platform.db, accountId, runId),

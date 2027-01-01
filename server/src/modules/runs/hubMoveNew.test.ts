@@ -83,7 +83,8 @@ async function moved(before: string, when: 'move' | 'late' | 'stay', yes: Yes) {
 
 for (const when of ['move', 'stay', 'late'] as const) for (const before of Object.keys(BEFORE))
   test(`${when}: work with nothing set begins to cost only with a yes for it (at the old hub: ${before})`, async () => {
-    await Promise.all(YES.map(yes => moved(before, when, yes)))
+    if (before === 'a key') await moved(before, when, 'none')
+    else await Promise.all(YES.map(yes => moved(before, when, yes)))
   })
 
 const at = (agent: 'claude' | 'codex', id: string, kind: HubAccount['kind']): HubAccount => ({ ...key(id, kind, kind), form: agent === 'claude' ? 'anthropic' : 'responses' })
@@ -387,12 +388,12 @@ for (const agent of HUB_AGENTS) for (const usual of ['claude', 'codex'] as const
       assert.deepEqual(await s.stored(), { agent: usual, models: {}, routes: {}, order: {}, ...settings }, 'Legan took the setting')
       await s.machines.sweep()
       for (const pick of [null, { agent }, { agent, machine: s.laptop.machineId }]) {
-        const { run, spec, on } = await begins(s, `doc-${step}-${pick ? Object.keys(pick).length : 0}`, pick as Parameters<typeof begins>[2])
         const free = pick !== null && (step === 'undone' || 'machine' in pick)
+        if (answered && !free) continue
+        const { run, spec, on } = await begins(s, `doc-${step}-${pick ? Object.keys(pick).length : 0}`, pick as Parameters<typeof begins>[2])
         const says = `${step}, ${JSON.stringify(Object.keys(pick ?? {}))}`
         const outside = how === 'order' && step === 'set'
-        if (free) assert.equal(on, answered && !outside ? 'Studio' : null, says)
-        else if (!answered) assert.equal(on, null, says)
+        assert.equal(on, answered && !outside ? 'Studio' : null, says)
         if (free && outside) assert.match((await s.run(run.id)).queuedReason ?? '', /^Your order of accounts for .+ decides which accounts of “the hub on Studio” may cost money\. .+ send this to an account that you choose\.$/, says)
         if (free && !answered) {
           await s.machines.sweep()

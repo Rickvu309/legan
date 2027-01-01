@@ -9,6 +9,7 @@ import { ReplyPill, stampOf } from '../chat.tsx'
 import { goesOnByItself } from '../waitingReplies.ts'
 import { takesNow } from '../messagesNow.ts'
 import { takesLine } from '../waitingLine.ts'
+import { EditedAnswer } from '../EditedAnswer.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
@@ -320,6 +321,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           <LatestPill follow={follow} />
           {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
+          <EditedAnswer session={session} />
           <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {(!live || edit) && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
