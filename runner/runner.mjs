@@ -22,6 +22,7 @@ import { goesThroughHub, hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
+import { leftEnded } from './left-programs.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { LONGEST_MESSAGE, byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
@@ -35,6 +36,7 @@ import { createHubRequests } from './hub-requests.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
+import { within } from './restart.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
@@ -873,7 +875,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, aheadOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? before.sessionId : run.resumeSessionId
@@ -884,8 +886,6 @@ export function createRunner({
     let reach
     let kept
     const door = openDoor(run)
-    const ahead = aheadOf?.({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
-    ahead?.catch(() => {})
     try {
       const { problem, kept: found } = await run.checked
       kept = found
@@ -899,7 +899,7 @@ export function createRunner({
       }
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal, ...(ahead && { ahead }) })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal })
       if (reach.missedSkills) log(`run ${run.id}: not every folder with ${name} skills could be read (${reach.missedSkills}). The skills that the request names are off.`)
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
@@ -1887,7 +1887,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs), within(leftEnded(commands.codex), codexEndsMs)])
       await Promise.all([...copies.values(), ...leftovers.working()])
       if (saveTimer) saveAll()
       journals.closeAll()

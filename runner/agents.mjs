@@ -12,6 +12,7 @@ import { codexSignInNow } from './codex-sign-in.mjs'
 import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
+import { untilStopped } from './left-programs.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE, aroundProxies, hasProxies, settingsOfPerson } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
@@ -99,17 +100,10 @@ function serverNames(listed) {
   }
 }
 
-const codexServers = ({ command, task, cwd, signal }) => quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
-
-async function codexAhead({ command, cwd, signal }) {
+async function codexReach({ command, cwd, signal, prompt, noSkills = null }) {
   const task = await realpath(cwd)
-  return { task, listed: codexServers({ command, task, cwd, signal }) }
-}
-
-async function codexReach({ command, cwd, signal, prompt, noSkills = null, ahead = codexAhead({ command, cwd, signal }) }) {
-  const { task, listed } = await ahead
   const without = noSkills && await skillsOff(task, prompt, { named: noSkills, signal })
-  const { failed, stdout } = await listed
+  const { failed, stdout } = await untilStopped(command, signal, () => quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000))
   return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], request: without.prompt + without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
@@ -191,7 +185,7 @@ const FORKS_FROM = { codex: '0.177.3' }
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, aheadOf: codexAhead, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], signInNow: codexSignInNow, modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], signInNow: codexSignInNow, modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 

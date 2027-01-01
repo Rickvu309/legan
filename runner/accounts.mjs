@@ -11,6 +11,7 @@ import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.
 import { closeCodex, codexAsker } from './codex-app.mjs'
 import { keepCodexSignIn, usesSignInFile } from './codex-sign-in.mjs'
 import { resolveCommand } from './launch.mjs'
+import { leftEnded, untilStopped } from './left-programs.mjs'
 import { GROK_MISSING, grokAgain, grokLook, grokModelUnknown, grokProgram, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
 import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
@@ -153,16 +154,17 @@ async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
 
 async function readCodex(command, home, key, { learnLeft, learnPlace, times }) {
+  let folder
   const ask = async (...questions) => {
     const limits = questions.length ? { needed: questions.length, besideMs: learnPlace ? PLACE_MS : ADDRESS_MS } : { turnMs: ADDRESS_TURN_MS, answerMs: ADDRESS_MS }
-    const answers = await codexAsker({ ...times, ...limits })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : learnPlace ? [PLACE_QUESTION] : []))
-    return answers && { answers, inFile: learnPlace && usesSignInFile(answers[questions.length]), sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
+    const answers = await codexAsker({ ...times, ...limits, homeIs: path => { folder = path } })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : learnPlace ? [PLACE_QUESTION] : []))
+    return answers && { answers, inFile: learnPlace && usesSignInFile(answers[questions.length], folder), sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
   }
   if (process.env.CODEX_API_KEY) {
     const asked = learnLeft ? await ask() : {}
     return { ...signedIn(home, 'codex', { method: 'api_key' }, { sentTo: asked?.sentTo }), ...(!asked && { addressUnasked: true }) }
   }
-  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS, times.signal)
+  const { failed, stdout, stderr } = await untilStopped(command, times.signal, () => quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS))
   const said = stdout + stderr
   if (failed && !/not logged in/i.test(said)) return UNCLEAR
   const asked = await ask(ACCOUNT_QUESTION, ...(learnLeft && !failed ? [['account/rateLimits/read']] : []))
@@ -278,7 +280,7 @@ function shown(kept) {
 
 export async function signedInNow(agent, { command, home, signal, own = false }) {
   if (!LENT.has(agent) && !own) return null
-  const seen = await readTwice(agent, { command, home, signal, turnMs: LENT_TURN_MS })
+  const seen = await readTwice(agent, { command, home, signal, turnMs: LENT_TURN_MS, endMs: READ_MS })
   if (seen.state !== 'in') return seen.state === 'out' ? null : { unasked: true }
   if (agent === 'grok' && !seen.account.fingerprint) return null
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
@@ -553,13 +555,14 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const closed = await shut(agent)
       if (closed) return { reason: closed.reason, error: closed.error }
       if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
+      await untilStopped(commands[agent], signal, () => leftEnded(commands[agent]))
       const check = address ? undefined : checks.get(agent)
       const place = check ? signInNowOf(agent) : null
       const known = check?.known(place)
       if (known && !signInDiffers(sent, known.account)) return null
       const began = check?.begin()
-      const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs, learnPlace: !!place })
-      if (place) check.keep(seen, began, place, signInNowOf(agent))
+      const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs, learnPlace: !!place, endMs: READ_MS })
+      if (place) check.keep(seen, began, place)
       const before = said()
       heed(agent, seen)
       if (said() !== before) onChange()
