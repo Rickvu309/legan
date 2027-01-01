@@ -1,13 +1,16 @@
 import type { SourcePick, SourcePlace } from '../../../../shared/index.ts'
 import { listed } from '../../platform/agents/agentList.ts'
 
+const isHub = ({ hub }: SourcePlace): boolean => hub !== undefined
+
 export const hasModel = (place: SourcePlace, model: string): boolean => {
+  if (isHub(place)) return true
   if (place.custom) return place.custom.model === model
-  return place.hub !== undefined || listed(place.agent)?.models === 'any' || !place.models?.length || place.models.includes(model)
+  return listed(place.agent)?.models === 'any' || !place.models?.length || place.models.includes(model)
 }
 
 export const knowsModel = (place: SourcePlace | undefined, model: string | null): boolean =>
-  !!place && model !== null && (place.custom ? place.custom.model === model : place.hub !== undefined || (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model))
+  !!place && model !== null && (isHub(place) || (place.custom ? place.custom.model === model : (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model)))
 
 export const takesModel = (place: SourcePlace, model: string | undefined): boolean => model === undefined || !!place.custom || hasModel(place, model)
 

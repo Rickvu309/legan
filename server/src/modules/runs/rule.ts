@@ -168,7 +168,6 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
 }
 
 function withinOrder(placed: Placed, { bound: { agent, source, account, only, brought }, picked }: Held, facts: RuleFacts): Placed {
-  if (placed.waits?.state === 'no_model') return placed
   if (mayWorkAt(agent, { source: placed.source, account, picked, ...(source !== null && { brought }) }, facts)) return placed
   const waits: WaitsFor = source === null ? notInOrder(only, placed, facts) : { state: 'not_in_order', computer: null, ...(placed.label !== null && { name: placed.label }) }
   return { ...(source === null ? { source, label: null } : { source: placed.source, label: placed.label }), machine: only, lender: null, because: null, waits }
@@ -203,7 +202,7 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
       ...rest, source: place.source, prefer: set || was.set ? null : prefer, free: true, ...(isBrought && { brought: true as const }), ...(place.account !== undefined && { account: place.account }),
       ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without !== undefined && { without }) } }), ...(stays && without !== undefined && { noneWith: without }),
     },
-    model: place.custom ? place.custom.model : was.model,
+    model: place.hub !== undefined ? before.model ?? null : place.custom ? place.custom.model : was.model,
   }
 }
 
