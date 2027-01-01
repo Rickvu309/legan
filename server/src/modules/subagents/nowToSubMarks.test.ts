@@ -108,6 +108,15 @@ test('what a turn read itself stays when a message passes on what the main chat 
   assert.deepEqual(await missing(reader.id), [true, []])
 })
 
+test('a turn that read a chat itself keeps its marks when the main chat that writes to it read none, and notes the turn that wrote', async () => {
+  const c = await nowScene({ before })
+  await reads(c, c.spec, 'chat-budget00', /700/)
+  const { read } = await marksOf(c.s.platform.db, c.spec.id)
+  await c.says(AGAIN)
+  const after = await marksOf(c.s.platform.db, c.spec.id)
+  assert.deepEqual([await c.states(), after.saw, after.read], [['handed'], true, [...new Set([...read, c.main.id])].toSorted()])
+})
+
 for (const [n, whose] of ['the turn read itself', 'the main chat read'].entries()) test(`the result is held back when a message that ${whose} is deleted in its chat app`, async () => {
   const { c, runs } = await bothRead()
   await c.gets(c.spec)
