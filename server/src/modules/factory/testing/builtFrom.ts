@@ -35,7 +35,7 @@ export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp'>): Prom
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
-    person, records, platform, blueprint, desk, pick, sync, orderOf, marks,
+    person, records, platform: { ...platform, files: first.files }, blueprint, desk, pick, sync, orderOf, marks,
     add: () => add(),
     async make(path, body) {
       const { status, body: answer } = await post<Record<string, { id: string }>>(path, body)
