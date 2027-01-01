@@ -980,6 +980,8 @@ export function createRunner({
     const isTheCopy = id => fork && !reach.newSession ? madeSince(id, since) : id === (fork ? reach.newSession : sessionId)
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
+    let heardEvent = false
+    let laterDiagnostic = false
     let differs = null
     let lingering = null
     let held = null
@@ -1082,6 +1084,7 @@ export function createRunner({
       if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       const events = parse(line)
+      if (events.length) heardEvent = true
       if (goesOn && !source && !ending.outcome && run.state === 'running' && parse.refused()) {
         lingering = setTimeout(kill, failedEndsMs, run)
         accounts.ended(run.agent, events.find(({ type }) => type === 'failed').error)
@@ -1115,6 +1118,7 @@ export function createRunner({
     let told = ''
     child.stderr.on('data', chunk => {
       stderr = hiding(child, secrets).tail(chunk, 2000)
+      if (heardEvent && String(chunk).trim()) laterDiagnostic = true
       if (!unheld || differs) return
       told += chunk
       if (unheld.words.test(told)) {
@@ -1129,7 +1133,11 @@ export function createRunner({
     if (account.doubts()) void account.certain().then(hand)
     else give()
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
-    void launched.closed.then(async ({ code, error, left }) => {
+    void launched.closed.then(async ({ code, signal, error, left }) => {
+      if (signal && AGENTS[run.agent].ignoresStartupOnSignal && !ending.outcome) {
+        if (!laterDiagnostic) stderr = ''
+        code ??= signal
+      }
       clearTimeout(lingering)
       clearInterval(listening)
       if (run.ask && !left && talkCopies.has(run.agent, run.sessionId)) {
