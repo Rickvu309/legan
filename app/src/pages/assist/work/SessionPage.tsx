@@ -12,6 +12,7 @@ import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { modelRan, picksModel, runModel } from '../runModel.ts'
+import { SuggestedMove } from '../SuggestedMove.tsx'
 import { AskFirst } from '../AskFirst.tsx'
 import { MessagesUsed } from '../MessagesUsed.tsx'
 import { SubagentsBlock } from '../SubagentsBlock.tsx'
@@ -315,6 +316,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
+          {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}
