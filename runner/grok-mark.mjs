@@ -221,6 +221,7 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
   let since = null
   let holds = false
   const passed = () => performance.now() - since
+  const late = () => passed() >= (holds ? heldMs.at(-1) : giveUpMs)
   const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
   const watch = async () => {
     while (!signal.aborted) {
@@ -236,7 +237,7 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
       clearTimeout(timer)
       if (signal.aborted) return
       if (now.mark === kept.mark) { look = now.look; since = null; continue }
-      if (!now.mark && (cut.signal.aborted || (holds && passed() >= heldMs.at(-1)))) return onChanged({ state: 'unanswered' })
+      if (!now.mark && (cut.signal.aborted || late())) return onChanged({ state: 'unanswered' })
       if (now.mark || [first, now].every(({ state }) => grokAnswered(state))) return onChanged(now)
     }
   }
