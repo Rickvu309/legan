@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test, { type TestContext } from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
+import type { AppState } from '../../lib/store.ts'
 import type { AgentSession, RunState, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 
 const standIns = new Map([
@@ -119,6 +120,55 @@ test('the answer brings along a document that only the edited message had', asyn
   followUp(ID, draft())
   await settled()
   assert.deepEqual([answered[0]?.[1].sources, answered[0]?.[1].addedByHand], [['doc-3', 'doc-1'], ['doc-1']])
+})
+
+test('an answer goes with the model that the person changed in the reply box', async t => {
+  const { answered } = open(t, 'waiting_input')
+  setSessionModel(ID, 'haiku')
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual(answered.map(([, { text, pick }]) => [text, pick]), [['By train', { agent: 'claude', model: 'haiku' }]])
+})
+
+test('an answer goes with the model that was picked for it alone', async t => {
+  const { answered } = open(t, 'waiting_input')
+  followUp(ID, 'By train', { touched: { agent: 'claude', model: 'haiku' } })
+  await settled()
+  assert.deepEqual(answered.map(([, { pick }]) => pick), [{ agent: 'claude', model: 'haiku' }])
+})
+
+test('a message goes on with the model that worked when the chosen one is no longer offered', async t => {
+  const { sent } = open(t, 'done')
+  setSessionModel(ID, 'gone')
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual(sent.map(({ message, model }) => [message, model]), [['By train', 'sonnet']])
+})
+
+test('an answer names no model when the box shows the one that asked', async t => {
+  const { answered } = open(t, 'waiting_input')
+  setSessionModel(ID, 'haiku')
+  setSessionModel(ID, 'sonnet')
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual(answered.map(([, input]) => Object.keys(input).toSorted()), [['requestId', 'text']])
+})
+
+test('the answer to a build names no model', async t => {
+  const { answered } = open(t, 'waiting_input')
+  update({ agentRuns: [{ id: 'run-1', work: { order: 'ORD-1', attempt: 1 } }] as unknown as NonNullable<AppState['agentRuns']> })
+  t.after(() => update({ agentRuns: [] }))
+  setSessionModel(ID, 'haiku')
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual(answered.map(([, { pick }]) => pick), [undefined])
+})
+
+test('an answer does not bring along the document that is open beside the chat', async t => {
+  const { answered } = open(t, 'waiting_input')
+  followUp(ID, 'By train', { documentId: 'doc-1' })
+  await settled()
+  assert.deepEqual(answered.map(([, { sources, addedByHand }]) => [sources, addedByHand]), [[undefined, undefined]])
 })
 
 test('the document of the chat is not brought along as another one', async t => {
