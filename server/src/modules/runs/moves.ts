@@ -49,6 +49,7 @@ export type MovingRow = Marked & {
 export type Place = Pick<Choice, 'machine' | 'agent' | 'waiting'> & { computer: string | null }
 
 const WROTE_CHARS = 20_000
+export const LATE_MS = 60 * 60_000
 
 export const isMoving = ({ moving }: Pick<MovingRow, 'moving'>): boolean => moving?.state === 'stopping' || moving?.state === 'starting'
 export const isMovingIn = (column: string): string => `coalesce(${column}->>'state' in ('stopping', 'starting'), false)`
