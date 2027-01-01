@@ -481,6 +481,7 @@ export type ReviewGap =
 
 export type WorkReview = {
   id: string
+  project?: string
   order: string
   attempt: string
   n: number
@@ -527,6 +528,7 @@ export type GuidanceNote = {
 
 export type WorkDelivery = {
   id: string
+  project?: string
   order: string
   attempt: string
   n: number

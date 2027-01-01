@@ -131,7 +131,7 @@ export function createDeliveries(factory: Factory): Lane {
       }
       const now = clock.now()
       const delivery: WorkDelivery = {
-        id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
+        id: newId('dlv', now.getTime()), project: order.project, order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
         branch: ready.branch, head: ready.head, pullRequest: known?.state === 'open' ? known : null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
       }
       const run = await startRun(tx, accountId, person, `deliver:${delivery.id}`, onto ? `Update pull request #${onto.number}` : `Deliver attempt ${attempt.n}`, { ...ready, order, delivery }, false, onto)
