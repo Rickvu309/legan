@@ -5,7 +5,7 @@ import { asker } from './testing/asks.ts'
 import { signIn, sourceOf } from './testing/bench.ts'
 import { CHAT, own, type Said } from './testing/ownLine.ts'
 import { beside, firstThen, meetAtWrite, writesTurn } from './testing/sideBySide.ts'
-import { turnsIn, WRITES_LINE } from '../runs/testing/turns.ts'
+import { turnsIn, whileMessageHeld, WRITES_LINE } from '../runs/testing/turns.ts'
 
 async function two(t: TestContext) {
   const s = await own()
@@ -91,6 +91,19 @@ test('Remove gives back all that was sent, also a second time, and the message n
   s.platform.clock.advance(25 * 60 * 60_000)
   await s.tidy()
   assert.ok(!(await s.kept()).includes('One'))
+})
+
+test('the clean-up of old texts waits for nobody: a message in use keeps its text until the next one', { timeout: 30_000 }, async () => {
+  const s = await own()
+  await s.working()
+  const ids = [(await s.waits('One')).id, (await s.waits('Two')).id]
+  for (const id of ids) await s.press('remove', id)
+  s.platform.clock.advance(25 * 60 * 60_000)
+  await whileMessageHeld(s.platform.db, ids[0]!, () => s.tidy())
+  assert.match(await s.kept(), /One/)
+  assert.doesNotMatch(await s.kept(), /Two/)
+  await s.tidy()
+  assert.doesNotMatch(await s.kept(), /One/)
 })
 
 test('an edited message keeps its place, and the old one never starts', async () => {

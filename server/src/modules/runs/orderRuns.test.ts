@@ -252,7 +252,7 @@ test('without Router the order changes nothing', async () => {
 
 const OLD_HUB = 'The hub on Desktop runs an older Legan that can’t take work for a chosen account yet. It updates itself when no answer is open there.'
 
-test('work for an account of a hub that still runs older code goes back to wait, says so, and is tried again', async () => {
+for (const heard of ['', ', also when it heard of a message first', ', also when it says both at once']) test(`work for an account of a hub that still runs older code goes back to wait, says so, and is tried again${heard}`, async () => {
   const s = await orderBench()
   await s.join()
   await s.orderIs({ source: s.HUB, account: 'acc-1', paid: { at: PAID } })
@@ -261,7 +261,9 @@ test('work for an account of a hub that still runs older code goes back to wait,
   const jobs = await s.beat(s.laptop)
   const job = jobs.find(one => one.id === id)
   const tooOld = { type: 'failed', error: OLD_HUB, reason: 'hub_outdated' }
-  assert.equal((await s.report(s.laptop.token, id, job!.leaseToken, [{ seq: 1, ...tooOld }])).status, 200)
+  const first = heard ? [{ type: 'message', id: 'wait_1', state: 'taken' }] : []
+  const events = [...first, tooOld].map((event, i) => ({ seq: i + 1, ...event }))
+  for (const batch of heard.endsWith('at once') ? [events] : events.map(event => [event])) assert.equal((await s.report(s.laptop.token, id, job!.leaseToken, batch)).status, 200)
   const waiting = async () => { const { state, queuedCause, queuedReason } = await s.run(id); return [state, queuedCause, queuedReason] }
   const says = ['queued', 'chosen_not_ready', `${OLD_HUB} Then the work begins.`]
   assert.deepEqual(await waiting(), says)
@@ -277,13 +279,14 @@ test('work for an account of a hub that still runs older code goes back to wait,
   assert.equal((await s.run(id)).state, 'done')
 })
 
-test('work that was stopped, or had begun, at a hub with older code ends and does not wait', async () => {
+for (const begun of [{ type: 'text', text: 'Begun.' }, { type: 'message', id: 'wait_1', state: 'read' }]) test(`work that had begun (${begun.type}) at a hub with older code ends and does not wait`, async () => {
   const s = await orderBench()
   await s.join()
   await s.orderIs({ source: s.HUB, account: 'acc-1', paid: { at: PAID } })
   const { id } = await s.start({ sessionId: 'talk' })
   const [job] = await s.beat(s.laptop)
-  await s.report(s.laptop.token, id, job!.leaseToken, [{ seq: 1, type: 'text', text: 'Begun.' }, { seq: 2, type: 'failed', error: OLD_HUB, reason: 'hub_outdated' }])
+  await s.report(s.laptop.token, id, job!.leaseToken, [{ seq: 1, ...begun }])
+  await s.report(s.laptop.token, id, job!.leaseToken, [{ seq: 2, type: 'failed', error: OLD_HUB, reason: 'hub_outdated' }])
   const { state, error } = await s.run(id)
   assert.deepEqual([state, error], ['failed', OLD_HUB])
 })
