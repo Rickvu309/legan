@@ -142,15 +142,13 @@ export function createWishes({ platform: { db, clock }, store, records, runs, as
 
   async function sendWith(wish: Wish, own: Parameters<SendWish>[1]): Promise<void> {
     if (!wish.files.length) return send(wish, own)
-    const look = () => db.tx(async tx => {
-      await own.still(tx)
-      await own.filesStill(tx)
-    })
-    await look()
     try {
       await send(wish, own)
     } catch (error) {
-      if (!(error instanceof Settled)) await look()
+      if (!(error instanceof Settled)) await db.tx(async tx => {
+        await own.still(tx)
+        await own.filesStill(tx)
+      })
       throw error
     }
   }

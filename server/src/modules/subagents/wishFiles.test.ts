@@ -5,6 +5,7 @@ import { valueOf } from './shownFiles.ts'
 import { askedWith, mark, roundWith, sendWith } from './testing/askFiles.ts'
 import { refusal } from './testing/asks.ts'
 import { agreeing } from './testing/consent.ts'
+import { lockOrder } from './testing/lockOrder.ts'
 import { makes } from './testing/makes.ts'
 import { copyOf, points } from './testing/reviews.ts'
 import { beside } from './testing/sideBySide.ts'
@@ -175,6 +176,14 @@ test('two presses on two servers send the files once', async test_ => {
   const said = await Promise.all([t.s, other, t.s, other].map(on => t.press('yes', on, wish!.id, wish!.shows)))
   assert.deepEqual(said.map(({ state }) => state), ['sent', 'sent', 'sent', 'sent'])
   assert.deepEqual([await t.sent(), await t.states()], [[['plan.md']], ['ask sent']])
+})
+
+test('a yes with files takes the chat, the talk and the workspace before the files', async () => {
+  const t = await scene()
+  await t.ask()
+  const locks = lockOrder(t.s)
+  assert.deepEqual(await t.press('yes'), { state: 'sent' })
+  assert.deepEqual(locks.sent(), ['main chat', 'talk', 'workspace', 'file'])
 })
 
 test('work still takes no files', async () => {
