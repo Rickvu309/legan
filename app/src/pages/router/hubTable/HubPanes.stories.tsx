@@ -137,6 +137,8 @@ export const OneModelUsedUp: Story = {
   },
 }
 
+export const OneModelUsedUpUnmarked: Story = { ...opened('account:claude', { accounts: [{ ...CLAUDE, windows: [...CLAUDE.windows, left('seven_day_opus', 0, at(21, 9))] }, CHATGPT, DEEPSEEK] }), name: 'The same account without the mark, as main shows it' }
+
 const DOCUMENTS = { agent: 'claude', source: CLAUDE.source, model: null, machine: 'desktop' } as const
 const CHATS = { agent: 'claude', source: CLAUDE.source, model: null, machine: 'laptop' } as const
 export const ChooseWork: Story = {
