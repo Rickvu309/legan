@@ -9,14 +9,17 @@ import type { StartRow, StoppedBy, Store } from './store.ts'
 type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'line' | 'stopTogether'>; next: Pick<Next, 'waiting' | 'stop'>; others: readonly Pick<Asking, 'stop'>[] }
 type Which = (rows: readonly StartRow[], tx: Tx) => readonly StartRow[] | Promise<readonly StartRow[]>
 
+type Stopped = { chats: number; unread: number }
 type More = { main?: boolean; also?: (tx: Tx) => Promise<void> }
 
+const ofOne = (session: string, person: AccountId): Which => rows => rows.filter(row => row.session === session && row.startedBy === person)
+
 export function createStop({ platform, store, runs, next, others }: Deps) {
-  async function stopIn(tx: Tx, accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, also }: More = {}): Promise<number> {
+  async function stopIn(tx: Tx, accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, also }: More = {}): Promise<Stopped> {
     await store.hold(tx, accountId, mainSession)
     const found = async () => which(await store.latest(tx, accountId, mainSession), tx)
     let rows = await found()
-    if (!rows.length && !also) return 0
+    if (!rows.length && !also) return { chats: 0, unread: 0 }
     const waiting = await next.waiting(tx, { accountId, main: mainSession }, rows.map(row => row.session))
     if (waiting.size) {
       await runs.line.lockChats(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
@@ -25,8 +28,11 @@ export function createStop({ platform, store, runs, next, others }: Deps) {
     const newest = await runs.chats.newest(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
     const goes = [...newest.values()].filter(run => run.goesOn && !(run.sessionId === mainSession && run.state === 'waiting_input'))
     const stopped = new Set(goes.map(run => run.sessionId))
+    let unread = 0
     const endWaiting = async (session: string) => {
-      if ((await next.stop(tx, accountId, waiting.get(session) ?? [], by)).length) stopped.add(session)
+      const { length } = await next.stop(tx, accountId, waiting.get(session) ?? [], by)
+      unread += length
+      if (length) stopped.add(session)
     }
     await runs.stopTogether(tx, accountId, goes.map(run => run.runId), async ({ asked }) => {
       await endWaiting(goes.find(run => run.runId === asked)!.sessionId)
@@ -35,17 +41,22 @@ export function createStop({ platform, store, runs, next, others }: Deps) {
     for (const session of waiting.keys()) await endWaiting(session)
     await store.stopped(tx, accountId, rows.filter(row => by === 'with_main' || stopped.has(row.session)).map(row => row.run), by)
     await also?.(tx)
-    return rows.filter(row => stopped.has(row.session)).length
+    return { chats: rows.filter(row => stopped.has(row.session)).length, unread }
   }
-  const stopThose = (...[accountId, mainSession, by, which, more]: [AccountId, string, StoppedBy, Which, More?]): Promise<number> => platform.db.tx(tx => stopIn(tx, accountId, mainSession, by, which, more))
+  const stopThose = (...[accountId, mainSession, by, which, more]: [AccountId, string, StoppedBy, Which, More?]): Promise<number> => platform.db.tx(async tx => (await stopIn(tx, accountId, mainSession, by, which, more)).chats)
 
   return {
-    async stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: Exclude<StoppedBy, 'with_main'>, held?: Holding): Promise<boolean> {
-      const which: Which = rows => rows.filter(row => row.session === session && row.startedBy === person)
-      if (!held) return await stopThose(accountId, mainSession, by, which) > 0
+    async stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: Exclude<StoppedBy, 'with_main'>): Promise<boolean> {
+      return await stopThose(accountId, mainSession, by, ofOne(session, person)) > 0
+    },
+    async stopFor(held: Holding, session: string, says: (ended: { isStopped: boolean; unread: number }) => string): Promise<string> {
+      const { workspace: accountId, person, session: main } = held
       return platform.db.tx(async tx => {
-        await store.hold(tx, accountId, mainSession)
-        return await once(tx, held, async () => String(await stopIn(tx, accountId, mainSession, by, which) > 0)) === 'true'
+        await store.hold(tx, accountId, main)
+        return once(tx, held, async () => {
+          const { chats, unread } = await stopIn(tx, accountId, main, 'main_agent', ofOne(session, person))
+          return says({ isStopped: chats > 0, unread })
+        })
       })
     },
     async stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number> {

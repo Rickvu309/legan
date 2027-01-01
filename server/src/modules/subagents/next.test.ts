@@ -1,38 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import type { RunSpec } from '../machines/index.ts'
 import { turnsIn } from '../runs/testing/turns.ts'
 import { LOST_MS } from './decide.ts'
 import { MESSAGES_PER_REQUEST, WAITING_PER_SUBAGENT } from './limits.ts'
 import { office, send } from './testing/asks.ts'
-import type { Bench } from './testing/bench.ts'
 import { stillGoesOf } from './testing/sideBySide.ts'
-import { family, isWake } from './testing/turns.ts'
+import { isWake } from './testing/turns.ts'
+import { answered, lose, scene } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
-
-async function scene(count = 1, more: object = {}) {
-  const s = await office()
-  const { main, session, subs, specs, turns, wakes, write } = await family(s, count, more)
-  const sub = subs[0]!
-  const says = (message: string, chat = 'A1', from: RunSpec = main) => send(s, from, 'message_chat', { messages: [{ chat, message }] }).told()
-  const check = async (from: RunSpec = main) => (await send(s, from, 'check_subagents', {}).told()).text
-  const own = () => turnsIn(s.platform.db, s.me, sub.session)
-  const newest = async () => s.works((await own()).at(-1)!.id)
-  const line = async () => (await s.runs.line.of(s.platform.db, s.me, session)).map(({ state, reason }) => (reason ? `${state}: ${reason}` : state))
-  const ends = async () => {
-    await s.done(main)
-    await calm(s)
-  }
-  return { s, main, session, sub, spec: specs[0]!, specs, turns, wakes, write, says, check, own, newest, line, ends }
-}
-
-async function lose(s: Bench): Promise<void> {
-  s.platform.clock.advance(61_000)
-  await s.runs.sweep()
-  await calm(s)
-}
-const answered = (s: Bench, spec: RunSpec, text: string) => s.done(spec, { text })
 
 test('a message to a sub-agent at work waits, starts as its next turn, and the main chat is woken once with both results', async () => {
   const { s, spec, says, own, newest, line, ends, wakes, check, main } = await scene()

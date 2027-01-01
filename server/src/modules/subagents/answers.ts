@@ -92,7 +92,7 @@ export function checkedText(all: readonly Checked[], left = 0): string {
   return [...(from > 0 || left ? [older] : []), lines.slice(from).join('\n'), tail].join('\n\n')
 }
 
-export const stoppedText = (one: Who, waiting: number, isStopped: boolean): string => (isStopped ? [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, waiting > 0 && `It didn’t read ${waiting === 1 ? 'your message that waited for it' : `your ${waiting} messages that waited for it`}.`].filter(Boolean).join(' ') : `${headOf(one)} had ended before, so there was nothing to stop.`)
+export const stoppedText = (one: Who, { isStopped, unread }: { isStopped: boolean; unread: number }): string => (isStopped ? [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${unread === 1 ? 'your message that waited for it' : `your ${unread} messages that waited for it`}.`].filter(Boolean).join(' ') : `${headOf(one)} had ended before, so there was nothing to stop.`)
 
 export const messagedText = (one: Who, note: string | null = null): string => [`${headOf(one)} has its next task.`, note, END, `Legan starts your next turn ${wait(1)}.`].filter(Boolean).join(' ')
 

@@ -15,6 +15,7 @@ export type Brings = {
   again(to: BringTo, run: RunId): Promise<Pick<Brought, 'parts' | 'before' | 'carries' | 'notes'> & { withheld: RunId[] } | null>
   broughtTo(q: Queryable, accountId: AccountId, sessionId: string, run: RunId): Promise<RunId[]>
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
+  unreadAfter(sessionId: string, state: string): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
   mayGoOn(q: Queryable, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
   looks(about: SubagentsLook): Promise<void>

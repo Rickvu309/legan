@@ -2311,7 +2311,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row.work) await rules.grants?.end(tx, row.id)
     else for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, settledOf(row))
     if (kin) await addLook(tx, row)
-    if (!row.work) await lineAfter(tx, platform, lineIn(records, platform), row)
+    if (!row.work) await lineAfter(tx, platform, lineIn(records, platform), row, rules.brings?.unreadAfter(row.session_id, row.state) ?? null)
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 

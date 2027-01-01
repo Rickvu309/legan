@@ -1,4 +1,4 @@
-import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
+import type { AccountId, Module, RunId } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
@@ -8,7 +8,7 @@ import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
-import { createStart, type Call, type Place, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
+import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createNext } from './next.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -24,9 +24,10 @@ import { createTalkText } from './talkText.ts'
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean; waiting: number }
 
 export type SubagentsHandle = {
-  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined, place?: Place) => Promise<void>, call?: Call): Promise<StartAnswer>
+  start(accountId: AccountId, ask: StartAsk, done?: Done, call?: Call): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
-  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent', held?: Holding): Promise<boolean>
+  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
+  stopFor(held: Holding, session: string, says: (ended: { isStopped: boolean; unread: number }) => string): Promise<string>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
   waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>
@@ -57,7 +58,7 @@ export const subagents: Module<SubagentsHandle> = {
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
-    const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving] })
+    const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
@@ -95,6 +96,7 @@ export const subagents: Module<SubagentsHandle> = {
         })
       },
       stop,
+      stopFor,
       stopAll,
       wakeId,
       waits: wakeUp.waits,

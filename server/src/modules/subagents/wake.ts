@@ -9,7 +9,7 @@ import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
-import { nextMessages, unreadSays, type Next, type Unread } from './next.ts'
+import { nextMessages, unreadAfter, unreadSays, type Next, type Unread } from './next.ts'
 import { reviewNotes } from './reviews.ts'
 import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
 import { originOf } from './request.ts'
@@ -157,7 +157,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const byRun = new Map(starts.map(start => [start.run, start]))
     const newest = new Map(parts.map(run => [run.sessionId, run.runId]))
     const messages = first ? await nextMessages(q, runs, chat, clock.now()) : null
-    const unread = [...messages?.over ?? [], ...messages?.ended ?? []].filter(({ last }) => names.has(last.session)).map(one => unreadNews(one, told))
+    const unread = (messages?.ended ?? []).filter(({ last }) => names.has(last.session)).map(one => unreadNews(one, told))
     const starting = parts.flatMap(run => (newest.get(run.sessionId) === run.runId && ENDED.has(run.state) ? messages?.goes.get(run.sessionId)?.slice(0, 1) ?? [] : [])).map(waitsNow)
     const startsNext = new Set(starting.map(({ sub }) => sub.session))
     const isFollowed = (run: Progress, i: number) => !!messages?.goes.has(run.sessionId) || parts.slice(i + 1).some(next => next.sessionId === run.sessionId && asked.has(next.runId))
@@ -260,6 +260,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     mayGoOn: (q, accountId, main, person) => isOpen(q, { accountId, main }, person),
     broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords).map(row => row.run),
     leftOut: leaveOut,
+    unreadAfter,
     async concerns(q, accountId, sessionId) {
       return store.kinOf(q, accountId, sessionId)
     },

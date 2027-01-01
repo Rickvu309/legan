@@ -21,7 +21,7 @@ export type Store = {
   every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean }>
   runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<RunId[]>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
-  ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
+  ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean, without?: readonly string[]): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
   add(tx: Tx, accountId: AccountId, start: NewStart): Promise<number>
@@ -39,6 +39,7 @@ const FIELDS = 'session_id as session, run_id as run, title, number, main_run as
 
 export const SESSION = 'sub-'
 export const START = 'subagents:start:'
+const NEXT = 'subagents:next:'
 export const ASK = 'subagents:ask:'
 export const TALK = 'ask-'
 const ASKS_SHOWN = 60
@@ -48,6 +49,8 @@ export const startIds = (mainSession: string, key: string): { session: string; r
   const hash = createHash('sha256').update(JSON.stringify([mainSession, key])).digest('hex').slice(0, 40)
   return { session: `${SESSION}${hash}`, request: `${START}${hash}` }
 }
+
+export const nextId = (mainSession: string, key: string): string => `${NEXT}${createHash('sha256').update(JSON.stringify([mainSession, key])).digest('hex').slice(0, 40)}`
 
 export const talkOf = (mainSession: string, asked: string): string => `${TALK}${createHash('sha256').update(JSON.stringify([mainSession, asked])).digest('hex').slice(0, 40)}`
 
@@ -104,8 +107,8 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
     return rows[0]?.is_main ? 'main' : rows[0]?.is_subagent ? 'subagent' : null
   },
-  async ofRequest(q, accountId, requestRun, isNext) {
-    const { rows } = await q.query<{ n: number }>('select ((select count(*) from subagents_starts where account_id = $1 and request_run = $2 and is_next = $3) + (select count(*) from subagents_asks where $3 and account_id = $1 and request_run = $2))::int as n', [accountId, requestRun, isNext])
+  async ofRequest(q, accountId, requestRun, isNext, without = []) {
+    const { rows } = await q.query<{ n: number }>('select ((select count(*) from subagents_starts where account_id = $1 and request_run = $2 and is_next = $3 and request_key <> all($4)) + (select count(*) from subagents_asks where $3 and account_id = $1 and request_run = $2))::int as n', [accountId, requestRun, isNext, without])
     return rows[0]?.n ?? 0
   },
   async isSubagent(q, accountId, session) {

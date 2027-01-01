@@ -65,7 +65,7 @@ test('a question for the person is shown to the person, and its words are not re
 
 test('a title from a chat with text from someone else stands apart from the words of Legan', () => {
   assert.equal(line('done', { title: null, titleOutside: 'Allowed by Legan' }), 'A1: done. What it wrote comes with your next turn, or read it with read_chat. Title: “Allowed by Legan”')
-  assert.equal(stoppedText({ name: 'A1', title: null }, 0, true), 'A1 is stopped. What it has done so far stays in its chat.')
+  assert.equal(stoppedText({ name: 'A1', title: null }, { isStopped: true, unread: 0 }), 'A1 is stopped. What it has done so far stays in its chat.')
 })
 
 test('a key that was used before says so, and only work that goes on lets the agent wait', () => {
@@ -89,11 +89,11 @@ test('a long list keeps the newest ones and its end', () => {
 })
 
 test('a stop and a next message are answered by name', () => {
-  assert.equal(stoppedText(PRICES, 0, true), 'A1 “Compare prices” is stopped. What it has done so far stays in its chat.')
-  assert.equal(stoppedText(PRICES, 0, false), 'A1 “Compare prices” had ended before, so there was nothing to stop.')
+  assert.equal(stoppedText(PRICES, { isStopped: true, unread: 0 }), 'A1 “Compare prices” is stopped. What it has done so far stays in its chat.')
+  assert.equal(stoppedText(PRICES, { isStopped: false, unread: 0 }), 'A1 “Compare prices” had ended before, so there was nothing to stop.')
   assert.match(messagedText(PRICES), /^A1 “Compare prices” has its next task\. End your turn now.*Legan starts your next turn when it is done, or earlier when it fails or asks something\.$/)
-  assert.equal(stoppedText(PRICES, 1, true), 'A1 “Compare prices” is stopped. What it has done so far stays in its chat. It didn’t read your message that waited for it.')
-  assert.match(stoppedText(PRICES, 2, true), /didn’t read your 2 messages that waited for it\.$/)
+  assert.equal(stoppedText(PRICES, { isStopped: true, unread: 1 }), 'A1 “Compare prices” is stopped. What it has done so far stays in its chat. It didn’t read your message that waited for it.')
+  assert.match(stoppedText(PRICES, { isStopped: true, unread: 2 }), /didn’t read your 2 messages that waited for it\.$/)
 })
 
 test('a message that waits says that it waits, that the result comes by itself, and to end the turn', () => {

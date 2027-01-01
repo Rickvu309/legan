@@ -86,8 +86,15 @@ export async function tellWriters(tx: Tx, platform: Told, { id, rev, account_id:
 const wasStopped = ({ state, reason, moving, stop_requested_at: asked }: Ended): boolean =>
   state === 'stopped' && (reason === WITHDRAWN || (asked !== null && moving?.state !== 'refused' && reason !== 'source_closed'))
 
-export async function lineAfter(tx: Tx, platform: Told, show: ShowLine, row: Ended): Promise<void> {
+async function endAgents(tx: Tx, platform: Told, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>, reason: string): Promise<void> {
+  const { rows } = await tx.query<{ from: string | null }>(
+    `update runs_waiting set state = 'stopped', reason = $4, ended_at = $3 where account_id = $1 and session_id = $2 and state = 'waiting' and from_session is not null returning from_session as "from"`, [accountId, session, platform.clock.now(), reason])
+  await tell(tx, platform, accountId, `${id}:stopped`, rows)
+}
+
+export async function lineAfter(tx: Tx, platform: Told, show: ShowLine, row: Ended, unread: string | null): Promise<void> {
   if (row.state === 'done' || wasStopped(row)) await addNext(tx, platform, show, row.account_id, row.session_id, row.id)
+  else if (unread) await endAgents(tx, platform, row, unread)
   await tellWriters(tx, platform, row)
 }
 
@@ -96,11 +103,9 @@ async function leaveLine(tx: Tx, platform: Told, accountId: AccountId, session: 
   await tell(tx, platform, accountId, newId('left', platform.clock.now().getTime()), rows)
 }
 
-export async function stopLine(tx: Tx, platform: Told, show: ShowLine, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>): Promise<void> {
-  const { rows } = await tx.query<{ from: string | null }>(
-    `update runs_waiting set state = 'stopped', reason = 'chat_stopped', ended_at = $3 where account_id = $1 and session_id = $2 and state = 'waiting' and from_session is not null returning from_session as "from"`, [accountId, session, platform.clock.now()])
-  await tell(tx, platform, accountId, `${id}:stopped`, rows)
-  if (await pauseOwn(tx, platform, accountId, session)) await show(tx, accountId, session)
+export async function stopLine(tx: Tx, platform: Told, show: ShowLine, row: Pick<Ended, 'id' | 'account_id' | 'session_id'>): Promise<void> {
+  await endAgents(tx, platform, row, 'chat_stopped')
+  if (await pauseOwn(tx, platform, row.account_id, row.session_id)) await show(tx, row.account_id, row.session_id)
 }
 
 export async function forgetLine(tx: Tx, platform: Told, accountId: AccountId, sessions: readonly string[]): Promise<void> {

@@ -24,13 +24,13 @@ After you start sub-agents, finish what you can do without them, say in one or t
 
 export type ToChat = { ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review'): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
+type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
 const SHOWN = 10
 const STEPS_BACK = 50
-const WAITS = 'waits'
+const PLACED = { waits: waitsText, waits_already: waitsAgainText, has_it: messagedAgainText }
 
 const partSchema = z.strictObject({
   key: z.string().trim().min(1).max(KEY_LIMIT).describe('A short name for this part, such as "compare-prices". The same key in this chat never starts a second sub-agent, so use it again when you repeat a call.'),
@@ -122,7 +122,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
       run: held.runId, key, title, task, files: given.files, each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
-    }, (tx, note) => keepTold(tx, one, notesOf(own, note)), call)
+    }, { keep: (tx, note) => keepTold(tx, one, notesOf(own, note)) }, call)
     if (answer.ok) {
       const before = answer.isNew ? null : await toldBefore(db, one)
       return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? own : before, answer.note) || null }
@@ -144,12 +144,14 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!))
     const found = await named(held, chat)
     const who = whoOf(found)
-    if (before !== null) return before === WAITS ? waitsText(who) : messagedText(who, before || null)
+    if (before !== null) return before || messagedText(who)
     if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
     const key = held.call ? `message:${held.call}` : `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
-    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, (tx, note, place) => keepTold(tx, held, place === 'waits' ? WAITS : note ?? ''))
-    if (answer.ok && answer.place) return answer.place === 'has_it' ? messagedAgainText(who) : answer.isNew ? waitsText(who) : waitsAgainText(who)
-    if (answer.ok) return messagedText(who, (answer.isNew ? answer.note : await toldBefore(db, held) || answer.note) ?? null)
+    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, {
+      before: tx => toldBefore(tx, held),
+      keep: (tx, note, place) => keepTold(tx, held, place ? PLACED[place](who) : messagedText(who, note ?? null)),
+    })
+    if (answer.ok) return await toldBefore(db, held) || (answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null))
     if (answer.reason === 'stopped') throw closed()
     throw new ToolRefused(answer.text)
   }
@@ -233,7 +235,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         const other = otherChat(chat)
         if (other) return await toldBefore(db, held) ?? toChat.takeBack(held, other)
         const found = await named(held, chat)
-        return stoppedText(whoOf(found), found.waiting, await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent', held))
+        return subagents.stopFor(held, found.session, ended => stoppedText(whoOf(found), ended))
       },
     }),
     tool('message_chat', `Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question. While it still works, your message waits and starts by itself as its next turn. Then end your turn: you get the result by itself, so don’t send the message again and don’t check. If that turn fails or is stopped, Legan tells you that the message wasn’t read. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “review” is a question in rounds: that copy reads your text and says that it agrees or lists what is open; you change the text and send it again with the same kind, up to ${MOST_ROUNDS} times. It sees only the text in your message and its own folder, not your files, so put in all that it should check. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.`, {
