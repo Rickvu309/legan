@@ -12,7 +12,7 @@ export function heardPick(order: string, source: string | null): void {
 
 export const clickOn = (order: string): Clicked | null => clicks.get(order) ?? null
 
-export function sentPick(source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: Clicked | null): SourcePick {
+export function sentPick(source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: Clicked | null, isUsual = false): SourcePick {
   const pick = pickOf({ source }, clicked)
-  return { ...pick, machine, model, ...(pick.pickedAccount && { chosen: true }) }
+  return { ...pick, machine, model, ...(model && isUsual && { usualModel: true as const }), ...(pick.pickedAccount && { chosen: true }) }
 }

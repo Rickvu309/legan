@@ -116,7 +116,7 @@ export const heldText = (name: string): string => `${name} has answered, but its
 export const closedText = (name: string): string => `${name} has answered, but its answer came from something that was deleted or that this chat may no longer read. So it is left out.`
 export const stoppedText = (name: string, isByPerson: boolean): string => `The question to ${name} was stopped ${isByPerson ? 'by the person ' : ''}before it had an answer.${isByPerson ? ` Don’t write to it again now. ${OPENS_AGAIN}` : ''}`
 export const askRefusal = (reason: string): { reason: string; error: string } => ({ reason, error: `It didn’t get the question, because ${refusedBecause(reason)}.` })
-export const notArrivedText = (name: string, reason: string | null): string => `${name} didn’t get your question, because ${refusedBecause(reason)}. ${notAgain(reason)} Go on without the answer, or tell the person.`
+export const notArrivedText = (name: string, reason: string | null): string => `${name} didn’t ${reason === 'chat_deleted' ? 'answer' : 'get'} your question, because ${refusedBecause(reason)}. ${notAgain(reason)} Go on without the answer, or tell the person.`
 export const goneText = (name: string): string => `${name} gave no answer, because something in that chat, or a file that came with your question, was deleted or is private now. Don’t ask it the same again.`
 export const failedText = (name: string, error: string | null): string => `${name} couldn’t answer: ${error?.trim() || 'something went wrong.'} Don’t ask it the same again. You can read it with read_chat.`
 

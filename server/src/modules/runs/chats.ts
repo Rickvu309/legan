@@ -19,7 +19,7 @@ export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
 export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
 export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string }
 
-export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null; writerRun: RunId | null }
+export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; modelChosen?: true; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null; writerRun: RunId | null }
 export type NewestRun = { sessionId: string; runId: RunId; person: AccountId; state: RunState; goesOn: boolean }
 
 const GOES_ON = `(state in ('queued', 'running', 'stopping', 'waiting_input') or ${isMovingIn('moving')} or (state = 'lost' and lease_hash is not null and stop_requested_at is null))`
@@ -36,6 +36,7 @@ export type Chats = {
   nextModel: typeof nextModelIn
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
+  wasStopped(q: Queryable, accountId: AccountId, writer: RunId): Promise<boolean>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
   limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
@@ -85,7 +86,7 @@ export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor
        from runs_runs r where r.account_id = $1 and r.id = $2 and r.turn is null`,
       [accountId, runId],
     )
-    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
+    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), ...(row.bound?.model !== undefined && { modelChosen: true as const }), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
   },
   ownWords,
   nextModel: nextModelIn,
@@ -100,6 +101,13 @@ export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor
   async notAfter(q, accountId, runId, runIds) {
     const { rows } = await q.query<{ id: RunId }>('select r.id from runs_runs last join runs_runs r on r.account_id = last.account_id and r.n <= last.n where last.account_id = $1 and last.id = $2 and r.id = any($3)', [accountId, runId, runIds])
     return new Set(rows.map(row => row.id))
+  },
+  async wasStopped(q, accountId, writer) {
+    const { rows: [found] } = await q.query<{ is: boolean }>(
+      `select exists (select 1 from runs_runs wrote join runs_runs r on r.account_id = wrote.account_id and r.session_id = wrote.session_id and r.n >= wrote.n
+         where wrote.account_id = $1 and wrote.id = $2 and r.turn is null and r.reason is distinct from 'withdrawn' and (r.stop_requested_at is not null or r.state = 'stopped')
+           and (r.moving->>'state' in ('stopping', 'starting', 'moved')) is not true) as is`, [accountId, writer])
+    return !!found?.is
   },
   async files(q, accountId, runId) {
     const { rows } = await q.query<{ file: RunFile }>(

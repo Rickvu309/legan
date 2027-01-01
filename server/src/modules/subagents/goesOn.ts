@@ -53,7 +53,7 @@ export async function samePlace(runs: Pick<RunsHandle, 'get' | 'chats'>, q: Quer
   const view = await runs.get(accountId, run)
   if (!its?.source || !view?.machineId) return null
   const { source, account, mark } = its
-  return { pick: { source, ...(account && { account }), ...(view.requestedModel && { model: view.requestedModel }), machine: view.machineId }, mark, chosen: its.chosen }
+  return { pick: { source, ...(account && { account }), ...(view.requestedModel && { model: view.requestedModel, ...(!its.modelChosen && { usualModel: true as const }) }), machine: view.machineId }, mark, chosen: its.chosen }
 }
 
 export function createGoesOn({ platform: { db, log }, store, records, runs, ai, read }: Deps) {

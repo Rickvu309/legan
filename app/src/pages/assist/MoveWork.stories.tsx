@@ -308,6 +308,31 @@ export const MoveWithoutModel: Story = {
   },
 }
 
+export const MoveLacksModel: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      update(s => ({
+        computers: s.computers!.map(one => ({ ...one, agents: one.agents.map(agent => agent.id === 'codex' ? { ...agent, models: one.id === OFFICE.id ? ['gpt-6-astra'] : ['gpt-6-luna', 'gpt-6-astra'] } : agent) })),
+        agentRuns: s.agentRuns!.map(one => one.id === RUN ? { ...one, agent: 'codex' as const, model: 'gpt-6-luna', requestedModel: 'gpt-6-luna', choice: { ...one.choice!, source: 'codex/mark/four', modelChosen: true as const } } : one),
+      }))
+      return path
+    },
+    beforeEach: taking(never),
+  }),
+  name: 'An account without the chosen model asks for another model before the move',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(await dialog.findByText('This account doesn’t have GPT-6 Luna. Choose another model.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeDisabled()
+    await userEvent.click(dialog.getByLabelText('Model'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'GPT-6 Astra' }))
+    await waitFor(() => expect(dialog.getByText('This account doesn’t have GPT-6 Luna.')).toBeVisible())
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id, model: 'gpt-6-astra' }]]))
+  },
+}
+
 export const MoveByKeyboard: Story = {
   ...on({}, () => Promise.resolve()),
   name: 'Reply gets focus when a confirmed move removes its button later',

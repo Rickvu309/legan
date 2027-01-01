@@ -979,7 +979,7 @@ export function setSessionModel(id: string, model: string, preview?: EditPreview
   const box = replyDraftKey(id)
   const original = preview?.original ?? extrasOf(box).original
   const agent = original?.pick?.agent ?? original?.agent ?? sessionById(getState(), id)?.agent
-  if (original && agent) return keepExtras(box, { original: changeChoice(original, { agent, model }) })
+  if (original && agent) return keepExtras(box, { original: changeChoice(original, { agent, model, usualModel: false }) })
   changeOwn(id, s => ({ ...s, model }))
 }
 

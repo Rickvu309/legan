@@ -1,7 +1,8 @@
 import type { AgentSession, SourcePick } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
+import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { AGENTS, modelShortName, recordAgents } from '../../lib/agent/computer.ts'
+import { agentOf, AGENTS, modelOf, modelShortName, recordAgents } from '../../lib/agent/computer.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { EditPreview } from './editChoice.ts'
 import { followUpPick, modelStill, type Touched } from './pick.ts'
@@ -22,8 +23,14 @@ export function modelFor(chat: Chat, state: State): string | null {
 }
 
 export function changedPick(chat: Chat, state: State, touched?: Touched | null): SourcePick | null {
-  const { run, record, asked } = factsOf(chat, state)
-  return followUpPick(run ? { agent: run.agent, asked, source: record?.choice?.source ?? null } : null, modelFor(chat, state), touched)
+  const { run, record, asked, computer } = factsOf(chat, state)
+  const source = record?.choice?.source
+  const there = { agents: recordAgents(computer), models: state.computer?.models }
+  const isGone = !!run?.agent && !!record?.choice?.modelChosen && !!asked && !isAddress(source) && !isHubSource(source)
+    && AGENTS[run.agent].reports && !!agentOf(there, run.agent).models?.length && !agentOf(there, run.agent).models?.includes(asked)
+  const model = modelFor(chat, state)
+  if (isGone && !touched && (!model || model === asked)) return { agent: run.agent, model: modelOf(there, run.agent).value, usualModel: true }
+  return followUpPick(run ? { agent: run.agent, asked, source: source ?? null } : null, model, touched)
 }
 
 export function otherModelLine(chat: Chat, state: State, edit?: EditPreview): string | null {

@@ -29,11 +29,11 @@ for (const kind of ['chat', 'document', 'factory_chat'] as const) {
     const route = kind === 'factory_chat' ? claude : codex
     const agent = kind === 'factory_chat' ? 'codex' : 'claude'
     set({ agent, routes: { [kind]: route } }, reload ? JSON.parse(JSON.stringify(moved)) : moved)
-    assert.deepEqual(sent(kind), { agent: route.agent, model: route.model, machine })
+    assert.deepEqual(sent(kind), { agent: route.agent, model: route.model, usualModel: true, machine })
     const { computer, computers } = getState()
     const pick = readWorkPick(kind)
     const choice = runModel({ ...workTarget(computer, computers, { machine }), pick })
-    assert.deepEqual(startPick(touched(choice, pick)), { agent: route.agent, model: route.model, machine })
+    assert.deepEqual(startPick(touched(choice, pick)), { agent: route.agent, model: route.model, usualModel: true, machine })
     assert.equal(getState().workView.runWith?.agent, undefined)
     assert.equal(sent(kind === 'chat' ? 'document' : 'chat')?.agent, agent)
   })
@@ -42,14 +42,14 @@ for (const kind of ['chat', 'document', 'factory_chat'] as const) {
 test('Factory keeps the computer and uses an able agent when the default and the setting cannot do Factory chats', () => {
   for (const routes of [{}, { factory_chat: codex }]) {
     set({ agent: 'codex', models: { claude: 'opus' }, routes })
-    assert.deepEqual(sent('factory_chat'), { agent: 'claude', model: 'opus', machine })
+    assert.deepEqual(sent('factory_chat'), { agent: 'claude', model: 'opus', usualModel: true, machine })
   }
 })
 
 test('a computer switch keeps the default model without a route and ignores an ended guest hub', () => {
   for (const routes of [{}, { chat: { ...claude, source: 'claude/hub/guest_one' } }]) {
     set({ agent: 'codex', models: { codex: codex.model! }, routes })
-    assert.deepEqual(sent('chat'), { agent: 'codex', model: codex.model, machine })
+    assert.deepEqual(sent('chat'), { agent: 'codex', model: codex.model, usualModel: true, machine })
   }
 })
 
@@ -67,14 +67,14 @@ test('a model picked by hand still wins over the chat setting after a switch and
 test('a chat set to an unfamiliar agent does not silently change provider', () => {
   const agent = 'quill' as AgentId
   set({ routes: { chat: { agent, source: null, model: 'large' } } })
-  assert.deepEqual(sent('chat'), { agent, model: 'large', machine })
+  assert.deepEqual(sent('chat'), { agent, model: 'large', usualModel: true, machine })
 })
 
 test('changing the chat setting after switching computers changes the next pick without touching the saved computer', () => {
   set({ routes: { chat: claude } })
   assert.equal(sent('chat')?.agent, 'claude')
   update({ computer: { ...getState().computer, routes: { chat: codex } } })
-  assert.deepEqual(sent('chat'), { agent: 'codex', model: codex.model, machine })
+  assert.deepEqual(sent('chat'), { agent: 'codex', model: codex.model, usualModel: true, machine })
   assert.deepEqual(getState().workView.runWith, { machine, model: null })
 })
 
@@ -86,7 +86,7 @@ test('with an outside file the model and the start both name Codex while waiting
     const found = workTarget(computer, computers, toAnswer(chosen, pick?.machine))
     const choice = runModel({ ...found, pick })
     assert.equal(chosenModel(found.target, choice.agent, choice.model).label, 'Codex default')
-    assert.deepEqual(startPick(touched(choice, pick)), { agent: 'codex', model: 'default', machine })
+    assert.deepEqual(startPick(touched(choice, pick)), { agent: 'codex', model: 'default', usualModel: true, machine })
   }
 })
 

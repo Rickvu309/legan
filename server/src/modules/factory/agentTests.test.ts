@@ -305,6 +305,15 @@ test('a test keeps the model of Claude Code when the default agent, which can’
   assert.deepEqual([run.agent, run.model], ['claude', 'opus'])
 })
 
+test('a test starts with the default model as a default, because nobody chose it', async t => {
+  const b = await bench(1)
+  await b.records.mutate(b.person.accountId, 'browser', [{ mutationId: 'default', op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: { claude: 'opus' } } }])
+  const start = t.mock.method(b.runs, 'start')
+  assert.equal((await b.act('p1')).status, 200)
+  const pick = start.mock.calls[0]?.arguments[1]?.pick
+  assert.deepEqual([pick?.model, pick?.usualModel], ['opus', true])
+})
+
 test('it never tests with an agent that a person has to choose', async t => {
   const b = await bench(1)
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))

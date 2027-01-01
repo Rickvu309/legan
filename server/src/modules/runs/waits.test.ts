@@ -121,14 +121,15 @@ test('work of the Factory is sent to its own Settings, Computers, never to Route
 
 const STATES = {
   ready: true, offline: true, paused: true, agent_missing: true, agent_not_ready: true, agent_outdated: true, runner_outdated: true, windows: true, signed_out: true, expired: true, changed: true, disconnected: true,
-  hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true, rests: true, not_in_order: true,
+  hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true, rests: true, not_in_order: true, no_model: true,
   personal_plan: true,
 } satisfies Record<WaitsFor['state'], true>
 
 const NOT_IN_ORDER = [['Desk', 'My gateway'], ['Desk', undefined], [null, undefined]] as const
 
 const everyReason = (kind: WorkKind): string[] => {
-  const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
+  const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway', ...(state === 'no_model' && { model: 'GPT-6 Luna' }) }, { ...asked, kind }).text)
+  for (const several of [undefined, true as const]) said.push(saysWaiting({ state: 'rests', computer: null, model: 'GPT-6 Luna', ...(several && { several }) }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
   for (const computer of [null, 'Desk']) said.push(saysWaiting({ state: 'not_in_order', computer }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'not_in_order', computer: 'Desk', hub: 'the hub on Studio' }, { ...asked, kind }).text)

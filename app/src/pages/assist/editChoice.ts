@@ -3,13 +3,14 @@ import { isAddress } from '../../lib/accounts/accounts.ts'
 import type { Original } from './keptExtras.ts'
 import { modelStill, type Touched } from './pick.ts'
 
-export function changeChoice(original: Original, { agent, model, machine, source }: Touched): Original {
+export function changeChoice(original: Original, { agent, model, usualModel: isUsual, machine, source }: Touched): Original {
   const before = original.pick
   const same = agent === (before?.agent ?? original.agent ?? agent)
   const kept = same && (!source || before?.source === source) && !(model && isAddress(before?.source))
   const value = model ?? (kept ? before?.model ?? original.model ?? null : null)
-  const pick = kept && before ? before : source ? { source, agent, pickedAccount: true as const } : { agent }
-  return { ...original, agent, model: value, ...(machine && { machineId: machine }), pick: { ...pick, model: value, ...(machine && { machine }) } }
+  const { usualModel, ...had } = before ?? {}
+  const pick = kept && before ? { ...had, ...(!model && usualModel && { usualModel }) } as SourcePick : source ? { source, agent, pickedAccount: true as const } : { agent }
+  return { ...original, agent, model: value, ...(machine && { machineId: machine }), pick: { ...pick, model: value, ...(model && isUsual !== undefined && { usualModel: isUsual }), ...(machine && { machine }) } }
 }
 
 export const editPick = (original: Original): SourcePick | null => original.pick ?? null
@@ -43,7 +44,7 @@ export function forSending(original: Original, chosen: SourceAnswer['chosen']): 
     next = { ...kept, source, ...(pick.account && hubAccount && { account: hubAccount }) }
   }
   if (pick.machine && machine && pick.machine !== machine) next = { ...next, machine }
-  if (pick.model && model && pick.model !== model) next = { ...next, model }
+  if (pick.model && model && pick.model !== model) next = { ...next, model, usualModel: true }
   if (next === pick) return original
   return { ...original, pick: next, ...(next.machine !== pick.machine && { machineId: next.machine }), ...(next.model !== pick.model && { model: next.model }) }
 }

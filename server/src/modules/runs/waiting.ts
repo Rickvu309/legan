@@ -139,6 +139,10 @@ async function leaveLine(tx: Tx, platform: Told, accountId: AccountId, session: 
   await tell(tx, platform, accountId, newId('left', platform.clock.now().getTime()), rows)
 }
 
+export async function takeOut(tx: Tx, { clock }: Pick<Platform, 'clock'>, { id, account_id: accountId }: Pick<Ended, 'id' | 'account_id'>): Promise<void> {
+  await tx.query("update runs_waiting set state = 'stopped', reason = 'with_main', run_id = null, ended_at = $3 where account_id = $1 and run_id = $2 and state = 'started' and from_session is not null", [accountId, id, clock.now()])
+}
+
 export async function stopLine(tx: Tx, platform: Told, show: ShowLine, row: Pick<Ended, 'id' | 'account_id' | 'session_id'>, keepsMessages: boolean, at: Date): Promise<void> {
   await holdForStop(tx, row.account_id, row.session_id, at)
   if (!keepsMessages) await endAgents(tx, platform, show, row, 'chat_stopped')
