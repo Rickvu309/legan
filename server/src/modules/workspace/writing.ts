@@ -99,6 +99,9 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
   const policies = new Map(rules)
+  if (restoring) for (const [collection, policy] of rules) {
+    if (policy.undeletedFields?.includes('web')) policies.set(collection, { ...policy, undeletedFields: policy.undeletedFields.filter(field => field !== 'web') })
+  }
   const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
     const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by, page, agent)
     await noteLinked(tx, workspace, files, results)
@@ -112,7 +115,6 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   for (const collection of [ISSUES_COLLECTION, DOCUMENTS]) {
     const policy = rules.get(collection)
     if (policy && !restoring) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
-    if (policy?.undeletedFields && restoring) policies.set(collection, { ...policy, undeletedFields: policy.undeletedFields.filter(field => field !== 'web') })
   }
   const role = membership?.role
   const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
