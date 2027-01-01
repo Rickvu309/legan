@@ -147,7 +147,7 @@ test('only the starter and repository that saved a build can use its commit on a
   assert.throws(() => sharedCode({ home: machine.home }, FIRST, 'github.com/example/two').require(commit), { reason: 'shared_code' })
 })
 
-test('each starter keeps its own packages and install home for an order', async t => {
+test('each starter keeps its own packages and install home for an order', LINUX, async t => {
   const machine = computer(t)
   const work = machine.folder('personal', 'runner', 'work')
   const claim = (id, starter) => claimFolder({ repository: 'repo', order: 'same', ...(starter && { shared: { starter } }) }, { id, home: { work }, repo: { install: 'install' }, signal: new AbortController().signal, log() {} })

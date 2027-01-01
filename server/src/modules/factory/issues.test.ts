@@ -5,6 +5,7 @@ import { issueQuery } from './issues.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
 import { keptRuns } from '../runs/testing/kept.ts'
+import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 const number = 42
@@ -311,10 +312,12 @@ for (const stage of ['queued', 'redelivery', 'before gh', 'result']) test(`a com
 test('a shared computer reads no GitHub issues, for its owner either, and a request that waits says why', async () => {
   const s = await setupBuilds()
   const ask = () => s.call<{ id?: string; error?: { code: string; message: string } }>(s.person, 'POST', '/factory/github-issues', { repository: REPO, query: url })
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.desk.claim([], SHARED_REPORT)
   const waiting = await ask()
   assert.equal(waiting.status, 200)
-  await s.platform.db.query("update machines_computers set audience = 'workspace' where id = $1", [s.desk.machineId])
-  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal(await s.machines.setAudience(s.person.accountId, s.desk.machineId, 'workspace', null), true)
+  assert.deepEqual(await s.desk.claim([], SHARED_REPORT), [])
   assert.equal((await jobsOf(s, 'issues')).find(one => one.id === waiting.body.id)?.reason, 'shared_work')
   const refused = await ask()
   assert.deepEqual([refused.status, refused.body.error?.code], [422, 'shared_work'])
