@@ -1005,25 +1005,19 @@ const OUTSIDE = {
     const { id: machine } = await w.computer('build')
     await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
     await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
-    for (let n = 0; n < 10; n++) {
-      const pair = [await w.order('limit'), await w.order('limit')]
-      await agent.use('start_work', buildWith(pair))
-      const held = await until(async () => {
-        for (const order of pair) {
-          const a = await w.attempt(order)
-          if (a?.hold) return { order, state: a.state, waits: a.hold.waits }
-        }
-      }, 'the second build to be held')
-      const id = held.order + ':1'
-      try {
-        await agent.use('go_on', { id })
-      } catch (error) {
-        const after = await w.attempt(held.order)
-        const wait = await agent.use('wait', { id })
-        throw new Error(JSON.stringify({ n, held, error: error.message, after: after.state, hold: after.hold ?? null, wait: wait.status }))
-      }
-      await reached(agent, id, 'failed')
-    }
+    const pair = [await w.order('limit'), await w.order('stall')]
+    const { started } = await agent.use('start_work', buildWith(pair))
+    await reached(agent, started[0], 'failed')
+    const id = started[1]
+    const held = await until(async () => {
+      const a = await w.attempt(pair[1])
+      if (a?.hold || a?.state === 'running') return { state: a.state, waits: a.hold?.waits }
+    }, 'the second build to be held or claimed')
+    await until(async () => (await w.attempt(pair[1]))?.state === 'running', 'the poll to claim the second build', 6000)
+    const result = await agent.call('go_on', { id })
+    const after = await w.attempt(pair[1])
+    const wait = await agent.use('wait', { id })
+    throw new Error(JSON.stringify({ held, result: result.content[0].text, after: after.state, hold: after.hold ?? null, wait: wait.status }))
     const checks = await startedBy(agent, await w.order('good'))
     await reached(agent, checks, 'done')
     await agent.use('run_checks', { id: checks })

@@ -4556,6 +4556,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const sessions = new Set<string>()
     const commands: RunnerCommand[] = []
     const holds = await buildHolds.ask(poll.accountId)
+    if (holds.asked?.size === 1 && !holds.held.size) {
+      const until = Date.now() + 3000
+      while (Date.now() < until && !(await buildHolds.ask(poll.accountId)).held.size) {
+        if (!(await buildHolds.ask(poll.accountId)).asked?.size) break
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+    }
     for (;;) {
       const found = await work(poll, at, { sessions, given: commands, holds }).catch(error => {
         if (!commands.length) throw error
