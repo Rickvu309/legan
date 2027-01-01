@@ -27,7 +27,7 @@ export type Over = { session: string; messages: WaitingMessage[]; reason: string
 export type NextMessages = { inside: ReadonlyMap<string, WaitingMessage[]>; goes: ReadonlyMap<string, WaitingMessage[]>; over: Over[]; ended: Unread[]; after: ReadonlyMap<RunId, WaitingMessage> }
 
 const TAKEN_BACK = 'taken_back'
-const WITH_MAIN = 'with_main'
+export const WITH_MAIN = 'with_main'
 const PERSON_FIRST = 'person_first'
 const ENDS: Readonly<Record<string, string>> = { failed: 'turn_failed', stopped: 'turn_stopped' }
 const OVER: Partial<Record<HeldBy['state'], string>> = { ...ENDS, lost: 'turn_lost' }
@@ -105,9 +105,8 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
   const { chats, line } = runs
   const ai = createAi({ platform: { db, clock }, machines, runs })
 
-  async function notStopped(tx: Tx, accountId: AccountId, { from: main, writtenBy }: FromMain, turns: readonly Progress[]): Promise<void> {
-    const stopped = turns.findLast(turn => turn.sessionId === main && !turn.isMoved && (turn.stopAsked || turn.state === 'stopped'))
-    if (stopped && (await chats.notAfter(tx, accountId, stopped.runId, [writtenBy.run])).size) throw no(WITH_MAIN)
+  async function notStopped(tx: Tx, accountId: AccountId, { writtenBy }: FromMain): Promise<void> {
+    if (await chats.wasStopped(tx, accountId, writtenBy.run)) throw no(WITH_MAIN)
   }
 
   async function allowed(tx: Tx, accountId: AccountId, { from: main, writtenBy, session, person }: FromMain, turn: { id: RunId; model: string | null }): Promise<EveryStart> {
@@ -126,9 +125,8 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
   line.mayStart(async (tx, accountId, message, run) => {
     if (!fromMain(message)) return
     const { from: main, writtenBy, session, person, key, countsFor } = message
-    const turns = await chats.progress(tx, accountId, [main, session])
-    await notStopped(tx, accountId, message, turns)
-    const broke = brokeAfter(message, turns)
+    await notStopped(tx, accountId, message)
+    const broke = brokeAfter(message, await chats.progress(tx, accountId, [session]))
     if (broke) throw no(broke)
     if (await line.ownWaits(tx, accountId, session)) throw no(PERSON_FIRST)
     const its = await allowed(tx, accountId, message, run)
@@ -152,7 +150,7 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
   return {
     async mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void> {
       if (!fromMain(message)) throw no('chat_closed')
-      await notStopped(tx, accountId, message, await chats.progress(tx, accountId, [message.from]))
+      await notStopped(tx, accountId, message)
       await allowed(tx, accountId, message, turn)
     },
 

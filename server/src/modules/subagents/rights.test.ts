@@ -260,7 +260,7 @@ test('a sub-agent knows that an agent wrote its task, also when it asked, and wo
   const written = /Another AI agent wrote the request at the end of this message/
   assert.match(first.prompt, written)
   assert.match(first.prompt, marked('FIRST-TASK'))
-  await s.report(first, [{ type: 'question', text: 'May I wipe the list?' }])
+  await s.report(first, [{ type: 'question', text: 'Which list do you mean?' }])
   const next = await s.works((await s.started(main.id, { to: sub.session, task: 'NEXT-TASK' })).run)
   assert.match(next.prompt, written)
   assert.match(next.prompt, marked('NEXT-TASK'))

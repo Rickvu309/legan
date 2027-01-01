@@ -20,7 +20,7 @@ import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
-import { HAS_WAITING, lineAfter, messageOf, pauseLate, stopLine, tellWriterOf, tellWriters, type MayRead, type Stops } from './waiting.ts'
+import { HAS_WAITING, lineAfter, messageOf, pauseLate, stopLine, tellWriterOf, tellWriters, type MayRead, type Stops, takeOut } from './waiting.ts'
 import { backInLine, forgetReasons, hasOldReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type CostsOf, type Giving } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { KEPT_MS, keptCodeOf, type Told } from './unfinished.ts'
@@ -5782,8 +5782,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const account = row.account_id
     if (row.ask) {
       const ending = await askRuns.endingAtTake(tx, row)
-      if (ending) await endWithoutRunner(tx, row, ending)
+      if (ending && ending !== 'stays') await endWithoutRunner(tx, row, ending)
       return !!ending
+    }
+    const writer = row.state === 'queued' && row.written_by?.chat ? row.quote?.find(place => place.wrote)?.run : null
+    const written = writer ? await rules.brings?.atTake(tx, account, row.session_id, writer as RunId) : 'goes'
+    if (written === 'stays') return true
+    if (written === 'back') {
+      await holdWorkspace(tx, row)
+      await takeOut(tx, platform, row)
+      await withdraw(tx, row)
+      return true
     }
     if (row.state === 'queued' && row.written_by?.by === 'legan' && rules.brings && !(await rules.brings.mayGoOn(tx, account, row.session_id, row.started_by))) {
       await withdraw(tx, row)

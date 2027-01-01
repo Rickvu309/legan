@@ -130,7 +130,7 @@ export function endMoved(row: MovingRow, now: Date): void {
 export function afterEnd(row: MovingRow, wrote: string): boolean {
   if (row.moving?.state !== 'stopping') return false
   if (row.state !== 'stopped' && row.state !== 'failed') {
-    row.moving = closed(row.moving, 'finished')
+    Object.assign(row, { stop_requested_at: null, moving: closed(row.moving, 'finished') })
     return false
   }
   if (!row.work) Object.assign(row, savedDraft(row.draft))

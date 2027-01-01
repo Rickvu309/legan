@@ -23,7 +23,7 @@ export type Call = { seen?: Seen; started?: number }
 type Main = NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>
 type Look = { main: Main; chat: Record<string, unknown>; requestRun: RunId; first: RunId; usual: Setting; going: number; sent: number; place: Place | null; over: readonly Over[]; latest: LatestStart | undefined }
 type Seen = Look & { run: RunId; message: string; facts: Known }
-type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; next: Next; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
+type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; next: Next; questionFor: (tx: Tx, accountId: AccountId, main: string, session: string) => Promise<'main' | 'person' | null>; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
 
 type NewestRun = Awaited<ReturnType<RunsHandle['chats']['newest']>> extends ReadonlyMap<string, infer One> ? One : never
 export type Done = { before?: (tx: Tx) => Promise<string | null>; keep: (tx: Tx, note: string | undefined, place?: Place) => Promise<void> }
@@ -63,7 +63,9 @@ function inputsOf(files: readonly RunFile[]): RunFile[] {
   })
 }
 
-export function createStart({ platform, store, records, machines, runs, next, lookLater }: Deps) {
+export const FOR_THE_PERSON = 'for_the_person'
+
+export function createStart({ platform, store, records, machines, runs, next, questionFor, lookLater }: Deps) {
   const ai = createAi({ platform, machines, runs })
 
   async function allowed(tx: Tx, accountId: AccountId, { run, key, to, task }: StartAsk, done: Done | undefined): Promise<Look> {
@@ -93,6 +95,7 @@ export function createStart({ platform, store, records, machines, runs, next, lo
       if (!isKnown) throw refused('unknown', 'This chat has no sub-agent with that id. Look at the list of its sub-agents.')
       if (newest.get(to)?.state === 'lost' && newest.get(to)?.goesOn) throw refused('lost', 'That sub-agent has lost contact with its computer, so it can’t take a message now. It may go on when the computer is back. You can wait, or start the work again elsewhere.')
     }
+    if (to !== undefined && newest.get(to)?.state === 'waiting_input' && await questionFor(tx, accountId, main.sessionId, to) !== 'main') throw refused(FOR_THE_PERSON, 'That sub-agent asks something that only the person can answer, and they see the question. Don’t answer for them.')
     const messages: Pick<NextMessages, 'inside' | 'goes' | 'over'> = rows.length ? await next.of(tx, { accountId, main: main.sessionId }) : { inside: new Map(), goes: new Map(), over: [] }
     const over = messages.over.filter(one => one.session === to)
     const waiting = to === undefined ? [] : [...over.flatMap(one => (one.isRestart ? one.messages : [])), ...messages.goes.get(to) ?? []]
