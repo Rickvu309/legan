@@ -99,12 +99,17 @@ function withKeptIds(before: readonly Criterion[], sent: readonly Criterion[], f
 
 const readable = (criteria: unknown): Criterion[] => (Array.isArray(criteria) ? criteria.filter((one: Partial<Criterion> | null) => typeof one?.id === 'string' && typeof one.text === 'string') : [])
 
-const criteriaOf = ({ platform }: Parts, before: unknown, sent: readonly Criterion[] | undefined) =>
-  sent && { criteria: withKeptIds(readable(before), sent, () => newId('crt', platform.clock.now().getTime())) }
+const criteriaOf = ({ platform }: Parts, { agent }: Actor, stored: unknown, sent: readonly Criterion[] | undefined) => {
+  if (!sent) return
+  const before = readable(stored)
+  const freshId = () => newId('crt', platform.clock.now().getTime())
+  const ids = new Set(before.map(one => one.id))
+  return { criteria: withKeptIds(before, agent ? sent.map(({ id, text }) => ({ id: ids.has(id) ? id : freshId(), text })) : sent, freshId) }
+}
 
 export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof requirementEdit>): Promise<Requirement> {
   const draft = await open(factory, tx, actor, 'requirements', id, version)
-  return save(factory, tx, actor, 'requirements', draft, { ...fields, ...criteriaOf(factory, draft.data.criteria, criteria) } as Partial<Requirement>)
+  return save(factory, tx, actor, 'requirements', draft, { ...fields, ...criteriaOf(factory, actor, draft.data.criteria, criteria) } as Partial<Requirement>)
 }
 
 export async function changeBlueprintIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, ...fields }: Edit<typeof blueprintEdit>): Promise<Blueprint> {
@@ -118,7 +123,7 @@ export async function changeWorkOrderIn(factory: Parts, tx: Tx, actor: Actor, id
   const draft = await open(factory, tx, actor, 'workOrders', id, version)
   const { key, stage, target } = draft.data
   if (fields.target !== undefined && !mayChangeTarget(stage) && !isDeepStrictEqual(fields.target, target ?? null)) throw new HttpError(409, 'target_fixed', `The computer and account of ${key} can’t change at this stage.`)
-  return save(factory, tx, actor, 'workOrders', draft, { ...fields, ...criteriaOf(factory, draft.data.criteria, criteria) } as Partial<WorkOrder>)
+  return save(factory, tx, actor, 'workOrders', draft, { ...fields, ...criteriaOf(factory, actor, draft.data.criteria, criteria) } as Partial<WorkOrder>)
 }
 
 export async function archiveIn(factory: Parts, tx: Tx, actor: Actor, kind: ArchivedKind, id: string, version: number, isArchived: boolean): Promise<Requirement | Blueprint | WorkOrder> {

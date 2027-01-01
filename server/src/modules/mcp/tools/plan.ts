@@ -124,6 +124,8 @@ const withHidden = async (scope: WriteScope, kind: Kind, before: readonly string
   return [...new Set([...sent, ...before.filter(one => !open.has(one))])]
 }
 
+const titleOf = ({ title }: RecordAsked) => (title === undefined ? undefined : oneLine(title, Infinity))
+
 const criteriaOf = ({ criteria }: RecordAsked) => criteria && { criteria: criteria.map(one => ({ id: one.id ?? newId('crt'), text: one.text })) }
 
 export function planTools({ platform: { db }, documents: { forAgents }, factory: { plan, read: reads } }: Pick<ToolParts, 'platform' | 'documents' | 'factory'>): readonly AgentTool[] {
@@ -162,7 +164,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
   }
 
   async function make(asked: RecordAsked, call: WriteCall): Promise<void> {
-    const { kind, project = '', title = '', section, repository, out_of_scope: outOfScope } = asked
+    const { kind, project = '', section, repository, out_of_scope: outOfScope } = asked
     const { parent, requirements, blueprint, blockedBy } = await db.tx(async tx => {
       const scope = await call.scopeIn(tx)
       await scope.require({ projects: [project] })
@@ -178,7 +180,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
       blueprints: [...(blueprint === undefined ? [] : [blueprint]), ...(kind === 'blueprint' ? under : [])],
       workOrders: [...blockedBy, ...(kind === 'work_order' ? under : [])],
     }
-    const common = { project, title, ...(body !== undefined && { body }), ...(parent !== undefined && { parent }), ...criteriaOf(asked) }
+    const common = { project, title: titleOf(asked) ?? '', ...(body !== undefined && { body }), ...(parent !== undefined && { parent }), ...criteriaOf(asked) }
     await call.act(({ actorFor, key: requestId }) => {
       const actor = actorFor(before, facts)
       if (kind === 'requirement') return inWords(plan.createRequirement(actor, { requestId, ...common, ...sectionIn(SECTIONS.requirement, section) }))
@@ -188,7 +190,8 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
   }
 
   async function change(asked: RecordAsked, name: string, version: number, call: WriteCall): Promise<void> {
-    const { kind, title, section, repository, out_of_scope: outOfScope } = asked
+    const { kind, section, repository, out_of_scope: outOfScope } = asked
+    const title = titleOf(asked)
     const { present, requirements } = await db.tx(async tx => {
       const scope = await call.scopeIn(tx)
       const now = await presentOf(tx, call, scope, kind, name)

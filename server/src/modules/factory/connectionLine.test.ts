@@ -127,6 +127,15 @@ test('while nobody can say who a connection is, its orders wait, and the orders 
   assert.throws(() => s.register(), /registered already/)
 })
 
+test('an order of a connection leaves the line with a sentence of its own when connected agents are turned off', async t => {
+  const s = await waiting(t, { registered: false })
+  s.builds.connections((_who, _order, work) => work('switched_off'))
+  await s.later()
+  const why = { kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' }
+  for (const id of s.orders) assert.deepEqual([(await s.orderOf(id)).data.attempts, await s.why(id), (await s.orderOf(id)).data.line?.left], [0, why, true])
+  assert.deepEqual([await s.ended(), await s.events()], [[true], s.orders.map(id => s.refused(id, 'connections_off'))])
+})
+
 test('a fault while the connection is looked up keeps the orders in line, and the next look starts them', async t => {
   const s = await waiting(t)
   await s.platform.db.query('alter table connection rename to away')

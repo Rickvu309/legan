@@ -90,7 +90,7 @@ async function studio(t: TestContext) {
     tools(platform, use): AgentTool[] {
       const { db } = platform
       const work = use(factory)
-      work.builds.connections(actingFor({ platform, records: use(workspace), runs: use(runs), grants: use(grants), factory: work }))
+      work.builds.connections(actingFor({ platform, records: use(workspace), runs: use(runs), grants: use(grants) }))
       const actions = actionsOf(work)
       const rename = (call: WriteCall, id: string, during: () => Promise<unknown>, done: WriteCall['done'] = call.done) => db.tx(async tx => {
         const scope = await call.scopeIn(tx)
@@ -367,6 +367,36 @@ test('a cancel through set_order stops the build as on the page, and the answer 
   await ends()
   assert.equal((await s.runOf(running))?.state, 'stopped')
   assert.deepEqual([toldIn(await cancel(idle))['stopped'], await s.stage(idle)], [undefined, 'canceled'])
+})
+
+const inLine = async (s: Awaited<ReturnType<typeof studio>>) => {
+  const [first, second] = [await s.add(), await s.add()]
+  await s.twice('link', second, { workOrders: [second, first] }, { blockedBy: [first] })
+  await s.twice('start_many', 'portal', { projects: ['portal'], workOrders: [second] }, { orders: [second], pick: s.pick })
+  assert.equal((await s.orderOf(second)).data.line?.why.kind, 'merge')
+  return second
+}
+const freed = async (s: Awaited<ReturnType<typeof studio>>, id: string) => {
+  await s.make(`/factory/work-orders/${id}/links`, { blockedBy: [] })
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'factory.line', `look-${id}`, { accountId: s.person.accountId }))
+  await s.platform.outbox.drain()
+}
+
+test('an order that an agent pressed starts under its connection when nothing is in its way any more', async t => {
+  const s = await studio(t)
+  const id = await inLine(s)
+  await freed(s, id)
+  const { agent, by } = (await s.factOf('workAttempts', `${id}:1`))['startedBy'] as { by: string; agent?: { name: string } }
+  assert.deepEqual([await s.stage(id), by, agent?.name], ['queued', s.person.accountId, 'Stand-in'])
+})
+
+test('an order that an agent pressed leaves the line with a true sentence when connected agents are turned off', async t => {
+  const s = await studio(t)
+  const id = await inLine(s)
+  s.platform.config.mcp = { ...s.platform.config.mcp, mode: 'off' }
+  await freed(s, id)
+  const { data } = await s.orderOf(id)
+  assert.deepEqual([data.attempts, data.line?.why], [0, { kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' }])
 })
 
 for (const [what, less, reason] of [
