@@ -15,8 +15,8 @@ Each level includes the ones above it. A tool is one action the app can ask Lega
 | --- | --- | --- |
 | **Read** | Check access, find and read work, and wait for changes | `status`, `find`, `read`, `wait` |
 | **Suggest** | Comment, add issues to triage and make or withdraw Factory suggestions. You decide whether to accept them | `comment`, `save_issue`, `suggest_text`, `suggest_record`, `take_back` |
-| **Act** | Create and edit issues, projects, documents and Factory records. Get orders ready, start and stop work or builds, answer questions, run checks and undo eligible changes | `save_project`, `save_document`, `save_record`, `set_order`, `start_work`, `answer_question`, `stop_work`, `undo` |
-| **Full control** | Approve blueprints, review builds and accept work with proof, open pull requests and delete issues, projects or documents you can restore | `approve_blueprint`, `delete` |
+| **Act** | Create and edit issues, projects, documents and Factory records. Get orders ready, start and stop work or builds, answer questions, run checks and undo eligible changes | `save_project`, `save_document`, `save_record`, `set_order`, `start_work`, `answer_question`, `stop_work`, `run_checks`, `go_on`, `undo` |
+| **Full control** | Approve blueprints, review builds and accept work with proof, open pull requests and delete issues, projects or documents you can restore | `approve_blueprint`, `review_work`, `deliver_work`, `delete` |
 | **Only you** | Handle test steps, decide on work with missing proof, merge, manage billing, settings, access, sign-ins, keys and computers, change connections and delete for good | None |
 
 The agent can only use access you already have. Choose all projects or up to 150. Choose repositories separately, all or up to 150, including none. Factory tools work in your own workspace.
@@ -31,7 +31,7 @@ Before accepting a build, the agent must read every page of the changes and the 
 
 Legan treats the agent's words on issues, comments and documents as text from outside. A thread that uses them needs Claude Code and starts without the web unless you allow it. Codex and Grok Build can't run that thread. This rule doesn't change which agent can build in Factory.
 
-A new comment or answer from the connected agent cancels earlier web permission for the thread and for chats that carry those words. If the issue still shows the web as allowed, turn it off and back on to give permission again. Undoing an edit doesn't clear the outside mark.
+A new comment or answer from the connected agent cancels earlier web permission for the thread and for chats that carry those words. If the issue still shows the web as allowed, turn it off and back on to give permission again. If the issue has no web setting, a thread with the agent's answer stays without the web. Start a new thread instead. Undoing an edit doesn't clear the outside mark.
 
 ## When you disconnect
 
