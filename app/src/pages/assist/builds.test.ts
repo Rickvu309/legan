@@ -5,7 +5,7 @@ import type { AppState } from '../../lib/store.ts'
 
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 
-const { startStore, update } = await import('../../lib/store.ts')
+const { getState, startStore, update } = await import('../../lib/store.ts')
 const { alsoStops, buildsOf, buildsSign, startedBuilds, stoppedWithChat, waitsForBuilds, waitsNow } = await import('./builds.ts')
 const { BUILDS, goesOnLine, stoppedLine } = await import('./subagents.ts')
 const { workList } = await import('./workList.ts')
@@ -39,6 +39,14 @@ test('Stop counts what the server says it stops, until the page knows that one h
   assert.equal(alsoStops(chat('running'), known(made(1, 'done', {}, { stops: true }), made(2, 'running'))), '1 build')
   assert.equal(alsoStops(chat('running'), known(made(1, 'lost', {}, { stops: false }))), null, 'a lost build that was asked to stop is not stopped twice')
   assert.equal(alsoStops(chat('running'), known()), null)
+})
+
+test('builds stay in sight when the person turns sub-agents off in Settings', () => {
+  const before = getState().computer
+  update({ computer: { ...before, subagents: { on: false } } })
+  assert.equal(startedBuilds(chat()), true)
+  assert.equal(alsoStops(chat('running'), known(made(1, 'running'))), '1 build')
+  update({ computer: before })
 })
 
 test('a build is gone with its work order, and with its attempt', () => {
