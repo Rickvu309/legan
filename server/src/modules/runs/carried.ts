@@ -1,5 +1,5 @@
 import type { MessageWriter } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Queryable, type RunId } from '../../platform/index.ts'
 
 export type Writer = MessageWriter
 export type WrittenBy = { by: 'agent'; run: RunId } | { by: 'legan'; run?: RunId }
@@ -25,6 +25,16 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   )
   if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')
   return { outside: rows.some(row => row.outside) || (await outsideNow(asked)).size > 0, usedWeb: rows.some(row => row.used_web) }
+}
+
+export async function filesRead(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, FileId[]>> {
+  if (!runIds.length) return new Map()
+  const { rows } = await q.query<{ run: RunId; files: FileId[] }>(
+    `select f.id as run, array_agg(distinct input ->> 'fileId') as files from runs_runs f join runs_runs e on ${BEFORE} and e.id <> all(f.without) cross join jsonb_array_elements(e.inputs) as input
+     where f.account_id = $1 and f.id = any($2) group by f.id`,
+    [accountId, [...new Set(runIds)]],
+  )
+  return new Map(rows.map(({ run, files }) => [run, files]))
 }
 
 export async function writerOf(q: Queryable, accountId: AccountId, written: WrittenBy | undefined): Promise<WrittenPlace | null> {
