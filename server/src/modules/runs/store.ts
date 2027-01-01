@@ -2336,7 +2336,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: SourceKinds | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' = 'moved', false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: SourceKinds | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' in ('moved', 'refused'), false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -3085,7 +3085,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const used = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })
       const before = await stillThere(tx, accountId, used)
       const inFolder = new Set([...inputs, ...before].map(f => f.path))
-      const begun = await movedAnswer(earlier, rewrite?.row.repeats ?? input.repeats, input.begun, without, async (run, seq) => writtenIn([], await turnTextBefore(tx, run, seq)))
+      const begun = await movedAnswer(earlier, rewrite?.row.repeats ?? input.repeats, input.begun, without,
+        async (run, seq) => writtenIn([], await turnTextBefore(tx, run, seq)), rows => deletedBefore(tx, accountId, rows))
       const promptFor = async (session: string | null) => buildPrompt({
         shown,
         issue: context.issue,
@@ -3116,7 +3117,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         resuming: session !== null,
         retry: input.retry,
         instructions,
-        context: [added?.context, begun !== undefined && saysMoved(begun)].filter(Boolean).join('\n\n') || null,
+        context: [added?.context, begun !== undefined && saysMoved(begun, input.begun !== undefined || !!rewrite?.row.request_id?.startsWith('move:'))].filter(Boolean).join('\n\n') || null,
         brought: [!session && saysBefore((input.brought?.before ?? []).filter(({ words }) => !words || held.mode === 'outside')), saysBrought(input.brought?.parts ?? [])].filter(Boolean).join('\n\n') || null,
         ...(factory && { limit: FACTORY_CHARS }),
         noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
@@ -5207,7 +5208,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function endOnComputer(tx: Tx, row: RunRow, ended: { reason: string; error: string }, revoked: boolean) {
-    if (revoked && awaitingPickup(row)) return endWithoutRunner(tx, row, removedPlace(row))
+    if (revoked && awaitingPickup(row)) return endWithoutRunner(tx, row, removedPlace)
     if (row.state === 'queued') {
       if (row.work) await endWithoutRunner(tx, row, ended)
     } else if (revoked && (row.state !== 'lost' || row.work)) {
@@ -5472,7 +5473,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         for (const row of locked.rows) {
           const gone = goneTarget(computers, row)
           if (gone) {
-            await endWithoutRunner(tx, row, row.work ? endedBy(gone.name, gone.change) : removedPlace(row))
+            await endWithoutRunner(tx, row, row.work ? endedBy(gone.name, gone.change) : removedPlace)
             changed++
             continue
           }

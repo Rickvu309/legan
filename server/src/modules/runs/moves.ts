@@ -119,7 +119,7 @@ const endOf = ({ work, lease_expires_at: until }: MovingRow, now: Date): Date =>
   !work && until && until < now ? until : now
 
 export function endMoved(row: MovingRow, now: Date): void {
-  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: endOf(row, now), ...(!row.work && savedDraft(row.draft)), moving: row.moving && { ...row.moving, cut: true } })
+  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: endOf(row, now), moving: row.moving && { ...row.moving, cut: true } })
 }
 
 export function afterEnd(row: MovingRow, wrote: string): boolean {
@@ -128,6 +128,7 @@ export function afterEnd(row: MovingRow, wrote: string): boolean {
     row.moving = closed(row.moving, 'finished')
     return false
   }
+  if (!row.work) Object.assign(row, savedDraft(row.draft))
   row.moving = { ...closed(row.moving, 'starting'), ...(wrote.trim() && { wrote: partialAnswer(wrote.trim()) }) }
   return true
 }
@@ -149,10 +150,10 @@ export const stopsMove = (row: MovingRow): boolean => {
   return true
 }
 
-export const saysMoved = (wrote: string | null): string => [
-  'This request moved here from another computer while an agent was working on it.',
-  wrote && `That agent had written this much of its answer, and it may be cut off:\n<begun_answer>\n${wrote.replaceAll('</begun_answer', '<\\/begun_answer')}\n</begun_answer>\nGo on from there.`,
-  'Its own notes and its steps did not come along. If it may have sent, posted or changed something outside this folder, check before you do it again.',
+export const saysMoved = (wrote: string | null, moved: boolean): string => [
+  moved ? 'This request moved here from another computer while an agent was working on it.' : 'Earlier attempts at this request ended before the work was done.',
+  wrote && `This much of the answer was written, and it may be cut off:\n<begun_answer>\n${wrote.replaceAll('</begun_answer', '<\\/begun_answer')}\n</begun_answer>\nGo on from there.`,
+  moved ? 'Its own notes and its steps did not come along. If it may have sent, posted or changed something outside this folder, check before you do it again.' : 'If an earlier attempt may have sent, posted or changed something outside this folder, check before you do it again.',
 ].filter(Boolean).join(' ')
 
 export class MoveOver extends Error {}

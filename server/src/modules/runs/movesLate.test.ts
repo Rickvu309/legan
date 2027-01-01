@@ -91,7 +91,9 @@ test('after a move that came too late the chat keeps what was written, and goes 
   assert.ok(JSON.stringify(await s.record(s.person.accountId, 'agentSessions', 'talk')).includes('Half.'))
   const again = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: SHARED, machine: desk.machineId } as SourcePick })
   assert.ok(again.status < 300, JSON.stringify(again.body))
-  assert.equal((await s.claim(desk)).length, 1)
+  const [job] = await s.claim(desk)
+  assert.match(job!.prompt, /Earlier attempts.*Half\..*check before you do it again/s)
+  assert.doesNotMatch(job!.prompt, /This request moved here/)
 })
 
 for (const state of ['done', 'queued'] as const) {

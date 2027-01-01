@@ -220,17 +220,27 @@ test('only the person who started it moves it', async () => {
   assert.equal((await s.run(run.id)).state, 'running')
 })
 
-test('work moves only to the chosen computer, even when it leaves before pickup', async () => {
+for (const offered of [false, true]) test(`the chosen computer leaves ${offered ? 'before confirming pickup' : 'before pickup'} and Try again keeps the partial answer`, async () => {
   const { s, desk, laptop, says, move, ends, next } = await working()
   await says('First part')
   await move()
   await ends({ type: 'stopped' })
   await s.outbox()
   assert.equal((await next()).state, 'queued')
+  if (offered) assert.equal((await s.claim(laptop))[0]?.id, (await next()).id)
   assert.ok((await s.request('DELETE', '/api/machines/' + laptop.machineId, { headers: s.person.headers })).ok)
   assert.deepEqual(await s.claim(desk), [])
   await s.runs.sweep()
-  assert.match((await next()).error!, /was removed.*Move it again or send a message/)
+  const failed = await next()
+  assert.equal(failed.error, 'The computer you chose was removed, so this didn’t start. Try again to use another computer, or send a message.')
+  const preview = await s.runs.resolve(s.person.accountId, { kind: 'chat', sessionId: 'talk' }, { person: s.person.accountId })
+  assert.equal(preview.chosen?.machine, desk.machineId)
+  const retry = await s.post('/api/runs/' + failed.id + '/rerun', {})
+  assert.equal(retry.status, 200, JSON.stringify(retry.body))
+  assert.notEqual(retry.body.run.requestedMachineId, laptop.machineId)
+  const [job] = await s.claim(desk)
+  assert.equal(job?.id, retry.body.run.id)
+  assert.match(job!.prompt, /First part/)
 })
 
 test('Cancel applies to the move shown when pressed', async () => {
@@ -287,7 +297,7 @@ test('a long partial answer keeps both ends within the same limit', async () => 
   assert.ok(text && text.length <= 20_000 && /^First line.*middle.*Last line$/s.test(text))
 })
 
-for (const lost of [true, false]) test(`a draft moves after ${lost ? 'contact ends' : 'a stop'}`, async () => {
+for (const end of ['contact ends', 'a stop', 'removal', 'an earlier server stops the work']) test(`a draft moves after ${end}`, async () => {
   const { s, laptop, desk, spec, says, move, ends } = await working()
   await says('First part')
   const form = new FormData()
@@ -298,13 +308,18 @@ for (const lost of [true, false]) test(`a draft moves after ${lost ? 'contact en
   const uploaded = await s.app.request('/api/runner/runs/' + spec.id + '/artifacts', { method: 'POST', headers: { authorization: 'Bearer ' + desk.token }, body: form })
   assert.equal(uploaded.status, 200)
   const { fileId } = await uploaded.json() as { fileId: string }
-  if (lost) {
+  if (end === 'contact ends') {
     s.platform.clock.advance(5 * 60_000)
     await s.runs.sweep()
     await s.poll(laptop)
   }
   await move()
-  if (!lost) await ends({ type: 'stopped' })
+  if (end === 'a stop') await ends({ type: 'stopped' })
+  if (end === 'removal') assert.ok((await s.request('DELETE', '/api/machines/' + desk.machineId, { headers: s.person.headers })).ok)
+  if (end === 'an earlier server stops the work') {
+    await s.platform.db.query("update runs_runs set state = 'stopped', ended_at = $2, lease_expires_at = null, lease_hash = null where id = $1", [spec.id, s.platform.clock.now()])
+    await s.runs.sweep()
+  }
   await s.outbox()
   const [b] = await s.claim(laptop)
   assert.ok(b!.inputs.some(file => file.fileId === fileId))
@@ -391,32 +406,72 @@ test('a waiting message sent by hand stays in the chat when the chosen computer 
   assert.ok((await s.request('DELETE', '/api/machines/' + laptop.machineId, { headers: s.person.headers })).ok)
   await s.runs.sweep()
   assert.deepEqual(await s.claim(desk), [])
-  assert.match((await s.run(run.id)).error!, /was removed.*Try again or send a message/)
+  assert.equal((await s.run(run.id)).error, 'The computer you chose was removed, so this didn’t start. Try again to use another computer, or send a message.')
 })
 
 test('each part of a moved answer follows access to the run that wrote it', async () => {
-  const first = { id: 'run_first' as RunId, repeats: null, moved: true, last_seq: 2 } as const
-  const second = { id: 'run_second' as RunId, repeats: first.id, moved: true, last_seq: 2 } as const
+  const first = { id: 'run_first' as RunId, repeats: null, state: 'stopped', moved: true, last_seq: 2 } as const
+  const second = { id: 'run_second' as RunId, repeats: first.id, state: 'stopped', moved: true, last_seq: 2 } as const
   const read = async (id: RunId) => id === first.id ? 'First' : 'Second'
   for (const [hidden, expected] of [[first.id, 'Second'], [second.id, 'First']] as const) {
-    assert.equal(await movedAnswer([first, { ...second, moved: false }], second.id, 'Second', [hidden], read), expected)
-    assert.equal(await movedAnswer([first, second], first.id, undefined, [hidden], read), expected)
+    assert.equal(await movedAnswer([first, { ...second, moved: false }], second.id, 'Second', [hidden], read, async () => new Set()), expected)
+    assert.equal(await movedAnswer([first, second], first.id, undefined, [hidden], read, async () => new Set()), expected)
   }
 })
 
-test('a queued move follows the chosen computer when it is paired again', async () => {
+for (const offered of [false, true]) test(`a move follows the computer paired again ${offered ? 'before confirming pickup' : 'while queued'}`, async () => {
   const { s, desk, laptop, says, move, ends, next } = await working()
   await says('First part')
   await move()
   await ends({ type: 'stopped' })
   await s.outbox()
   const queued = await next()
+  if (offered) assert.equal((await s.claim(laptop))[0]?.id, queued.id)
   s.platform.clock.advance(60 * 60_000)
   const same = await s.computer('Laptop')
   const joined = await s.request('POST', '/api/machines/' + same.machineId + '/same', { headers: s.person.headers, body: { earlier: laptop.machineId, same: true } })
   assert.equal(joined.status, 204)
+  await s.runs.sweep()
   assert.equal((await next()).requestedMachineId, same.machineId)
   await s.outbox()
   assert.deepEqual(await s.claim(desk), [])
   assert.deepEqual((await s.claim(same)).map(job => job.id), [queued.id])
+})
+
+for (const end of ['done', 'failed', 'lost']) test(`a new attempt after moved work ends as ${end} gets the right context`, async () => {
+  const { s, laptop, desk, says, move, ends } = await working()
+  await says('First part')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const [b] = await s.claim(laptop)
+  assert.ok(b)
+  await s.report(laptop.token, b.id, b.leaseToken, [{ seq: 1, type: 'started', sessionId: 'two' }, { seq: 2, type: 'text', text: 'Second part' }])
+  if (end === 'lost') {
+    s.platform.clock.advance(5 * 60_000)
+    await s.poll(desk)
+    await s.runs.sweep()
+  } else {
+    await s.report(laptop.token, b.id, b.leaseToken, [end === 'done' ? { seq: 3, type: 'done', text: 'Whole answer' } : { seq: 3, type: 'failed', error: 'Stopped early' }])
+  }
+  assert.equal((await s.run(b.id)).state, end)
+  const again = await s.post('/api/runs/' + b.id + '/rerun', end === 'lost' ? to(desk) : {})
+  assert.equal(again.status, 200)
+  const [job] = await s.claim(end === 'lost' ? desk : laptop)
+  assert.ok(job)
+  assert.doesNotMatch(job.prompt, /This request moved here/)
+  if (end === 'done') assert.doesNotMatch(job.prompt, /begun_answer|First part|Second part/)
+  else assert.match(job.prompt, /Earlier attempts.*First part\s+Second part.*check before you do it again/s)
+})
+
+test('a moved answer includes only words from messages still in the chat', async () => {
+  const { s, run, laptop, says, move, ends } = await working()
+  s.runs.deletedMessages(async (_tx, _account, runs) => new Set(runs.filter(id => id === run.id)))
+  await says('Opening line')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const [job] = await s.claim(laptop)
+  assert.ok(job)
+  assert.doesNotMatch(job.prompt, /Opening line/)
 })
