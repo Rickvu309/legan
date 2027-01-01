@@ -28,8 +28,15 @@ A tool that changes something takes a request_id, which you make up. If you donâ
 Long lists come in parts. Call again with the cursor to get the next part.
 When a call is refused, its text says why. If it names seconds, wait that long before you call again.`
 
+const BOUNDS = ['minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'pattern'] as const
+
 export function listed(tool: AgentTool): Tool {
-  const { $schema: _, ...inputSchema } = z.toJSONSchema(inputOf(tool), { io: 'input' }) as Tool['inputSchema']
+  const { $schema: _, ...inputSchema } = z.toJSONSchema(inputOf(tool), {
+    io: 'input',
+    override({ jsonSchema }) {
+      for (const bound of BOUNDS) delete jsonSchema[bound]
+    },
+  }) as Tool['inputSchema']
   return {
     name: tool.name,
     title: tool.title,

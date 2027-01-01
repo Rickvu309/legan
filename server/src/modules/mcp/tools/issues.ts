@@ -78,20 +78,20 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
 
   const named = z.string().trim().max(LONGEST_NAME).refine(canBeSeen, 'Give an id or a name.')
   const issueInput = {
-    id: named.optional().describe('Id of the issue to change, such as LEG-12. Leave it out to create one.'),
-    expected: z.int().min(1).optional().describe('With id: the revision that read gave. If the issue has changed since, nothing is changed and you hear which fields did. Needed to replace a title or a description that is there.'),
-    title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, NO_TITLE).optional().describe('Needed for a new issue.'),
-    description: z.string().optional().describe('Markdown. It is kept as you write it. With id it replaces the whole description.'),
-    team: named.optional().describe('Only for a new issue. Id or name. Left out: the team of the project or parent, or else the first one.'),
-    project: named.nullable().optional().describe('Id or name, or null for none. Left out of a new issue: the project of the parent. An issue that is there can only go to a project of its team.'),
-    parent: named.nullable().optional().describe('Id of the issue above this one, or null for none.'),
-    status: z.enum([...OPEN, ...FINISHED]).optional().describe('Left out of a new issue: backlog. A new issue can’t be done or canceled, and one of a connection that may only suggest always starts in triage. Done also finishes every open issue under it.'),
+    id: named.optional().describe('Such as LEG-12. Left out: a new issue.'),
+    expected: z.int().min(1).optional().describe('With id: the revision that read gave. Needed to replace a title or description.'),
+    title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, NO_TITLE).optional().describe('One line. Needed for a new issue.'),
+    description: z.string().optional().describe('Markdown. With id it replaces the whole description.'),
+    team: named.optional().describe('New issue only. Id or name. Left out: that of the project or parent, or the first one.'),
+    project: named.nullable().optional().describe('Id or name. Left out of a new issue: that of the parent.'),
+    parent: named.nullable().optional().describe('Id of the issue above this one.'),
+    status: z.enum([...OPEN, ...FINISHED]).optional().describe('Left out of a new issue: backlog. Done also finishes every open issue under it.'),
     priority: z.enum(PRIORITIES).optional(),
-    assignee: named.nullable().optional().describe('Id or name, me for the person of this connection, or null for nobody.'),
-    labels: z.array(named).max(MOST_LABELS).optional().describe('Only for a new issue. Ids or names of labels that exist.'),
-    add_labels: z.array(named).max(MOST_LABELS).optional().describe('Only with id. Labels to add. The others stay.'),
-    remove_labels: z.array(named).max(MOST_LABELS).optional().describe('Only with id. Labels to take away. The others stay.'),
-    due: z.iso.date().nullable().optional().describe('Such as 2027-01-31, or null for none.'),
+    assignee: named.nullable().optional().describe('Id or name, or me.'),
+    labels: z.array(named).max(MOST_LABELS).optional().describe('New issue only. Ids or names.'),
+    add_labels: z.array(named).max(MOST_LABELS).optional().describe('With id.'),
+    remove_labels: z.array(named).max(MOST_LABELS).optional().describe('With id.'),
+    due: z.iso.date().nullable().optional(),
   }
   type GivenIssue = Parameters<WriteTool<typeof issueInput>['write']>[0]
   const issueFacts = { change: ['changed', 'unchanged'], finished: 'number', left: 'number' } as const
@@ -171,7 +171,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
 
   const saveIssue: WriteTool<typeof issueInput> = {
     name: 'save_issue', title: 'Create or change an issue', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: issueInput, facts: issueFacts,
-    words: 'Create an issue, or change the one whose id you give. A new one needs only a title. With id, only the fields that you give are changed, and the rest stays as people left it. A connection that may only suggest can create issues in triage, but can’t change one. The history of the issue shows people what you did, except for new text, which is marked as outside text.',
+    words: 'Create an issue, or change the one whose id you give: only what you give is changed, and null empties a field. A connection that may only suggest can create issues in triage, but can’t change one. People see what you did, and your text is marked as outside text.',
     write: ({ id, ...given }, call) => call.save((tx, scope) => (id === undefined ? created(tx, scope, call, given) : changed(tx, scope, call, id, given))),
     answer: (outcome, call) => db.tx(async tx => {
       const id = madeIn(outcome)
@@ -199,8 +199,8 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
   }
 
   const commentInput = {
-    issue: named.describe('Id of the issue, such as LEG-12.'),
-    text: z.string().refine(canBeSeen, 'Write something in the comment.').describe('It is shown as you write it.'),
+    issue: named.describe('Such as LEG-12.'),
+    text: z.string().refine(canBeSeen, 'Write something in the comment.'),
   }
   const comment: WriteTool<typeof commentInput> = {
     name: 'comment', title: 'Comment', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: commentInput, facts: { issue: 'id' },
