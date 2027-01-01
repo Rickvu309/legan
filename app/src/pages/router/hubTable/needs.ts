@@ -29,7 +29,7 @@ export const failureText = (problem: string | null, reason: HubReason | null | u
 
 export const ENDED = 'This setup is over.'
 
-const STOPPED = 'You asked to turn this hub off, so the setup doesn’t go on by itself.'
+const STOPPED = 'You turned this hub off, so the setup has stopped.'
 
 export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean; main: boolean }
 
@@ -46,7 +46,7 @@ export function topOf({ state, turning, need, problem, failed, text, goesOn = fa
 
 export function leadOf(state: Asked, name: string): { title: string; text: string } {
   const [first, title] = state?.tailscale === 'missing' || state?.tailscale === 'signed_out' ? [true, 'Sign in to Tailscale'] : [false, state?.tailscale === 'ended' ? 'Sign in to Tailscale again' : `Connect ${name} to Tailscale`]
-  return { title, text: first ? `The first sign-in makes your private network, with ${name} on it. It belongs to you, not to Legan.` : 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
+  return { title, text: first ? `Tailscale gives you a private network, with ${name} as its first computer. It’s yours, not Legan’s.` : 'Your computers meet on your own private network, made with Tailscale. It’s yours, not Legan’s.' }
 }
 
 export type Moves = { moved: () => void; mark: () => () => boolean }

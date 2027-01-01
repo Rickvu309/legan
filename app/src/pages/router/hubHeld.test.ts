@@ -142,7 +142,7 @@ test('work can be taken away from an account that does not work now, and none ca
   assert.deepEqual(kinds.map(({ kind, on }) => [kind, on]), [['document', true]])
 })
 
-test('work that is unticked goes back to the default, and only work that goes to this hub', () => {
+test('work that is unticked switches back to the default, and only work that goes to this hub', () => {
   const { document: _, ...rest } = MIXED
   assert.deepEqual(choiceOf(ON_TWO, 'desktop', new Set(), MIXED, new Set(['document', 'chat', 'build'])), rest)
   assert.deepEqual(choiceOf(ON_TWO, 'desktop', new Set(['thread']), MIXED), { ...MIXED, thread: { ...CLAUDE, machine: 'desktop' } })

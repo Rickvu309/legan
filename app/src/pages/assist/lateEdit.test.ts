@@ -11,7 +11,8 @@ const standIns = new Map([
   ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export { flushDrafts } from '${new URL('../../lib/remote/drafts.ts', import.meta.url).href}'; export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
   ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
-  ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
+  ['/uploads/uploads.ts', 'export const useUploads = () => {}'],
+  ['/uploads/takenAway.ts', 'export const createTakenAway = () => ({ back() {}, has: () => false, say() {} })'],
   ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
   ['/assist/outsideChoice.tsx', 'export const OutsidePlace = null, useOutsideChoice = () => ({})'],
 ])
@@ -25,7 +26,8 @@ const { getState, subscribe, update } = await import('../../lib/store.ts')
 const { ApiError } = await import('../../lib/remote/index.ts')
 const { backToBox, replyDraftKey } = await import('./replies.ts')
 const { extrasOf } = await import('./keptExtras.ts')
-const { scriptDraftOwner } = await import('./putBackOnce.ts')
+const { filesKey, savedFiles } = await import('./keptUploads.ts')
+const { scriptDraftOwner, storedDraft } = await import('./putBackOnce.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 const { endDrafts, keepDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { lineOf, readText, tendLine } = await import('./waitingLine.ts')
@@ -229,4 +231,28 @@ test('while the page still waits for the answer itself, nothing is added beside 
   page.forgetEdit('req-1')
   await settle(page, [])
   assert.deepEqual([asked, draft()], [[], ''])
+})
+
+test('a lost removal response leaves a saved edit with the original choices after reload', async t => {
+  open(t, '', true)
+  const keep = () => keepDrafts({ store: { getState, subscribe, update: next => update(next as Parameters<typeof update>[0]) }, storage: localStorage, account: 'mv' })
+  keep()
+  const page = await openPage()
+  const original = { agent: 'claude', model: 'opus', machineId: 'desk', pick: { agent: 'claude', source: 'claude/default', account: 'main' }, documentId: 'plan' } as const
+  const message: WaitingText = { ...removed, state: 'waiting', sent: { ...original, sources: ['doc-1'], files: [{ fileId: 'file-1', name: 'plan.txt', size: 123 }] } }
+  let atRemoval: unknown
+  const box = replyDraftKey(ID)
+  await page.editWaiting(ID, message, async () => message, async () => {
+    atRemoval = [storedDraft(box), savedFiles(storedDraft(filesKey(box)) ?? '').map(file => file.fileId)]
+    throw new Error('Offline')
+  }, () => {})
+  assert.deepEqual(atRemoval, [WORDS, ['file-1']])
+  endDrafts()
+  update({ composerDrafts: {}, waitingTexts: {}, agentSessions: [chat([])] })
+  keep()
+  assert.equal(draft(), WORDS)
+  assert.deepEqual(savedFiles(getState().composerDrafts?.[filesKey(box)] ?? '').map(file => file.fileId), ['file-1'])
+  const extras = extrasOf(box)
+  assert.deepEqual([extras.insteadOf, extras.sources, extras.original], [['req-1'], ['doc-1'], original])
+  assert.match(said.said[0]!, /draft is saved/)
 })

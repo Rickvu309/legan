@@ -25,7 +25,7 @@ const FIELDS = {
   blueprints: ['project', 'key', 'title', 'body', 'criteria', 'requirements', 'approved', 'revision', 'revisionMark', 'createdAt', 'updatedAt', 'archivedAt'],
   factoryRevisions: ['mark'],
   workOrders: ['project', 'key', 'title', 'stage', 'repository', 'blockedBy', 'latestAttempt', 'latestDelivery', 'createdAt', 'updatedAt', 'archivedAt'],
-  workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt'],
+  workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt', 'onto'],
   workDeliveries: ['run', 'pullRequest', 'startedAt', 'reason'],
   factorySuggestions: ['project', 'kind', 'of', 'state', 'changes', 'at', 'updatedAt'],
   specProposals: ['project', 'kind', 'of', 'order', 'attempt', 'state', 'at'],
@@ -62,7 +62,7 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
 
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'delivered', 'closed'])
-const NEEDS_BUILD: ReadonlySet<string | null | undefined> = new Set(['machine_revoked', 'commit_missing'])
+const NEEDS_BUILD: ReadonlySet<string | null | undefined> = new Set(['machine_revoked', 'commit_missing', 'pull_request_moved'])
 const STOPPED_BY_SERVER: ReadonlySet<string | null> = new Set(['factory_off', 'build_not_open'])
 
 const recordPath = (kind: FactoryRecordKind, key: string): string => `/${LISTS[kind].path}/${key}`
@@ -96,7 +96,7 @@ type Place = {
 }
 
 const pullOf = ({ deliveries }: Place, order: WorkOrder | undefined): WorkDelivery | undefined => {
-  const delivery = order?.stage === 'delivered' && order.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
+  const delivery = order?.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
   return delivery?.pullRequest?.state === 'merged' ? delivery : undefined
 }
 
@@ -139,7 +139,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   const ask = stage === 'delivered' ? pullAsk(latestDelivery ? place.deliveries.get(latestDelivery)?.pullRequest : undefined) : null
   if (ask) return row('waiting', PULL_STEP[ask], changedAt(order), ask === 'lost' ? undefined : ask)
   if ((stage === 'accepted' || stage === 'delivery_failed') && order.repository && !order.repository.startsWith('github.com/')) return row('waiting', 'See the branch')
-  const step = STEPS[stage]
+  const step = stage === 'accepted' && attempt?.onto ? 'Update the pull request' : STEPS[stage]
   if (!step) return []
   if (stage === 'failed' && attempt?.state === 'stopped' && !STOPPED_BY_SERVER.has(attempt.reason) && !place.lastRun.get(attempt.session)?.interrupted) return row('waiting', 'You stopped it. Build it again')
   if (stage === 'delivery_failed' && latestDelivery && NEEDS_BUILD.has(place.deliveries.get(latestDelivery)?.reason)) return row('failed', 'Build it again')
@@ -147,7 +147,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
 }
 
 function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, run: Run | undefined): string {
-  if (stage === 'delivering') return 'Opening the pull request'
+  if (stage === 'delivering') return attempt?.onto ? 'Updating the pull request' : 'Opening the pull request'
   if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
   if (attempt?.state === 'stopping') return attempt.moving && isOnTheMove(attempt) ? `${attempt.moving.waits ? 'Waiting to move' : 'Moving'} to ${attempt.moving.computer}` : 'Stopping'
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'

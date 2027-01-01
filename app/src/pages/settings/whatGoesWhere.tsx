@@ -67,7 +67,7 @@ export function WhatGoesWhere() {
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (
-    <SettingsSection className="s-section" title="What goes where" description={several ? 'Choose the AI account for each kind of new work. Work in line and open conversations keep theirs.' : undefined}>
+    <SettingsSection className="s-section" title="What goes where" description={several ? 'Choose the AI account for each kind of new work. Waiting jobs and open conversations keep theirs.' : undefined}>
       <SettingsCard flush>
         {several && kinds.map(row => <KindRow key={row.kind} row={row} computer={computer} accounts={accounts} />)}
         {several && <SubagentsRow accounts={accounts} />}

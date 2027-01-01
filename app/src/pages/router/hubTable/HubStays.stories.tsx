@@ -41,7 +41,7 @@ export const AllDay: Story = {
   ...shows(async () => FINE),
   name: 'A hub that stays on all day',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(stands(canvasElement)).toEqual(['Never sleeps, OK', 'Starts after a restart, OK', 'On mains power, OK', 'Tailscale sign-in, OK', 'On all week']))
+    await waitFor(() => expect(stands(canvasElement)).toEqual(['Never sleeps, OK', 'Back after a restart, OK', 'On mains power, OK', 'Tailscale sign-in, OK', 'On all week']))
     await expect(part(canvasElement, TITLE).getByText('4 of 4 ready')).toBeVisible()
     await drawsWeek(canvasElement)
   },
@@ -52,7 +52,7 @@ export const Repairs: Story = {
   play: async ({ canvasElement }) => {
     const stays = await partSoon(canvasElement, TITLE)
     await expect(await stays.findByRole('button', { name: 'Keep awake on Desktop' })).toBeEnabled()
-    await expect(stays.getByRole('button', { name: 'Start by itself on Desktop' })).toBeEnabled()
+    await expect(stays.getByRole('button', { name: 'Start automatically on Desktop' })).toBeEnabled()
     await expect(stays.getByRole('link', { name: 'Keep signed in' })).toHaveAttribute('href', 'https://login.tailscale.com/admin/machines')
     await expect(canvasElement.querySelector('[data-part^="stays-on:"] .primary')).toBeNull()
   },
@@ -103,11 +103,11 @@ export const Pressed: Story = {
     await userEvent.keyboard('{Enter}')
     await expect(await stays.findByText('Stays awake while you’re signed in', {}, { timeout: 5000 })).toBeVisible()
     await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:sleep"]')!.contains(document.activeElement)).toBe(true))
-    const itself = stays.getByRole('button', { name: 'Start by itself on Desktop' })
+    const itself = stays.getByRole('button', { name: 'Start automatically on Desktop' })
     await waitFor(() => expect(itself).not.toHaveAttribute('aria-disabled', 'true'), { timeout: 5000 })
     await userEvent.click(itself)
     await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:restart"]')).toHaveTextContent('sudo loginctl enable-linger "$USER"'), { timeout: 5000 })
-    await expect(stays.getByRole('button', { name: 'Try again: Start by itself on Desktop' })).toBeEnabled()
+    await expect(stays.getByRole('button', { name: 'Try again: Start automatically on Desktop' })).toBeEnabled()
     await expect(within(canvasElement).queryByText(/couldn’t (?:turn|restart)/)).toBeNull()
   },
 }
@@ -116,8 +116,8 @@ export const TooOldToChange: Story = {
   name: 'An older Legan shows the commands and no button',
   play: async ({ canvasElement }) => {
     const stays = await partSoon(canvasElement, TITLE)
-    await expect((await stays.findAllByText(/^Legan there is too old to change it from here/)).length).toBe(2)
-    await expect(stays.queryByRole('button', { name: /Keep awake|Start by itself/ })).toBeNull()
+    await expect((await stays.findAllByText(/^Legan there needs an update to change it from here/)).length).toBe(2)
+    await expect(stays.queryByRole('button', { name: /Keep awake|Start automatically/ })).toBeNull()
   },
 }
 export const Slept: Story = {
@@ -149,7 +149,7 @@ export const MacWithEarlierLegan: Story = {
   play: async ({ canvasElement }) => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Turn on the hub on Desktop' }))
     await expect(await dialog.findByText(/^Your other computers can use its accounts/)).toBeVisible()
-    await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:sleep"]')).toHaveTextContent(/Legan there is too old to ask the Mac to stay awake\. It updates itself when it is idle/))
+    await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:sleep"]')).toHaveTextContent(/Legan there needs an update to keep the Mac awake\. It updates itself when it is idle/))
     await expect(dialog.queryByText(/stay awake/)).toBeNull()
   },
 }
@@ -173,7 +173,7 @@ export const SetupWithHubOff: Story = {
   ...shows(async () => REPAIRS, { accounts: [], hubs: [hubOf('desktop', [], { on: false, accounts: [] })], runs: [] }),
   name: 'While the setup goes on, the part isn’t there, also with the hub off',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('region', { name: 'Work today' })).toBeVisible()
+    await expect(await within(canvasElement).findByRole('region', { name: 'Today' })).toBeVisible()
     await expect(within(canvasElement).queryByRole('region', { name: TITLE })).toBeNull()
   },
 }
@@ -211,7 +211,7 @@ export const FocusStays: Story = {
     const awake = await stays.findByRole('button', { name: 'Keep awake on Desktop' }, { timeout: 5000 })
     awake.focus()
     await userEvent.keyboard('{Enter}')
-    await expect(await stays.findByText(/^Legan can’t say now if Desktop stays on/)).toBeVisible()
+    await expect(await stays.findByText(/^Legan can’t tell right now if Desktop stays on/)).toBeVisible()
     await waitFor(() => expect(within(canvasElement).getByRole('region', { name: TITLE }).contains(document.activeElement)).toBe(true))
   },
 }

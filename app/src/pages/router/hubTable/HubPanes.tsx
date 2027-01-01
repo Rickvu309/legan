@@ -86,7 +86,7 @@ function ThisWeek({ pane, week: { answer, busy, again }, gone, all }: { pane: Pa
   if (answer && !answer.week && !answer.error) return null
   const used = answer?.week && usedIn(answer.week, pane)
   return (
-    <Section title="This week" actions={all && !!answer?.week?.first && <Button size="sm" onClick={all}>All counts</Button>}>
+    <Section title="This week" actions={all && !!answer?.week?.first && <Button size="sm" onClick={all}>All usage</Button>}>
       {!answer && <p role="status">Loading token counts…</p>}
       {answer?.error && <p role="alert">{answer.error} <Button size="sm" disabledReason={busy ? 'Trying again…' : undefined} onClick={again}>Try again</Button></p>}
       {used && (used.requests ? <>
@@ -94,7 +94,7 @@ function ThisWeek({ pane, week: { answer, busy, again }, gone, all }: { pane: Pa
         {used.shares.length > 0 && <><h3>{BY[pane.is]}, by tokens</h3><Facts rows={used.shares.map(({ name, percent }) => [name, percent])} /></>}
         {used.notCounted > 0 && <p>{requestCount(used.notCounted)} not counted.</p>}
       </> : <p>{answer.week!.first ? 'No requests this week.' : HUB_WORDS.never.description}</p>)}
-      {used && gone && <p>{time(`These are the counts up to ${gone}, when Legan last heard from the hub.`)}</p>}
+      {used && gone && <p>{time(`Counted up to ${gone}, when Legan last heard from the hub.`)}</p>}
     </Section>
   )
 }
@@ -111,7 +111,7 @@ function Limits({ account, now }: { account: SignIn; now: Date }) {
           <p>{time(`${says}${says.endsWith('.') ? '' : '.'} Reported ${asOf}.`)}</p>
         </div>
       ))}
-      {!rows.length && <p>What is left: not reported.</p>}
+      {!rows.length && <p>Not reported yet.</p>}
     </Section>
   )
 }
@@ -137,7 +137,7 @@ function SignInActs({ hub, name, account }: { hub: string; name: string; account
 function Ask({ hub, account, asks }: { hub: string; account: SignIn; asks: string }) {
   return (
     <div className="hubt-pane-ask">
-      <p><b>{asks}</b>Until you choose, nothing changes.</p>
+      <p><b>{asks}</b>Nothing changes until you choose.</p>
       <div className="hubt-pane-acts">
         <Button size="sm" kind="primary" aria-label={`Choose work for ${account.name}`} onClick={() => askAboutAccount(hub, account.source!)}>Choose</Button>
         <Button size="sm" aria-label={`Not now: ${account.name}`} onClick={() => noteAnswer(hub, account)}>Not now</Button>
@@ -160,7 +160,7 @@ function SignInPane({ account, tile, at }: { account: SignIn; tile: AccountTile;
       {asks && <Ask hub={machine} account={account} asks={asks} />}
       {!asks && (works(account) || kinds) && (
         <Section title="What goes where" actions={<Button size="sm" aria-label={`Choose work: ${titleOf(account)}`} onClick={() => chooseWork(machine, account.source!)}>Choose work</Button>}>
-          <p>{kinds ? `Set to use this account on ${name}: ${kinds}.` : `No kind of work is set to use this account on ${name}.`}</p>
+          <p>{kinds ? `Set to use this account on ${name}: ${kinds}.` : `No work is set to use this account on ${name}.`}</p>
         </Section>
       )}
       {account.kind === 'subscription' && account.state !== 'missing' && account.state !== 'disconnected' && <Limits account={account} now={now} />}
@@ -322,7 +322,7 @@ function HubPane({ at }: { at: HubNow }) {
         {self && <CallerActs id={hub.machine} name={name} at={at} act={null}>{problem && <p className="pc-problem">{problem}</p>}</CallerActs>}
       </Section>
       <Section title="What goes where" actions={<Button size="sm" to={ROUTER}>Change</Button>}>
-        <p>{kinds ? `Set to use this hub: ${kinds}.` : 'No kind of work is set to use only this hub.'}</p>
+        <p>{kinds ? `Set to use this hub: ${kinds}.` : 'No work is set to use only this hub.'}</p>
       </Section>
       <ThisWeek pane={{ is: 'hub', id: null }} week={week} gone={standing.gone} all={allCounts} />
       <Guests hub={hub} view={view} unnamed={unnamed} invite={invite} />

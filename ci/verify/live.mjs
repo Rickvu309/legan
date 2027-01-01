@@ -187,6 +187,15 @@ export const signedLinkSteps = ({ site, apps, move, slug }) => {
 
 export const ownSteps = (app, slug) => [`open ${pageOf(app, slug)}`, `url ${app.address}${pageOf(app, slug)}`, 'drawn', `shot ${app.key}`]
 
+export const signedPlaces = ({ apps, move }) => (sentOn(move) ? apps.filter(app => app.main || move === 'split').map(app => app.address) : [])
+
+export const signedAt = (places, start = openBrowser) => async () => {
+  const page = await start()
+  return Object.create(page, { setSession: { value: async (origin, session) => {
+    for (const at of new Set([origin, ...places])) await page.setSession(at, session)
+  } } })
+}
+
 async function followSigned({ site, apps, move, token, slug }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
@@ -194,14 +203,8 @@ async function followSigned({ site, apps, move, token, slug }) {
     writeSessionFile(file, token)
     const target = liveTarget({ site, cookieFile: file, slug })
     const dir = newDriveDir(target.root)
-    const open = async () => {
-      const page = await openBrowser()
-      return { ...page, setSession: async (origin, value) => {
-        for (const at of [origin, ...(sentOn(move) ? apps.filter(app => app.main || move === 'split').map(app => app.address) : [])]) await page.setSession(at, value)
-      } }
-    }
     try {
-      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, apps, move, slug })), { dir, timeout: 15_000, open })
+      const { results } = await driveSteps(target, parseSteps(signedLinkSteps({ site, apps, move, slug })), { dir, timeout: 15_000, open: signedAt(signedPlaces({ apps, move })) })
       return results.map(result => ({ step: `signed in: ${result.step}`, ok: result.ok, ...(result.ok ? {} : { error: result.error, near: result.near }) }))
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -235,7 +238,7 @@ async function walkLinks(done) {
   return done(passed ? 'passed' : 'failed', passed ? 0 : 1, `${moveLine(move)}, ${passed ? 'and every old link ends where it should, signed out' : 'and an old link or a file that must stay is wrong'}.`, { steps })
 }
 
-async function walk({ site, app = null, token, slug, out, io }) {
+async function walk({ site, app = null, places = [], token, slug, out, io }) {
   const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
   const file = join(keep, 'session')
   const lines = []
@@ -244,7 +247,7 @@ async function walk({ site, app = null, token, slug, out, io }) {
     writeSessionFile(file, token)
     const steps = app && !app.main ? join(keep, `${app.key}.steps`) : STEPS
     if (steps !== STEPS) writeFileSync(steps, `${ownSteps(app, slug).join('\n')}\n`)
-    const said = { out: line => lines.push(line), err: line => lines.push(line), env: io.env, cwd: repo }
+    const said = { out: line => lines.push(line), err: line => lines.push(line), env: io.env, cwd: repo, open: signedAt(places) }
     const code = await drive(['--site', site, '--cookie-file', file, '--slug', slug, '--steps', steps, '--json'], said)
     const json = lines.map(line => {
       try {
@@ -330,7 +333,8 @@ async function check(values, io) {
     }
     if (!values.stack && !isSettled(move.state)) followed = [{ step: 'every answer agrees on the move', ok: false, error: moveLine(move) }]
     const linked = followed.every(step => step.ok)
-    const result = await walk({ site, app, token, slug: account.slug, out, io })
+    const places = values.stack ? [] : signedPlaces({ apps, move: move.state })
+    const result = await walk({ site, app, places, token, slug: account.slug, out, io })
     if (result.leaked) return done('failed', 1, `${result.leaked} evidence file${result.leaked === 1 ? '' : 's'} held the session, so the folder was deleted and nothing is uploaded`, result)
     if (result.refused) return done('failed', 1, `the evidence check refused the folder, so it is not uploaded: ${result.refused.split('\n').at(-1)}`, result)
     const passed = result.code === 0 && linked

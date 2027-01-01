@@ -18,8 +18,8 @@ export { isWindows }
 
 export const notHereYet = (computer: Partial<Pick<Computer, 'agents' | 'os'>>, id: AgentId): boolean => !!AGENTS[id].on(computer).unsupported
 
-export const ON_WINDOWS = 'Legan doesn’t start work on Windows yet'
-export const NOT_WINDOWS = 'Use a Mac or a Linux computer.'
+export const ON_WINDOWS = 'Legan can’t work on Windows yet'
+export const NOT_WINDOWS = 'Add a Mac or a Linux computer.'
 
 export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: string): string | null => {
   const agent = computer.agents?.find(a => a.id === id)
@@ -109,8 +109,8 @@ const FOLDERS: Record<string, (id: AgentId) => string | null> = {
 export const folderWords = (id: AgentId, problem: string): string | null => Object.hasOwn(FOLDERS, problem) ? FOLDERS[problem]!(id) : null
 
 const ITS_NEXT = {
-  next: () => 'It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.',
-  brief: 'It takes the next version by itself. You don’t need to do anything.',
+  next: () => 'It updates by itself when it’s online and no Legan work runs there. You don’t need to do anything.',
+  brief: 'It updates by itself. You don’t need to do anything.',
 }
 
 const NOT_TAKEN = {
@@ -118,7 +118,7 @@ const NOT_TAKEN = {
   not_started: { ...ITS_NEXT, title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
   needs_command: {
     title: 'This update needs a command',
-    says: (left: string) => `Runner ${left} comes with a newer Node.js, which this computer can’t install by itself.`,
+    says: (left: string) => `Runner ${left} comes with a newer Node.js, which this computer can’t install on its own.`,
     next: (now: string) => `To update, run this command on it while no Legan work runs there. Until then it goes on with ${now}.`,
     brief: 'To update, run this on it while no Legan work runs there:',
   },
@@ -178,7 +178,7 @@ export const SAME_COMPUTER = 'Is this the same computer?'
 export function computerLine(computer: Computer, { seen, builds, accounts = [], list = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined; list?: readonly Account[] }): string {
   if (computer.sameAs) return SAME_COMPUTER
   if (!computer.lastSeenAt) return 'Not connected yet'
-  if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
+  if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it up, or start Legan there.`
   if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'
   if (isWindows(computer)) return `${computer.os}. ${ON_WINDOWS}.`
   if (!builds || !readyIds(computer, accounts).length) return `${computer.os}, ${agentWords(computer, accounts, list)}`

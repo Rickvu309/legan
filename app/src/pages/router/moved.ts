@@ -1,6 +1,7 @@
 export type HubQuery = { open?: string; part?: string; show?: string; choose?: string }
 
 export const ROUTER = '/router'
+export const ALL_JOBS = '/router?to=jobs'
 export const MODELS = '/router/models'
 export const computerPath = (id: string): string => `/router/computer/${encodeURIComponent(id)}`
 export const HUB_SETUP = '/router/hub'

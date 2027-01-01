@@ -1,5 +1,7 @@
 metadata:
-  purpose: What a computer reported about the limits of a person's plan, as the lines every page shows.
+  purpose: What a computer reported about the limits of a person's plan, as the lines every page shows, and the call that asks for it again.
 layer: platform
-public: [planWindows.ts]
-max_public_names: 2
+public: [planWindows.ts, planLeft.ts]
+dependencies:
+  - app/src/lib/remote
+max_public_names: 7
