@@ -118,7 +118,7 @@ test('the connection, level and repository are checked at the write and a projec
   assert.ok(!(await other.offered()).includes('run_checks'))
   assert.equal((await other.use('start_work', { kind, ids: [id] })).isError, true)
   assert.equal((await s.start([id], { ...pick, computer: 'Gone' })).isError, true)
-  assert.equal((await s.start([id], { ...pick, model: 'bad model!' })).isError, true)
+  assert.deepEqual(await s.start([id], { ...pick, model: 'bad model!' }), refusal('model: Give a valid model name.'))
   await s.connection.narrow({ repositories: [REPO] })
   const change = async (repository: string) => {
     const [edited] = await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: newId('mut'), collection: 'workOrders', op: 'patch', id, data: { repository } }])
