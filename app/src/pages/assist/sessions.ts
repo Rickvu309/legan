@@ -23,13 +23,14 @@ import { blockLines } from '../workspace/documents/documentBlocks.ts'
 import type { NewIds, Start } from './pendingWork.ts'
 import { holdWhileSending, sendingNow, watchSending } from './sendLock.ts'
 import { fileGone, filesKey, putBackFiles, savedFiles } from './keptUploads.ts'
-import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
+import { extrasKey, extrasOf, keepExtras, type Original } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
 import { isPersons } from './writer.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { arrived, forgetReply, addStop, dropStop, haltReply, isInLane, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
 import { forgetWaiting, goesOnByItself, nextFor } from './waitingReplies.ts'
+import { sentDuring, stopInChat } from './waitingActions.ts'
 import { takesNow } from './messagesNow.ts'
 import { takesLine, tendLine } from './waitingLine.ts'
 import { tendEdits } from './lateEdit.ts'
@@ -122,7 +123,7 @@ type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
 type FollowUpOptions = Picks & { later?: true | undefined; quoted?: QuotedFrom[] | undefined; tool?: WorkTool | null | undefined; touched?: Touched | null | undefined; documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined; past?: string | undefined; instead?: string | undefined; insteadOf?: string[] | undefined }
 
-type Added = Picks & { later?: true | undefined; includeIssueInputs?: boolean; quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; insteadOf?: string[] | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
+type Added = Picks & { original?: Original | undefined; later?: true | undefined; includeIssueInputs?: boolean; quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; insteadOf?: string[] | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -287,7 +288,7 @@ function saveForRun(ask: RunAsk, session: AgentSession | null): Promise<unknown>
   ))
 }
 
-const afterSave = <T>(ask: RunAsk, session: AgentSession | null, call: () => Promise<T>, trip?: Trip) => runAfter(() => saveForRun(ask, session), call, trip)
+const afterSave = <T>(ask: RunAsk, session: AgentSession | null, call: () => Promise<T>, trip?: Trip, after?: Promise<void>) => runAfter(() => both(saveForRun(ask, session), after ?? null), call, trip)
 
 type SentFile = { fileId: string; name?: string }
 
@@ -826,10 +827,14 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   if (computer?.status !== 'online') return canStartWork()
   const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null
   const model = modelStill({ agents: recordAgents(computer) }, run?.agent, session.model)
-  const input = followUpInput({ session: { ...session, model }, run, pick: followUpPick(ran, model, added.touched), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: computer.id, ...brought, factory: added.factory, tool: added.tool })
+  const original = added.original
+  const input = followUpInput({ session: { ...session, model, ...(original && { issue: original.issueId ?? null, project: original.projectId ?? null }) }, run, pick: original ? original.pick ?? null : followUpPick(ran, model, added.touched), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: original?.machineId ?? original?.pick?.machine ?? computer.id, ...brought, factory: added.factory, tool: added.tool })
+  if (original?.agent) input.agent = original.agent
+  if (original?.model !== undefined) input.model = original.model
   const carried = { documentId, quoted: added.quoted, past: added.past ?? run?.id, ...(added.insteadOf?.length && { insteadOf: added.insteadOf }), ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), ...(added.later && { later: added.later }), ...brought }
-  const sent = { ...input, ...(lines && { waits: true as const }), ...(!added.later && lines && takesNow(session, s) && { now: true as const }), ...(lines && added.insteadOf?.length && { insteadOf: added.insteadOf }) }
-  if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(sent), trip)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead, lines && isWaiting)
+  const { duringRun, after } = lines ? sentDuring(session.id, run) : {}
+  const sent = { ...input, ...(lines && { waits: true as const }), ...(duringRun && { duringRun }), ...(!added.later && lines && takesNow(session, s) && { now: true as const }), ...(lines && added.insteadOf?.length && { insteadOf: added.insteadOf }) }
+  if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(sent), trip, after)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead, lines && isWaiting)
   else {
     const taken = added.includeIssueInputs ? null : keepInBox(session.id, brought)
     void queue(session.id, input).then(sent => { if (sent) taken?.() })
@@ -876,7 +881,7 @@ function clearDraftIf(id: string, text: string): void {
 
 const insteadOfBox = (id: string, text: string): string[] | undefined => ((getState().composerDrafts?.[replyDraftKey(id)] ?? '').trim() === text ? extrasOf(replyDraftKey(id)).insteadOf : undefined)
 
-export function followUp(id: string, text: string, { documentId, quote = null, quoted = extrasOf(replyDraftKey(id), text.trim()).quoted, sources = [], addedByHand, files = [], requestId, factory = null, tool = null, touched = null, past, later, instead, insteadOf = insteadOfBox(id, text.trim()) }: FollowUpOptions = {}): boolean {
+export function followUp(id: string, text: string, { documentId, quote = null, quoted = extrasOf(replyDraftKey(id), text.trim()).quoted, sources, addedByHand, files, requestId, factory = null, tool = null, touched = null, past, later, instead, insteadOf = insteadOfBox(id, text.trim()) }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && unsentStart(id) && ask) {
@@ -892,7 +897,12 @@ export function followUp(id: string, text: string, { documentId, quote = null, q
     return true
   }
   if (!session || !ask) return false
-  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { quoted, sources, addedByHand, files, requestId, factory, tool, touched, past, later, instead, insteadOf })
+  if (hostedRuns()) {
+    const box = replyDraftKey(id)
+    const edit = insteadOf?.length ? extrasOf(box) : undefined
+    const target = edit?.original ? edit.original.documentId ?? null : documentId === undefined ? session.document ?? null : documentId
+    return followUpRemote(session, ask, target, quote, { original: edit?.original, quoted, sources: sources ?? edit?.sources ?? [], addedByHand: addedByHand ?? edit?.addedByHand, files: files ?? (edit ? savedFiles(getState().composerDrafts?.[filesKey(box)] ?? '') : []), requestId, factory, tool, touched, past, later, instead, insteadOf })
+  }
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
   return true
@@ -1022,7 +1032,7 @@ export function stopRun(id: string, say = sayStop): Promise<void> {
   const session = sessionById(getState(), id)
   const run = session && latestRun(session)
   if (!run || !isStoppable(run, getState())) return Promise.resolve()
-  return send(id, () => runs.stop(run.id), error => stopFailure(error, say)).then(() => {})
+  return stopInChat(id, run.id, () => send(id, () => runs.stop(run.id), error => stopFailure(error, say)))
 }
 
 export const stopWork = (id: string): Promise<void> => stopRun(id).catch(() => {})

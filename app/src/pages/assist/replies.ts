@@ -248,12 +248,6 @@ const waitingIn = (run: unknown): WaitingAnswer | undefined => (run as { waiting
 const know = (id: string, { requestId, text, quote, at, with: carried }: Reply): void =>
   knowText(requestId, { session: id, at, text: withQuote(quote, text), files: (carried?.files ?? []).flatMap(({ name }) => name ?? []), ...(carried?.insteadOf && { insteadOf: carried.insteadOf }) })
 
-function nowInLine(id: string, reply: Reply, waiting: WaitingAnswer): void {
-  if (waiting.state === 'removed' || waiting.state === 'read') return forgetText(reply.requestId)
-  know(id, reply)
-  nowWaits(reply.requestId, waiting)
-}
-
 const isEditedElsewhere = (error: Failure): boolean => error?.code === 'edited_elsewhere'
 
 function backAsNew(id: string, reply: Reply): void {
@@ -283,7 +277,7 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
   const done = Promise.allSettled([lanes.get(id)?.done, flights.get(id)?.outcome]).then(() => call?.(newTrip())).then(run => {
     calls.delete(requestId)
     const waiting = waitingIn(run)
-    if (waiting) nowInLine(id, reply, waiting)
+    if (waiting) nowWaits(requestId, waiting)
     else {
       setReply(id, () => ({ ...reply, state: 'sent', reason: null }))
       forgetText(requestId)
@@ -325,20 +319,22 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     dropOlder(id, instead)
   }
   emptyBox(id, text)
+  if (getState().linesUp) know(id, reply)
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
       calls.delete(requestId)
       const waiting = waitingIn(run)
       if (waiting) {
-        nowInLine(id, reply, waiting)
+        nowWaits(requestId, waiting)
         setReply(id, p => (p?.requestId === requestId ? null : p))
-      }
+      } else forgetText(requestId)
       mine(p => ({ ...p, state: p.state === 'stopping' ? 'stopping' : 'sent' }))
       forgetReply(id, requestId)
       return { sent: true, run }
     },
     (error: Failure): Outcome => {
+      forgetText(requestId)
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)

@@ -166,7 +166,7 @@ export const EditedElsewhere: Story = {
 }
 
 export const SentAfterStop: Story = {
-  ...open('stopping', [{ text: TRAIN, state: 'paused' }, { text: PRICE }]),
+  ...open('stopping', [{ text: TRAIN, state: 'paused', reason: 'stopped' }, { text: PRICE }]),
   name: 'What is sent after Stop starts by itself, and what waited before stays for the person',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
@@ -214,7 +214,7 @@ export const RemoveFails: Story = {
 }
 
 export const AfterStop: Story = {
-  ...open('stopped', LINE.map(one => ({ ...one, state: 'paused' as const })), { end: 'Stopped.' }),
+  ...open('stopped', LINE.map(one => ({ ...one, state: 'paused' as const, reason: 'stopped' })), { end: 'Stopped.' }),
   name: 'After Stop the messages wait for the person, and Send starts one',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
@@ -229,7 +229,7 @@ export const AfterAWhileAway: Story = {
   name: 'After Legan was away for a while the messages wait for the person, and Send starts one',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
-    await expect(c.getAllByText('Waits, because Legan was away for a while. Send it if you still want it.')).toHaveLength(2)
+    await expect(c.getAllByText('Waits, because more than an hour passed. Press Send to start it.')).toHaveLength(2)
     await userEvent.click(await button(c, 'Send', TRAIN))
     await waitFor(() => expect(asked).toEqual([['send', 'wait-0']]))
   },
@@ -256,7 +256,7 @@ export const StoppedAloud: Story = {
     const said: string[] = []
     const listen = new MutationObserver(() => said.push(status.textContent))
     listen.observe(status, { childList: true, subtree: true, characterData: true })
-    change(before => before.map(one => ({ ...one, state: 'paused' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
+    change(before => before.map(one => ({ ...one, state: 'paused', reason: 'stopped' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
     await expect(await c.findAllByText('Waits, because you stopped Legan.')).toHaveLength(2)
     await waitFor(() => expect(status).toHaveTextContent('Your messages wait, because you stopped Legan.'))
     listen.disconnect()
@@ -278,7 +278,7 @@ export const QuoteClosed: Story = {
 }
 
 export const NotSent: Story = {
-  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: 'One of the files is gone. Attach it again.' }, { text: PRICE, state: 'paused' }], { end: 'The plan is ready. The second hotel is the best offer.' }),
+  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: 'One of the files is gone. Attach it again.' }, { text: PRICE, state: 'paused', reason: 'earlier_refused' }], { end: 'The plan is ready. The second hotel is the best offer.' }),
   name: 'A message that could not start says why, and the next one waits behind it',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)

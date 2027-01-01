@@ -350,7 +350,7 @@ export function createApi({
       },
       waiting: {
         read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
-        send: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`),
+        send: (id: string, seen: Pick<WaitingAnswer, 'state' | 'reason' | 'pausedAt'>) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`, { json: seen }),
         now: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/now`),
         remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
       },

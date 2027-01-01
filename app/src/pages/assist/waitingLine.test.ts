@@ -23,11 +23,12 @@ const hooks = registerHooks({
   },
 })
 const { getState, update } = await import('../../lib/store.ts')
-const { followUp } = await import('./sessions.ts')
+const { followUp, stopRun } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 const { backToBox, keptReplies, replyDraftKey, scriptRuns } = await import('./replies.ts')
 const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
+const { putInBox } = await import('./lateEdit.ts')
 const { typeDraft } = await import('./keptExtras.ts')
 const { endDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { lineAloud, lineOf, othersLine, readText, setTaken, takesLine, tendLine, whyWaits } = await import('./waitingLine.ts')
@@ -41,16 +42,16 @@ const chatOf = (state: RunState, line: WaitingItem[] = []): AgentSession => ({
 })
 const item = (id: string, state: WaitingItem['state'] = 'waiting', more: Partial<WaitingItem> = {}): WaitingItem => ({ id: `wait-${id}`, requestId: id, at, state, ...more })
 
-type Sent = { requestId: string; message: string; waits?: true; insteadOf?: string[] }
+type Sent = { duringRun?: string; requestId: string; message: string; waits?: true; insteadOf?: string[] }
 
-function open(t: { after(fn: () => void): void }, state: RunState, more: object = {}) {
+function open(t: { after(fn: () => void): void }, state: RunState, more: object = {}, stop = async () => ({})) {
   const stored = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key), key: () => null, length: 0 } })
   const sent: Sent[] = []
   const answers: { give: (answer?: object) => void; fail: (error: object) => void }[] = []
   scriptLocks(null)
   scriptDraftOwner('mv')
-  scriptRuns({ start: (input: Sent) => new Promise((resolve, reject) => {
+  scriptRuns({ stop, start: (input: Sent) => new Promise((resolve, reject) => {
     sent.push(input)
     answers.push({ give: answer => resolve(answer ?? { waiting: { id: `wait-${input.requestId}`, requestId: input.requestId, state: 'waiting' } }), fail: error => reject(Object.assign(new Error('No.'), error)) })
   }) } as unknown as Parameters<typeof scriptRuns>[0])
@@ -204,22 +205,22 @@ test('each waiting message says what it waits for, and offers Send only when not
   const says = (state: RunState, one = item('a'), line = [one]) => Object.values(whyWaits(one, chatOf(state), line))
   assert.deepEqual(says('running'), ['Waits until Legan is done.', false])
   assert.deepEqual(says('waiting_input'), ['Waits until you answer.', false])
-  assert.deepEqual(says('waiting_input', item('a', 'paused')), ['Waits until you answer.', false])
+  assert.deepEqual(says('waiting_input', item('a', 'paused')), ['Waits for you to press Send. Answer the question first.', false])
   assert.deepEqual(says('done'), ['Starts in a moment.', false])
   assert.deepEqual(says('failed'), ['Waits, because the work before it failed.', true])
   const second = item('b')
   assert.deepEqual(says('failed', second, [item('a'), second]), ['Waits, because the work before it failed.', false])
   assert.deepEqual(says('failed', second, [item('a', 'paused'), second]), ['Waits, because the work before it failed.', true])
   assert.deepEqual(says('lost'), ['Waits, because the computer lost contact.', true])
-  assert.deepEqual(says('stopped', item('a', 'paused')), ['Waits, because you stopped Legan.', true])
-  assert.deepEqual(says('done', item('a', 'paused', { reason: 'away' })), ['Waits, because Legan was away for a while. Send it if you still want it.', true])
+  assert.deepEqual(says('stopped', item('a', 'paused', { reason: 'stopped' })), ['Waits, because you stopped Legan.', true])
+  assert.deepEqual(says('done', item('a', 'paused', { reason: 'away' })), ['Waits, because more than an hour passed. Press Send to start it.', true])
   const stopped = (more: object) => whyWaits(second, { runs: [{ ...chatOf('stopped').runs[0]!, ...more }] }, [item('a', 'paused'), second])
   assert.deepEqual(stopped({}), { text: 'Starts in a moment.', canSend: false }, 'sent after Stop')
   assert.deepEqual(stopped({ interrupted: true }), { text: 'Waits, because the work before it stopped.', canSend: true })
   assert.deepEqual(stopped({ moving: { state: 'refused' } }), { text: 'Waits, because the work before it stopped.', canSend: true })
   assert.deepEqual(stopped({ reason: 'source_closed' }), { text: 'Waits, because the work before it stopped.', canSend: true }, 'its page was closed to the person')
   assert.deepEqual(stopped({ interrupted: true, reason: 'withdrawn' }), { text: 'Starts in a moment.', canSend: false })
-  const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused')]
+  const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused', { reason: 'earlier_refused' })]
   assert.deepEqual(says('done', no, [no, after]), ['Not sent. A file is gone.', true])
   assert.deepEqual(says('done', after, [no, after]), ['Waits, because a message before it wasn’t sent.', true])
   assert.deepEqual([othersLine(1), othersLine(3)], ['A message waits.', '3 messages wait.'])
@@ -273,14 +274,15 @@ test('a message that failed to reach the server or started at once leaves no cop
 
 test('why messages wait is said once for the chat, and each refused message once', () => {
   const said = (state: RunState, line: WaitingItem[]) => lineAloud(chatOf(state), line).map(({ text }) => text)
-  assert.deepEqual(said('stopped', [item('a', 'paused'), item('b', 'paused'), item('c', 'paused')]), ['Your messages wait, because you stopped Legan.'])
-  assert.deepEqual(said('stopping', [item('a', 'paused'), item('b')]), ['Your message waits, because you stopped Legan.'], 'the one sent after Stop starts by itself')
+  const stopped = (id: string) => item(id, 'paused', { reason: 'stopped' })
+  assert.deepEqual(said('stopped', [stopped('a'), stopped('b'), stopped('c')]), ['Your messages wait, because you stopped Legan.'])
+  assert.deepEqual(said('stopping', [stopped('a'), item('b')]), ['Your message waits, because you stopped Legan.'], 'the one sent after Stop starts by itself')
   assert.deepEqual(said('failed', [item('a')]), ['Your message waits, because the work before it failed.'])
   assert.deepEqual(said('failed', [item('a'), item('b')]), ['Your messages wait, because the work before them failed.'])
   assert.deepEqual(said('done', [item('a', 'refused', { reason: 'x', says: 'A file is gone.' }), item('b', 'paused')]), ['A message wasn’t sent. A file is gone.'])
   const away = (id: string) => item(id, 'paused', { reason: 'away' })
-  assert.deepEqual(said('done', [away('a')]), ['Your message waits, because Legan was away for a while. Send it if you still want it.'])
-  assert.deepEqual(said('done', [away('a'), away('b')]), ['Your messages wait, because Legan was away for a while. Send them if you still want them.'])
+  assert.deepEqual(said('done', [away('a')]), ['Your message waits, because more than an hour passed. Press Send to start it.'])
+  assert.deepEqual(said('done', [away('a'), away('b')]), ['Your messages wait, because more than an hour passed. Press Send to start them.'])
   assert.deepEqual([said('done', [item('a')]), said('running', [])], [[], []])
   const key = (line: WaitingItem[]) => lineAloud(chatOf('running'), line)[0]!.key
   assert.equal(key([item('a')]), key([item('a'), item('b')]), 'one more message is not said again')
@@ -313,4 +315,75 @@ test('a message that went in at once shows that, before the chat itself comes ba
   assert.deepEqual(lineOf(chat(), getState()), [])
   tendLine(getState())
   assert.deepEqual(getState().waitingTexts, {})
+})
+
+test('Stop separates replies in the order they were written with both answers still pending', async t => {
+  const gate = Promise.withResolvers<void>()
+  const { sent, answers } = open(t, 'running', {}, async () => {
+    await gate.promise
+    return { state: 'stopped' }
+  })
+  followUp(ID, 'First')
+  followUp(ID, 'Second')
+  await settled()
+  const stopped = stopRun(ID)
+  followUp(ID, 'Third')
+  answers[0]!.give()
+  await settled()
+  answers[1]!.give()
+  await settled()
+  const before = sent.map(({ message, duringRun }) => [message, duringRun])
+  gate.resolve()
+  await stopped
+  await settled()
+  answers[2]!.give()
+  await settled()
+  assert.deepEqual(before, [['First', 'run-1'], ['Second', 'run-1']])
+  assert.deepEqual(sent.map(({ message, duringRun }) => [message, duringRun]), [...before, ['Third', undefined]])
+})
+
+for (const state of ['running', 'done'] as const) test('a listed message stays gone when its answer comes later, starting from ' + state, async t => {
+  const { sent, answers } = open(t, state)
+  followUp(ID, 'First')
+  await settled()
+  const { requestId } = sent[0]!
+  update({ agentSessions: [chatOf('running', [item(requestId)])] })
+  update({ agentSessions: [chatOf('running')] })
+  answers[0]!.give()
+  await settled()
+  update({ agentSessions: [chatOf('done')] })
+  assert.deepEqual(shown(), [])
+  assert.equal(words(requestId), undefined)
+})
+
+test('Edit uses the original target, account, model and computer after the chat changes', async t => {
+  const { sent, answers } = open(t, 'running')
+  const pick = { agent: 'codex', model: 'gpt-5', machine: 'desk', chosen: true, source: 'codex/default' } as const
+  const original = { pick, agent: pick.agent, model: pick.model, machineId: 'desk', issueId: 'issue-1', projectId: 'project-1', documentId: 'doc-1' }
+  putInBox(ID, { text: 'Plan', sent: { ...original, sources: ['doc-2'], addedByHand: ['doc-2'] }, insteadOf: ['one'] })
+  typeDraft(replyDraftKey(ID), 'Plan tomorrow')
+  followUp(ID, draft())
+  await settled()
+  answers[0]!.give()
+  await settled()
+  assert.deepEqual({ ...sent[0], ...original, sources: ['doc-2'], addedByHand: ['doc-2'] }, sent[0])
+})
+
+test('a pause explains only its saved reason even after the earlier message is gone', () => {
+  const says = (reason: string) => whyWaits(item('a', 'paused', { reason }), chatOf('done'), []).text
+  assert.match(says('earlier_refused'), /before it wasn’t sent/)
+  assert.match(says('late_report'), /computer.*late.*Send/)
+  assert.doesNotMatch(says(''), /you stopped/)
+  assert.doesNotMatch(whyWaits(item('a', 'paused'), chatOf('waiting_input'), []).text, /until you answer/)
+})
+
+test('a paused reply shows the saved reason and pause time before the chat refreshes', async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'Stay here')
+  await settled()
+  const one = item(sent[0]!.requestId, 'paused', { pausedAt: at, reason: 'late_report' })
+  answers[0]!.give({ waiting: one })
+  await settled()
+  const [waiting] = lineOf(chat(), getState())
+  assert.deepEqual([waiting?.state, waiting?.reason, waiting?.pausedAt], [one.state, one.reason, at])
 })
