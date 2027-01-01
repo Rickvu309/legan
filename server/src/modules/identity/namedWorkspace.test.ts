@@ -113,10 +113,10 @@ test('the workspace list follows current memberships and leaves Guests out', asy
   await home()
   await join()
   await db.query(`insert into identity_slugs (slug, account_id, created_at) values ('past-home', $1, now()), ('past-studio', $2, now())`, [person, workspace])
-  const own = { id: person, own: true, oldSlugs: ['past-home'], slug: 'orchard', name: 'Orchard', role: 'Owner', factory: true }
+  const own = { id: person, own: true, oldSlugs: ['past-home'], slug: 'orchard', name: 'Orchard', role: 'Owner' }
   for (const role of ['Member', 'Admin'] as const) {
     await members.setRole(person, role)
-    assert.deepEqual(await list(), [own, { id: workspace, slug: 'studio', name: 'Studio', role, factory: false }])
+    assert.deepEqual(await list(), [own, { id: workspace, slug: 'studio', name: 'Studio', role }])
   }
   await members.setRole(person, 'Guest')
   assert.deepEqual(await list(), [own])
@@ -128,12 +128,11 @@ test('the page learns whether it is alone in the workspace it names', async t =>
   const { get, join, home, person, workspace } = await setup(t)
   await home()
   const page = (extra = {}) => get('/auth/session', { 'x-legan-page-session': 'open', ...extra })
-  const { factory, ...original } = await (await page()).json() as { alone: boolean; factory?: boolean }
-  assert.equal(factory, true)
+  const original = await (await page()).json() as { alone: boolean }
   assert.equal(original.alone, true)
   await join()
   assert.deepEqual(await (await page(named(workspace))).json(), { ...original, alone: false, workspace: { slug: 'studio', name: 'Studio' } })
-  assert.deepEqual(await (await page(named(person))).json(), { ...original, factory })
+  assert.deepEqual(await (await page(named(person))).json(), original)
   await needed(await page())
 })
 

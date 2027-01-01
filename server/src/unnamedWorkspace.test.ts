@@ -239,7 +239,7 @@ async function lives(isNamed: boolean) {
       assert.deepEqual(JSON.parse(answer.text), body, address)
       answers.delete(address)
     }
-    const own = { id: me, ...NAME, role: 'Owner', factory: true, own: true, oldSlugs: [] }
+    const own = { id: me, ...NAME, role: 'Owner', own: true, oldSlugs: [] }
     check('/auth/workspaces', 200, { person: me, workspaces: hasName ? [own] : [] })
     if (hasName) check('/members/invitations', 200, { invitations: [] })
     else check('/members/invitations', 404, { error: { code: 'not_found', message: 'Nothing is here.' } })

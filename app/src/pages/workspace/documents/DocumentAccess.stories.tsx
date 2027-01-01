@@ -83,3 +83,21 @@ export const ShareWithOthers: Story = {
     await expect(share.queryByText(/Only you can open/)).toBeNull()
   },
 }
+
+const inPortal = () => {
+  addServerDocuments()
+  update(s => ({
+    workspace: { ...s.workspace, name: 'Studio', isShared: true, role: 'Member' },
+    projects: [{ ...s.projects[0]!, id: 'portal', name: 'Portal', team: null as unknown as string, lead: null, members: [] }, ...s.projects],
+    documents: s.documents.map(doc => doc.id === 'doc-run-1' ? { ...doc, owner: s.people.find(person => person.id !== s.session.me)?.id ?? null, project: 'portal', team: undefined, visibility: 'Portal', access: [] } : doc),
+  }))
+}
+
+export const AccessFromProject: Story = {
+  ...page('/document/doc-run-1', { setup: inPortal }),
+  name: 'Share says that a document in a project without a team opens through the project',
+  play: async ({ canvasElement }) => {
+    const share = await opensShare(canvasElement)
+    await expect(await share.findByText('From project Portal')).toBeVisible()
+  },
+}

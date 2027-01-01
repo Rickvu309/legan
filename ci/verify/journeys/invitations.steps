@@ -88,6 +88,12 @@ click button Update options
 click menuitem Edit update…
 find dialog Edit update
 fill textbox Update text = Alex confirmed the meeting time
+press Escape
+find-no dialog Edit update
+click button Update options
+click menuitem Edit update…
+find dialog Edit update
+value textbox Update text = Alex confirmed the meeting time
 click button Save changes
 see Alex confirmed the meeting time
 server updates has Alex confirmed the meeting time

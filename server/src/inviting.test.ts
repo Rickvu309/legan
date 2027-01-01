@@ -12,7 +12,7 @@ const factory: readonly string[] = [
 const together = [
   'people', 'teams', 'labels', 'projects', 'issues', 'documents', 'savedViews', 'orgViews', 'automations',
   'labelGroups', 'templates', 'documentTemplates', 'documentGuidelines', 'deckTemplates', 'updates', 'teamActivity',
-  'labelMeta', 'storeValues', 'activity',
+  'labelMeta', 'storeValues', 'activity', 'library', 'documentVersions',
 ] as const
 const ownerOnly = [
   ...factory, 'checkTries', 'initiatives', 'invites', 'computers', 'sessions', 'connections', 'invoices', 'auditLog',
@@ -22,8 +22,8 @@ const ownerOnly = [
   'factoryViews', 'homeDocumentViews', 'orgPeople', 'accessRequests', 'automationRuns', 'drafts', 'storeOrder',
 ] as const
 const unbound = ['inbox', 'runs', 'agentSessions', 'agentRuns', 'channelMessages', 'reviews'] as const
-const waitingForDocumentAccess = ['library', 'deletedDocuments', 'documentVersions'] as const
-const kinds = [...together, ...ownerOnly, ...unbound, ...waitingForDocumentAccess]
+const deletedByOwner = ['deletedDocuments'] as const
+const kinds = [...together, ...ownerOnly, ...unbound, ...deletedByOwner]
 const fixture = 'before-inviting'
 const ids: Readonly<Record<string, string>> = { storeValues: 'workspace' }
 const fixtureData: Readonly<Record<string, Record<string, unknown>>> = {
@@ -33,7 +33,7 @@ const fixtureData: Readonly<Record<string, Record<string, unknown>>> = {
   issues: { team: null, project: fixture },
   documents: { owner: 'mv', visibility: 'Workspace' },
   documentVersions: { document: fixture, n: 1 },
-  deletedDocuments: { doc: { id: fixture, owner: 'mv' } },
+  deletedDocuments: { doc: { id: fixture, owner: 'mv' }, user: 'mv' },
   library: { doc: fixture },
   savedViews: { owner: 'mv', shared: 'Workspace' },
   orgViews: { owner: 'mv', shared: 'Workspace' },
@@ -53,7 +53,7 @@ async function see(who: Person, expected: readonly string[]) {
   return records
 }
 
-test('a real invitation keeps Factory work for the Owner and shares project updates with Members', async () => {
+test('a real invitation keeps Factory work for the Owner, shares project updates and documents with Members, and keeps a deletion for the person who made it', async () => {
   assert.deepEqual(kinds.toSorted(), inventoryKeys().toSorted())
   const workspaceTest = await twoAccounts()
   const { first: owner, second: member, platform, fresh, person, records } = workspaceTest
@@ -93,9 +93,12 @@ test('a real invitation keeps Factory work for the Owner and shares project upda
   assert.equal(joined.workspace.id, workspace)
   member.headers['x-legan-workspace'] = workspace
 
-  const kept = [...together, ...ownerOnly]
+  await seed('deletedDocuments', 'member-deletion', { doc: { id: 'member-deletion', owner: member.accountId }, user: member.accountId })
+  const kept = [...together, ...ownerOnly, ...deletedByOwner]
   const shared = await see(owner, kept)
   const seen = await see(member, together)
+  assert.ok(!shared.some(row => row.id === 'member-deletion'))
+  assert.ok(seen.some(row => row.collection === 'deletedDocuments' && row.id === 'member-deletion'))
   assert.ok(shared.some(row => row.id === 'initiative-update'))
   const attempt = shared.find(row => row.collection === 'workAttempts' && row.id === fixture)
   assert.deepEqual(attempt?.data['unfinished'], { why: 'proxy_cut', there: true })

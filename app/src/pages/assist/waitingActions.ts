@@ -18,6 +18,10 @@ export function stopInChat(session: string, work: string | Pending, stop: () => 
   return done
 }
 
+export function forgetStop(session: string, requestId: string): void {
+  if (stops.get(session)?.requestId === requestId) stops.delete(session)
+}
+
 export function sentDuring(session: string, run: SessionRun | undefined | null, pending: Pending | null) {
   const stop = stops.get(session)
   if (stop) {

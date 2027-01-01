@@ -6,7 +6,7 @@ import { openFiles } from './givenFiles.ts'
 import { FILE_CHARS, FILES_AT_ONCE } from './limits.ts'
 import { quoted } from './names.ts'
 
-export type AskFile = { id: FileId; name: string; document?: string }
+export type AskFile = { id: FileId; name: string; document?: string; kept?: true }
 export type NamedFile = AskFile & { said?: string }
 export type Look = { open: NamedFile[]; closed: NamedFile[]; marked: ReadonlySet<FileId>; outside: boolean }
 export type AskFiles = ReturnType<typeof createAskFiles>

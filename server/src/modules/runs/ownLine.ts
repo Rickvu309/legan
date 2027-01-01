@@ -164,12 +164,15 @@ async function replaces(tx: Tx, accountId: AccountId, person: AccountId, session
   return rows.length > 0
 }
 
+const STAYS = "state = 'handed' and exists (select 1 from runs_runs r where r.id = runs_waiting.run_id and r.messages_stay)"
+const staysWithAgent = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be taken back.')
 const alreadyGiven = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be changed. Take it back first, or write a new one.')
 
 async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, requestId, insteadOf }: Placed): Promise<void> {
   if (await replaces(tx, accountId, person, session, [requestId], [requestId])) throw new HttpError(409, 'taken_back', 'You took this message back.')
   if (await replaces(tx, accountId, person, session, insteadOf, [requestId, ...insteadOf])) throw new HttpError(409, 'edited_elsewhere', 'You already changed this message in another window. This text wasn’t sent.')
-  const { rows } = await tx.query("select 1 from runs_waiting where account_id = $1 and session_id = $2 and person_id = $3 and from_session is null and request_key = any($4) and state in ('handed', 'read') limit 1", [accountId, session, person, insteadOf])
+  const { rows } = await tx.query<{ stays: boolean }>(`select ${STAYS} as stays from runs_waiting where account_id = $1 and session_id = $2 and person_id = $3 and from_session is null and request_key = any($4) and state in ('handed', 'read')`, [accountId, session, person, insteadOf])
+  if (rows.some(row => row.stays)) throw staysWithAgent()
   if (rows.length) throw alreadyGiven()
 }
 
@@ -342,6 +345,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
         await checkFactory(tx, accountId, row)
+        if (row.state === 'handed' && (await tx.query(`select 1 from runs_waiting where id = $1 and ${STAYS}`, [id])).rowCount) throw staysWithAgent()
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
         if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
           if (!row.leaving) await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])

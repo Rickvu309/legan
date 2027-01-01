@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { AccountOrder, OrderAccount, OrderAccounts } from '../../../../shared/index.ts'
 import { api, newRequestId, remote } from '../remote/index.ts'
 import { useStore, type AppState } from '../store.ts'
@@ -35,11 +35,11 @@ export const orderCalls: Calls = {
 
 const makeBook = () => createOrderBook({ read: () => orderCalls.read(), follow: fn => orderCalls.follow(fn), save: (order, from) => orderCalls.save(order, from) })
 
-type Asked = { accounts: readonly OrderAccount[] | null; failed: boolean }
+type Asked = { revision: number; accounts: readonly OrderAccount[] | null; failed: boolean }
 
 function createAccounts() {
   const listeners = new Set<() => void>()
-  let now: Asked = { accounts: null, failed: false }
+  let now: Asked = { revision: 0, accounts: null, failed: false }
   let last: { about: string; at: number } | null = null
   const ask = (about: string, again = false) => {
     if (!again && last?.about === about && Date.now() - last.at < FRESH_MS) return
@@ -49,8 +49,8 @@ function createAccounts() {
       now = next
       for (const fn of listeners) fn()
     }
-    orderCalls.accounts().then(accounts => set({ accounts, failed: false }), () => {
-      set({ accounts: now.accounts, failed: true })
+    orderCalls.accounts().then(accounts => set({ revision: now.revision + 1, accounts, failed: false }), () => {
+      set({ ...now, failed: true })
       if (last === asked) last = null
     })
   }
@@ -75,24 +75,29 @@ const changesIn = ({ agentAccounts, aiSources, computers, hubs }: Pick<AppState,
 const NONE: readonly OrderAccount[] = []
 const still = () => () => {}
 
-export type OrderRead = OrderNow & { accounts: readonly OrderAccount[]; read: boolean; failed: boolean; names: ReadonlyMap<string, string>; at: Date }
+type OrderRead = OrderNow & { accounts: readonly OrderAccount[]; read: boolean; failed: boolean; names: ReadonlyMap<string, string>; at: Date }
 
-export function useOrder(asked = true): OrderRead {
-  const now = useSyncExternalStore(book.subscribe, book.now)
-  const wanted = asked && now.known
+function useAccountList(wanted: boolean, fresh = false) {
   const answer = useSyncExternalStore(wanted ? accounts.subscribe : still, accounts.now)
   const about = useStore(s => wanted ? changesIn(s) : '')
   useEffect(() => {
     if (!wanted) return
-    const ask = () => { if (document.visibilityState === 'visible') accounts.ask(about) }
-    ask()
+    const ask = () => { if (document.visibilityState === 'visible') accounts.ask(about, fresh) }
+    if (fresh) accounts.ask(about, true)
+    else ask()
     const every = setInterval(ask, ASK_AGAIN_MS)
     document.addEventListener('visibilitychange', ask)
     return () => {
       clearInterval(every)
       document.removeEventListener('visibilitychange', ask)
     }
-  }, [wanted, about])
+  }, [wanted, about, fresh])
+  return answer
+}
+
+export function useOrder(asked = true): OrderRead {
+  const now = useSyncExternalStore(book.subscribe, book.now)
+  const answer = useAccountList(asked && now.known)
   const list = (now.known && answer.accounts) || NONE
   const at = useTimePassed(list.map(({ restsUntil }) => restsUntil))
   const names = useMemo(() => namesOf(list), [list])
@@ -102,3 +107,16 @@ export function useOrder(asked = true): OrderRead {
 export const changeOrder: ReturnType<typeof createOrderBook>['change'] = (agent, make) => book.change(agent, make)
 export const forgetProblem = (): void => book.forget()
 export const askAccountsAgain = (): void => accounts.ask('', true)
+
+export function useFreshAccounts() {
+  const [before] = useState(accounts.now)
+  const answer = useAccountList(true, true)
+  const [elapsed, setElapsed] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setElapsed(true), 2000)
+    return () => clearTimeout(timer)
+  }, [])
+  const list = answer.accounts ?? NONE
+  const at = useTimePassed(list.map(({ restsUntil }) => restsUntil))
+  return { accounts: list, at, checking: answer === before && !elapsed, stale: answer.revision === before.revision }
+}

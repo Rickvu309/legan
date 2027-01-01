@@ -197,7 +197,7 @@ test('only managers in an open workspace get the invitation field in their sessi
     config.invitesOpenFor = new Set([other.accountId])
     assert.equal(await session(who), closed)
     config.invitesOpenFor = new Set([owner.accountId])
-    assert.deepEqual(JSON.parse(await session(who)), { ...JSON.parse(closed), ...(who !== member && { invites: true }) })
+    assert.equal(await session(who), who === member ? closed : JSON.stringify({ ...JSON.parse(closed), invites: true }))
   }
 })
 
@@ -272,11 +272,11 @@ test('a former inviter and an unknown invitation give the same answer', async t 
   assert.deepEqual(await reply(await answer(id, true)), await reply(await answer('absent', true)))
 })
 
-test('a sole owner with invitations closed gets Factory in their session', async t => {
+test('a sole owner with invitations closed gets the original session bytes', async t => {
   const { app, owner, config } = await setup(t, true, true)
   config.invitesOpenFor = new Set()
   const { accountId, headers } = owner
-  const expected = `{"account":{"id":"${accountId}","email":"owner@example.test"},"workspace":{"slug":"studio","name":"Studio"},"factory":true}`
+  const expected = `{"account":{"id":"${accountId}","email":"owner@example.test"},"workspace":{"slug":"studio","name":"Studio"}}`
   for (const page of [false, true]) {
     const response = await app.request('/api/auth/session', { headers: { ...headers, ...(page && { 'x-legan-page-session': 'open' }) } })
     assert.equal(await response.text(), page ? expected.slice(0, -1) + ',"alone":true}' : expected)

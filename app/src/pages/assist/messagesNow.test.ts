@@ -17,6 +17,15 @@ const shown = (one: Partial<WaitingItem>, { takes = true, state = 'running' as R
   return inside && [inside.text, inside.way ?? '', inside.canEdit, inside.canRemove]
 }
 
+test('only a handed message stays with the agent, also while its computer is away', () => {
+  for (const state of ['running', 'lost'] as const) {
+    const shown = insideTurn(item({ state: 'handed', run: 'run-1' }), { runs: [run(state)] }, true, true)
+    assert.deepEqual([shown?.canEdit, shown?.canRemove], [false, false])
+  }
+  const waiting = insideTurn(item(), { runs: [run()] }, true, true)
+  assert.deepEqual([waiting?.canEdit, waiting?.canRemove], [true, true])
+})
+
 test('each message says where it is, and offers only what can be done with it', () => {
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }), ['Waits for Legan’s next step.', '', true, true])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }), ['Taking it back…', '', false, false])
