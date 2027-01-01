@@ -6,6 +6,7 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import { newId, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { UNREAD } from './accounts.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -148,11 +149,14 @@ test('a lent build goes on when either computer moves to the other address, befo
 })
 
 test('a build borrows an account only for the person who paired the computer that has it', async t => {
-  const { platform, owner, mac, issue, granted } = await setup(t)
+  const { platform, owner, build, mac, issue, granted } = await setup(t)
   const colleague = newId('acct')
   failed(await issue({ startedBy: colleague }), 'not_your_source', /somebody else’s/)
   await platform.db.query('update machines_computers set owner_id = $2 where id = $1', [mac.machineId, colleague])
   failed(await issue({ startedBy: owner.accountId }), 'not_your_source', /somebody else’s/)
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  await fixtureMember(platform.db, owner.accountId, colleague)
+  await platform.db.query('update machines_computers set owner_id = $2 where id = $1', [build.machineId, colleague])
   await granted({ startedBy: colleague })
 })
 

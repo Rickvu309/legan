@@ -32,3 +32,10 @@ export function membersFor(db: Queryable, workspace: AccountId): TestMembers {
     },
   }
 }
+
+export async function fixtureMember(db: Queryable, accountId: AccountId, person: AccountId): Promise<void> {
+  await db.query('insert into identity_accounts (id, email, created_at) values ($1, $1 || \'@fixture.test\', now()) on conflict do nothing', [person])
+  await db.query('insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $1, \'Studio\', now(), now()) on conflict do nothing', [accountId])
+  await db.query("insert into identity_members (account_id, person_id, role) values ($1, $1, 'Owner'), ($1, $2, 'Member') on conflict do nothing", [accountId, person])
+  await db.query('update identity_workspaces set shared_at = null where account_id = $1 and slug = $1', [accountId])
+}

@@ -26,6 +26,7 @@ import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
+export { activeTeamIncludes } from './teamAccess.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
 export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue, type RunOutcome } from './work.ts'
 

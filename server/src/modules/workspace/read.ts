@@ -31,7 +31,7 @@ const latestSql = (visible: string) => `select coalesce(max(seq), 0) as seq from
 
 export async function readLatestSeq(q: Queryable, accountId: AccountId, person?: AccountId): Promise<number> {
   const params: unknown[] = [accountId]
-  const { rows } = await q.query<{ seq: string }>(latestSql(person ? rowsSql(params, person) : ''), params)
+  const { rows } = await q.query<{ seq: string }>(latestSql(person ? rowsSql(params, person, 'changes') : ''), params)
   return Number(rows[0]?.seq ?? 0)
 }
 
@@ -83,7 +83,7 @@ async function liveRecords(tx: Tx, accountId: AccountId, person?: AccountId) {
 
 async function snapshotIn(tx: Tx, accountId: AccountId, person?: AccountId): Promise<Snapshot> {
   const params: unknown[] = [accountId, ISSUES_COLLECTION]
-  const latest = latestSql(person ? rowsSql(params, person) : '')
+  const latest = latestSql(person ? rowsSql(params, person, 'changes') : '')
   const { rows } = await tx.query<{ seq: string; key: string | null; last: string }>(
     `select head.seq, numbers.* from (${latest}) head left join (
        select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
@@ -106,7 +106,7 @@ export async function readChanges(...asked: Parameters<typeof storedChanges>): P
 async function storedChanges(db: Queryable, accountId: AccountId, after: number, limit: number, person?: AccountId, visibleSeq = false): Promise<ChangesSince> {
   if (!Number.isSafeInteger(after) || after < 0) return { resync: true }
   const params: unknown[] = [accountId, after, limit + 1]
-  const visible = rowsSql(params, person)
+  const visible = rowsSql(params, person, 'changes')
   const { rows } = await db.query<ChangePageRow>(
     `with latest as (
        select coalesce(max(seq), 0) as max_seq
@@ -363,7 +363,7 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
     `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen}${linked}${tested}${own} and not deleted order by id`,
     params,
   )
-  return rows.map(row => toRecord<C>(row))
+  return rows.map(row => person && collection === 'computers' ? plainId(toRecord<C>(row)) : toRecord<C>(row))
 }
 
 type Selection = NonNullable<Parameters<typeof readList>[3]> & { tx?: Queryable }
@@ -690,8 +690,12 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
 
 export async function readIds(q: Queryable, accountId: AccountId, collection: string, person?: AccountId): Promise<string[]> {
   const params: unknown[] = [accountId, collection]
-  const { rows } = await q.query<{ id: string }>(`select id from workspace_records where account_id = $1 and collection = $2${rowsSql(params, person)}`, params)
-  return rows.map(row => row.id)
+  const replicas = person && collection === 'computers'
+  const { rows } = await q.query<{ id: string }>(
+    `select id from workspace_records where account_id = $1 and collection = $2${rowsSql(params, person)}
+     ${replicas ? 'and (position(chr(31) in id) = 0 or not deleted)' : ''}`, params,
+  )
+  return rows.map(row => replicas ? plainId({ ...row, collection }).id : row.id)
 }
 
 export async function countVersions(q: Queryable, accountId: AccountId, collection: string, upTo: number): Promise<number> {

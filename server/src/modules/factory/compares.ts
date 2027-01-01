@@ -1,3 +1,4 @@
+import { mayUseComputer } from '../machines/index.ts'
 import { createHash } from 'node:crypto'
 import { HttpError, newId, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import type { ComparedPair, ComparedResult, FitsWait, OtherFits, WorkSpec } from '../../../../shared/index.ts'
@@ -116,27 +117,32 @@ export function createCompares(factory: Factory): Lane {
     const row = await rowOf(tx, accountId, place)
     if (!row?.due_at || row.due_at > clock.now() || row.run) return
     const results = await on(row.machine)
-    const owned = (one: Placed) => one.starter === computer?.owner
-    const open = results.filter(owned)
+    const usable = (one: Placed) => !!computer && mayUseComputer(computer, one.starter)
+    const open = results.filter(usable)
     if (!computer || !open.length) {
       await sayWait({ store }, tx, accountId, results, 'machine_revoked')
       await keep(tx, row, { due_at: null })
       return
     }
     if (computer.status !== 'online' || computer.pausedAt) return
-    const known = open.filter(one => !one.moved)
+    const groups = [...Map.groupBy(open.filter(one => !one.moved), one => one.starter).values()]
+    const ready = groups.map(known => {
+      const asked = known.slice(0, MOST_RESULTS)
+      return { asked, work: workOf(row.repository, asked) }
+    }).filter(({ asked, work }) => asksPairs(work) || asked.some(one => ownFits(one).old))
     const sayLeftOut = async () => {
-      await sayWait({ store }, tx, accountId, results.filter(one => !owned(one)), 'machine_revoked')
+      await sayWait({ store }, tx, accountId, results.filter(one => !usable(one)), 'machine_revoked')
       await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
-      await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+      await sayWait({ store }, tx, accountId, groups.flatMap(known => known.slice(MOST_RESULTS)), 'too_many')
     }
-    const asked = known.slice(0, MOST_RESULTS)
-    const work = workOf(row.repository, asked)
-    if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
+    const next = ready[0]
+    const starter = next?.asked[0]?.starter
+    if (!next || !starter) {
       await sayLeftOut()
       await keep(tx, row, { due_at: null })
       return
     }
+    const { asked, work } = next
     if (machines.tooOldFor(computer, work, [], [])) {
       await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
@@ -144,9 +150,9 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true })
+    const run = await runs.start(accountId, { startedBy: starter, sessionId: starter === computer.owner ? id : `${id}:${starter}`, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true })
     await sayLeftOut()
-    await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
+    await keep(tx, row, { run: run.id, asked: row.merges, due_at: ready.length > 1 ? clock.now() : null })
   }
 
   const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {

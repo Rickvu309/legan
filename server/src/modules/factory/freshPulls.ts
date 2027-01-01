@@ -1,3 +1,4 @@
+import { mayUseComputer } from '../machines/index.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
@@ -99,7 +100,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     const current = starter && !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
     const computer = computers.get(current.machine)
     if (!computer && current.machine !== machine) return false
-    if (!computer || computer.owner !== starter) {
+    if (!computer || !starter || !mayUseComputer(computer, starter)) {
       if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: now.toISOString() } } })
       await finish(tx, accountId, id)
       return false

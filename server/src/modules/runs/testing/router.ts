@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { AgentId } from '../../../../../shared/index.ts'
 import type { AccountId } from '../../../platform/index.ts'
 import { testSignIn } from '../../identity/index.ts'
-import { membersFor } from '../../identity/testing/members.ts'
+import { fixtureMember, membersFor } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION } from '../../machines/index.ts'
 import type { StartInput } from '../index.ts'
 import type { Holds } from '../../../platform/holders/holders.ts'
@@ -35,7 +35,13 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     return s.poll(computer.token, running, agents, { ...RUNNER, ...more, accounts })
   }
   const claim = async (computer: Paired) => (await poll(computer)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const members = new Set<AccountId>([person.accountId])
   const computer = async (name: string, accounts?: unknown[], os?: string, owner?: AccountId) => {
+    if (owner && !members.has(owner)) {
+      if (members.size === 1) await membersFor(s.platform.db, person.accountId).allowSeveral()
+      await fixtureMember(s.platform.db, person.accountId, owner)
+      members.add(owner)
+    }
     const paired = await s.pair(person.accountId, name, os, owner)
     await poll(paired, accounts)
     return paired

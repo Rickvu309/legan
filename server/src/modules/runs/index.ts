@@ -153,7 +153,7 @@ export type RunsHandle = {
   buildMoves: BuildMoves<RunView> & { on(handler: (asked: MoveAsked) => Promise<void>): void }
   questionPrefix: string
   mayReadSharedIssue(accountId: AccountId, runId: RunId): Promise<boolean>
-  startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
+  startedBy(accountId: AccountId, runId: RunId, person: AccountId, tx?: Tx): Promise<boolean>
   openToStarter(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
@@ -832,7 +832,7 @@ export const runs: Module<RunsHandle> = {
       going: store.going,
       mayReadSharedIssue: async (accountId, runId) => await store.accessFor({ workspace: accountId, person: accountId }, runId, true) === 'source',
       waitingForHub: store.waitingForHub,
-      startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
+      startedBy: async (accountId, runId, person, tx) => (await store.ownRuns(accountId, person, [runId], tx)).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {

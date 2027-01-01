@@ -1,3 +1,4 @@
+import { mayUseComputer as mayUse } from '../machines/index.ts'
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 
@@ -12,7 +13,7 @@ export const holds = (place: SourcePlace, key: string): boolean => place.source 
 
 const costs = (place: SourcePlace): boolean => place.costs !== false
 
-const mayStand = (place: SourcePlace, starter: string): boolean => place.owner === starter && !place.guest
+const mayStand = (place: SourcePlace, starter: string): boolean => mayUse(place, starter) && !place.guest
 
 export function placesOf({ source, account }: Pick<OrderEntry, 'source' | 'account'>, agent: AgentId, { places, named = [], starter }: Accounts): SourcePlace[] {
   const found = account === undefined ? places.filter(place => place.hub === undefined && holds(place, source)) : named.filter(place => place.source === source && place.account === account)
