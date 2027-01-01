@@ -44,7 +44,7 @@ test('a message that can’t go in now says why, and only a full turn offers Sen
     ['quote', 'This has a quote, so it starts after this work.', ''],
     ['document', 'This has a document, so it starts after this work.', ''],
     ['other_ai', 'This is for another AI, so it starts after this work.', ''],
-    ['costs', 'The AI for this work costs money per use now. This starts after this work.', ''],
+    ['costs', 'The AI for this work costs money per use now. This starts after this work only if the AI costs nothing then.', ''],
     ['stopping', 'This work is about to end. This starts after it.', ''],
     ['full', 'Legan has many messages to read first. This starts after this work.', 'now'],
   ])
