@@ -33,11 +33,11 @@ export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRe
   const called = AGENT_NAME[run.agent!]
   const back = record.queuedCause === 'plan_limit' ? record.choice?.order?.until : null
   const label = LABEL[String(record.queuedCause)]?.(called === 'Another agent' ? null : called) ?? 'Waiting to start'
-  return { cause: record.queuedCause ?? null, label, reason: back ? allRestLine(called, back, new Date()) : record.queuedReason ?? null }
+  return { cause: record.queuedCause ?? null, label, reason: back ? allRestLine(called, back, new Date(), record.choice?.order?.without, { several: (record.choice?.order?.skipped.length ?? 0) > 1, unpaid: record.choice?.order?.unpaid, others: record.choice?.order?.others }) : record.queuedReason ?? null }
 }
 
 const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed, choice }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }), ...(choice?.order?.until && { choice: { order: choice.order } }) })
-const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed && a.choice?.order?.until === b.choice?.order?.until
+const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed && a.choice?.order?.until === b.choice?.order?.until && a.choice?.order?.without === b.choice?.order?.without && a.choice?.order?.unpaid === b.choice?.order?.unpaid && a.choice?.order?.others === b.choice?.order?.others
 
 let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
 

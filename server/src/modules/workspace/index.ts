@@ -1,4 +1,4 @@
-import type { FactoryLossHandler, TeamAccessHandler } from './rights.ts'
+import type { FactoryLossHandler, TeamAccessHandler, TeamRenameNotice } from './rights.ts'
 import { connectInvitations } from './invitations.ts'
 import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
@@ -135,6 +135,7 @@ export type WorkspaceHandle = {
   onProjectsDeleted(handler: (tx: Tx, workspace: AccountId, documents: readonly string[]) => Promise<void>): void
   onFactoryAccessLost(handler: FactoryLossHandler): void
   onTeamAccessMoved(handler: TeamAccessHandler): void
+  onTeamRenameNotice(handler: TeamRenameNotice): void
   factoryWorkEnded: {
     mark(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<void>
     has(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
@@ -414,6 +415,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       onFactoryAccessLost: handler => void factoryLossHandlers.push(handler),
       onTeamAccessMoved: handler => void teamAccessHandlers.push(handler),
+      onTeamRenameNotice(handler) { people.teamRenameNotice = handler },
       factoryWorkEnded: {
         async mark(tx, accountId, ids) {
           if (ids.length) await tx.query(

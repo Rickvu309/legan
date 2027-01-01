@@ -114,14 +114,19 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
 })
 
 test('new computer fields stay private until the work view names them', () => {
-  const result = workView({
+  const details = {
     name: 'Workbench', status: 'online', commands: true, agents: [
       { id: 'claude', name: 'Claude Code', models: ['sonnet'], future: 'private' },
       { id: 'codex', name: 'Codex', problem: 'signed_out' },
     ],
-    future: 'private', lastSeenAt: 'private', proxy: { address: 'private' }, atOnce: 3,
-  })
-  assert.deepEqual(result, {
+    future: 'private', lastSeenAt: 'private', proxy: { address: 'private' }, atOnce: 3, audience: { team: 'private-id' },
+  }
+  const publicDetails = {
     name: 'Workbench', status: 'online', commands: true, agents: [{ id: 'claude', name: 'Claude Code', models: ['sonnet'] }],
-  })
+  }
+  for (const [kind, teamName] of [['person', null], ['workspace', null], ['team', 'Workbench']] as const) {
+    const scope = { kind, teamName, team: 'private-id' }
+    const audience = kind !== 'person' ? { audience: { kind, teamName } } : {}
+    assert.deepEqual(workView(details, scope), { ...publicDetails, ...audience })
+  }
 })

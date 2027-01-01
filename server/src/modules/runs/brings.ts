@@ -12,6 +12,7 @@ export type BroughtPart = { says: string; words: string | null; isAsked?: true }
 export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
 export type BeforeIt = Pick<RunRow, 'state' | 'reason' | 'stop_requested_at'>
 export type Brings = {
+  answered?(tx: Tx, accountId: AccountId, sessionId: string): Promise<void>
   rules(sessionId: string, writer: Writer, before: BeforeIt | undefined): string
   ready(to: BringTo, how: BringHow, tx?: Tx): Promise<Brought | null>
   hold(tx: Tx, to: BringTo): Promise<void>
@@ -22,6 +23,7 @@ export type Brings = {
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
   unreadAfter(sessionId: string, ended: BeforeIt): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
+  isSubagent(q: Queryable, accountId: AccountId, sessionId: string): Promise<boolean>
   mayGoOn(tx: Tx, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
   mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void>
   looks(about: SubagentsLook): Promise<void>

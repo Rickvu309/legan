@@ -8,9 +8,10 @@ type Data = Readonly<Record<string, unknown>>
 export type FactoryLoss = { person: AccountId; projects: readonly string[] | null }
 export type FactoryLossHandler = (tx: Tx, workspace: AccountId, losses: readonly FactoryLoss[]) => Promise<void>
 export type TeamAccessHandler = (tx: Tx, workspace: AccountId, teams: readonly string[]) => Promise<void>
-export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'> & { moved?: (tx: Tx, workspace: AccountId) => Promise<void>; teamsMoved?: TeamAccessHandler; factoryLost?: FactoryLossHandler; factoryOpen?: (workspace: AccountId) => boolean }
+export type TeamRenameNotice = (tx: Tx, workspace: AccountId, teams: readonly string[], channel: string) => Promise<void>
+export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'> & { moved?: (tx: Tx, workspace: AccountId) => Promise<void>; teamsMoved?: TeamAccessHandler; teamRenameNotice?: TeamRenameNotice; factoryLost?: FactoryLossHandler; factoryOpen?: (workspace: AccountId) => boolean }
 type Row = { data: Data | null; deleted: boolean }
-type Entry = ChangedPlace & { isNew: boolean; passed: Map<string, Data | null> }
+type Entry = ChangedPlace & { isNew: boolean; passed: Map<string, Data | null>; teamName?: { before: unknown; after: unknown } }
 export type Touched = Map<string, Entry>
 
 const isAnsweredByPerson = (collection: string) => collection === 'documents' || PLACED_BY_DATA.includes(collection)
@@ -30,8 +31,14 @@ export function noteRights(workspace: AccountId, touched: Touched, key: string, 
   const next = place(after)
   const passed = prior?.passed ?? (isNew ? new Map<string, Data | null>() : new Map([[JSON.stringify(before), before]]))
   passed.set(JSON.stringify(next), next)
-  touched.set(key, { collection, id, isNew, passed, before, after: next })
+  const teamName = collection === 'teams' && before && next
+    ? { before: prior?.teamName ? prior.teamName.before : row?.data?.['name'], after: after?.['name'] }
+    : undefined
+  touched.set(key, { collection, id, isNew, passed, before, after: next, ...(teamName && { teamName }) })
 }
+
+export const renamedTeams = (touched: Touched): string[] =>
+  [...touched.values()].flatMap(({ id, teamName }) => teamName && teamName.before !== teamName.after ? [id] : [])
 
 export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId, touched: Touched): Promise<void> {
   const changed = [...touched.values()].filter(isMoved)
@@ -41,10 +48,9 @@ export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
   const members = await rights.membersIn(tx, workspace)
   const [only] = members
-  if (!only) return
+  if (!only || soleOwner(only)) return
   const teams = changed.filter(({ collection }) => collection === 'teams').map(({ id }) => id)
   if (teams.length) await rights.teamsMoved?.(tx, workspace, teams)
-  if (soleOwner(only)) return
   if (rights.factoryLost && rights.factoryOpen?.(workspace)) {
     const places = changed.filter(({ collection, before, after }) => {
       if (collection === 'projects') return !!before && (!after || (after['team'] !== null && before['team'] !== after['team']))

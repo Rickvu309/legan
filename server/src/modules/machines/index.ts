@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { beatUntil, HttpError, newId, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, AgentId, ComputerAudienceFacts, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
@@ -52,6 +52,8 @@ export { isHubKey, LATEST_RUNNER_VERSION, mayUseComputer, modelName }
 export * as sharedRuns from './shared.ts'
 
 const PAIRED_AGAIN = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
+const TEAM_RENAMED = 'machines.team_renamed'
+type TeamRename = { accountId: AccountId; teams: readonly string[]; computers: MachineId[] }
 
 export type RunSpec = {
   id: RunId
@@ -99,7 +101,7 @@ export type MachinesHandle = {
     withRuns(): void
     removeOwn(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
   }
-  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string; shared: boolean }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   affectedAudiences: ReturnType<typeof createStore>['affectedAudiences']
@@ -186,7 +188,12 @@ const forPage = ({ owner: _owner, audience: _audience, missing = [], ...shown }:
 
 function forReader(computer: Computer, page: PageAgents, person: AccountId, control = false) {
   if (detailsBelongTo(computer, person)) return forPage(computer, page)
+<<<<<<< HEAD
   const { agents, ...work } = workView(computer)
+=======
+  const scope = computer.management
+  const { agents, ...work } = workView(computer, scope && { kind: scope.audience, teamName: scope.audience_team_name })
+>>>>>>> origin/leg-1132-manage-computers
   return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)), ...(control && { pausedAt: computer.pausedAt, atOnce: computer.atOnce }) }
 }
 type Told = z.output<ReturnType<typeof pollBody>>
@@ -242,7 +249,14 @@ export const machines: Module<MachinesHandle> = {
             ...('pausedAt' in data && { pausedAt: data['pausedAt'] }), ...('atOnce' in data && { atOnce: data['atOnce'] }),
           }, reader.person, ownSources.inUse(reader.workspace))
           if (detailsBelongTo({ owner: computer.owner, planPerson: computer.plan_person_id }, reader.person)) visible.set(row, { ...data, ...(!row.deleted && manages) })
+<<<<<<< HEAD
           else if (manages || mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : { ...workView(data), ...manages })
+=======
+          else if (manages || mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) {
+            const scope = { kind: computer.audience, teamName: computer.audience_team_name }
+            visible.set(row, row.deleted ? {} : { ...workView(data, scope), ...manages })
+          }
+>>>>>>> origin/leg-1132-manage-computers
         }
         return visible
       },
@@ -253,6 +267,24 @@ export const machines: Module<MachinesHandle> = {
     records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('hubPlans', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
+    records.onTeamRenameNotice(async (tx, accountId, teams, channel) => {
+      const { rows: [found] } = await tx.query<{ computers: MachineId[] }>(
+        `select pg_notify($1, $2), array(select id from machines_computers
+           where account_id = $2 and revoked_at is null and audience_team = any($3) order by id) as computers`,
+        [channel, accountId, teams],
+      )
+      if (found?.computers.length) {
+        await platform.outbox.add(tx, TEAM_RENAMED, newId('req'), { accountId, teams, computers: found.computers } satisfies TeamRename)
+      }
+    })
+    platform.outbox.on<TeamRename>(TEAM_RENAMED, ({ payload: { accountId, teams, computers } }) => platform.db.tx(async tx => {
+      const { rows } = await tx.query<{ id: MachineId }>(
+        `select id from machines_computers where account_id = $1 and id = any($2) and revoked_at is null
+           and audience_team = any($3) order by id for no key update`,
+        [accountId, computers, teams],
+      )
+      for (const { id } of rows) await mirror.reconcile(tx, id, true)
+    }))
     const changeHandlers: ChangeHandler[] = []
     const audienceHandlers: AudienceHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
@@ -417,7 +449,7 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os, stored: machine.stored }
+      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os, stored: machine.stored, shared: machine.shared }
     }
 
     async function poll(c: Context<Env>) {

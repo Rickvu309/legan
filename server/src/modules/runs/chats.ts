@@ -1,3 +1,4 @@
+import type { lastRead } from './lastRead.ts'
 import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { AgentId, PlanLimit, SubagentsTalkSign } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
@@ -18,7 +19,7 @@ export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
 export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
 export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string }
 
-export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null; writerRun: RunId | null }
+export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; modelChosen?: true; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null; writerRun: RunId | null }
 export type NewestRun = { sessionId: string; runId: RunId; person: AccountId; state: RunState; goesOn: boolean }
 
 const GOES_ON = `(state in ('queued', 'running', 'stopping', 'waiting_input') or ${isMovingIn('moving')} or (state = 'lost' and lease_hash is not null and stop_requested_at is null))`
@@ -30,6 +31,7 @@ export const MESSAGE_LIMIT = 100_000
 export type Chats = {
   readonly messageLimit: number
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
+  lastRead: typeof lastRead
   ownWords: typeof ownWords
   nextModel: typeof nextModelIn
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
@@ -72,7 +74,7 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
   return null
 }
 
-export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
+export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
@@ -83,7 +85,7 @@ export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChat
        from runs_runs r where r.account_id = $1 and r.id = $2 and r.turn is null`,
       [accountId, runId],
     )
-    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
+    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), ...(row.bound?.model !== undefined && { modelChosen: true as const }), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
   },
   ownWords,
   nextModel: nextModelIn,

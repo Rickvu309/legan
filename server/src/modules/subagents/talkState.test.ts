@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AccountId, RunId } from '../../platform/index.ts'
 import { standingOf, wordsBefore } from './rounds.ts'
 import type { TalkRow } from './talkRows.ts'
-import { shownOf, type Asking, type RowEnd } from './talkState.ts'
+import { isGoing, shownOf, type Asking, type RowEnd } from './talkState.ts'
 import { whyFor } from './talkWords.ts'
 
 const row = (run: string, more: Partial<TalkRow> = {}): TalkRow => ({ n: '1', kind: 'ask', main: 'main', key: run, run: run as RunId, asked: 'asked', talk: 'talk', mainRun: 'run_m' as RunId, requestRun: 'run_m', review: null, startedBy: 'me' as AccountId, tries: 1, stoppedBy: null, at: new Date(0), files: [], carried: [], ...more })
@@ -77,4 +77,8 @@ test('why it ended is a sentence for the person', () => {
   assert.equal(whyFor('something_new', ' It broke. '), 'It broke.')
   assert.equal(whyFor('something_new', null), null)
   assert.equal(whyFor('toString', null), null)
+})
+
+test('work that waits for the person still goes on even when the main chat cannot stop it', () => {
+  assert.ok(isGoing({ kind: 'work', state: 'waits', round: 0, mostRounds: 2, openPoints: 0, messages: 1, needsYou: false, mayStop: false, why: null }))
 })

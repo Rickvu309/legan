@@ -18,6 +18,11 @@ export type PageRow = AudienceRow & {
   collaboration: boolean
   audience_team_name: string | null
   request_team_name: string | null
+<<<<<<< HEAD
+=======
+  sees_audience_team: boolean
+  sees_request_team: boolean
+>>>>>>> origin/leg-1132-manage-computers
 }
 export type AudienceChange = AudienceChoice | { yes: boolean; requestedAt: string }
 
@@ -28,6 +33,11 @@ export const managedColumns = (workspace: string, person: string, collaboration:
   `${AUDIENCE_COLUMNS}, (select identity_member_role(${workspace}, ${person})) as reader_role, ${collaboration} as collaboration,
    case when c.audience_team is not null then workspace_record_data(${workspace}, 'teams', c.audience_team)->>'name' end as audience_team_name,
    case when c.audience_request <> '' then workspace_record_data(${workspace}, 'teams', c.audience_request)->>'name' end as request_team_name,
+<<<<<<< HEAD
+=======
+   case when c.audience_team is not null then workspace_active_team_includes(${workspace}, c.audience_team, ${person}) is true else false end as sees_audience_team,
+   case when c.audience_request <> '' then workspace_active_team_includes(${workspace}, c.audience_request, ${person}) is true else false end as sees_request_team,
+>>>>>>> origin/leg-1132-manage-computers
    case when ${collaboration} or c.audience <> 'person' or c.audience_request is not null
         then ${sharingSourcesSql('c.id')} else '{}'::jsonb[] end as share_sources`
 
@@ -49,11 +59,22 @@ export function managementView(row: PageRow, computer: SharedComputer & { paused
   if (!Object.values(may).some(Boolean)) return
   const block = may['share'] || may['answer'] ? sharingBlock(computer, addresses, row.share_sources) : null
   const request = sharingRequest(row)
+<<<<<<< HEAD
   return {
     audience: { kind: row.audience, team: row.audience_team, teamName: row.audience_team_name },
     may,
     connectedBy: row.plan_person_id === null ? row.owner : null,
     shareRequest: request && { ...request, teamName: row.request_team_name },
+=======
+  const manager = reader.role === 'Owner' || reader.role === 'Admin'
+  const seesAudience = manager || row.sees_audience_team
+  const seesRequest = manager || row.sees_request_team
+  return {
+    audience: { kind: row.audience, team: seesAudience ? row.audience_team : null, teamName: seesAudience ? row.audience_team_name : null },
+    may,
+    connectedBy: row.plan_person_id === null ? row.owner : null,
+    shareRequest: request && { ...request, team: seesRequest ? request.team : null, teamName: seesRequest ? row.request_team_name : null },
+>>>>>>> origin/leg-1132-manage-computers
     shareBlock: block && { code: block.reason, text: block.text },
     ...(may['share'] && {
       mayMakePersonal: row.plan_person_id === null && row.owner === person,
@@ -69,7 +90,12 @@ export function checkManagement(row: AudienceRow, reader: ComputerReader, action
   if (!mayManageComputer(managed(row), reader, action)) throw gone()
 }
 
+<<<<<<< HEAD
 export function checkShareTeam(workspace: AccountId, data: Record<string, unknown> | null, member: AccountId | null) {
   if (!data || data['archived'] === true) throw new HttpError(422, 'team_unavailable', 'Choose a team that is open in this workspace.')
+=======
+export function checkShareTeam(workspace: AccountId, data: Record<string, unknown> | null, member: AccountId | null, canNameTeam = member === null) {
+  if (canNameTeam && (!data || data['archived'] === true)) throw new HttpError(422, 'team_unavailable', 'Choose a team that is open in this workspace.')
+>>>>>>> origin/leg-1132-manage-computers
   if (member && !activeTeamIncludes(workspace, data, member)) throw new HttpError(422, 'team_not_yours', 'A Member can only ask to share a computer with a team they are on.')
 }

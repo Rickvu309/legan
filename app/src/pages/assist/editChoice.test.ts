@@ -136,3 +136,10 @@ test('an account that could not be checked says so and offers another check', ()
   assert.equal(edit.retry, retry)
   assert.deepEqual(edit.original, original)
 })
+
+test('a model picked while editing a waiting message is the person’s choice, and a text change alone keeps what it was', () => {
+  const waits = { agent: 'codex', model: 'luna', pick: { agent: 'codex', model: 'luna', usualModel: true } } as const
+  assert.deepEqual(changeChoice(waits, { agent: 'codex', model: 'astra' }).pick, { agent: 'codex', model: 'astra' })
+  assert.deepEqual(changeChoice(waits, { agent: 'codex', model: null }).pick, waits.pick)
+  assert.deepEqual(changeChoice({ agent: 'codex', model: 'luna' }, { agent: 'codex', model: 'astra' }).pick, { agent: 'codex', model: 'astra' })
+})

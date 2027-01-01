@@ -8,6 +8,7 @@ import { requestAt } from './request.ts'
 import { reachIn } from './rights.ts'
 import { settingOf } from './setting.ts'
 import { coversFiles, markedFiles, shownFiles, valueOf, type Going, type WishFile } from './shownFiles.ts'
+import { chatsWaitingOn } from './workConsent.ts'
 import type { Store } from './store.ts'
 import { closedTo } from './titles.ts'
 
@@ -25,6 +26,7 @@ type Deps = {
   runs: Pick<RunsHandle, 'chats' | 'closedRuns' | 'search'>
   askFiles: Pick<AskFiles, 'look'>
   send: SendWish
+  changed: (tx: Tx, accountId: AccountId, main: string) => Promise<void>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
 
@@ -82,11 +84,14 @@ const filesAgreed = (rows: readonly Wish[], asked: string): WishFile[] => rows.f
 type Use = { accountId: AccountId; main: string; run: RunId; kind: SubagentsWishKind; files?: readonly Going[]; sentAt?: Date }
 export type Agreement = 'agreed' | 'said_no' | 'mark_unseen'
 
-export async function agreements(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { accountId, main, run, kind, files = [], sentAt }: Use): Promise<ReadonlyMap<string, Agreement>> {
+const current = (row: Wish, read: Date | null): boolean => !read || !!row.endedAt && row.endedAt >= read
+
+export async function agreements(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker' | 'lastRead'>, { accountId, main, run, kind, files = [], sentAt }: Use): Promise<ReadonlyMap<string, Agreement>> {
   const all = (await wishesOf(q, accountId, main)).filter(({ state }) => state === 'sent' || state === 'no')
   if (!all.length) return new Map()
   const request = await requestAt(q, chats, accountId, run)
-  const its = all.filter(row => row.run === run || row.request === request)
+  const read = await chats.lastRead(q, accountId, main, sentAt)
+  const its = all.filter(row => (row.run === run || row.request === request) && current(row, read))
   const agreed = its.filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
   const refused = new Set(its.flatMap(({ state, asked, endedAt }) => (state === 'no' && !(sentAt && endedAt && endedAt >= sentAt) ? [asked] : [])))
   return new Map([...new Set(its.map(({ asked }) => asked))].flatMap((asked): [string, Agreement][] => {
@@ -101,14 +106,15 @@ export async function agreedChats(...asked: Parameters<typeof agreements>): Prom
   return new Set([...await agreements(...asked)].flatMap(([chat, is]) => (is === 'agreed' ? [chat] : [])))
 }
 
-export const saidNo = async (q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { accountId, main, run, asked }: Pick<Use, 'accountId' | 'main' | 'run'> & { asked: string }): Promise<boolean> =>
+export const saidNo = async (q: Queryable, chats: Pick<RunsHandle['chats'], 'asker' | 'lastRead'>, { accountId, main, run, asked }: Pick<Use, 'accountId' | 'main' | 'run'> & { asked: string }): Promise<boolean> =>
   (await agreements(q, chats, { accountId, main, run, kind: 'read' })).get(asked) === 'said_no'
 
-export function createWishes({ platform: { db, clock }, store, records, runs, askFiles, send, lookLater }: Deps) {
+export function createWishes({ platform: { db, clock }, store, records, runs, askFiles, send, changed, lookLater }: Deps) {
   const turnsOf = (q: Queryable, { accountId, main }: Pick<Wish, 'accountId' | 'main'>) => runs.chats.progress(q, accountId, [main])
 
   async function sign(tx: Tx, { accountId, main }: Pick<Wish, 'accountId' | 'main'>, key: string): Promise<void> {
     await runs.chats.showWishes(tx, accountId, main, (await openRows(tx, accountId, main)).map(({ id }) => id), key)
+    for (const session of await chatsWaitingOn(tx, accountId, main)) await changed(tx, accountId, session)
   }
 
   async function settle(tx: Tx, wish: Wish, state: Exclude<SubagentsWishState, 'open'>, reason: string | null = null, files: readonly WishFile[] = []): Promise<void> {
@@ -236,9 +242,10 @@ export function createWishes({ platform: { db, clock }, store, records, runs, as
       await store.hold(tx, accountId, main)
       const rows = await wishesOf(tx, accountId, main)
       const same = rows.filter(row => row.asked === asked)
-      const now = same.filter(row => row.request === request)
-      if (await saidNo(tx, runs.chats, { accountId, main, run, asked })) return { is: 'no' }
-      const sent = now.filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
+      const read = same.length ? await runs.chats.lastRead(tx, accountId, main) : null
+      const now = same.filter(row => current(row, read))
+      if (now.some(row => row.state === 'no' && (row.run === run || row.request === request))) return { is: 'no' }
+      const sent = now.filter(row => row.request === request && row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
       if (sent.length && coversFiles(filesAgreed(sent, asked), files)) return { is: 'allowed' }
       const open = same.find(({ state }) => state === 'open')
       if (open) return open.kind === kind && open.review === review && open.message === message && idsOf(open.files) === idsOf(files) ? { is: 'open', id: open.id } : { is: 'another_open' }

@@ -26,9 +26,9 @@ export type PairingCode = { code: string; expiresAt: string; commands: InstallCo
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
-type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean; replaced_by: MachineId | null }
+type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; audience: Scope; revoked: boolean; replaced_by: MachineId | null }
 
-const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked, replaced_by'
+const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, audience, revoked_at is not null as revoked, replaced_by'
 const ONE_ACCOUNT = "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || $1, 0))"
 const BOTH_ACCOUNTS = `select pg_advisory_xact_lock(key) from (
   select distinct hashtextextended('machines:pair:' || account_id, 0) as key from (
@@ -65,11 +65,15 @@ export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
-  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null>
+  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[]; shared: boolean } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<Scope | null>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   listFor(accountId: AccountId, person: AccountId, managing?: boolean): Promise<Computer[]>
+<<<<<<< HEAD
   affectedAudiences(tx: Tx, accountId: AccountId, machine: MachineId | null, teams: readonly string[]): Promise<{ id: MachineId; owner: AccountId; audience: ComputerAudienceFacts }[]>
+=======
+  affectedAudiences(tx: Tx, accountId: AccountId, machines: readonly MachineId[], teams: readonly string[], hold?: boolean): Promise<{ id: MachineId; owner: AccountId; audience: ComputerAudienceFacts }[]>
+>>>>>>> origin/leg-1132-manage-computers
   setAudience(accountId: AccountId, machineId: MachineId, audience: Scope, team: string | null): Promise<boolean>
   changeAudience(accountId: AccountId, machineId: MachineId, person: AccountId, change: AudienceChange): Promise<void>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -267,6 +271,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
           if (!earlier.revoked) await holdLater(tx, before.machineId)
           if (sameAccount) {
+<<<<<<< HEAD
             await tx.query(
               `update machines_computers entry set audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id,
                  paused_at = case when $3 then entry.paused_at else was.paused_at end,
@@ -276,6 +281,19 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
               [before.machineId, machineId, earlier.revoked],
             )
             await (earlier.revoked ? comeBack : takeOver)(tx, before, { accountId, machineId, name: input.name })
+=======
+            const next = { accountId, machineId, name: input.name }
+            if (!earlier.revoked) {
+              await tx.query(
+                `update machines_computers entry set audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id,
+                   audience_request = was.audience_request, audience_requested_at = was.audience_requested_at,
+                   paused_at = was.paused_at, at_once = was.at_once, same_as = was.same_as
+                 from machines_computers was where entry.id = $2 and was.id = $1`,
+                [before.machineId, machineId],
+              )
+              await takeOver(tx, before, next)
+            } else if (earlier.audience === 'person') await comeBack(tx, before, next)
+>>>>>>> origin/leg-1132-manage-computers
             await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
             if (!earlier.revoked) await settleLater(tx, await laterThan(tx, before.machineId), true)
           }
@@ -293,15 +311,15 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
       return { token, machineId, ...paired }
     },
 
-    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null> {
-      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; owner: AccountId; name: string; os: string; stored: string[] }>(
-        `select id, account_id, coalesce(owner_id, account_id) as owner, name, os,
+    async byToken(token) {
+      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; owner: AccountId; name: string; os: string; stored: string[]; shared: boolean }>(
+        `select id, account_id, coalesce(owner_id, account_id) as owner, name, os, audience <> 'person' as shared,
            array(select agent from machines_accounts where machine_id = c.id union select agent from machines_sources where machine_id = c.id and gone_at is null) as stored
          from machines_computers c where token_hash = $1 and revoked_at is null`,
         [sha256(token)],
       )
       const row = rows[0]
-      return row ? { machineId: row.id, accountId: row.account_id, owner: row.owner, name: row.name, os: row.os, stored: row.stored } : null
+      return row ? { machineId: row.id, accountId: row.account_id, owner: row.owner, name: row.name, os: row.os, stored: row.stored, shared: row.shared } : null
     },
 
     async heartbeat(machineId: MachineId, report: Report): Promise<Scope | null> {
@@ -345,11 +363,20 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
       return rows.map(toComputer)
     },
 
+<<<<<<< HEAD
     async affectedAudiences(tx, accountId, machine, teams) {
       const { rows } = await tx.query<{ id: MachineId; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
         `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
          from machines_computers c where account_id = $1 and revoked_at is null
            and (id = $2 or (audience = 'team' and audience_team = any($3)))`, [accountId, machine, teams],
+=======
+    async affectedAudiences(tx, accountId, machines, teams, hold = false) {
+      const { rows } = await tx.query<{ id: MachineId; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
+        `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
+         from machines_computers c where account_id = $1 and revoked_at is null
+           and (id = any($2) or (audience = 'team' and audience_team = any($3)))
+         ${hold ? 'order by id for share' : ''}`, [accountId, machines, teams],
+>>>>>>> origin/leg-1132-manage-computers
       )
       return rows.map(({ audience_facts: audience, ...row }) => ({ ...row, audience }))
     },
@@ -376,7 +403,11 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
           const connector = await access.role(tx, accountId, row.owner)
           if (connector !== 'Member' && connector !== 'Admin' && connector !== 'Owner') throw gone()
           await access.lock(tx, accountId)
+<<<<<<< HEAD
           if (request.team !== null) checkShareTeam(accountId, await access.team(tx, accountId, request.team), row.owner)
+=======
+          if (request.team !== null) checkShareTeam(accountId, await access.team(tx, accountId, request.team), row.owner, true)
+>>>>>>> origin/leg-1132-manage-computers
           await qualifies(tx, accountId, row)
           return updateAudience(tx, accountId, machineId, request.kind, request.team)
         }
@@ -441,8 +472,8 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
     async joins(accountId: AccountId, machineId: MachineId, earlier: string, onRevoked: (machineId: MachineId) => void) {
       return db.tx(async tx => {
         await tx.query(ONE_ACCOUNT, [accountId])
-        const { rows } = await tx.query<{ id: MachineId; name: string; same_as: MachineId | null; last_seen_at: Date | null; audience: Scope; audience_team: string | null }>(
-          'select id, name, same_as, last_seen_at, audience, audience_team from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $1 and revoked_at is null order by id for no key update',
+        const { rows } = await tx.query<{ id: MachineId; name: string; same_as: MachineId | null; last_seen_at: Date | null } & Pick<AudienceRow, 'audience' | 'audience_team' | 'audience_request' | 'audience_requested_at'>>(
+          'select id, name, same_as, last_seen_at, audience, audience_team, audience_request, audience_requested_at from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $1 and revoked_at is null order by id for no key update',
           [accountId],
         )
         const now = rows.find(row => row.id === machineId)
@@ -459,14 +490,20 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
         await takeOver(tx, before, { accountId, machineId, name: now.name })
         await tx.query(
           `update machines_computers entry set paused_at = coalesce(entry.paused_at, was.paused_at), at_once = case when entry.at_once = $3 then was.at_once else entry.at_once end, same_as = was.same_as,
+<<<<<<< HEAD
              audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id
+=======
+             audience = was.audience, audience_team = was.audience_team, plan_person_id = was.plan_person_id,
+             audience_request = was.audience_request, audience_requested_at = was.audience_requested_at
+>>>>>>> origin/leg-1132-manage-computers
            from machines_computers was where entry.id = $2 and was.id = $1`,
           [was.id, machineId, AT_ONCE],
         )
         if (!was.same_as) await settled(tx, { accountId, machineId, name: now.name }, false)
         await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [was.id, machineId, accountId])
         await drop(tx, before, () => onRevoked(was.id))
-        const audienceChanged = now.audience !== was.audience || now.audience_team !== was.audience_team
+        const audienceChanged = now.audience !== was.audience || now.audience_team !== was.audience_team ||
+          now.audience_request !== was.audience_request || now.audience_requested_at?.getTime() !== was.audience_requested_at?.getTime()
         await mirror.reconcile(tx, machineId, audienceChanged)
         if (audienceChanged) await audienceMoved(tx, accountId)
         return 'joined'

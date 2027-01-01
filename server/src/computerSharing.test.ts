@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseId } from './platform/index.ts'
 import { LATEST_RUNNER_VERSION } from './modules/machines/index.ts'
+<<<<<<< HEAD
+=======
+import { waitFor } from './platform/testing/index.ts'
+>>>>>>> origin/leg-1132-manage-computers
 import { invitedWorkspace } from './testing/invited.ts'
 import { REPO, SHARED_REPORT, standInComputer } from './testing/standInComputer.ts'
 
@@ -44,6 +48,54 @@ async function setup(repoProblem = '/home/member/private-project') {
   return { ...place, desk, team, path, copy, set, answer, current }
 }
 
+<<<<<<< HEAD
+=======
+test('a computer’s connector sees team details only while they can read that team', async () => {
+  const { owner, member, team, desk, copy, set, answer, current } = await setup()
+  await owner.put('teams', 'secret-plans', { name: 'Secret Plans', access: 'private', members: ['mv'] })
+  assert.equal((await set(member, { kind: 'team', team })).status, 200)
+  const request = await current()
+  await owner.patch('teams', team, { members: ['mv'] })
+  const record = async () => (await member.all('computers')).find(one => one.id === desk.machineId)?.data
+  const hidden = { ...request, team: null, teamName: null }
+  assert.deepEqual((await copy(member))?.shareRequest, hidden)
+  assert.deepEqual((await record())?.['shareRequest'], hidden)
+  assert.equal((await set(member, { kind: 'workspace' })).status, 200)
+  assert.equal((await answer(owner, (await current()).requestedAt, true)).status, 200)
+  assert.equal((await set(owner, { kind: 'team', team: 'secret-plans' })).status, 200)
+  assert.ok(!(await member.all('teams')).some(one => one.id === 'secret-plans'))
+  const audience = { kind: 'team', team: null, teamName: null }
+  assert.deepEqual((await copy(member))?.audience, audience)
+  assert.deepEqual((await record())?.['audience'], audience)
+  assert.deepEqual((await copy(owner))?.audience, { kind: 'team', team: 'secret-plans', teamName: 'Secret Plans' })
+})
+
+test('a Member gets the same answer for a closed team and a missing team', async () => {
+  const { owner, member, set } = await setup()
+  await owner.put('teams', 'secret-plans', { name: 'Secret Plans', access: 'private', members: ['mv'] })
+  const closed = await set(member, { kind: 'team', team: 'secret-plans' })
+  const missing = await set(member, { kind: 'team', team: 'missing-team' })
+  assert.equal(closed.status, 422)
+  assert.equal(missing.status, 422)
+  assert.equal(closed.text, missing.text)
+  assert.match(closed.text, /team_not_yours/)
+})
+
+test('pairing a live computer again keeps its open sharing request', async () => {
+  const { owner, member, desk, set, answer, current, send } = await setup()
+  assert.equal((await set(member, { kind: 'workspace' })).status, 200)
+  const asked = await current()
+  const { code } = await member.ok<{ code: string }>('POST', '/machines/pairing')
+  const paired = await send('POST', { path: '/runner/pair', body: { code, name: 'Workbench again', os: 'Ubuntu 24.04', previousToken: desk.token } })
+  assert.equal(paired.status, 200, paired.text)
+  const { machineId } = JSON.parse(paired.text) as { machineId: string }
+  const { computers } = await owner.ok<{ computers: Computer[] }>('GET', '/machines')
+  assert.ok(!computers.some(computer => computer.id === desk.machineId))
+  assert.deepEqual(computers.find(computer => computer.id === machineId)?.shareRequest, asked)
+  assert.equal((await answer(owner, asked.requestedAt, true)).status, 404)
+})
+
+>>>>>>> origin/leg-1132-manage-computers
 test('a sharing request can be replaced, declined, withdrawn, or approved once', async () => {
   const { owner, admin, colleague, member, team, desk, path, copy, set, answer, current } = await setup()
   assert.equal(await copy(admin), undefined)
@@ -109,7 +161,16 @@ test('an Admin can share their computer and waiting chats and documents say wher
     assert.equal(run.requestedMachineId, machine)
     waiting.push(run.id)
   }
+<<<<<<< HEAD
   await admin.ok('PUT', '/machines/' + machine + '/audience', { kind: 'workspace' })
+=======
+  const path = '/machines/' + machine + '/audience'
+  await admin.ok('PUT', path, { kind: 'workspace' })
+  await admin.ok('PUT', path, { kind: 'person' })
+  await platform.outbox.drain()
+  for (const id of waiting) assert.equal((await runs.get(owner.accountId, id))?.state, 'queued')
+  await admin.ok('PUT', path, { kind: 'workspace' })
+>>>>>>> origin/leg-1132-manage-computers
   await platform.outbox.drain()
   const { computers } = await owner.ok<{ computers: Computer[] }>('GET', '/machines')
   const shown = computers.find(computer => computer.id === machine)
@@ -139,6 +200,30 @@ test('a sharing approval checks the connector’s team and the computer’s read
   assert.equal((await answer(owner, replacement.requestedAt, true)).status, 404)
 })
 
+<<<<<<< HEAD
+=======
+for (const retained of [false, true]) test(`a removed ${retained ? 'retained' : 'shared'} computer connects again for one person`, async () => {
+  const { owner, member, admin, desk, send, path, set, answer, current } = await setup()
+  assert.equal((await set(member, { kind: 'workspace' })).status, 200)
+  assert.equal((await answer(owner, (await current()).requestedAt, true)).status, 200)
+  if (retained) await owner.ok('DELETE', '/members/' + member.accountId)
+  await admin.ok('DELETE', path)
+
+  const connector = retained ? owner : member
+  const { code } = await connector.ok<{ code: string }>('POST', '/machines/pairing')
+  const paired = await send('POST', { path: '/runner/pair', body: { code, name: 'Workbench again', os: 'Ubuntu 24.04', previousToken: desk.token } })
+  assert.equal(paired.status, 200, paired.text)
+  const { machineId } = JSON.parse(paired.text) as { machineId: string }
+  const list = (who: typeof owner) => who.ok<{ computers: Computer[] }>('GET', '/machines')
+  const { computers } = await list(connector)
+  const personal = computers.find(computer => computer.id === machineId)
+  assert.equal(personal?.audience?.kind, 'person')
+  assert.equal(personal?.shareRequest, null)
+  assert.equal(personal?.connectedBy, connector.accountId)
+  assert.ok(!(await list(admin)).computers.some(computer => computer.id === machineId))
+})
+
+>>>>>>> origin/leg-1132-manage-computers
 async function buildsAt(place: Awaited<ReturnType<typeof setup>>) {
   const { owner, member, colleague, desk, platform, fresh, runs } = place
   const workspace = owner.accountId
@@ -159,6 +244,41 @@ async function buildsAt(place: Awaited<ReturnType<typeof setup>>) {
   })
 }
 
+<<<<<<< HEAD
+=======
+test('a build keeps waiting if access returns before the stop is sent', async () => {
+  const place = await setup('')
+  const { owner, admin, member, team, platform, runs, set, answer, current } = place
+  const build = await buildsAt(place)
+  assert.equal((await set(member, { kind: 'workspace' })).status, 200)
+  assert.equal((await answer(owner, (await current()).requestedAt, true)).status, 200)
+  const waiting = await build(admin)
+  assert.equal((await set(owner, { kind: 'team', team })).status, 200)
+  assert.equal((await set(owner, { kind: 'workspace' })).status, 200)
+  await platform.outbox.drain()
+  assert.equal((await runs.get(owner.accountId, waiting.id))?.state, 'queued')
+})
+
+test('a shared runner can extend its lease during an unrelated workspace write', async () => {
+  const place = await setup('')
+  const { owner, member, desk, records, platform, set, answer, current, send } = place
+  const build = await buildsAt(place)
+  assert.equal((await set(member, { kind: 'workspace' })).status, 200)
+  assert.equal((await answer(owner, (await current()).requestedAt, true)).status, 200)
+  const running = await build()
+  const spec = await desk.next(run => run.id === running.id)
+  await desk.report(spec, { type: 'started', sessionId: 'working' })
+  await platform.db.tx(async tx => {
+    await records.mutate(owner.accountId, 'server:machines', [], { tx })
+    const report = send('POST', {
+      path: `/runner/runs/${running.id}/events`, headers: desk.headers, body: { leaseToken: spec.leaseToken, events: [] },
+    })
+    const reply = await waitFor('the shared runner report', report, { timeoutMs: 1000 })
+    assert.equal(reply.status, 200, reply.text)
+  })
+})
+
+>>>>>>> origin/leg-1132-manage-computers
 test('a shared computer keeps its address and another person’s work when its connector leaves', async () => {
   const place = await setup('')
   const { owner, member, desk, copy, computers, set, answer, current, path, runs } = place

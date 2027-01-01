@@ -121,7 +121,7 @@ async function storedChanges(db: Queryable, accountId: AccountId, after: number,
        order by seq
        limit $3
      )
-     select latest.max_seq, page.seq, page.collection, page.id, page.op, page.rev, page.origin, page.mutation_id,
+     select latest.max_seq, page.seq, page.collection, page.id, page.op, page.rev, page.origin, page.mutation_id, page.person,
             case when page.collection = 'workOrders' and page.data ? 'githubIssue'
               then coalesce((select r.data from workspace_records r where r.account_id = $1 and r.collection = page.collection and r.id = page.id and r.rev = page.rev and not r.deleted), page.data)
               else page.data end as data,
