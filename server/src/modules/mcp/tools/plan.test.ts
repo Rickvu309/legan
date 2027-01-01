@@ -224,7 +224,11 @@ test('the newest approval of a person makes the words of an agent known, and one
   for (const [step, newest] of [[STEP, 1], [EXPECTED, 0]] as const) {
     const { requirement } = await d.page('/requirements', { project: 'launch', title: 'Made', body: words('Words.'), criteria: CRITERIA })
     const blueprints: string[] = []
-    for (const title of ['One', 'Two']) blueprints.push((await d.page('/blueprints', { project: 'launch', title, body: words('Words.'), requirements: [requirement.id] })).blueprint.id)
+    for (const title of ['One', 'Two']) {
+      d.c.clock.advance(1_000)
+      blueprints.push((await d.page('/blueprints', { project: 'launch', title, body: words('Words.'), requirements: [requirement.id] })).blueprint.id)
+    }
+    assert.deepEqual(blueprints, blueprints.toSorted())
     const [late, early] = [blueprints[newest]!, blueprints[1 - newest]!]
     await d.save('patch', 'requirements', requirement.id, { body: words(step) })
     factOf(await d.change(use, 'requirement', requirement.id, { title: 'Named by an agent' }))
@@ -475,7 +479,7 @@ test('set_order takes an order through its stages, and a call that does not fit 
     ['save_record', { kind: 'requirement', project: 'launch', title: 'x', ...at }, /^To change a requirement, give its id\./],
     ['save_record', { kind: 'requirement', id: requirement.id, ...at }, /^Give at least one field to change: title, text, edits, criteria\.$/],
     ['save_record', { kind: 'requirement', id: requirement.id, ...at, text: 'x', edits: [{ find: 'a', replace: 'b' }] }, /^Give either text or edits, not both\./],
-    ['save_record', { kind: 'requirement', project: 'launch', title: 'x', text: 'ắ'.repeat(70_000) }, /^This text is 210 KB\. A requirement can take at most 200 KB/],
+    ['save_record', { kind: 'requirement', project: 'launch', title: 'x', text: 'ắ'.repeat(70_000) }, /^This text is 210 KB\. An agent can save at most 200 KB of Markdown in one text/],
     ['set_order', { id: order.id, ...at, action: 'ready', parent: 'x' }, /^ready does not take parent\./],
     ['set_order', { id: order.id, ...at, action: 'link' }, /^Give parent, blocked_by or both\.$/],
     ['set_order', { id: order.id, ...at, action: 'blueprint' }, /^Read the blueprint first/],
