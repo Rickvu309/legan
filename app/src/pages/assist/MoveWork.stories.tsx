@@ -86,7 +86,7 @@ function suggested(which: 'open' | 'gone' | 'replaced' = 'open') {
   return page('/work', {
     setup: () => {
       const path = scene({})
-      update(s => ({ subagentsHere: true, agentSessions: s.agentSessions.map(one => one.id === ID ? { ...one, moveSuggestion: offer.id } : one) }))
+      update(s => ({ subagentsHere: true, computer: { ...s.computer, subagents: { on: true } }, agentSessions: s.agentSessions.map(one => one.id === ID ? { ...one, moveSuggestion: { id: offer.id, run: offer.run } } : one) }))
       return path
     },
     beforeEach: () => {
@@ -128,7 +128,8 @@ export const SuggestedDialog: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
     const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
-    await expect(dialog.getByText('Legan stops this on Studio Mac. Then Codex goes on with it at Office desktop.')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Legan stops this on Studio Mac. Then Codex goes on with it at Office desktop.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible())
     await expect(sent).toEqual([])
     await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
     await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]]))
@@ -141,8 +142,11 @@ export const SuggestedGone: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
     const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
-    await expect(dialog.getByText('This computer can’t take the work now.')).toBeVisible()
-    await expect(dialog.queryAllByRole('button', { name: /^Move to/ })).toHaveLength(0)
+    await waitFor(() => expect(dialog.getByText('What the agent suggested isn’t available now. Choose where this goes on.')).toBeVisible())
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await userEvent.click(dialog.getByText('Choose a computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled())
     await expect(sent).toEqual([])
   },
 }
@@ -152,7 +156,7 @@ export const SuggestedReplaced: Story = {
   name: 'A stale suggestion explains why it no longer opens',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
-    await expect(await screen.findByText('This suggestion is no longer available.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('This suggestion is no longer available.')).toBeVisible())
     await expect(screen.queryByRole('dialog', { name: MOVE })).toBeNull()
     await expect(sent).toEqual([])
   },
@@ -168,6 +172,30 @@ export const SuggestedDismissed: Story = {
     await waitFor(() => expect(canvas.queryByRole('button', { name: SUGGESTED })).toBeNull())
     await expect(dismissed).toEqual([ID, 'offer-open'])
     await expect(sent).toEqual([])
+  },
+}
+
+export const MoveBackToFirstComputer: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      const other = computer('other', 'Laptop', 'Ubuntu 24.04')
+      update(s => ({ computers: [...s.computers ?? [], other], agentAccounts: [...ACCOUNTS, account('four', other.id, 'm…v@kestrel.example')] }))
+      return path
+    },
+    beforeEach: taking(never),
+  }),
+  name: 'Returning to the first computer keeps the account the person chose',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await userEvent.click(dialog.getByLabelText('Computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Laptop' }))
+    await userEvent.click(dialog.getByLabelText('Computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]]))
   },
 }
 

@@ -18,3 +18,4 @@
 .as-art-content { display: flex; flex-direction: column; }
 .ses-suggest-move { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); font-size: var(--text-sm); color: var(--body); overflow-wrap: anywhere; }
 .ses-suggest-move button { max-width: 100%; white-space: normal; height: auto; min-height: 28px; }
+.ses-move-progress:empty { position: absolute; }

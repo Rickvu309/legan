@@ -8,7 +8,7 @@ import { getState, useStore } from '../../lib/store.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
-import { seesSubagents } from './seesSubagents.ts'
+import { moveSign, seesSubagents } from './seesSubagents.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { isStoppable, stopsWhenBack } from '../../lib/stopping/stopping.ts'
@@ -30,7 +30,7 @@ import { AccountLine } from './AccountLine.tsx'
 import { ChangeOrder, useHeldAt, useWaitsForYes } from './OrderWays.tsx'
 import { OutsidePlace } from './outsideChoice.tsx'
 import { CancelMove, MoveWork } from './MoveWork.tsx'
-import { isAway } from './movePlaces.ts'
+import { isAway, suggestedName } from './movePlaces.ts'
 import { ElsewhereMenu, SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
@@ -216,7 +216,16 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const usedUp = useStore(() => usedHere(session, brought))
   const line = useLine(session)
   const isOwn = useStore(s => isOwnChat(session, s))
-  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? lineAloud(session, line) : [], ...sees ? talksAloud(session, brought) : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line, sees, brought]) // eslint-disable-line react-hooks/exhaustive-deps
+  const offer = brought?.moveSuggestion
+  const suggestion = useStore(s => offer && offer.id === moveSign(session) && offer.run === last?.id ? suggestedName(offer, s.computers) : null)
+  const reasons = useMemo(() => [
+    ...reasonsIn(session.activities),
+    ...suggestion && offer && last ? [{ key: offer.id, text: `${AGENT_NAME[last.agent]} suggests continuing on ${suggestion} with ${AGENT_NAME[offer.agent]}${offer.model ? ` (${offer.model})` : ''}.` }] : [],
+    ...asks ? askedAloud(session) : [],
+    ...usedUp ? usedAloud(usedUp) : [],
+    ...isOwn ? lineAloud(session, line) : [],
+    ...sees ? talksAloud(session, brought) : [],
+  ], [session, suggestion, offer, last, asks, usedUp, isOwn, line, sees, brought])
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && firstAsked(session.activities)

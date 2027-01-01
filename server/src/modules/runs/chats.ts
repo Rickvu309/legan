@@ -43,7 +43,7 @@ export type Chats = {
   used: typeof usedBy
   agentsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, AgentId>>
   showTalks(tx: Tx, accountId: AccountId, sessionId: string, talks: readonly SubagentsTalkSign[]): Promise<void>
-  showMoveSuggestion(tx: Tx, accountId: AccountId, sessionId: string, id: string | null): Promise<void>
+  showMoveSuggestion(tx: Tx, accountId: AccountId, sessionId: string, sign: { id: string; run: RunId } | null): Promise<void>
   showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 

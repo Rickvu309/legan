@@ -316,7 +316,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
-          {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion} session={session} />}
+          {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}

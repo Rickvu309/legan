@@ -745,8 +745,8 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const showMoveSuggestion: Chats['showMoveSuggestion'] = async (tx, accountId, sessionId, id) => {
-      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:moveSuggestion:${newId('req')}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { moveSuggestion: id } }], { tx })
+    const showMoveSuggestion: Chats['showMoveSuggestion'] = async (tx, accountId, sessionId, moveSuggestion) => {
+      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:moveSuggestion:${newId('req')}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { moveSuggestion } }], { tx })
     }
 
     const showWishes: Chats['showWishes'] = async (tx, accountId, sessionId, wishes, key) => {

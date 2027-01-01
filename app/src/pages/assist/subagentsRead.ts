@@ -5,7 +5,7 @@ import { api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
-import { seesSubagents } from './seesSubagents.ts'
+import { moveSign } from './seesSubagents.ts'
 import { asksFirst } from './askFirst.ts'
 import { wroteToChats } from './messagesUsed.ts'
 import { nextLost, subagentsOf } from './subagents.ts'
@@ -48,7 +48,7 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
   const subagents = useStore(s => subagentsOf(s.agentSessions, id))
   const isSubagent = startedByChat(session) !== null
   const wishes = useStore(() => asksFirst(session)) ? session.wishes!.join(' ') : ''
-  const move = useStore(() => seesSubagents(session)) && latestRun(session)?.state === 'running' ? session.moveSuggestion : null
+  const move = useStore(() => moveSign(session))
   const talks = useStore(() => talkSigns(session))
   const wrote = useStore(() => wroteToChats(session))
   const key = !isHere ? '' : isSubagent ? (talks || latestRun(session)?.state === 'stopped' ? [talks, stateKey(session)].join(' ') : '') : subagents.length || wishes || talks || move || wrote ? [wishes, talks, move, ...[session, ...subagents].map(stateKey)].join(' ') : ''
@@ -63,8 +63,12 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
       subagentCalls.read(id).then(answer => {
         if (!isCurrent) return
         keep(id, answer)
-      }, () => {
+      }, (error: { status?: number }) => {
         if (!isCurrent || !(wishes || talks || move)) return
+        if (move && error?.status === 404) {
+          if (reads.delete(id)) tell()
+          if (!wishes && !talks) return
+        }
         clearTimeout(timer)
         timer = setTimeout(read, READ_AGAIN_MS)
       })

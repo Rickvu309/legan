@@ -5,7 +5,8 @@ import { testSignIn } from '../identity/index.ts'
 import { createMoveSuggestions } from './moveSuggestions.ts'
 import { createStore } from './store.ts'
 import { send } from './testing/asks.ts'
-import { bench, open, sourceOf } from './testing/bench.ts'
+import { studio } from './testing/studio.ts'
+import { bench, open, PROGRAMS, sourceOf } from './testing/bench.ts'
 
 async function working() {
   const s = await bench()
@@ -54,6 +55,8 @@ test('suggesting keeps the only run working, takes no place and accepts no words
   assert.equal(await read(), undefined)
   const before = await s.runs.choices(s.me, s.me, false)
   const pick = await offered({ computer: 'LAPTOP', agent: 'Codex' })
+  const sign = (await s.records.get(s.me, 'agentSessions', main.sessionId))?.data?.['moveSuggestion']
+  assert.deepEqual(sign, { id: pick.id, run: main.id })
   assert.deepEqual(pick, { id: pick.id, run: main.id, computer: 'Laptop', machine: laptop.machineId, source: sourceOf('codex'), agent: 'codex' })
   assert.deepEqual(await s.runs.choices(s.me, s.me, false), before)
   assert.deepEqual(await s.chats(), [main.sessionId])
@@ -110,4 +113,84 @@ test('Not now covers a continuation but the person’s next message can get a su
   }
   assert.match((await follow(`move:${main.id}`)).text, /declined/)
   assert.equal((await follow('another')).isError, false)
+})
+
+test('shared chat details and dismissal belong to the starter while enabled', async () => {
+  const s = await studio()
+  const setting = (on: boolean) => s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on } })
+  await setting(true)
+  await s.change('teams', 'all', 'put', { name: 'All', access: 'open', members: [] })
+  await s.change('issues', 'PAY-1', 'put', { title: 'Pay', description: 'x', project: null, team: 'all' })
+  const main = await s.begin('ses-example00', 'Try', { issueId: 'PAY-1' })
+  await s.claim(await s.pair())
+  const path = `/api/subagents/chats/${main.sessionId}`
+  const request = (member: boolean, id?: string) => s.app.request(id ? `${path}/move-suggestions/${id}/dismiss` : path, {
+    headers: { ...(member ? s.member : s.browser).headers, 'x-legan-workspace': s.me }, method: id ? 'POST' : 'GET',
+  })
+  const run = await s.runs.get(s.me, main.id)
+  const computer = (await s.runs.choices(s.me, s.me, false)).find(one => one.id !== run?.machineId)?.name
+  const suggest = () => s.use(main, 'suggest_move', { computer })
+  assert.equal((await request(false)).status, 404)
+  assert.match(await suggest(), /now sees/)
+  const offer = (await (await request(false)).json() as SubagentsChat).moveSuggestion
+  assert.ok(offer)
+  assert.equal((await request(true)).status, 404)
+  assert.equal((await request(true, offer.id)).status, 404)
+  await setting(false)
+  assert.equal((await request(false)).status, 404)
+  assert.doesNotMatch(await suggest(), /now sees/)
+  assert.equal((await request(false, offer.id)).status, 404)
+  await setting(true)
+  assert.equal((await request(false, offer.id)).status, 200)
+})
+
+test('an account choice cannot become a paid address, and neither tool suggests restricted models', async () => {
+  const { s, main, laptop, suggest, read } = await working()
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  const key = { id: 'src-one', agent: 'claude', name: 'Gateway', kind: 'key', host: 'ai.example.net', model: 'private-department-33', rev: 1, problem: null }
+  await s.poll(laptop, { sources: [key], agents: PROGRAMS.map(p => p.id === 'codex' ? { ...p, models: ['private-project-33'] } : p) })
+  await s.settings({ not: [sourceOf('claude'), sourceOf('codex')] })
+  for (const more of [{ agent: 'Claude Code account', model: 'sonnet' }, { agent: 'Claude Code account' }, { agent: key.name }]) assert.equal((await suggest(more)).isError, true)
+  assert.equal(await read(), undefined)
+  const part = { key: 'one', title: 'Check', task: 'Read', model: 'private' }
+  for (const answer of [await suggest({ model: 'private' }), await send(s, main, 'start_subagent', { subagents: [part] }).told()]) {
+    assert.equal(answer.isError, true)
+    assert.doesNotMatch(answer.text, /private-project|private-department/)
+  }
+  await s.settings(null)
+  await s.poll(await s.pair('Later'))
+  assert.doesNotMatch((await suggest({ computer: 'Missing' })).text, /Later/)
+})
+
+test('a delayed deletion leaves a new suggestion after undo alone', async () => {
+  const { s, main, offered, read } = await working()
+  await s.write('agentSessions', main.sessionId, null)
+  await s.write('agentSessions', main.sessionId, { title: 'Back' })
+  const pick = await offered()
+  await s.drain()
+  assert.deepEqual(await read(), pick)
+})
+
+for (const dismissed of [true, false]) test(`deletion forgets the destination and keeps the request closed after undo, dismissed ${dismissed}`, async () => {
+  const { s, main, offered, dismiss, suggest } = await working()
+  const pick = await offered()
+  if (dismissed) await dismiss(pick.id)
+  await s.write('agentSessions', main.sessionId, null)
+  await s.drain()
+  assert.deepEqual((await s.platform.db.query('select place from subagents_move_suggestions where id = $1', [pick.id])).rows, [{ place: null }])
+  await s.write('agentSessions', main.sessionId, { title: 'Back' })
+  assert.equal((await suggest()).isError, true)
+})
+
+test('the suggested model comes from the selected account or address', async () => {
+  const { s, laptop, offered, suggest } = await working()
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.poll(laptop, { sources: [{ id: 'src-one', agent: 'claude', name: 'Gateway', kind: 'local', host: 'localhost', model: 'local-only', rev: 1, problem: null }] })
+  const account = await offered({ agent: 'Claude Code account', model: 'SONNET' })
+  assert.equal(account.source, sourceOf('claude'))
+  assert.equal(account.model, 'sonnet')
+  const address = await offered({ agent: 'Gateway', model: 'LOCAL-ONLY' })
+  assert.match(address.source, /^asrc_/)
+  assert.equal(address.model, 'local-only')
+  assert.equal((await suggest({ agent: 'Gateway', model: 'sonnet' })).isError, true)
 })

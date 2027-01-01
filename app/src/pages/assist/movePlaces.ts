@@ -1,4 +1,4 @@
-import type { AgentRun, AiSource, Computer, RunMove, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import type { AgentRun, AiSource, Computer, MoveSuggestion, RunMove, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 import { choicesFor, namesApart, type Account } from '../../lib/accounts/accounts.ts'
 import { isWindows } from '../../lib/agent/computer.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -6,6 +6,8 @@ import type { AppState } from '../../lib/store.ts'
 type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'>
 type Known = { computers?: readonly Computer[] | undefined; agentAccounts?: AppState['agentAccounts']; aiSources?: readonly AiSource[] | undefined }
 export type MovePlace = { id: string; name: string; accounts: { value: string; label: string; agent: Account['agent'] }[] }
+
+export const suggestedName = (offer: MoveSuggestion, computers: readonly Computer[] = []): string => namesApart(computers).get(offer.machine) ?? offer.computer
 
 export function movePlaces(run: Moves | undefined, accounts: readonly Account[], { computers = [], agentAccounts = [], aiSources = [] }: Known): MovePlace[] {
   if (!run || run.work || !run.machine || (run.state !== 'running' && run.state !== 'lost')) return []

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentRun, Computer, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { mayHaveActed, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { mayHaveActed, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -46,4 +46,12 @@ test('an open dialog says why there is nothing to move, and that no computer can
 test('one sub-agent or several: they go on where they are, and the answers come to the new place', () => {
   assert.equal(subagentsLine(1, 'Office'), '1 sub-agent of this chat still works. It goes on where it is, and this chat gets its answer at Office.')
   assert.equal(subagentsLine(2, 'Office'), '2 sub-agents of this chat still work. They go on where they are, and this chat gets their answers at Office.')
+})
+
+test('the line and the dialog distinguish computers with the same name in the same order', () => {
+  const offer = { id: 'id', run: 'run', computer: 'Desk 1', machine: 'office', agent: 'claude', source: 'claude/mark/one' } as const
+  const twins = [studio, computer('other', 'Desk'), computer('office', 'Desk')]
+  assert.equal(suggestedName(offer, twins), 'Desk (2)')
+  assert.equal(suggestedName(offer, twins), names(twins, both)[0]![0])
+  assert.equal(suggestedName(offer, [studio]), offer.computer)
 })
