@@ -98,7 +98,7 @@ test('files go along by their name in the folder, and an unknown one gives the n
   const inputs = [await s.file('plan.md'), await s.file('offer.md')]
   const main = await s.main({ inputs })
   const { begin, refuses } = await toolsOf(s, main.id)
-  assert.match(await refuses('start_subagent', part({ files: ['secret.md'] })), /no file named "secret\.md".*"inputs\/plan\.md", "inputs\/offer\.md"/)
+  assert.match(await refuses('start_subagent', part({ files: ['secret.md'] })), /no file named “secret\.md”.*“inputs\/plan\.md”, “inputs\/offer\.md”/)
   await begin({ files: ['plan.md', './inputs/offer.md'] })
   assert.deepEqual((await s.run((await subs(s, main.id))[0]!.run)).inputs.map(({ fileId }) => fileId), inputs.map(({ fileId }) => fileId))
 })

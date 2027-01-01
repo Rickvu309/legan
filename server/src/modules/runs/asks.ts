@@ -11,13 +11,13 @@ import { LEASE_MS, type RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
 export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
-export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null }
+export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null; hasOutside?: boolean }
 export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
-export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string }
+export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string; documents?: readonly string[]; hasOutside?: boolean }
 export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null }
 
-export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null }
+export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null; outside: boolean }
 export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Promise<{ reason: string; error: string } | null>
 
 export type Asks = {
@@ -109,7 +109,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
     if (!isOpen) return ASK_CLOSED
     const { account_id: accountId, started_by: person, source, ask: { of, by } } = row
     for (const check of checks) {
-      const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null })
+      const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null, outside: row.mode !== 'work' })
       if (ending) return ending
     }
     return null
@@ -130,13 +130,14 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
   }
 
   return {
-    async plan(accountId, person, { of, seen, hidden, by, before, onlySaved, notOn = null }) {
+    async plan(accountId, person, { of, seen, hidden, by, before, onlySaved, notOn = null, hasOutside = false }) {
       const all = await turns(accountId, seen)
       const last = all.at(-1)
       if (!last) return refusal('empty', 'Nothing in that chat can be read now, so it can’t answer.')
       const { agent } = last
       if (!isAgent(agent)) return refusal('not_ready', 'This version of Legan doesn’t know the AI of that chat. Read the chat with read_chat.')
-      const { outside, usedWeb } = await carriedBy(db, accountId, person, [last.id, by], ids => outsideNow(accountId, ids))
+      const { outside: carries, usedWeb } = await carriedBy(db, accountId, person, [last.id, by], ids => outsideNow(accountId, ids))
+      const outside = carries || hasOutside
       if (outside && !holds(accountId)(agent)) return refusal('not_held', `${nameOf(agent)} can’t take text from someone else, and your question or that chat holds such text. Read the chat with read_chat.`)
       const list = (await computers(accountId)).filter(({ id }) => id !== notOn)
       const known = await facts(accountId, list)
@@ -174,17 +175,17 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       checks.push(check)
     },
 
-    async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt }) {
+    async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt, documents = [], hasOutside = false }) {
       await lock(tx, accountId, talk)
       const { rows: [sent] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and request_id = $2', [accountId, requestId])
       if (sent) return sent.id
       const { rows: [newest] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, plan.of])
       if (!newest || (newest.id !== plan.run && !plan.hidden.includes(newest.id)) || (await closedRuns(accountId, plan.seen, { tx })).size || (await openRuns(tx, { workspace: accountId, person }, plan.seen)).size < plan.seen.length) return null
       const now = await carriedBy(tx, accountId, person, [newest.id, plan.by], ids => outsideNow(accountId, ids, { tx }))
-      if (now.outside !== plan.outside) return null
+      if ((now.outside || hasOutside) !== plan.outside) return null
       await notClosed(tx, { accountId, person }, plan.agent)
       const { chosen } = plan
-      const given = await givenTo(accountId, [plan.run, plan.by], { tx })
+      const given = [...new Set([...await givenTo(accountId, [plan.run, plan.by], { tx }), ...documents])]
       const id = newId('run', clock.now().getTime())
       const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession, at: plan.at }
       await tx.query(

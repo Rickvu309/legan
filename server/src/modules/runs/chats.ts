@@ -33,6 +33,7 @@ export type Chats = {
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
+  madeIn(q: Queryable, accountId: AccountId, person: AccountId, sessionId: string, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
   progress: typeof progress
@@ -113,6 +114,10 @@ export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChat
       files.set(file.fileId, { fileId: file.fileId, path: file.path, ...(document && { document }) })
     }
     return [...files.values()]
+  },
+  async madeIn(q, accountId, person, sessionId, fileIds) {
+    const { rows } = await q.query<{ id: FileId }>('select distinct a.file_id as id from runs_runs r join runs_artifacts a on a.run_id = r.id where r.account_id = $1 and coalesce(r.started_by, r.account_id) = $2 and r.session_id = $3 and a.file_id = any($4)', [accountId, person, sessionId, fileIds])
+    return new Set(rows.map(({ id }) => id))
   },
   holdOutside,
   progress,

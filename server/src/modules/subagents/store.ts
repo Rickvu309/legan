@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { AskFile } from './askFiles.ts'
 import { MOST_TRIES } from './limits.ts'
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 
@@ -9,8 +10,8 @@ export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date }
-export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review'> & { kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
+export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[] }
+export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files'> & { files?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
 
 export type Store = {
   on(accountId: AccountId): boolean
@@ -60,7 +61,7 @@ export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: strin
   (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
 const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<AskRow>(
-  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at
+  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files
      from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN}) newest order by n`,
   [accountId, mainSession, kind],
 )).rows
@@ -115,10 +116,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   },
   asks: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'ask'),
   works: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'work'),
-  async addAsk(tx, accountId, { mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind = 'ask', review = null }) {
+  async addAsk(tx, accountId, { mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind = 'ask', review = null, files = [] }) {
     await tx.query(
-      `insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at, kind, review) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review],
+      `insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at, kind, review, files) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review, JSON.stringify(files)],
     )
   },
   async askedAgain(tx, accountId, before, run) {

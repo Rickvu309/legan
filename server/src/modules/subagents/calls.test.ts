@@ -248,7 +248,7 @@ test('the tools that act say that their id may come again, and a tool says so on
   assert.deepEqual(tools.filter(({ _meta: meta }) => meta?.['legan/repeats'] === 'same-id').map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
   assert.deepEqual(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
   assert.ok(tools.every(({ annotations }) => !('idempotentHint' in annotations)))
-  assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])), [['start_subagent', 'subagents']])
+  assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])).toSorted(), [['message_chat', 'messages'], ['start_subagent', 'subagents']])
   const plain = tool('send', 'Send it', { reads: false, input: z.strictObject({}), use: async () => 'sent' })
   assert.ok(!JSON.stringify(await answerTools(JSON.stringify({ id: 1, method: 'tools/list' }), [plain])).includes('repeats'))
 })
