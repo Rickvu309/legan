@@ -5,11 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
+import { readList } from '../products.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
 import { familyTag } from './core/session.mjs'
 import { addressOf, checkAccount, filesHolding, ownSteps, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
 
 const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
+const { products: PRODUCTS } = readList(join(import.meta.dirname, '..', '..'))
+const keysOf = products => products.map(product => product.key)
+const OPEN = keysOf(PRODUCTS.filter(product => product.open))
+const CLOSED = keysOf(PRODUCTS.filter(product => !product.open))
 
 const TOKEN = 'Ab3_dEf9-ghIJklMNop0qrsTUvwxYZ12345678abcde'
 const WORKFLOW = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'live.yml'), 'utf8')
@@ -205,7 +210,7 @@ test('live names the daily limit once, asks nothing again, and says how many req
   const { io, lines } = ioOf()
   assert.equal(await run(['links'], io), 1)
   const first = asked.length
-  assert.ok(first <= 6, `${first} requests, all sent before the first answer`)
+  assert.ok(first <= 3 * OPEN.length, `${first} requests, all sent before the first answer`)
   assert.equal(lines.filter(line => /Error 1027/.test(line)).length, 1)
   assert.ok(lines.some(line => line.startsWith(`sent    ${first} request`)), lines.join('\n'))
   assert.equal(await run(['links'], io), 1)
@@ -266,8 +271,8 @@ test('the workflow takes any app of the list by name, and the launcher offers th
   assert.match(WORKFLOW, /\n {6}address:\n(?: {8}.*\n)*? {8}type: string\n {8}default: auto\n/)
   const { lines, io } = ioOf()
   assert.equal(await liveDev(['--help'], io), 0)
-  assert.match(lines.join('\n'), /--address auto\|site\|task\|factory\]/)
-  assert.doesNotMatch(lines.join('\n'), /router|bot/)
+  assert.ok(lines.join('\n').includes(`--address auto|site|${OPEN.join('|')}]`), lines.join('\n'))
+  for (const key of CLOSED) assert.doesNotMatch(lines.join('\n'), new RegExp(key))
 })
 
 test('the signed-in link is opened at legan.app and must land at the address people use, and in the split at every app', () => {

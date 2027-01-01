@@ -2,7 +2,7 @@ import { memo, useMemo, type ComponentProps, type MouseEvent, type ReactNode, ty
 import type { AgentSession, Issue, Label } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../design-system/index.ts'
-import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { askedAt, sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { dueFields } from '../../lib/issueFields.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
@@ -120,7 +120,6 @@ export function byIdIndex<T extends { id: string }>(list: readonly T[]): Map<unk
   return index
 }
 
-const askedAt = (session: AgentSession) => session.activities.findLast(a => a.type === 'prompt')?.at
 const settled = (session: AgentSession) => !!session.doneAt && !(askedAt(session)! > session.doneAt)
 const waitsForInput = (session: AgentSession) => !!session.issue && !session.archivedAt && !settled(session) && sessionState(session) === 'awaitingInput'
 const NO_SESSIONS: AgentSession[] = []

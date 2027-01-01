@@ -93,11 +93,11 @@ function MoveForm({ session, run, activities, suggestion, close, onMoved, limits
   )
 }
 
-export function CancelMove({ run }: { run: string }) {
+export function CancelMove({ run, moveId }: { run: string; moveId: string | undefined }) {
   const [busy, setBusy] = useState(false)
   const cancel = () => {
     setBusy(true)
-    cancelMove(run).catch((problem: { message?: string }) => toast(problem.message ?? 'Legan couldn’t cancel this. Try again.', { tone: 'error' })).finally(() => setBusy(false))
+    cancelMove(run, moveId).catch((problem: { message?: string }) => toast(problem.message ?? 'Legan couldn’t cancel this. Try again.', { tone: 'error' })).finally(() => setBusy(false))
   }
   return <Button size="sm" disabled={busy} onClick={cancel}>Cancel the move</Button>
 }

@@ -13,4 +13,4 @@ dependencies:
   - app/src/lib/names
   - app/src/lib/places
   - shared
-max_public_names: 21
+max_public_names: 22
