@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, canOpen, quiet } from '../agents.mjs'
 import { resolveCommand } from '../launch.mjs'
 import { midway } from '../open-input.mjs'
@@ -35,6 +36,11 @@ if (import.meta.main) {
   const first = 'FIRST-REQUEST'
   const putSkill = () => put(join(own, 'skills/sample-note/SKILL.md'), '---\nname: sample-note\ndescription: Read a note.\n---\nSKILL-CONTENT\n')
 
+  function providerSettings(stand) {
+    const provider = { name: 'stand', base_url: stand.url + '/v1', wire_api: 'responses', env_key: 'STAND_KEY' }
+    return ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)]
+  }
+
   async function turn(name, { service, from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
     const signal = AbortSignal.timeout(60000)
     const version = (await quiet(program, ['--version'], cwd, 10000, signal)).stdout.match(/\d+\.\d+\.\d+/)?.[0]
@@ -58,8 +64,7 @@ if (import.meta.main) {
       channel.unsay('one')
       await sleep(200)
     } })
-    const provider = { name: 'stand', base_url: stand.url + '/v1', wire_api: 'responses', env_key: 'STAND_KEY' }
-    const source = { codex: () => ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)] }
+    const source = { codex: () => providerSettings(stand) }
     const args = agent.args({ ...reach, model, source, sessionId: from, web: false, opens: live })
     const events = []
     const parse = agent.parser({ cwd, model })
@@ -68,7 +73,7 @@ if (import.meta.main) {
     let wrong = ''
     child.stderr.on('data', data => { wrong = (wrong + data).slice(-800) })
     if (live) channel = agent.open.create({
-      stdin: child.stdin, cwd, model, sessionId: from, onTimeout: () => child.kill(),
+      stdin: child.stdin, cwd, model, sessionId: from, source: { id: 'stand', address: stand.url + '/v1' }, onTimeout: () => child.kill(),
       onWrite: uuid => receipts.push(uuid), onState: (id, state) => states.push([id, state]),
     })
     createInterface({ input: child.stdout }).on('line', line => {
@@ -105,6 +110,58 @@ if (import.meta.main) {
       channel?.close()
       if (!service) stand.close()
       rmSync(reach.temp, REMOVE)
+    }
+  }
+
+  async function anotherTurn(threadId, stand) {
+    const folder = join(home, 'notes')
+    const extra = join(home, 'reference')
+    for (const path of [folder, extra]) mkdirSync(path, { recursive: true })
+    const child = spawn(file, [...prefix, ...providerSettings(stand).flatMap(setting => ['-c', setting]), 'app-server'], {
+      cwd: folder, stdio: ['pipe', 'pipe', 'ignore'], timeout: 60000,
+    })
+    const done = once(child, 'close')
+    const send = data => child.stdin.write(JSON.stringify(data) + '\n')
+    const settings = { cwd: folder, runtimeWorkspaceRoots: [folder, extra], approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', model }
+    let finished = false
+    try {
+      send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'sample', version: '1' }, capabilities: { experimentalApi: true } } })
+      for await (const line of createInterface({ input: child.stdout })) {
+        const { id, method, params, result, error } = JSON.parse(line)
+        if (error || (id != null && method)) break
+        if (id === 1) {
+          send({ method: 'initialized' })
+          send({ id: 2, method: 'thread/resume', params: { threadId, ...settings, modelProvider: 'stand', sandbox: 'read-only', excludeTurns: true } })
+        } else if (id === 2) {
+          if (result?.thread?.id !== threadId || result.sandbox?.type !== 'readOnly' || !Object.entries(settings).every(([key, value]) => isDeepStrictEqual(result[key], value))) break
+          send({ id: 3, method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'SECOND-REQUEST' }] } })
+        } else if (method === 'turn/completed' && params.threadId === threadId) {
+          finished = params.turn.status === 'completed'
+          break
+        }
+      }
+    } finally {
+      child.stdin.end()
+      await done
+    }
+    assert.ok(finished && stand.state.bodies.length === 1, 'a chat with its own saved settings')
+  }
+
+  async function savedSettings(opens) {
+    const { sessionId } = await turn('original', { opens: false, expectOpen: false })
+    const stand = await modelFor('codex', { name: 'notes' })
+    try {
+      await anotherTurn(sessionId, stand)
+      const marker = opens ? 'one' : 'two'
+      const result = await turn('continued', {
+        from: sessionId, opens, expectOpen: opens,
+        steps: [code('note', `printf hello > '${join(cwd, marker)}' && printenv CODEX_SANDBOX_NETWORK_DISABLED`)],
+      })
+      assert.ok(result.body.includes('The answer of notes.') && JSON.parse(result.body).model === model)
+      assert.ok(existsSync(join(cwd, marker)) && /1\s+ran-note/.test(result.answers.note))
+      assert.ok(stand.state.bodies.length === 1)
+    } finally {
+      stand.close()
     }
   }
 
@@ -151,6 +208,8 @@ if (import.meta.main) {
       assert.ok(next.body.includes('The answer of messages.'))
       const back = await turn('back', { from: next.sessionId, expectOpen: true })
       assert.ok(back.body.includes('The answer of again.'))
+      for (const opens of [false, true]) await savedSettings(opens)
+      console.log('pass  a chat with its own saved settings')
       await sameFailure('limit', 429, { type: 'usage_limit_reached', message: 'The usage limit has been reached', plan_type: 'plus', resets_at: 1850000000, resets_in_seconds: 600 })
       await sameFailure('sign-in', 401, { type: 'invalid_request_error', code: 'token_expired', message: 'Your authentication token has expired. Please sign in again.' })
       await sameFailure('model', 400, { type: 'invalid_request_error', code: 'model_not_found', message: 'The requested model is not supported with your account.' })

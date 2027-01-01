@@ -21,6 +21,7 @@ import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mj
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { CODEX_PROFILE } from './codex-turn.mjs'
 import { CODEX_OPEN } from './codex-open.mjs'
 import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
@@ -60,7 +61,6 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
-const CODEX_PROFILE = 'legan_document'
 const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_SKILLS = ['skills.include_instructions=false']

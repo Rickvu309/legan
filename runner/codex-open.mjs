@@ -3,6 +3,7 @@ import { accessSync, constants, lstatSync, readdirSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { prepareTurn } from './codex-turn.mjs'
 import { midway } from './open-input.mjs'
 import { managedCodex } from './source.mjs'
 
@@ -82,7 +83,9 @@ function translated(item) {
   }
 }
 
-export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onTimeout }) {
+export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onState, onWrite, onTimeout, onFallback = onTimeout }) {
+  const preparation = prepareTurn({ cwd, sessionId, model, source, readOnly })
+  let submitted = false
   let next = 0
   let threadId
   let turnId
@@ -99,7 +102,7 @@ export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onT
   const write = value => stdin.write(JSON.stringify(value) + '\n')
   const request = (method, params, message) => {
     const id = ++next
-    pending.set(id, { method, message, timer: setTimeout(onTimeout, 60000).unref() })
+    pending.set(id, { method, message, timer: setTimeout(submitted ? onTimeout : fallback, 60000).unref() })
     write({ method, params, id })
   }
   const close = () => {
@@ -109,7 +112,12 @@ export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onT
     pending.clear()
     if (!stdin.destroyed) stdin.end()
   }
-  stdin.on('error', close)
+  function fallback() {
+    if (closed || submitted) return
+    close()
+    onFallback()
+  }
+  stdin.on('error', () => submitted ? close() : fallback())
   const fail = message => {
     close()
     return { type: 'turn.failed', error: { message } }
@@ -135,21 +143,22 @@ export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onT
       } else send()
       return
     }
-    if (error) return fail(error.message)
-    if (call.method === 'initialize') {
-      write({ method: 'initialized' })
-      request(sessionId ? 'thread/resume' : 'thread/start', { cwd, ...(model && { model }), ...(sessionId && { threadId: sessionId }) })
-    } else if (call.method === 'turn/start') {
-      turnId = result?.turn?.id
-      if (!turnId) return fail('Codex did not start the turn.')
-      onWrite(turnId)
-      send()
-    } else {
-      threadId = result?.thread?.id
-      if (!threadId || (sessionId && sessionId !== threadId)) return fail('Codex did not open the conversation.')
-      request('turn/start', { threadId, input: input(prompt) })
+    if (!submitted) {
+      if (error || !result) return fallback()
+      if (call.method === 'initialize') write({ method: 'initialized' })
+      const { done, value } = preparation.next(result)
+      if (!done) return request(...value)
+      if (!value) return fallback()
+      threadId = value.threadId
+      submitted = true
+      request('turn/start', { ...value, input: input(prompt) })
       return { type: 'thread.started', thread_id: threadId }
     }
+    if (error) return fail(error.message)
+    turnId = result?.turn?.id
+    if (!turnId) return fail('Codex did not start the turn.')
+    onWrite(turnId)
+    send()
   }
   function hear({ id, method, params, ...reply }) {
     if (closed) return
@@ -180,6 +189,7 @@ export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onT
     }
   }
   return {
+    get preparing() { return !submitted && prompt !== undefined },
     get begun() { return begun },
     first(text) {
       if (closed) return 'late'
@@ -199,7 +209,11 @@ export function codexInput({ stdin, cwd, sessionId, model, onState, onWrite, onT
       if (message) onState(id, message.state)
     },
     hear(line) {
-      try { return JSON.stringify(hear(JSON.parse(line))) ?? null } catch { return JSON.stringify(fail('Codex sent an invalid response.')) }
+      try { return JSON.stringify(hear(JSON.parse(line))) ?? null } catch {
+        if (submitted) return JSON.stringify(fail('Codex sent an invalid response.'))
+        fallback()
+        return null
+      }
     },
     ended() { close(); return 'over' },
     leave() { close(); return { hard: false } },

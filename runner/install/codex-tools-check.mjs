@@ -196,7 +196,7 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     let out = ''
     child.stderr.on('data', bytes => { out += bytes })
     if (opens) {
-      const channel = AGENTS.codex.open.create({ stdin: child.stdin, cwd: folder, model: slug, onWrite() {}, onTimeout: kill })
+      const channel = AGENTS.codex.open.create({ stdin: child.stdin, cwd: reach.task, model: slug, source: { id: 'stand', address: model.url + '/v1' }, onWrite() {}, onTimeout: kill })
       createInterface({ input: child.stdout }).on('line', line => {
         const normalized = channel.hear(line)
         if (normalized) out += normalized + '\n'

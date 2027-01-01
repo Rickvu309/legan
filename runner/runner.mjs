@@ -856,7 +856,7 @@ export function createRunner({
   }
 
   function goOn(run, before) {
-    log(`run ${run.id}: ${AGENTS[run.agent].name} is started again, because its sign-in ran out or was refused.`)
+    if (!before.fallback) log(`run ${run.id}: ${AGENTS[run.agent].name} is started again, because its sign-in ran out or was refused.`)
     run.goneOn = true
     run.stop = () => queueMicrotask(() => {
       run.work.abort()
@@ -883,7 +883,7 @@ export function createRunner({
       const { problem, kept: found } = await run.checked
       kept = found
       if (lifetime.signal.aborted) return
-      if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
+      if (problem && before && !before.fallback) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (run.ask === 'again' && await goneOnIn(run.agent, sessionId, talkCopies.at(run.agent, sessionId))) {
         talkCopies.forget(run.agent, sessionId)
@@ -1072,7 +1072,8 @@ export function createRunner({
     }
     if (run.opens) {
       run.input = (open.create ?? openInput)({
-        cwd: run.cwd, model, sessionId, onTimeout: () => kill(run),
+        cwd: reach.task ?? run.cwd, model, sessionId, readOnly: run.closed, source: source?.codexRoute,
+        onTimeout: () => kill(run), onFallback: () => stop(),
         stdin: child.stdin, words: open, onOver: () => took(halfway), onWrite: (uuid, id) => wrote(run, uuid, id),
         onState(id, state) {
           if (state === 'read') halfway = null
@@ -1156,6 +1157,16 @@ export function createRunner({
       }
       if (halfway && !ending.outcome && !differs) took(halfway)
       run.input?.close()
+      if (run.input?.preparing && !left && !differs && !run.work.signal.aborted && run.state === 'running' && !lifetime.signal.aborted) {
+        run.opens = false
+        run.input = null
+        run.toSay.clear()
+        for (const [id, message] of run.messages) if (message.state === 'taken') tellMessage(run, id, 'late')
+        await drop()
+        if (run.state === 'running') return goOn(run, { fallback: true })
+        run.work.abort()
+        return dispatch(run, { type: 'closed' })
+      }
       if (run.opens) await learnRead(run)
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'

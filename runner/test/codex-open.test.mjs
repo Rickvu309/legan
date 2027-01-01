@@ -64,7 +64,18 @@ test('check personal, managed and project rule folders again for every turn', t 
   }
 })
 
-function channel() {
+const launch = { id: 'stand', address: 'https://example.test/v1' }
+const config = { model_provider: launch.id, model_providers: { stand: { base_url: launch.address } }, model_reasoning_effort: null, model: null }
+const common = { cwd: '/here', runtimeWorkspaceRoots: ['/here'], model: 'chosen', approvalPolicy: 'never', approvalsReviewer: 'user' }
+const settings = { ...common, permissions: 'legan_document' }
+const thread = { id: 'thread', modelProvider: launch.id }
+const reply = {
+  ...common, thread, modelProvider: launch.id, reasoningEffort: null,
+  activePermissionProfile: { id: 'legan_document', extends: null },
+  sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: false, excludeSlashTmp: true },
+}
+
+function channel(options = {}) {
   const lines = []
   const states = []
   const written = []
@@ -72,19 +83,129 @@ function channel() {
     write: line => lines.push(JSON.parse(line)),
     end() { this.writableEnded = true },
   })
-  const input = codexInput({ stdin, cwd: '/here', sessionId: 'thread', model: 'chosen', onWrite: (...args) => written.push(args), onState: (...args) => states.push(args), onTimeout: assert.fail })
+  const input = codexInput({
+    stdin, cwd: '/here', sessionId: 'thread', model: 'chosen', source: launch, ...options,
+    onWrite: (...args) => written.push(args), onState: (...args) => states.push(args), onTimeout: assert.fail,
+    onFallback: () => { stdin.stops = (stdin.stops ?? 0) + 1 },
+  })
   const hear = value => JSON.parse(input.hear(JSON.stringify(value)))
-  const start = () => {
+  const answer = result => hear({ id: lines.at(-1).id, result })
+  const begin = () => {
     input.first('First')
-    hear({ id: 1, result: {} })
-    assert.deepEqual(lines.at(-1), { method: 'thread/resume', id: 2, params: { cwd: '/here', threadId: 'thread', model: 'chosen' } })
-    assert.deepEqual(hear({ id: 2, result: { thread: { id: 'thread' } } }), { type: 'thread.started', thread_id: 'thread' })
-    hear({ id: 3, result: { turn: { id: 'turn' } } })
+    answer({})
+    assert.equal(lines.at(-1).method, 'config/read')
+  }
+  const prepare = () => {
+    begin()
+    answer({ config })
+    if (options.sessionId !== null) {
+      assert.equal(lines.at(-1).method, 'thread/read')
+      answer({ thread })
+    }
+    const resume = options.sessionId !== null
+    assert.equal(lines.at(-1).method, resume ? 'thread/resume' : 'thread/start')
+    assert.deepEqual(lines.at(-1).params, {
+      ...settings, modelProvider: launch.id, config: { 'model_providers.stand.base_url': launch.address, model_reasoning_summary: 'detailed' },
+      ...(resume && { threadId: thread.id, excludeTurns: true }),
+    })
+  }
+  const start = () => {
+    prepare()
+    answer(reply)
+    assert.deepEqual(answer({ config }), { type: 'thread.started', thread_id: 'thread' })
+    assert.deepEqual(lines.at(-1).params, { ...settings, threadId: thread.id, effort: null, summary: 'detailed', turnTrigger: 'exec', input: [{ type: 'text', text: 'First' }] })
+    answer({ turn: { id: 'turn' } })
+  }
+  const stopped = () => {
+    assert.equal(stdin.writableEnded, true)
+    assert.equal(stdin.stops, 1)
+    assert.equal(input.preparing, true)
+    assert.equal(lines.some(line => line.method === 'turn/start' || line.method === 'turn/steer'), false)
+    assert.deepEqual(written, [])
   }
   const item = (id, text, threadId = 'thread') => hear({ method: 'item/completed', params: { threadId, turnId: 'turn', item: { id, type: 'userMessage', content: [{ type: 'text', text }] } } })
   const finish = (status = 'completed') => hear({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status, error: { message: 'Plan limit' } } } })
-  return { input, lines, states, written, stdin, start, hear, item, finish }
+  return { input, lines, states, written, stdin, start, hear, item, finish, begin, prepare, answer, stopped }
 }
+
+test('a chat with its own saved settings', () => {
+  for (const sessionId of [null, 'thread']) {
+    const c = channel({ sessionId })
+    c.start()
+    assert.equal(c.input.preparing, false)
+    c.finish()
+  }
+  const c = channel({ readOnly: true })
+  c.prepare()
+  c.answer({ ...reply, sandbox: { type: 'readOnly', networkAccess: false } })
+  assert.equal(c.answer({ config }).type, 'thread.started')
+  c.input.close()
+})
+
+const changes = {
+  cwd: '/other', runtimeWorkspaceRoots: ['/here', '/other'], model: 'other', approvalPolicy: 'unknown', approvalsReviewer: 'other',
+  modelProvider: 'other', reasoningEffort: 'high', 'thread.id': 'other', 'thread.modelProvider': 'other',
+  'activePermissionProfile.id': 'other', 'activePermissionProfile.extends': 'other', 'sandbox.type': 'unknown',
+  'sandbox.networkAccess': true, 'sandbox.writableRoots': ['/other'], 'sandbox.excludeTmpdirEnvVar': true, 'sandbox.excludeSlashTmp': false,
+}
+
+for (const [field, value] of Object.entries(changes)) {
+  test(`check thread setting ${field} before starting`, () => {
+    for (const sessionId of [null, 'thread']) for (const different of [undefined, value]) {
+      if (!sessionId && field === 'thread.id' && different) continue
+      const c = channel({ sessionId })
+      c.prepare()
+      c.input.say({ id: 'one', text: 'Later' })
+      const result = structuredClone(reply)
+      const keys = field.split('.')
+      const last = keys.pop()
+      keys.reduce((obj, key) => obj[key], result)[last] = different
+      c.answer(result)
+      c.answer(reply)
+      c.stopped()
+    }
+  })
+}
+
+test('the selected route must agree before and after opening', () => {
+  for (const changed of [
+    {}, { ...config, model_provider: 'other' }, { ...config, model_providers: {} },
+    { ...config, model_providers: { stand: { base_url: 'https://other.test/v1' } } },
+    { ...config, model_reasoning_effort: 'unrecognized' },
+  ]) {
+    for (const after of [false, true]) {
+      const c = channel()
+      if (after) {
+        c.prepare()
+        c.answer(reply)
+      } else c.begin()
+      c.answer({ config: changed })
+      c.stopped()
+    }
+  }
+  for (const modelProvider of [undefined, 'other']) {
+    const c = channel()
+    c.begin()
+    c.answer({ config })
+    c.answer({ thread: { ...thread, modelProvider } })
+    c.stopped()
+    assert.equal(c.lines.at(-1).method, 'thread/read')
+  }
+})
+
+test('a failed setup can be repeated only before submitting input', () => {
+  const before = channel()
+  before.prepare()
+  before.hear({ id: before.lines.at(-1).id, error: { message: 'Unavailable' } })
+  before.stopped()
+  const after = channel()
+  after.prepare()
+  after.answer(reply)
+  after.answer({ config })
+  assert.equal(after.hear({ id: after.lines.at(-1).id, error: { message: 'Unavailable' } }).type, 'turn.failed')
+  assert.equal(after.input.preparing, false)
+  assert.equal(after.stdin.stops, undefined)
+})
 
 test('only text goes in, once per id, and only the matching turn and separate receipts count', async t => {
   const { input, lines, states, written, stdin, start, hear, item, finish } = channel()
@@ -94,7 +215,7 @@ test('only text goes in, once per id, and only the matching turn and separate re
   start()
   item('first', 'First')
   item('child', midway(text), 'child')
-  for (const id of [4, 5]) {
+  for (const id of [7, 8]) {
     assert.deepEqual(lines.at(-1), { method: 'turn/steer', id, params: { threadId: 'thread', expectedTurnId: 'turn', input: [{ type: 'text', text: midway(text) }] } })
     hear({ id, result: { turnId: 'turn' } })
   }
