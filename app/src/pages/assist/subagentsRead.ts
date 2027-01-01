@@ -1,11 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { AgentSession, SubagentsChat, SubagentsWishAnswer } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
-import { api } from '../../lib/remote/index.ts'
+import { ApiError, api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { getState, useStore } from '../../lib/store.ts'
+import { getState, update, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
 import { asksFirst } from './askFirst.ts'
+import { buildsSign, startedBuilds } from './builds.ts'
 import { wroteToChats } from './messagesUsed.ts'
 import { nextLost, subagentsOf } from './subagents.ts'
 import { startedByChat } from './writer.ts'
@@ -27,19 +28,23 @@ export const subagentCalls = {
 
 export const useSubagentsRead = (id: string): SubagentsChat | null => useSyncExternalStore(listen, () => reads.get(id) ?? null)
 
+const keepBuilds = (id: string, answer: SubagentsChat | null) =>
+  update(s => ({ chatBuilds: { ...s.chatBuilds, [id]: (answer && 'main' in answer && answer.main.builds) || [] } }))
+
 const stateKey = (session: Pick<AgentSession, 'id' | 'runs'>): string => {
   const run = latestRun(session)
   return `${session.id}:${run?.id}:${run?.state}`
 }
 
-export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes'> & { mine?: unknown }): void {
+export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes'> & { project?: string | null; mine?: unknown } | null): void {
   const isHere = useSubagentsHere()
-  const { id } = session
+  const id = session?.id ?? ''
   const subagents = useStore(s => subagentsOf(s.agentSessions, id))
-  const isSubagent = startedByChat(session) !== null
-  const wishes = useStore(() => asksFirst(session)) ? session.wishes!.join(' ') : ''
-  const wrote = useStore(() => wroteToChats(session))
-  const key = !isHere ? '' : isSubagent ? (latestRun(session)?.state === 'stopped' ? stateKey(session) : '') : subagents.length || wishes || wrote ? [wishes, ...[session, ...subagents].map(stateKey)].join(' ') : ''
+  const isSubagent = !!session && startedByChat(session) !== null
+  const wishes = useStore(() => !!session && asksFirst(session)) ? session!.wishes!.join(' ') : ''
+  const wrote = useStore(() => !!session && wroteToChats(session))
+  const builds = useStore(s => (session && startedBuilds(session) ? `builds:${buildsSign(session.project, s)}` : ''))
+  const key = !isHere || !session ? '' : isSubagent ? (latestRun(session)?.state === 'stopped' ? stateKey(session) : '') : subagents.length || wishes || wrote || builds ? [wishes, builds, ...[session, ...subagents].map(stateKey)].join(' ') : ''
   useEffect(() => {
     if (!key) return
     let isCurrent = true
@@ -52,8 +57,11 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
         if (!isCurrent) return
         reads.set(id, answer)
         tell()
-      }, () => {
-        if (!isCurrent || !wishes) return
+        if (builds) keepBuilds(id, answer)
+      }, (error: unknown) => {
+        if (!isCurrent) return
+        if (builds && error instanceof ApiError && error.status === 404) keepBuilds(id, null)
+        else if (!wishes && !builds) return
         clearTimeout(timer)
         timer = setTimeout(read, READ_AGAIN_MS)
       })
@@ -63,7 +71,7 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
       isCurrent = false
       clearTimeout(timer)
     }
-  }, [id, key, wishes])
+  }, [id, key, wishes, builds])
 }
 
 export async function stopSubagents(id: string, which: 'stop' | 'stopAll'): Promise<boolean> {

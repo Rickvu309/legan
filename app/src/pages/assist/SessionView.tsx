@@ -65,8 +65,9 @@ import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
 import { lineAloud, takesLine } from './waitingLine.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
-import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
-import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
+import { alsoStops, stoppedWithChat, waitsNow } from './builds.ts'
+import { BUILDS, stoppedLine, subagentsOf } from './subagents.ts'
+import { askedAloud, asksFirst } from './askFirst.ts'
 import { usedAloud, usedHere } from './messagesUsed.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
@@ -116,7 +117,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
   const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const waiting = useWaiting(session)
-  const waits = useStore(s => waitsHere(session, subagentsOf(s.agentSessions, session.id))?.label)
+  const waits = useStore(s => waitsNow(session, subagentsOf(s.agentSessions, session.id), s)?.label)
   return waiting || waits
     ? <Badge tone="pending" className="ses-badge">{waits ?? STATE_LABEL.waiting}</Badge>
     : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
@@ -127,11 +128,11 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
-  const also = isOwnChat(session) ? stopsAlso(subagentsOf(getState().agentSessions, session.id), getState()) : 0
+  const also = isOwnChat(session) ? alsoStops(session, getState()) : null
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
-      ? { id: 'stop', label: also ? `Stop, also ${countOf(also)}` : 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
+      ? { id: 'stop', label: also ? `Stop, also ${also}` : 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/work/' + session.id) },
     { separator: true },
@@ -528,7 +529,8 @@ function useStoppedLine(session: string, run: Run, isLast: boolean) {
     const ended = new Set(read.main.subagents.filter(one => one.stoppedBy === 'with_main').map(one => one.session))
     return subagentsOf(s.agentSessions, session).filter(one => ended.has(one.id) && sessionState(one) === 'stopped').length
   })
-  return stoppedLine(run, isLast ? read : null, together)
+  const builds = useStore(s => (isLast && read && 'main' in read ? stoppedWithChat(session, s) : 0))
+  return stoppedLine(run, isLast ? read : null, together || builds, together ? undefined : BUILDS)
 }
 
 function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; stops: boolean; className?: string }) {

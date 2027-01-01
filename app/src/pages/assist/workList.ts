@@ -9,7 +9,7 @@ import { plainLabel } from './resultDraft.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Start } from './pendingWork.ts'
-import { waitsHere } from './askFirst.ts'
+import { waitsNow, type Known } from './builds.ts'
 import { countOf, stillWorks, subagentsOf } from './subagents.ts'
 import { firstAsked, startedByChat } from './writer.ts'
 import type { AgentChat, AgentSession, Issue, Project, Team } from '../../../../shared/index.ts'
@@ -74,7 +74,7 @@ type StartInput = { title?: string | null; message?: string; documentId?: string
 
 type NameParts = { name: string; base: string; suffix: string | null; hint: string | null }
 
-type ItemState = {
+type ItemState = Known & {
   agentSessions: readonly AgentSession[]
   runs: readonly ChatRef[]
   issues: readonly IssueRef[]
@@ -120,7 +120,7 @@ function lookupById<T extends { id: string }>(items: readonly T[]): (id: string)
   }
 }
 
-function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueFor: (id: string) => IssueRef | undefined, agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
+function sessionItem(s: AgentSession, subagents: readonly AgentSession[], state: Known, issueFor: (id: string) => IssueRef | undefined, agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
@@ -128,15 +128,15 @@ function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueF
   const named = threadDocumentId(s)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issueFor(s.issue) : null
-  const state = sessionState(s)
-  const waits = waitsHere(s, subagents)
+  const shown = sessionState(s)
+  const waits = waitsNow(s, subagents, state)
   const isSubagent = startedByChat(s) !== null
   const status = waiting || checking ? 'waiting' : waits ? waits.asks ? 'needs-review' : 'waiting' : sessionMark(s)
   const line = statusLine(s, waiting)
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: waits ? waits.label : checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
-    statusLabel: waits ? waits.label : status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: isOwnChat(s) && (!!s.markedUnread || (isUnread(s) && (!isSubagent || state === 'awaitingInput'))), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    statusLabel: waits ? waits.label : status === MARK[shown] && status !== 'idle' ? STATE_LABEL[shown] : null, state: shown,
+    unread: isOwnChat(s) && (!!s.markedUnread || (isUnread(s) && (!isSubagent || shown === 'awaitingInput'))), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [], ...(isSubagent && { isSubagent, goesOn: stillWorks(s) }),
@@ -252,7 +252,7 @@ export function projectNames<P extends ProjectRef>(projects: readonly P[], teams
 export const projectLabel = (name: string, hint?: string | null): string => hint ? name + ', ' + hint : name
 
 export function workList({
-  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], decks = null, computers = [], rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], decks = null, computers = [], rerunning = {}, builds = {}, show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }: {
   sessions?: readonly AgentSession[]
@@ -265,6 +265,7 @@ export function workList({
   decks?: Decks | null
   computers?: Computers
   rerunning?: Reruns
+  builds?: Known
   show?: string
   grouping?: string
   ordering?: string
@@ -278,7 +279,7 @@ export function workList({
   const sort = sorter(ordering)
   const issueFor = lookupById(issues)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), subagentsOf(sessions, s.id), issueFor, agentRuns, decks, computers))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), subagentsOf(sessions, s.id), builds, issueFor, agentRuns, decks, computers))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p, decks))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -326,7 +327,7 @@ export function workList({
 
 export function itemFor(state: ItemState, id: string): WorkItem | null {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), subagentsOf(state.agentSessions, id), lookupById(state.issues), state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
+  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), subagentsOf(state.agentSessions, id), state, lookupById(state.issues), state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }

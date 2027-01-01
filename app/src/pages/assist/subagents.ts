@@ -64,9 +64,14 @@ export function waitsFor(main: Chat, subagents: readonly Chat[], now = Date.now(
   return going.length ? { count: going.length, asks: going.some(one => sessionState(one) === 'awaitingInput'), ids: going.map(({ id }) => id) } : null
 }
 
-export const countOf = (n: number): string => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'}`
+type Words = { one: string; named: (name: string) => string }
 
-export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>): string => (asks ? 'A sub-agent needs your answer' : `Waiting for ${countOf(count)}`)
+const SUBAGENTS: Words = { one: 'sub-agent', named: name => `“${name}”` }
+export const BUILDS: Words = { one: 'build', named: name => name }
+
+export const countOf = (n: number, { one } = SUBAGENTS): string => `${n} ${one}${n === 1 ? '' : 's'}`
+
+export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>, words = SUBAGENTS): string => (asks ? `A ${words.one} needs your answer` : `Waiting for ${countOf(count, words)}`)
 
 export const stopsAlso = (subagents: readonly Chat[], stops: Stops): number => subagents.filter(one => mayStop(one, stops) && latestRun(one)?.state !== 'stopping').length
 
@@ -93,25 +98,25 @@ const timeOf = (at: string): string => new Date(at).toLocaleTimeString('en-US', 
 
 type Asking = { id: string; name: string }
 
-const asksLine = (asking: readonly Asking[]): string => (asking.length === 1 ? `“${asking[0]!.name}” needs your answer.` : `${countOf(asking.length)} need your answer.`)
+const asksLine = (asking: readonly Asking[], words: Words): string => (asking.length === 1 ? `${words.named(asking[0]!.name)} needs your answer.` : `${countOf(asking.length, words)} need your answer.`)
 
-function doneWhen({ count, ids }: Waits, asking: readonly Asking[]): string {
-  if (!asking.every(({ id }) => ids.includes(id))) return `${countOf(count)} ${count === 1 ? 'is' : 'are'}`
+function doneWhen({ count, ids }: Waits, asking: readonly Asking[], words: Words): string {
+  if (!asking.every(({ id }) => ids.includes(id))) return `${countOf(count, words)} ${count === 1 ? 'is' : 'are'}`
   const others = count - asking.length
   if (!asking.length || !others) return count === 1 ? 'it is' : 'they are'
   return `${asking.length === 1 ? 'that one' : 'these'} and ${others} ${others === 1 ? 'other' : 'others'} are`
 }
 
-export function goesOnLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[] = []): Said | null {
-  if (!asking.length) return restLine(read, waits, asking)
-  const rest = read && restLine(read, waits, asking)
+export function goesOnLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[] = [], words = SUBAGENTS): Said | null {
+  if (!asking.length) return restLine(read, waits, asking, words)
+  const rest = read && restLine(read, waits, asking, words)
   const more = rest && (read.goesOn === 'when_done' ? [rest.text] : [rest.lead, rest.text]).filter(Boolean).join(' ')
-  return { lead: asksLine(asking), text: more ?? '' }
+  return { lead: asksLine(asking, words), text: more ?? '' }
 }
 
-function restLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[]): Said | null {
-  if (!read) return waits && { lead: `Waiting for ${countOf(waits.count)}.`, text: '' }
-  if (read.goesOn === 'when_done') return waits ? { lead: `Waiting for ${countOf(waits.count)}.`, text: `Legan goes on when ${doneWhen(waits, asking)} done.` } : { text: 'Legan goes on by itself.' }
+function restLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[], words: Words): Said | null {
+  if (!read) return waits && { lead: `Waiting for ${countOf(waits.count, words)}.`, text: '' }
+  if (read.goesOn === 'when_done') return waits ? { lead: `Waiting for ${countOf(waits.count, words)}.`, text: `Legan goes on when ${doneWhen(waits, asking, words)} done.` } : { text: 'Legan goes on by itself.' }
   if (read.goesOn === 'after_your_answer') return { text: 'Legan goes on after your answer.' }
   if (read.goesOn === 'at_limit_end') return { lead: 'Waiting for the AI account.', text: read.until ? `Legan goes on at ${timeOf(read.until)}.` : 'Legan goes on when its limit starts again.' }
   if (read.goesOn !== 'with_your_message') return null
@@ -127,11 +132,11 @@ export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], i
   return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
 }
 
-export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
+export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number, words = SUBAGENTS): string {
   if (run.interrupted === true) return 'Stopped before finishing.'
   if (read && 'subagent' in read) {
     if (read.subagent.stoppedBy === 'with_main') return 'Stopped together with its main chat.'
     if (read.subagent.stoppedBy === 'main_agent') return 'Its main chat stopped it.'
   }
-  return stopped ? `You stopped Legan and ${countOf(stopped)}.` : 'You stopped Legan.'
+  return stopped ? `You stopped Legan and ${countOf(stopped, words)}.` : 'You stopped Legan.'
 }

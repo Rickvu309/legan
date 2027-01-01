@@ -6,6 +6,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
+import { useKnownBuilds } from './builds.ts'
 import { AGENT_IDS, computersOf } from '../../lib/agent/computer.ts'
 import { readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
@@ -47,13 +48,14 @@ function useRecent() {
   const chats = useStore(s => s.runs) ?? NONE
   const issues = useStore(s => s.issues) ?? NONE
   const agentRuns = useStore(s => s.agentRuns) ?? NONE
+  const builds = useKnownBuilds()
   return useMemo(() => {
-    const list = workList({ sessions: ownSessions(sessions), chats, issues, agentRuns, grouping: 'none' })
+    const list = workList({ sessions: ownSessions(sessions), chats, issues, agentRuns, builds, grouping: 'none' })
     const flat: WorkItem[] = []
     const walk = (items: WorkItem[]) => items.forEach(i => { flat.push(i); walk(i.children) })
     walk([...list.groups.flatMap(g => g.items), ...list.loose, ...list.running, ...list.done])
     return flat.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, RECENT)
-  }, [sessions, chats, issues, agentRuns])
+  }, [sessions, chats, issues, agentRuns, builds])
 }
 
 export function Agent() {

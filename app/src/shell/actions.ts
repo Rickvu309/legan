@@ -1,7 +1,7 @@
 import type { useDraft } from '../lib/drafts.ts'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
-import type { AgentSession, Computer, Doc, Issue, Team } from '../../../shared/index.ts'
-import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
+import type { AgentSession, ChatBuild, Computer, Doc, Issue, Team } from '../../../shared/index.ts'
+import type { CommandMenu, Menu, usePopover, WorkSessionMark } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 import type { AgentId, Label } from '../../../shared/index.ts'
 
@@ -77,6 +77,18 @@ type RecordLink = { title: string; icon: string; to: string }
 
 type AgentPlace = { project: string; record: string | null; title: string; icon: string; to: string; chat: string | null; chats: string; starts: readonly { icon: string; label: string; prompt: string }[] }
 
+type BuildLine = {
+  status: ComponentProps<typeof WorkSessionMark>['status']
+  done: boolean
+  name: string
+  to: string
+  agent?: AgentId
+  model?: string | null
+  run?: string
+  facts: readonly (string | null)[]
+  stop: { label: string; name: string; of: string | undefined; isStopping: boolean; act: () => Promise<boolean> } | null
+}
+
 type FactoryAgent = {
   place: (path: string, state: AppState) => AgentPlace | null
   find: (project: string, words: string, state: AppState) => readonly { key: string; title: string; icon: string }[]
@@ -84,6 +96,7 @@ type FactoryAgent = {
   mentioned: (text: string, state: AppState) => string[]
   saved: (record: string) => Promise<unknown> | null
   Suggestions: ComponentType<{ session: string }>
+  BuildRows: ComponentType<{ project: string; builds: readonly ChatBuild[]; Row: ComponentType<BuildLine> }>
 }
 
 type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
