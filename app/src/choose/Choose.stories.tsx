@@ -231,6 +231,7 @@ export const FactoryLate: Story = {
   beforeEach: () => lateFactory.pause(),
   play: async ({ canvasElement }) => {
     const { c } = await ready(canvasElement)
+    await expect(c.queryByRole('link', { name: /^Factory/ })).toBeNull()
     const top = () => c.getByRole('button', { name: /^Account/ }).getBoundingClientRect().top
     const before = top()
     lateFactory.go()
@@ -253,10 +254,11 @@ export const MayNotBuildDark: Story = { ...MayNotBuild, ...dark, name: 'May not 
 export const OffAndMayNotBuild: Story = { ...FactoryOff, args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: false, mayEnable: true, mayBuild: false }) }) } }
 
 export const MayNotTurnOn: Story = {
-  args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: false, mayEnable: false, mayBuild: false }) }) },
+  args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: true, mayUse: false, mayEnable: false, mayBuild: false }) }) },
   play: async ({ canvasElement }) => {
     const { c, main } = await ready(canvasElement)
-    await expect(await c.findByText('Ask someone who manages Kestrel Co to turn it on.')).toBeVisible()
+    await expect(c.queryByText('Factory', { exact: true })).toBeNull()
+    await expect(c.queryByText('Factory is off')).toBeNull()
     await expect(within(c.getByRole('navigation', { name: 'Products' })).getAllByRole('link')).toEqual([main])
   },
 }
@@ -382,6 +384,16 @@ export const RememberedProduct: Story = {
   beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),
   play: async ({ args }) => {
     await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(FACTORY + '/kestrel-co/factory'))
+  },
+}
+
+export const RememberedFactoryDenied: Story = {
+  ...MayNotTurnOn,
+  args: { env: env({ factory: async () => answer({ enabled: true, mayUse: false }) }) },
+  beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),
+  play: async ({ args }) => {
+    await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(OFFICE + '/kestrel-co'))
+    await expect(args.env!.leave).toHaveBeenCalledTimes(1)
   },
 }
 
