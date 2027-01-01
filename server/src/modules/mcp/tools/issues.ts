@@ -79,7 +79,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
   const named = z.string().trim().max(LONGEST_NAME).refine(canBeSeen, 'Give an id or a name.')
   const issueInput = {
     id: named.optional().describe('Such as LEG-12. Left out: a new issue.'),
-    expected: z.int().min(1).optional().describe('With id: the revision that read gave. Needed to replace a title or description.'),
+    expected: z.int().min(1).optional().describe('With id: the revision that read gave. If it changed since, nothing is saved. Needed to replace a title or description.'),
     title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, NO_TITLE).optional().describe('One line. Needed for a new issue.'),
     description: z.string().optional().describe('Markdown. With id it replaces the whole description.'),
     team: named.optional().describe('New issue only. Id or name. Left out: that of the project or parent, or the first one.'),

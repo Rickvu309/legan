@@ -10,7 +10,7 @@ const id = z.string().min(1).max(128)
 
 const input = {
   id: id.optional().describe('Left out: a new document.'),
-  revision: z.int().min(0).optional().describe('With id: the one that read gave.'),
+  revision: z.int().min(0).optional().describe('With id: the one that read gave. If it changed since, nothing is saved.'),
   project: id.optional().describe('New document: this or issue.'),
   issue: id.optional().describe('New document: this or project.'),
   title: z.string().trim().min(1).optional().describe('Needed for a new document.'),

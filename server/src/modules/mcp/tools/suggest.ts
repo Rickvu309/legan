@@ -6,7 +6,7 @@ import { oneLine } from '../names.ts'
 import { MISSING, type Named, type WriteScope } from '../scope.ts'
 import type { AgentTool, Call, JudgedActor, Outcome, ToolParts, WriteCall, WriteTool } from '../types.ts'
 import { inWords, SECTIONS, sectionIn } from './plan.ts'
-import { droppedFacts, editsInput, factsOf, FORMAT, leftOutOf } from './text.ts'
+import { droppedFacts, editsInput, factsOf, leftOutOf } from './text.ts'
 
 const PLACES = { requirement: 'requirements', blueprint: 'blueprints', work_order: 'workOrders' } as const
 const NOUNS = { requirement: 'requirement', blueprint: 'blueprint', work_order: 'work order', workOrder: 'work order', testCase: 'test case' } as const
@@ -19,15 +19,15 @@ const id = z.string().min(1).max(128)
 const title = z.string().trim().min(1).max(300)
 const markdown = z.string().max(200_000)
 const criteria = z.array(z.string().trim().min(1).max(2_000)).max(100)
-const why = z.string().trim().min(1).max(1_000).describe('One sentence for the person on why.')
+const why = z.string().trim().min(1).max(1_000).describe('One sentence for the person.')
 
 const textInput = {
   id: id.describe('Such as REQ-3 or BP-1.'),
-  mark: z.string().min(1).max(64).describe('The mark that read gave with the whole text. If the text has changed since, nothing is suggested.'),
+  mark: z.string().min(1).max(64).describe('From read, with the whole text.'),
   title: title.optional(),
-  text: markdown.optional().describe(`The whole new text, with everything that should stay, at most 200 KB. ${FORMAT}`),
-  edits: editsInput.optional().describe('Small changes, one after another. Give either edits or text.'),
-  criteria: criteria.optional().describe('For a requirement: the whole new list, with the ones that should stay, word for word.'),
+  text: markdown.optional().describe('The whole text, with all that should stay, at most 200 KB. Markdown as read gives it. Keep or move a [Picture: …] line whole, and a live link such as [LEG-1](legan:issue/LEG-1).'),
+  edits: editsInput.optional().describe('Instead of text.'),
+  criteria: criteria.optional().describe('Requirement: the whole list; what stays, word for word.'),
   why,
 }
 
@@ -35,15 +35,15 @@ const recordInput = {
   project: id,
   kind: z.enum(['requirement', 'blueprint', 'work_order']),
   title,
-  text: markdown.describe('The whole text, in Markdown as for suggest_text.'),
-  criteria: criteria.optional().describe('For a work order, copy each criterion of its requirements that it meets word for word.'),
-  section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Requirement: overview or features. Blueprint: containers, components or features. Features when left out.'),
-  parent: id.optional().describe('One of the same kind to put it under.'),
-  requirements: z.array(id).max(50).optional().describe('For a blueprint: the requirements it answers.'),
-  blueprint: id.optional().describe('For a work order: the approved blueprint it is cut from, not a suggested one.'),
-  blocked_by: z.array(id).max(20).optional().describe('Work orders that must be done first.'),
-  out_of_scope: z.string().max(20_000).optional().describe('For a work order: what it leaves out.'),
-  replaces: id.optional().describe('Your open suggestion for a new record that this replaces.'),
+  text: markdown.describe('Markdown with # to ### headings, at most 200 KB.'),
+  criteria: criteria.optional().describe('Work order: from its requirements, word for word.'),
+  section: z.enum(['overview', 'features', 'containers', 'components']).optional(),
+  parent: id.optional().describe('The one above it.'),
+  requirements: z.array(id).max(50).optional().describe('Blueprint: all it answers.'),
+  blueprint: id.optional().describe('Work order: an approved one, not a suggested one.'),
+  blocked_by: z.array(id).max(20).optional().describe('Work order: those to do first.'),
+  out_of_scope: z.string().max(20_000).optional().describe('Work order.'),
+  replaces: id.optional().describe('Your open suggestion to replace.'),
   why,
 }
 
@@ -128,7 +128,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
   const suggestText: WriteTool<typeof textInput> = {
     name: 'suggest_text',
     title: 'Suggest a change of a text',
-    words: 'Suggests changes to the title, text or acceptance criteria of a requirement or blueprint. The record stays as it is until the person accepts them. A second call replaces your open changes of each part you give, so give all changes of a part together. Never copy the steps of a test case.',
+    words: 'Suggest changes to a requirement or blueprint. The person decides. A second call replaces your open changes of each part you give. Never copy the steps of a test case.',
     app: 'factory', level: 'suggest', writes: true, destructive: false, idempotent: true,
     input: textInput, facts: droppedFacts,
     async write(asked, call) {
@@ -154,7 +154,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
   const suggestRecord: WriteTool<typeof recordInput> = {
     name: 'suggest_record',
     title: 'Suggest a new record',
-    words: 'Suggests a new requirement, blueprint or work order of the Factory. It is made only when the person accepts it. Until then its id works in parent, requirements, blocked_by and replaces of your later suggestions. Never copy the steps of a test case.',
+    words: 'Suggest a new requirement, blueprint or work order. The person decides. Later suggestions can name its id. Never copy the steps of a test case.',
     app: 'factory', level: 'suggest', writes: true, destructive: false, idempotent: true,
     input: recordInput, facts: droppedFacts,
     async write(asked, call) {
@@ -195,7 +195,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
   const takeBack: WriteTool<typeof takeBackInput> = {
     name: 'take_back',
     title: 'Take back a suggestion',
-    words: 'Takes back one open suggestion that this connection made. What the person accepted stays.',
+    words: 'Take back your open suggestion. What the person accepted stays.',
     app: 'factory', level: 'suggest', writes: true, destructive: false, idempotent: true,
     input: takeBackInput,
     write: ({ id: known }, call) => call.act(({ actorFor, key: requestId }) => suggest.takeBack(actorFor({ factorySuggestions: [known] }), known, { requestId })),

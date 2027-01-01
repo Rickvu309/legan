@@ -57,12 +57,14 @@ test('the listing leaves out only the bounds, and a call past any of them is ref
   const { use } = await office.connect(office.owner)
   const desks: [readonly AgentTool[], typeof use][] = [[office.tools, use], [line.tools.filter(({ name }) => !office.tools.some(one => one.name === name)), line.full.use]]
   const met = new Set<string>()
+  const tried = new Set<string>()
   for (const [tools, call] of desks) {
     for (const tool of tools) {
       const { $schema: _, ...strict } = z.toJSONSchema(inputOf(tool), { io: 'input' }) as Node & { $schema?: string }
       assert.deepEqual(listed(tool).inputSchema, unbound(strict), tool.name)
       for (const { bound, limit, path, given } of pastOf(strict, '')) {
         met.add(bound)
+        tried.add(tool.name)
         const { isError, content } = await call(tool.name, given as Record<string, unknown>)
         const told = content[0].text.split('\n').filter(one => one.startsWith(`${path}: `)).join('\n')
         const label = `${tool.name} ${path} ${bound} ${limit}: ${content[0].text.slice(0, 300)}`
@@ -72,4 +74,5 @@ test('the listing leaves out only the bounds, and a call past any of them is ref
     }
   }
   assert.deepEqual([...met].toSorted(), BOUNDS)
+  assert.deepEqual(['suggest_text', 'suggest_record', 'take_back', 'save_record', 'set_order', 'save_document', 'save_issue', 'save_project', 'comment', 'find', 'read', 'wait'].filter(name => !tried.has(name)), [])
 })

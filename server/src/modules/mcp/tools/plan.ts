@@ -20,7 +20,7 @@ const revision = z.int().min(1).max(2_147_483_647)
 const recordInput = {
   kind: z.enum(['requirement', 'blueprint', 'work_order']),
   id: id.optional().describe('Such as REQ-3, BP-1 or WO-12. Left out: a new record.'),
-  revision: revision.optional().describe('With id: the one that read gave.'),
+  revision: revision.optional().describe('With id: the one that read gave. If it changed since, nothing is saved.'),
   project: id.optional().describe('Needed for a new record.'),
   title: z.string().trim().min(1).max(300).optional().describe('Needed for a new record.'),
   text: z.string().max(200_000).optional().describe(`The whole text, with all that should stay, at most 200 KB. ${FORMAT}`),
@@ -33,12 +33,12 @@ const recordInput = {
   blueprint: id.optional().describe('New work order: the approved one it is cut from.'),
   blocked_by: z.array(id).max(200).optional().describe('New work order: those to do first.'),
   out_of_scope: z.string().max(20_000).optional().describe('Work order: what it leaves out.'),
-  repository: z.string().trim().min(1).max(300).nullable().optional().describe('Work order: such as github.com/name/repository.'),
+  repository: z.string().trim().min(1).max(300).nullable().optional().describe('Work order: one this connection may use, such as github.com/name/repository.'),
 }
 
 const orderInput = {
   id: id.describe('Such as WO-12.'),
-  revision: revision.describe('The one that read gave.'),
+  revision: revision.describe('The one that read gave. If it changed since, nothing is done.'),
   action: z.enum(['ready', 'draft', 'cancel', 'reopen', 'link', 'blueprint', 'archive', 'restore'])
     .describe('draft takes ready back, cancel also stops its build, reopen undoes the cancel but not the stop, link sets parent and blocked_by, blueprint moves it to an approved revision.'),
   parent: id.nullable().optional().describe('With link: the one above it.'),
