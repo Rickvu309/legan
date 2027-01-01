@@ -190,11 +190,12 @@ test('a project used by an initiative stays', async t => {
 test('the web choice stays personal across two restorations', async t => {
   const b = await setup(t)
   await b.save()
-  await b.records.allowWeb(b.place,'ONE',{requestId:'permit',allowed:true})
   for (const request_id of ['one','two']) {
+    await b.records.allowWeb(b.place, 'ONE', { requestId: 'permit-' + request_id, allowed: true })
     const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
     factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
-    factOf(await b.undo(request_id,request_id+'back'))
+    if (request_id === 'one') factOf(await b.undo(request_id, 'back'))
+    else assert.equal((await b.c.page(b.owner, 'POST', b.path + '/undo', { target: request_id })).status, 200)
     assert.ok(!(await b.read())?.web)
   }
 })
@@ -277,4 +278,25 @@ test('Settings lists a disconnected connection with history', async t => {
   const { body } = await b.c.page(b.owner, 'GET', '/connections?history=yes')
   assert.equal(body.connections[0]?.id, b.agent.id)
   assert.ok(body.connections[0]?.endedAt)
+})
+for (const mode of ['edit','delete','project']) test('document permission after '+mode,async t=>{
+  const b=await setup(t)
+  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
+  factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
+  const response=await b.c.visit(b.owner,'POST','/documents/'+id+'/web',{allowed:true,requestId:'permit',seen:10})
+  assert.ok(response.status<300,JSON.stringify(response))
+  const get=()=>b.records.get(b.place,'documents',String(id))
+  const doc=await get()
+  const web=doc?.data?.web
+  assert.ok(web)
+  if(mode==='edit'){
+    factOf(await b.undo('doc'))
+    assert.deepEqual((await get())?.data?.web,web)
+  }else{
+    const target=mode==='delete'?{kind:'document',id,revision:doc?.rev}:{kind:'project',id:'launch',revision:1}
+    factOf(await b.agent.use('delete',{...target,request_id:'gone'}))
+    const before=(await get())?.data?.web
+    factOf(await b.undo('gone'))
+    assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
+  }
 })
