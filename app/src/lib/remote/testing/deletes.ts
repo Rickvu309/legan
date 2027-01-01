@@ -13,11 +13,11 @@ function open({ rows, shared }: DeleteCase): AppState {
     const collection = SYNCED[key] === 'value' ? VALUES : key
     return Object.entries(rows[collection] ?? {}).flatMap(([id, data]) => (collection === key || id === key ? [{ collection, id, data }] : []))
   }
-  const held = Object.fromEntries(KEYS.map(key => {
+  const held = Object.fromEntries(KEYS.flatMap(key => {
     const entries = entriesOf(key)
-    return [key, entries.length ? assemble(key, entries, undefined) : EMPTY[SYNCED[key]]]
+    return entries.length ? [[key, assemble(key, entries, undefined)]] : key === 'reviewsPending' ? [] : [[key, EMPTY[SYNCED[key]]]]
   }))
-  update({ ...held, workspace: { isShared: !!shared, role: 'Owner' }, session: { workspace: 'kestrelco', me: 'mv', alone: !shared } } as unknown as Partial<AppState>)
+  update({ reviewsPending: 0, ...held, workspace: { isShared: !!shared, role: 'Owner' }, session: { workspace: 'kestrelco', me: 'mv', alone: !shared } } as unknown as Partial<AppState>)
   return getState()
 }
 

@@ -252,7 +252,7 @@ test('the answer says what does not come back', async t => {
 test('a file, a sample and anything else that would be gone for good is refused, and no other tool deletes', async t => {
   const { owner, place, upload, records, tools, connect } = await deskOf(t)
   const file = await upload(place, 'note.txt', 'One')
-  const [sample] = await records.mutate(place, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'd-1', data: page('Sample', { sample: true }) }])
+  const [sample] = await records.mutate<string>(place, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'd-1', data: page('Sample', { sample: true }) }])
   assert.equal(sample?.status, 'applied')
   const { use } = await connect(owner)
   assert.match(said(await use('delete', ask('document', file))), /^This is a file, and no tool deletes a file\./)
