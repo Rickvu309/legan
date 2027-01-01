@@ -1,7 +1,7 @@
 import { existsSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
@@ -1076,8 +1076,7 @@ export function createRunner({
       run.toSay.clear()
     }
     const differsIn = keyCheck(run)
-    const lines = createInterface({ input: child.stdout })
-    lines.on('line', line => {
+    readJsonLines(child.stdout, line => {
       silent = 0
       run.input?.hear(line)
       if (differs || cut) return

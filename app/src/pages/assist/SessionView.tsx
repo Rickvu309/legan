@@ -68,6 +68,7 @@ import { goesOnByItself } from './waitingReplies.ts'
 import { insideAloud, piecesOf } from './messagesNow.ts'
 import { lineAloud } from './waitingLine.ts'
 import { EditedAnswer } from './EditedAnswer.tsx'
+import { OtherModel } from './OtherModel.tsx'
 import { TOGETHER } from './joinChoices.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
@@ -989,6 +990,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
       <EditedAnswer session={session} />
+      <OtherModel session={session} edit={edit} />
       <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live && !goesOnByItself(session)}

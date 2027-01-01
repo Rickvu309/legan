@@ -1,4 +1,5 @@
 import { available } from '../../lib/available.ts'
+import { membershipError } from './membership.ts'
 import type { api } from '../../lib/remote/index.ts'
 
 type Members = ReturnType<typeof api>['members']
@@ -32,13 +33,13 @@ function message(answer: Answer): string {
   }
 }
 
-export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite'], name?: string, signal?: AbortSignal) {
+export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite'], name?: string, signal?: AbortSignal, factory = false) {
   const results: Result[] = []
   let nameError = ''
   for (const address of list) {
     if (signal?.aborted) break
     try {
-      const answer = await invite(address, role, name)
+      const answer = await invite(address, role, name, role === 'Member' && factory)
       if (answer.status === 'invalid_name') {
         nameError = answer.message
         break
@@ -47,8 +48,10 @@ export async function sendInvitations(list: string[], role: 'Member' | 'Admin', 
       if (answer.status === 'wait') break
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error && error.status
-      results.push({ address, sent: false, message: status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t invite. Try again.' })
-      if (status === 403 || status === 404) break
+      const code = error && typeof error === 'object' && 'code' in error && error.code
+      const factory = code === 'factory_closed' || code === 'factory_for_members'
+      results.push({ address, sent: false, message: factory ? membershipError(error) : status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t invite. Try again.' })
+      if (factory || status === 403 || status === 404) break
     }
   }
   return { results, nameError, remaining: list.filter((_, index) => !results[index]?.sent).join(', ') }

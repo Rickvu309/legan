@@ -253,6 +253,6 @@ test('the steps say which stack they need', () => {
   assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
   assert.deepEqual(needs('messages-now-on').switches, ['messages-now'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
-  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
+  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['factory-member', 'invitations'])
   assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)
 })

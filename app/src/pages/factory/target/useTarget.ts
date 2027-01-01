@@ -31,6 +31,8 @@ const NO_ADDRESSES: AiSource[] = []
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
+export const addComputer = (): void => actions.addComputer ? actions.addComputer() : navigate('/router')
+
 export function useTargetFacts(repository: string | null, session: string | null = null): TargetFacts {
   const about = JSON.stringify([repository, session])
   const { computers, accounts: signIns } = useFleet()
@@ -126,7 +128,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     if (!picks && (does === 'choose_computer' || does === 'choose_account')) return navigate(recordPath('workOrder', order.key))
     if (does === 'choose_computer') return open('computer')
     if (does === 'choose_account') return open('account')
-    if (does === 'add_computer') return actions.addComputer?.()
+    if (does === 'add_computer') return addComputer()
     if (does === 'retry') return retry()
     const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
     if (at === 'default-agent') return navigate(computersPath(order.project, '', at))
