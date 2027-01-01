@@ -39,7 +39,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     write: ({ id: asked, install }, call) => call.act(async ({ actorFor, key }) => {
       const { before, attempt } = await locate(call, asked)
       if (!attempt) throw new ToolRefused(MISSING)
-      return builds.runChecks(actorFor(before, { attempt, install: !!install }), attempt, { requestId: key, install })
+      return builds.runChecks(actorFor(before && {}, { attempt, install: !!install }), attempt, { requestId: key, install })
     }),
     answer: async ({ facts }) => ({ text: `Requested ${facts['install'] ? 'installation and all checks' : 'internet checks'} for ${facts['attempt']}.`, data: facts }),
   }
@@ -49,7 +49,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     write: ({ id: asked }, call) => call.act(async ({ actorFor, key }) => {
       const { before, data } = await locate(call, asked)
       if (!data?.hold) throw new ToolRefused('This attempt is not on hold.')
-      return builds.goOn(actorFor(before), data.hold.id, { requestId: key })
+      return builds.goOn(actorFor(before && {}), data.hold.id, { requestId: key })
     }),
     answer: async () => ({ text: 'Released the hold.', data: {} }),
   }
@@ -95,7 +95,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
         return { orders, project }
       })
       const { orders, project } = batch
-      const actor = starting(actorFor({ workOrders: orders, projects: [project] }), orders)
+      const actor = starting(actorFor({}), orders)
       const input = { requestId: key, pick }
       return orders.length === 1 ? builds.start(actor, orders[0]!, input) : builds.startMany(actor, { ...input, orders, project })
     }),
