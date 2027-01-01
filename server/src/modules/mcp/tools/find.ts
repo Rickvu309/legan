@@ -48,7 +48,7 @@ function finder(db: Db, kinds: readonly Findable[]) {
   }
   const find: ReadTool<typeof input> = {
     name: 'find', title: 'Find', app: 'office', level: 'read', writes: false, input,
-    words: `Find records by words, filters or both. ${PAGE} a page: an exact id, then titles, then the rest, newest change first. One that changes meanwhile may come twice. ${OUTSIDE}`,
+    words: `Find records by words, filters or both. ${PAGE} a page: an exact id, then titles, then the rest, newest change first. ${OUTSIDE}`,
     async use({ words, kind, status, project, assignee, changed_since, archived }, call) {
       const asked = { words, kind: kind ?? null, status: status ?? null, project: project ?? null, assignee: assignee ?? null, changedSince: changed_since ? new Date(changed_since) : null, archived }
       const looks: Awaited<ReturnType<Findable['find']>>[] = []

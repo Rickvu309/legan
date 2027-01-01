@@ -171,7 +171,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
 
   const saveIssue: WriteTool<typeof issueInput> = {
     name: 'save_issue', title: 'Create or change an issue', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: issueInput, facts: issueFacts,
-    words: 'Create an issue, or change the one whose id you give: only what you give is changed, and null empties a field. A connection that may only suggest can create issues in triage, but can’t change one. People see that you wrote it.',
+    words: 'Create an issue, or change the one whose id you give: only what you give is changed, and null empties a field. One that may only suggest creates them in triage. People see that you wrote it.',
     write: ({ id, ...given }, call) => call.save((tx, scope) => (id === undefined ? created(tx, scope, call, given) : changed(tx, scope, call, id, given))),
     answer: (outcome, call) => db.tx(async tx => {
       const id = madeIn(outcome)
@@ -204,7 +204,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
   }
   const comment: WriteTool<typeof commentInput> = {
     name: 'comment', title: 'Comment', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: commentInput, facts: { issue: 'id' },
-    words: 'Add a comment to an issue. People see that you wrote it, and its text is marked as outside text. It starts no work of Legan.',
+    words: 'Comment on an issue. People see that you wrote it. It starts no work of Legan.',
     write: ({ issue, text }, call) => call.save(async (tx, scope) => {
       const [id, { added, marked }] = await scope.change({ issues: [issue] }, async newId => {
         const made = await newId('activity')

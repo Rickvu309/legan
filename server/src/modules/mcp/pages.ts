@@ -28,15 +28,14 @@ const asked = z.strictObject({ target: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$
 
 export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform' | 'records' | 'identity' | 'grants' | 'documents' | 'runs' | 'factory'>) => void = (app, parts) => {
   const { identity, grants, platform: { db } } = parts
-  const own = async (c: Parameters<typeof identity.requireReader>[0], id: string): Promise<Grant> => {
-    const reader = await identity.requireReader(c)
+  const own = async (reader: Awaited<ReturnType<typeof identity.requireReader>>, id: string): Promise<Grant> => {
     const found = grants.isOpenIn(reader.workspace) && (await grants.list(reader)).find(one => one.id === id)
     if (!found) throw new HttpError(404, 'connection_gone', 'This connection isn’t available.')
     return { ...reader, id: found.id, agent: found.agent, level: 'full', projects: 'all', repositories: 'all' }
   }
 
   app.get('/grants/connections/:id/actions', async c => {
-    const grant = await own(c, c.req.param('id'))
+    const grant = await own(await identity.requireReader(c), c.req.param('id'))
     return c.json(await db.tx(async tx => {
       await tx.query('set transaction isolation level repeatable read, read only')
       const scope = readScope(parts, tx, grant)
@@ -67,8 +66,9 @@ export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform'
   })
 
   app.post('/grants/connections/:id/undo', async c => {
-    const grant = await own(c, c.req.param('id'))
+    const reader = await identity.requireReader(c)
     const { target } = asked.parse(await c.req.json())
+    const grant = await own(reader, c.req.param('id'))
     try {
       return c.json(await db.tx(async tx => {
         const { scope, judgeRest } = await writeScope(parts, tx, grant, () => randomUUID())
