@@ -106,3 +106,37 @@ test('irreversible actions give a next step', async t => {
     assert.match((await undo('edit')).content[0].text, next)
   }
 })
+
+test('undo of a delete restores links, history, favourites, threads and inbox rows and names what is gone', async t => {
+  const { agent, undo, place, records, put, say, read } = await setup(t)
+  await put(place, [
+    ['issues', 'child', issue('Child', { parent: 'ONE' })],
+    ['agentSessions', 'thread', { title: 'Plan', issue: 'ONE', activities: [], runs: [] }],
+    ['inbox', 'notice', { kind: 'run', issue: 'ONE', line: 'Done', read: true }],
+    ['storeValues', 'favorites', { value: [{ kind: 'issue', id: 'ONE' }] }],
+  ])
+  await say(place, 'reply', { who: 'mv', issue: 'ONE', text: 'History' })
+  factOf(await agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
+  assert.equal(await read(), undefined)
+  await agent.narrow({ level: 'act' })
+  assert.equal((await undo('gone')).content[0].text, MISSING)
+  await agent.narrow({ level: 'full' })
+  const sent = await undo('gone')
+  factOf(sent)
+  assert.match(sent.content[0].text, /gone for good/)
+  assert.equal((await read())?.title, 'Original')
+  assert.equal((await records.get(place, 'issues', 'child'))?.data?.parent, 'ONE')
+  for (const [collection, id] of [['agentSessions', 'thread'], ['activity', 'reply'], ['inbox', 'notice']] as const) {
+    assert.equal((await records.get<string>(place, collection, id))?.data?.['issue'], 'ONE')
+  }
+  assert.deepEqual((await records.get<string>(place, 'storeValues', 'favorites'))?.data?.['value'], [{ kind: 'issue', id: 'ONE' }])
+})
+
+test('a thousand finished issues return in batches', async t => {
+  const { place, records, put, agent, undo } = await setup(t)
+  const children = Array.from({ length: 999 }, (_, n) => ['issues', `child-${n}`, issue('Child', { parent: 'ONE', team: 'crew', project: 'launch' })] as const)
+  for (let at = 0; at < children.length; at += 500) await put(place, children.slice(at, at + 500))
+  factOf(await agent.use('save_issue', { id: 'ONE', status: 'done', request_id: 'finish' }))
+  assert.equal(factOf(await undo('finish'))['changed'], 1000)
+  assert.equal((await records.list(place, 'issues')).filter(row => row.data?.status === 'todo').length, 1000)
+})
