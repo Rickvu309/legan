@@ -1122,7 +1122,7 @@ const OUTSIDE = {
     assert.equal(await w.attempt(second), null)
     assert.equal((await w.attempt(first)).state, 'running')
   },
-  async finish({ w, page, agent, issue }) {
+  async finish({ w, page, agent, issue, shot }) {
     const main = git(w.bench.remote, 'rev-parse', 'main')
     const { requirement, blueprint, order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
     const [pull, ...others] = pulls(w)
@@ -1132,20 +1132,28 @@ const OUTSIDE = {
     const open = path => page.go(`${w.state.site}/${w.person.slug}/${path}`)
     const words = async () => (await page.text()).replace(/\s+/g, ' ')
     await open('work-order/' + order.key)
-    const by = await until(async () => (await words()).match(/Kestrel for (.{1,100}?) created the work order/)?.[1], 'the agent and person on the order', 8000)
-    assert.notEqual(by, 'someone who left')
+    const account = await until(async () => (await page.nodesNamed('button', '~Account:'))[0], 'the signed-in person', 8000)
+    const by = account.name.value.slice('Account: '.length)
+    assert.ok(by)
     const signature = `${agent.name} for ${by}`
-    const attributed = async action => until(async () => (await words()).includes(`${signature} ${action}`), `${signature} ${action}`, 8000)
-    for (const action of ['made the work order ready', 'started attempt 1', 'accepted attempt 1', 'delivered attempt 1']) await attributed(action)
+    const missing = []
+    const checkHistory = async (label, actions) => {
+      await page.quiet()
+      const text = await words()
+      for (const action of actions) if (!text.includes(`${signature} ${action}`)) missing.push(`${label}: ${signature} ${action}`)
+      await shot(label)
+    }
+    await checkHistory('order', ['created the work order', 'made the work order ready', 'started attempt 1', 'accepted attempt 1', 'delivered attempt 1'])
     for (const name of [agent.name, by, w.person.email]) assert.ok(!`${pull.title} ${pull.body}`.includes(name))
     for (const [kind, record] of [['requirement', requirement], ['blueprint', blueprint]]) {
       await open(kind + '/' + record.key)
       await press(page, 'History')
-      await attributed('created the ' + kind)
-      if (kind === 'blueprint') await attributed('approved revision 1')
+      await checkHistory(kind, kind === 'requirement' ? ['created the requirement'] : ['created the blueprint', 'approved revision 1'])
     }
     await open('issue/' + issue)
-    await until(async () => (await words()).split(signature).length >= 3, 'the agent on the comment and status change', 8000)
+    await shot('completed-issue')
+    if (!(await page.find('article', 'Comment by ' + signature, 1000))) missing.push('comment by ' + signature)
+    if (!(await words()).split(signature).slice(1).some(line => /^ [^.!?]{0,100}Done/.test(line))) missing.push('Done by ' + signature)
     await settings(page, w)
     await press(page, `~Actions by ${agent.name}.`)
     await until(async () => (await page.text()).includes('Recent actions'), 'the recent actions')
@@ -1153,10 +1161,11 @@ const OUTSIDE = {
     for (const action of ['Approved a blueprint', 'Changed a work order', 'Started work', 'answer question', 'review work', 'deliver work', 'Added a comment', 'Changed an issue']) assert.ok(history.includes(action), action)
     await disconnect(page, agent)
     await agent.disconnected()
+    assert.deepEqual(missing, [], 'Missing entries in the history')
   },
 }
 
-export async function outsideScenario(name, state, page, account) {
+export async function outsideScenario(name, state, page, account, shot) {
   const signedIn = { email: account.email, slug: account.slug, token: account.session }
   const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], factory: false, signedIn })
   const clients = []
@@ -1170,7 +1179,7 @@ export async function outsideScenario(name, state, page, account) {
     await w.connect('build')
     const agent = await connect('Kestrel')
     assert.equal((await agent.use('status')).level, 'full')
-    await OUTSIDE[name]({ w, page, issue, agent, connect })
+    await OUTSIDE[name]({ w, page, issue, agent, connect, shot })
   } finally {
     await Promise.all([w.close(), ...clients.map(agent => agent.close())])
   }
