@@ -183,6 +183,8 @@ export async function setReach(q: Queryable, run: string, mode: 'work' | 'outsid
 }
 
 export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
+export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, given = '{}', kinds = null where id = $1", [run])
+
 export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
   `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
      array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!

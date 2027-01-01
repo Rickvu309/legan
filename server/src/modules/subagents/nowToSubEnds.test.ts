@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { checkFailsOnce } from '../runs/testing/turns.ts'
 import { sourceOf } from './testing/bench.ts'
+import { calm } from './testing/work.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
 
 const AGAIN = 'In euros'
@@ -96,6 +97,20 @@ test('a late report that the message was not read starts nothing, and the main a
   assert.deepEqual([await messages(c), count(wakes, /because it lost contact with its computer/)], [['Read it', 'My question'], 1])
 })
 
+test('a late report that comes after everything else has ended wakes the main agent with the unread message, once', async () => {
+  const { c, id } = await given()
+  c.alive.delete(c.spec.id)
+  c.s.platform.clock.advance(61_000)
+  await c.s.runs.sweep()
+  const mine = await c.s.runs.start(c.s.me, { sessionId: c.sub.session, requestId: 'mine', message: 'My question', startedBy: c.s.me })
+  await c.opens(mine.id)
+  await c.ends({}, await c.works(mine.id))
+  assert.deepEqual(await c.wake(), [])
+  await c.ends(heard({ unread: [id] }))
+  const prompts = (await c.wakes()).map(({ prompt }) => prompt)
+  assert.deepEqual([prompts.length, count(prompts, UNREAD)], [1, 1])
+})
+
 for (const stays of [false, true]) for (const read of [true, false]) test(`Stop in the chat of the sub-agent: a message given to an agent that ${stays ? 'keeps' : 'can give back'} it ends as ${read ? 'read' : 'stopped'}, and never starts`, async () => {
   const { c, id } = await given({ stays })
   await c.s.runs.stop(c.s.me, c.spec.id as RunId)
@@ -146,6 +161,7 @@ test('the chat of the sub-agent is deleted: the message goes with it, and nothin
 const LOST_RIGHTS: Record<string, { act: (c: NowScene) => Promise<unknown>; reason: string; says?: RegExp }> = {
   'sub-agents are turned off': { act: c => c.s.settings(null), reason: 'subagents_off' },
   'its AI is turned off for sub-agents': { act: c => c.s.settings({ not: [sourceOf('claude')] }), reason: 'only_named', says: /because the person lets sub-agents use its AI only when they name it/ },
+  'the plan of its AI is used up': { act: c => c.s.poll(c.s.desk, { running: [c.main.id, c.spec.id], left: [{ agent: 'claude', window: 'five_hour', used: 100, resetsAt: new Date(Date.now() + 5 * 3_600_000).toISOString(), agoMs: 0 }] }), reason: 'plan_limit' },
 }
 for (const [what, { act, reason, says }] of Object.entries(LOST_RIGHTS)) test(`when ${what} before the computer gets the message, it is never given out and ends with that reason`, async () => {
   const { c } = await given({}, false)
@@ -154,6 +170,22 @@ for (const [what, { act, reason, says }] of Object.entries(LOST_RIGHTS)) test(`w
   await c.ends({})
   assert.deepEqual(await messages(c), ['Read it'])
   if (says) assert.equal(count(await c.wake(), says), 1)
+})
+
+test('a main agent that waits hears of a message that ended before it was given, while its sub-agent still works', async () => {
+  const { c } = await given({}, false)
+  await c.ends({}, c.main)
+  await c.s.settings({ not: [sourceOf('claude')] })
+  await c.polls([])
+  await calm(c.s)
+  assert.deepEqual([count((await c.wakes()).map(({ prompt }) => prompt), UNREAD), (await c.own()).at(-1)!.state], [1, 'running'])
+})
+
+test('with the switch turned off, a message that was not given is not checked and keeps its place', async () => {
+  const { c } = await given({}, false)
+  c.s.platform.config.messagesNow = false
+  await c.s.settings(null)
+  assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['handed']])
 })
 
 test('a message that the computer has is said again without a new check', async () => {

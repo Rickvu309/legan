@@ -32,7 +32,7 @@ const backInLineFields = (late = false) => {
 
 const BACK = backInLineFields()
 
-const UNCLEAR = `state = 'unclear', ended_at = null, sent = case when ${IS_OWN} then coalesce(sent, '{}') end`
+const UNCLEAR = `state = 'unclear', ended_at = null, sent = coalesce(sent, '{}')`
 
 export const mayTakeMessages = (row: Pick<RunRow, 'work' | 'factory' | 'turn' | 'ask' | 'tool' | 'mode' | 'agreed' | 'agent'>, agents: readonly { id: string; takesMessages?: true }[], startedFrom: string | null): boolean =>
   !row.work && !row.factory && !row.turn && !row.ask && !row.tool && row.mode !== 'chat' && !row.agreed && startedFrom === null && agents.some(agent => agent.id === row.agent && agent.takesMessages === true)

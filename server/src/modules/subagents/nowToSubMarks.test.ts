@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { marksOf, markUsedWeb, setReach, type Marks } from '../runs/testing/turns.ts'
+import { clearMarks, marksOf, markUsedWeb, setReach, type Marks } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
@@ -29,6 +29,7 @@ const MARKS: Record<string, { options?: object; act: Act; holds: (marks: Marks) 
 
 async function afterMessage(act: Act, options: object, isInside: boolean) {
   const c = await nowScene(options)
+  await clearMarks(c.s.platform.db, c.spec.id)
   await act(c)
   if (!isInside) await c.ends({})
   const { text, isError } = await c.says(AGAIN)

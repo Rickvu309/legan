@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { newId, type RunId } from '../../platform/index.ts'
+import { setPollHold } from '../machines/index.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { turnsIn } from '../runs/testing/turns.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
-import { PROGRAMS } from './testing/bench.ts'
+import { PROGRAMS, sourceOf } from './testing/bench.ts'
 import { send } from './testing/asks.ts'
 import { heard, nowScene } from './testing/nowToSub.ts'
 
@@ -67,6 +70,18 @@ test('the same message again is not sent twice, before it is read and after it',
   assert.deepEqual(await c.states(), ['read', 'handed'])
 })
 
+test('the same words go again to a later turn of the sub-agent', async () => {
+  const c = await nowScene()
+  await c.says(AGAIN)
+  const [id] = await c.ids()
+  await c.gets(c.spec)
+  await c.ends(heard({ read: [id!] }))
+  await c.says('Next task')
+  await c.opens((await c.own()).at(-1)!.id)
+  assert.match((await c.says(AGAIN)).text, NOW)
+  assert.deepEqual(await c.states(), ['read', 'handed'])
+})
+
 test('a message of the person ahead, or one of the same chat, keeps the next one in the line', async () => {
   const c = await nowScene()
   const res = await c.s.app.request('/api/runs', { method: 'POST', headers: c.s.person.headers, body: JSON.stringify({ sessionId: c.sub.session, requestId: 'mine', message: 'Of the person', waits: true }) })
@@ -87,6 +102,31 @@ test('a turn of the person in the chat of the sub-agent takes no message of the 
   const spec = await c.opens(mine.id)
   assert.match((await c.says(AGAIN)).text, WAITS)
   assert.deepEqual([await c.states(), await c.gets(spec)], [['waiting'], []])
+})
+
+test('a turn that another person started takes no message of the main agent', async () => {
+  const c = await nowScene()
+  await setStarter(c.s.platform.db, c.s.me, newId('acct'), { id: c.spec.id as RunId })
+  await c.says(AGAIN)
+  assert.deepEqual([(await c.states()).filter(state => state !== 'waiting'), await c.gets(c.spec)], [[], []])
+})
+
+test('when its AI may no longer work for sub-agents, the message waits instead of going into the turn', async () => {
+  const c = await nowScene()
+  await c.s.settings({ not: [sourceOf('claude')] })
+  assert.match((await c.says(AGAIN)).text, WAITS)
+  assert.deepEqual([await c.states(), await c.gets(c.spec)], [['waiting'], []])
+})
+
+test('a runner that waits for work gets the message at once', async () => {
+  const c = await nowScene()
+  setPollHold(c.s.platform, 20_000)
+  const polled = c.gets(c.spec)
+  await sleep(300)
+  const from = Date.now()
+  await c.says(AGAIN)
+  assert.equal((await polled).length, 1)
+  assert.ok(Date.now() - from < 8_000)
 })
 
 test('a turn after a restart of the computer lets the message wait', async () => {

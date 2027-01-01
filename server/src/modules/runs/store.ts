@@ -4544,12 +4544,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await takeSpent(tx, spent, end['tokens'])
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
     if (!row.used_web) row.used_web = usedWebIn(row, end)
-    if (await heardMessages(tx, platform, row.id, heard, true)) {
-      await showLine(tx, row)
-      if (await kinOf(tx, row) === 'subagent') await addLook(tx, row)
-    }
+    const isBack = await heardMessages(tx, platform, row.id, heard, true)
+    if (isBack) await showLine(tx, row)
     await noList(tx, platform, [row.id])
     await show(tx, row, false)
+    if (isBack && await kinOf(tx, row) === 'subagent') await addLook(tx, row)
     await search.put(tx, row)
     await wake.notify(tx, row.account_id)
     logFor(row).info('runs.late_taken', { type: end.type, files: next.end.files?.length ?? 0 })
