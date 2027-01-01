@@ -5,6 +5,7 @@ import type { Actor, Builder } from './actor.ts'
 import { stepOf, versionTextOf } from './agentSteps.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
+import { prepareText, requireSafeText } from './deliveries.ts'
 import { isReplaced } from './diff.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
@@ -128,6 +129,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: by.person, ...(agent && { agent }),
     }
+    if (by.agent && written.decision === 'accepted') requireSafeText(await prepareText(factory, accountId, order, attempt, written, tx), written, false)
     await orders.record(tx, accountId, { review: written })
     return written
   }

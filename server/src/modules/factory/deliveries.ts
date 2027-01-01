@@ -10,6 +10,8 @@ import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { createFreshPulls } from './freshPulls.ts'
 import { checksOf, gapsOf } from './gaps.ts'
+import { holdsKey } from './keyShapes.ts'
+import { revisionId } from './revisions.ts'
 import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
 
@@ -68,37 +70,51 @@ export type DeliverySteps = {
   check(tx: Tx, by: Builder, deliveryId: string, request: string, quiet?: boolean): Promise<RunView>
 }
 
+type Judgement = Pick<WorkReview, 'criteria' | 'unproved'>
+
+export async function prepareText({ records, revisions }: Factory, accountId: AccountId, order: Pick<WorkOrder, 'attempts' | 'key'>, attempt: WorkAttempt, review: Judgement, tx?: Tx) {
+  const { evidence, pins } = attempt
+  if (!evidence?.head) throw notFound()
+  const texts = await revisions.several(accountId, [pins.blueprint, ...pins.requirements], tx)
+  const traced = ({ id, revision }: { id: string; revision: number }) => {
+    const found = texts.get(revisionId(id, revision))
+    if (!found) throw new Error(`Attempt ${attempt.id} pins a revision that does not exist: ${id}:${revision}`)
+    return { key: found.key, revision, title: found.title }
+  }
+  const ids = Array.from({ length: order.attempts }, (_, i) => idOfAttempt(attempt.order, i + 1))
+  const keyed = attempt.feedback.length && (await records.list(accountId, 'workAttempts', { ids, fields: ['evidence'], tx })).some(one => !one.deleted && one.data?.evidence?.redacted)
+  return {
+    title: pullRequestTitle({ key: order.key, title: attempt.title }),
+    body: pullRequestBody({
+      order: { key: order.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback,
+      blueprint: traced(pins.blueprint), requirements: pins.requirements.map(traced), criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
+    }),
+  }
+}
+
+export function requireSafeText({ title, body }: Pick<Prepared, 'title' | 'body'>, review: Judgement, redacted: boolean) {
+  const plain = body.replace(/\\([\\`*_{}[\]<>|~!#+.=-])/g, '$1').replaceAll('\u2060', '')
+  if (redacted || holdsKey(title) || holdsKey(body) || holdsKey(plain) || review.criteria.some(one => one.note && holdsKey(one.note))) {
+    throw new HttpError(422, 'redacted', 'This change holds what looks like a key. Ask for changes.')
+  }
+}
+
 export function createDeliverySteps(factory: Factory): DeliverySteps {
-  const { platform, records, store, revisions, runs, orders, attempts } = factory
+  const { platform, records, store, runs, orders, attempts } = factory
   const { clock } = platform
   const fact = factIn(factory)
-
-  const everHeldKey = async (accountId: AccountId, order: string, built: number): Promise<boolean> => {
-    const all = await Promise.all(Array.from({ length: built }, (_, i) => fact(accountId, 'workAttempts', idOfAttempt(order, i + 1))))
-    return all.some(one => one?.evidence?.redacted)
-  }
 
   const prepare: DeliverySteps['prepare'] = async (accountId, attemptId) => {
     const attempt = await attempts.content(accountId, attemptId)
     if (!attempt) throw notFound()
     const review = await fact(accountId, 'workReviews', attempt.review)
     if (review?.decision !== 'accepted' || review.attempt !== attempt.id) throw notAccepted(attempt.n)
-    const { evidence, pins } = attempt
+    const { evidence } = attempt
     if (!evidence?.head || evidence.head === evidence.base) throw new HttpError(409, 'no_changes', `Attempt ${attempt.n} changed nothing, so there is nothing to deliver.`)
     const order = await store.require(accountId, 'workOrders', attempt.order)
-    const traced = async ({ id, revision }: { id: string; revision: number }) => {
-      const found = await revisions.one(accountId, id, revision)
-      if (!found) throw new Error(`Attempt ${attempt.id} pins a revision that does not exist: ${id}:${revision}`)
-      return { key: found.key, revision, title: found.title }
-    }
-    const [blueprint, requirements, keyed] = await Promise.all([traced(pins.blueprint), Promise.all(pins.requirements.map(traced)), everHeldKey(accountId, attempt.order, order.data.attempts)])
     return {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
-      title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
-      body: pullRequestBody({
-        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
-        criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
-      }),
+      ...await prepareText(factory, accountId, order.data, attempt, review),
     }
   }
 
@@ -130,7 +146,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const attempt = await attempts.content(accountId, attemptId, tx)
     if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
     if (by.agent) {
-      if (attempt.evidence?.redacted || ready.redacted || ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(422, 'redacted', 'This change holds what looks like a key. Ask for changes.')
+      requireSafeText(ready, ready.review, attempt.evidence?.redacted || ready.redacted || ready.review.unproved.some(gap => gap.kind === 'redacted'))
       if (ready.review.unproved.length || gapsOf(attempt, ready.review.criteria, true).length) throw new HttpError(422, 'unproved', 'This attempt was not proved. Read the attempt and ask for changes.')
     }
     if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
