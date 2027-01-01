@@ -35,14 +35,15 @@ test('an edited message shows its own choice, not the one of the chat', () => {
 })
 
 test('an edited message that goes without a model names the default one', () => {
-  const codex = (asked: string | null) => [{ runs: [{ id: 'run-1', state: 'waiting_input' as const, startedAt: '2027-01-01T00:00:00.000Z', agent: 'codex' as AgentId }] }, state({ requestedModel: asked })] as const
+  const chatOfCodex = { runs: [{ id: 'run-1', state: 'waiting_input' as const, startedAt: '2027-01-01T00:00:00.000Z', agent: 'codex' as AgentId }] }
+  const line = (asked: string | null, ...choice: Parameters<typeof edit>) => otherModelLine(chatOfCodex, state({ requestedModel: asked }), edit(...choice))
   const goes = 'Your reply goes to the default model of Codex. GPT-6 Astra did the work so far.'
   for (const pick of [{ agent: 'codex', model: null }, { source: 'codex/mark/studio', pickedAccount: true }] as const) {
-    assert.equal(otherModelLine(...codex('gpt-6-astra'), edit(pick, undefined, 'codex')), goes)
-    assert.equal(otherModelLine(...codex(null), edit(pick, undefined, 'codex')), null)
+    assert.equal(line('gpt-6-astra', pick, undefined, 'codex'), goes)
+    assert.equal(line(null, pick, undefined, 'codex'), null)
   }
-  assert.equal(otherModelLine(...codex('gpt-6-astra'), edit({ source: 'asrc_one' }, undefined, 'codex')), null)
-  assert.equal(otherModelLine(...codex('gpt-6-astra'), edit(null)), null)
+  assert.equal(line('gpt-6-astra', { source: 'asrc_one' }, undefined, 'codex'), null)
+  assert.equal(line('gpt-6-astra', null), null)
 })
 
 test('an edited message for another AI names it, also when only the message knows which', () => {

@@ -138,7 +138,7 @@ test('an answer goes with the model that was picked for it alone', async t => {
 })
 
 test('a message goes on with the model that worked when the chosen one is no longer offered', async t => {
-  const { sent } = open(t, 'succeeded')
+  const { sent } = open(t, 'done')
   setSessionModel(ID, 'gone')
   followUp(ID, 'By train')
   await settled()
