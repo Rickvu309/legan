@@ -37,7 +37,7 @@ export const emptyPlaces = (room: Room): TableLayout =>
 function Standing({ computer: { id, does } }: { computer: HomeComputer }) {
   const record = useStore(s => s.computers?.find(one => one.id === id))
   const { ComputerState } = actions
-  if (does) return <Dot tone="review">{does.text}</Dot>
+  if (does) return <Dot tone={does.tone ?? 'neutral'}>{does.text}</Dot>
   return record && ComputerState ? <ComputerState computer={record} /> : null
 }
 

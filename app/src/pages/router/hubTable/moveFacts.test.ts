@@ -101,7 +101,7 @@ test('an account that was off on the old hub isn’t counted, unless work needs 
 
 const COSTS_HUB = missing({ reason: 'costs', account: null, label: null, pair: 'claude', to: { account: 'new-deep', label: 'DeepSeek' } })
 const COSTS_ONE = missing({ reason: 'costs', account: 'old-llama', label: 'Llama', pair: 'old-llama', to: { account: 'new-deep', label: 'DeepSeek' } })
-const FOR_ALL = ' This is for work that names no account, also when Legan sends it to the hub by itself.'
+const FOR_ALL = ' This is about work that names no account, including when Legan sends it to the hub on its own.'
 const GOES = 'Legan asks again only when work like this needs “DeepSeek”.'
 const OTHER = { does: 'choose', label: 'Choose another account' }
 const PAY = { does: 'pay', to: 'new-deep', label: 'Use DeepSeek' }
@@ -116,7 +116,7 @@ test('work that can cost money now waits for a yes, and a model is offered only 
   const [several] = costsOf([{ ...COSTS_HUB, also: [NEW_GLM] }], 'Studio', undefined, { waits: false, others: new Set(['claude']) })
   assert.deepEqual([several!.says, several!.under, several!.acts], ['Claude Code can use “DeepSeek” and “GLM” on Studio', `They cost money for each use.${FOR_ALL} If you don’t want the cost, choose another account for every kind of work. Legan asks again only when work like this needs “DeepSeek” or “GLM”.`, [{ does: 'pay', pair: 'claude', to: 'new-deep', also: ['new-glm'], label: 'Use them' }, OTHER]])
   const one = plan({ missing: [COSTS_ONE] }, { computers: [entry('laptop')] })
-  assert.deepEqual(keepsOf(ask(one)), [lines[1], { id: 'computer:laptop', says: 'Laptop hasn’t changed over', under: 'It waits until you decide about the cost. Leave it out: then it has no hub.', asks: false, acts: [{ does: 'leave_out', machine: 'laptop', label: 'Leave it out' }] }])
+  assert.deepEqual(keepsOf(ask(one)), [lines[1], { id: 'computer:laptop', says: 'Laptop hasn’t switched yet', under: 'It waits until you decide about the cost. Leave it out: then it has no hub.', asks: false, acts: [{ does: 'leave_out', machine: 'laptop', label: 'Leave it out' }] }])
   assert.deepEqual(keepsOf(ask(one, { old: OFFLINE }))[0]!.acts.map(({ label }) => label), ['Use DeepSeek', 'Add a model', 'Move without it'])
   assert.equal(nothingToDo(one, keepsOf(ask(one)), false, false), false)
 })
@@ -124,7 +124,7 @@ test('work that can cost money now waits for a yes, and a model is offered only 
 test('a pair without a yes to its cost isn’t ticked', () => {
   const same = key('new-deep', 'DeepSeek')
   const [first] = had([key('old-llama', 'Llama', { kind: 'local' })], [same], { accounts: { 'old-llama': { to: 'new-deep', paid: null } }, missing: [COSTS_ONE] })
-  assert.deepEqual([first!.state, first!.says, first!.act, first!.needs], ['missing', '“DeepSeek” on Studio costs money for each use. It waits for your yes', null, null])
+  assert.deepEqual([first!.state, first!.says, first!.act, first!.needs], ['missing', '“DeepSeek” on Studio costs money for each use. It waits for your OK', null, null])
   const [other] = had([key('old-glm', 'GLM')], [same], { accounts: { 'old-glm': { to: 'new-deep', paid: { at: '2026-12-31T00:00:00.000Z' } } }, missing: [COSTS_ONE] })
   assert.deepEqual([other!.state, other!.says], ['here', 'Uses “DeepSeek” on Studio'])
 })
@@ -136,7 +136,7 @@ test('the press and the questions name a cost as a cost, not as an account to ad
   assert.deepEqual(press([{ ...COSTS_HUB, also: [NEW_GLM] }]), press([COSTS_HUB, { ...COSTS_ONE, to: NEW_GLM }]))
   assert.deepEqual(press([COSTS_HUB, { ...COSTS_ONE, to: { account: 'new-glm', label: 'GLM' } }]), ['Work can use “DeepSeek” and “GLM” on Studio, and they cost money for each use. Laptop and Mini stay on Desktop until you decide.'])
   assert.deepEqual(press([missing({ label: 'GLM' }), COSTS_ONE]), ['Work needs GLM, and it isn’t on Studio. Laptop and Mini stay on Desktop until you add it.', cost])
-  const waits = 'Work that can use “DeepSeek” waits until you say yes to the cost.'
+  const waits = 'Work that can use “DeepSeek” waits until you agree to the cost.'
   assert.deepEqual(nowQuestion(ask(plan({ missing: [COSTS_ONE] }, { computers: [] }), { onOld: NOBODY })).lines, [waits])
   assert.deepEqual(withoutQuestion(plan({ missing: [COSTS_ONE] }), 'Studio'), { title: 'Move without “DeepSeek”?', lines: [waits], button: 'Move without it' })
   assert.deepEqual(withoutQuestion(plan({ missing: [missing({ label: 'GLM' }), COSTS_ONE] }), 'Studio'), { title: 'Move without GLM and “DeepSeek”?', lines: ['Work that needs GLM waits until you add it on Studio.', waits], button: 'Move without them' })
@@ -163,7 +163,7 @@ test('on the way back and at the end the page still asks, and says what can’t 
   assert.deepEqual(keepsOf(ask(plan({ stays: true, missing: [missing()] }), { models: model }))[0]!.acts, local)
 })
 
-const BY_ITSELF = ' This is for work that Legan sends to the hub by itself, also when you choose only the program or the computer for it.'
+const BY_ITSELF = ' This is about work that Legan sends to the hub on its own, including when you pick only the program or the computer.'
 const DEEPSEEK = { account: 'new-deep', label: 'DeepSeek' }
 const NEW_GLM = { account: 'new-glm', label: 'GLM' }
 const HUB_ASKS: HubAsk[] = [{ agent: 'claude', accounts: [DEEPSEEK], work: ['chat', 'document'] }]
@@ -217,10 +217,10 @@ test('another account is one that work can go to: not this hub, and no hub that 
 test('before the press the page says exactly what it does', () => {
   const press = (one: MovePlan, list = had([held()], [held({ id: 'new' })]), old = RUNS, usable = true) => pressOf({ plan: one, onOld: new Set(['laptop', 'mini']), computers: ALL, had: list, usable, old, to: 'Studio' })
   const before = plan({ go: false })
-  assert.deepEqual(press(before), { lines: ['Laptop and Mini change to Studio. Then the hub on Desktop turns off.'], blocked: undefined })
-  assert.deepEqual(press(before, undefined, OFFLINE).lines, ['Laptop and Mini change to Studio. When Desktop is back, it turns off its hub by itself.'])
-  assert.deepEqual(press(before, undefined, OFF).lines, ['Laptop and Mini change to Studio.'])
-  assert.deepEqual(press(plan({ go: false }, { computers: [entry('laptop'), entry('studio')] })).lines, ['Laptop changes to Studio. Then the hub on Desktop turns off.', 'Mini has no hub after the move.'])
+  assert.deepEqual(press(before), { lines: ['Laptop and Mini switch to Studio. Then the hub on Desktop turns off.'], blocked: undefined })
+  assert.deepEqual(press(before, undefined, OFFLINE).lines, ['Laptop and Mini switch to Studio. When Desktop is back, it turns off its hub.'])
+  assert.deepEqual(press(before, undefined, OFF).lines, ['Laptop and Mini switch to Studio.'])
+  assert.deepEqual(press(plan({ go: false }, { computers: [entry('laptop'), entry('studio')] })).lines, ['Laptop switches to Studio. Then the hub on Desktop turns off.', 'Mini has no hub after the move.'])
   assert.deepEqual(press(plan({ go: false }, { computers: [] })).lines, ['Studio becomes your hub. Then the hub on Desktop turns off.', 'Laptop and Mini have no hub after the move.'])
   assert.deepEqual(press(plan({ go: false, missing: [missing()] }), had([DEEP], [], { missing: [missing()] })).lines, ['Work needs DeepSeek, and it isn’t on Studio. Laptop and Mini stay on Desktop until you add it.'])
   assert.deepEqual(press(before, had([DEEP], [])).lines[1], 'DeepSeek isn’t on Studio. Nothing in Legan is set to it.')
@@ -232,13 +232,13 @@ test('every reason that keeps the old hub on has its own line, with what follows
   const one = plan({ missing: [missing()], jobs: ['r1'], teammates: 1 }, { computers: [entry('laptop', 'blocked', 'tailscale_stopped'), entry('mini')] })
   assert.deepEqual(saysOf(ask(one, { computers: [DESKTOP, LAPTOP, AWAY, STUDIO] })), [
     ['DeepSeek isn’t on Studio', 'Work is set to it.', true, ['See the accounts']],
-    ['Laptop can’t change over', 'Tailscale is off on Laptop. Until then it uses Desktop. Leave it out: then it has no hub.', true, ['Start Tailscale', 'Leave it out']],
-    ['Mini hasn’t changed over', 'It changes over when it’s back. Leave it out: then it has no hub.', false, ['Leave it out']],
-    ['“Q3 board deck” still runs through Desktop', 'It ends there first.', false, []],
-    ['A job of a teammate still runs through Desktop', 'It ends there first.', false, []],
+    ['Laptop can’t switch', 'Tailscale is off on Laptop. Until then it uses Desktop. Leave it out: then it has no hub.', true, ['Start Tailscale', 'Leave it out']],
+    ['Mini hasn’t switched yet', 'It switches when it’s back. Leave it out: then it has no hub.', false, ['Leave it out']],
+    ['“Q3 board deck” still runs through Desktop', 'It finishes there first.', false, []],
+    ['A job of a teammate still runs through Desktop', 'It finishes there first.', false, []],
   ])
   assert.deepEqual(saysOf(ask(plan({}, { computers: [entry('laptop', 'joined'), entry('mini', 'left_out', 'windows')] }))), [])
-  assert.deepEqual(saysOf(ask(plan({}, { computers: [entry('studio')] }))), [['Studio hasn’t changed over', 'It changes over by itself.', false, []]])
+  assert.deepEqual(saysOf(ask(plan({}, { computers: [entry('studio')] }))), [['Studio hasn’t switched yet', 'It switches on its own.', false, []]])
   assert.match(saysOf(ask(plan({ missing: [missing()] })))[1]![1] as string, /^It waits for the account that is missing on Studio\./)
   assert.deepEqual(saysOf(ask(plan({ jobs: ['r1', 'r2', 'x', 'y', 'z'], teammates: 2 }, { computers: [] }))).map(([says]) => says), ['“Q3 board deck”, “Pricing page”, “Untitled job” and 2 more jobs still run through Desktop', '2 jobs of teammates still run through Desktop'])
 })
@@ -259,8 +259,8 @@ test('a sign-in that is only on the old computer is open only while that one is 
 test('while going back nobody can be left out, and a sign-in doesn’t matter', () => {
   const back = plan({ machine: 'studio', stays: true, missing: [NO_SIGN_IN] }, { hub: { machine: 'desktop', state: 'on', reason: null }, computers: [entry('laptop'), entry('mini')] })
   const asked = ask(back, { old: oldHub({ state: 'on' }, STUDIO), to: 'Desktop', computers: [DESKTOP, LAPTOP, AWAY, STUDIO] })
-  assert.deepEqual(saysOf(asked), [['Laptop hasn’t gone back', 'It goes back by itself.', false, []], ['Mini hasn’t gone back', 'It goes back once it’s online.', false, []]])
-  assert.equal(keepsTitle('back', asked.old, 'Desktop'), 'What still has to go back to Desktop')
+  assert.deepEqual(saysOf(asked), [['Laptop hasn’t switched back', 'It switches back on its own.', false, []], ['Mini hasn’t switched back', 'It switches back once it’s online.', false, []]])
+  assert.equal(keepsTitle('back', asked.old, 'Desktop'), 'Still to switch back to Desktop')
   assert.equal(nothingToDo(back, keepsOf(asked), false, false), true)
 })
 
@@ -295,11 +295,11 @@ test('the question before turning off names only what is true', () => {
   assert.deepEqual(question, {
     title: 'Turn off the hub on Desktop now?', button: 'Turn off now',
     lines: [
-      'Laptop changes over first.',
+      'Laptop switches first.',
       'These jobs end: “Q3 board deck” and “Pricing page”.',
       'A job of a teammate ends.',
-      'Mini has no hub until it’s back. Then it changes to Studio by itself.',
-      'Spare has no hub until it can change to Studio.',
+      'Mini has no hub until it’s back. Then it switches to Studio.',
+      'Spare has no hub until it can switch to Studio.',
       'Work that needs DeepSeek waits until you add it on Studio.',
     ],
   })
@@ -310,9 +310,9 @@ test('the question before turning off names only what is true', () => {
 test('"stay" says who goes back, or that nothing has changed yet', () => {
   assert.deepEqual(stayQuestion(ask(plan({}, { computers: [entry('laptop', 'joined'), entry('mini')] }))), {
     title: 'Stay on Desktop?', button: 'Stay on Desktop',
-    lines: ['Laptop goes back to Desktop. Jobs that began on Studio end there first.', 'Studio stays on as a hub of its own. You can turn it off on its page.'],
+    lines: ['Laptop switches back to Desktop. Jobs that started on Studio finish there first.', 'Studio stays on as a hub of its own. You can turn it off on its page.'],
   })
-  assert.equal(stayQuestion(ask(plan({ go: false }))).lines[0], 'No computer has changed over yet.')
+  assert.equal(stayQuestion(ask(plan({ go: false }))).lines[0], 'No computer has switched yet.')
   assert.equal(stayQuestion(ask(plan({ go: false }, { hub: { machine: 'studio', state: 'needs_approval', reason: null } }))).lines.length, 1)
 })
 
@@ -326,8 +326,8 @@ test('the end says how the old hub is, who needs a code, and how to remove its k
   assert.equal(done.title, 'Studio is your hub now. Laptop and Mini use it. The hub on Desktop is off.')
   assert.equal(done.codes, 'Maya needs a new code for Studio.')
   assert.deepEqual(done.keys, { text: 'Desktop still has its key. To remove it, run this in Terminal there. It works while the hub is off.', command: '~/.legan/bin/legan hub remove \'DeepSeek\'' })
-  assert.match(end({ state: 'waits' }, [place('desktop', 'offline'), LAPTOP, MINI, STUDIO]).title, /Desktop turns off its hub by itself when it’s back\.$/)
-  assert.match(end({ state: 'on', reason: 'turned_on_since' }).title, /The hub on Desktop was turned on again there, or somebody let in a teammate or a device there\. So it stays on\.$/)
+  assert.match(end({ state: 'waits' }, [place('desktop', 'offline'), LAPTOP, MINI, STUDIO]).title, /Desktop turns off its hub as soon as it’s back\.$/)
+  assert.match(end({ state: 'on', reason: 'turned_on_since' }).title, /The hub on Desktop was turned on again there, or someone let in a teammate or a device\. So it stays on\.$/)
   assert.equal(end({}, [LAPTOP, MINI, STUDIO]).keys, null)
   assert.equal(end({}, ALL, []).keys, null)
   assert.deepEqual(endOf({ onOld: NOBODY, plan: plan({ machine: 'studio', endedAt: 'x', stays: true }, { hub: { machine: 'desktop', state: 'on', reason: null }, computers: [entry('laptop', 'joined')] }), computers: ALL, old: RUNS, to: 'Desktop', uses: { teammates: [{ id: 'a', name: 'Maya' }], devices: [] }, oldAccounts: [stored('DeepSeek')] }), { title: 'Desktop is your hub again. Laptop uses it.', still: null, codes: null, unknown: null, devices: null, keys: null })
@@ -387,10 +387,10 @@ test('the question before turning off names everyone who loses the hub, and says
     'tablet will have no hub, because its key works only on Desktop. For a new key, run ~/.legan/bin/legan hub allow with its name in Terminal on Studio.',
   ])
   assert.deepEqual(lines(plan({}, { computers: [entry('laptop', 'joined')] })), ['Mini still uses Desktop and will have no hub.'])
-  assert.deepEqual(lines(plan({}, { computers: [entry('mini')] })), ['Mini changes over first.'])
+  assert.deepEqual(lines(plan({}, { computers: [entry('mini')] })), ['Mini switches first.'])
   assert.deepEqual(lines(wentBack, { onOld: NOBODY }), ['Nothing uses it any more.'])
   assert.deepEqual(lines(wentBack, { onOld: NOBODY, old: OFFLINE }), ['Desktop is offline, so Legan can’t say if something else uses its hub.'])
-  assert.deepEqual(lines(wentBack, { onOld: NOBODY, uses: usesOf({}) }), ['Legan on Desktop is too old to say which teammates use its hub.', 'If you allowed a device of your own on Desktop with a command, its key works only there. For a new key, run ~/.legan/bin/legan hub allow with its name in Terminal on Studio.'])
+  assert.deepEqual(lines(wentBack, { onOld: NOBODY, uses: usesOf({}) }), ['Legan on Desktop needs an update to say which teammates use its hub.', 'If you allowed a device of your own on Desktop with a command, its key works only there. For a new key, run ~/.legan/bin/legan hub allow with its name in Terminal on Studio.'])
 })
 
 test('a device let in with a command is named before the move and at its end', () => {
@@ -413,7 +413,7 @@ test('the end says who has no hub, or who still uses the old one, and what Legan
   assert.match(end({ state: 'on', reason: 'turned_on_since' }).title, /So it stays on\. Mini still uses Desktop\.$/)
   assert.match(end({ state: 'blocked', reason: 'stuck' }).title, /Mini still uses Desktop\.$/)
   assert.doesNotMatch(end({ state: 'off' }, { onOld: NOBODY }).title, /Mini/)
-  const unknown = 'Legan on Desktop is too old to say which teammates use its hub. Each of them needs a new code for Studio.'
+  const unknown = 'Legan on Desktop needs an update to say which teammates use its hub. Each of them needs a new code for Studio.'
   assert.equal(end({ state: 'off' }, { uses: usesOf({}) }).unknown, unknown)
   assert.deepEqual([end({ state: 'off' }).unknown, unknownText([], 'Desktop', 'Studio'), unknownText(null, 'Desktop', 'Studio')], [null, null, unknown])
 })
@@ -423,13 +423,13 @@ test('however many computers lose the hub, each one is named before the press', 
   const five = 'Ada, Bea, Cleo, Dora and Emil'
   const at = (status: Place['status']) => [DESKTOP, STUDIO, ...ids.map(id => ({ ...place(id), status }))]
   const lines = (one: MovePlan, computers: Place[], onOld = NOBODY) => nowQuestion(ask(one, { computers, onOld, uses: { teammates: [], devices: [] } })).lines
-  assert.deepEqual(lines(plan({}, { computers: ids.map(id => entry(id)) }), at('offline')), [`${five} have no hub until they’re back. Then they change to Studio by themselves.`])
-  assert.deepEqual(lines(plan({}, { computers: ids.map(id => entry(id, 'needs_approval')) }), at('online')), [`${five} have no hub until they can change to Studio.`])
+  assert.deepEqual(lines(plan({}, { computers: ids.map(id => entry(id)) }), at('offline')), [`${five} have no hub until they’re back. Then they switch to Studio.`])
+  assert.deepEqual(lines(plan({}, { computers: ids.map(id => entry(id, 'needs_approval')) }), at('online')), [`${five} have no hub until they can switch to Studio.`])
   assert.deepEqual(lines(plan({}, { computers: [] }), at('online'), new Set(ids)), [`${five} still use Desktop and will have no hub.`])
   assert.ok(pressOf({ plan: plan({ go: false }, { computers: [] }), onOld: new Set(ids), computers: at('online'), had: [], usable: true, old: RUNS, to: 'Studio' }).lines.includes(`${five} have no hub after the move.`))
   const before = (old: typeof RUNS, state: HubPlanComputer['state'], list: HubPlanMissing[] = []) => pressOf({ plan: plan({ go: false, missing: list }, { computers: ids.map(id => entry(id, state)) }), onOld: NOBODY, computers: at('online'), had: [], usable: true, old, to: 'Studio' }).lines[0]!
-  assert.ok(before(OFF, 'needs_approval').startsWith(`${five} can’t change yet and have no hub until then.`))
-  assert.ok(before(RUNS, 'needs_approval').startsWith('5 computers can’t change yet, and use Desktop until then.'))
+  assert.ok(before(OFF, 'needs_approval').startsWith(`${five} can’t switch yet and have no hub until then.`))
+  assert.ok(before(RUNS, 'needs_approval').startsWith('5 computers can’t switch yet, and use Desktop until then.'))
   assert.ok(before(OFF, 'joining', [missing()]).includes(`${five} have no hub until you add it.`))
 })
 
@@ -441,12 +441,12 @@ test('while the old hub is off nobody is said to stay on it', () => {
   }
 })
 
-test('a computer that can’t change yet, or was left out, isn’t said to change', () => {
+test('a computer that can’t switch yet, or was left out, isn’t said to change', () => {
   const press = (computers: HubPlanComputer[], old = RUNS, onOld = new Set(['laptop', 'mini'])) => pressOf({ plan: plan({ go: false }, { computers }), onOld, computers: ALL, had: [], usable: true, old, to: 'Studio' }).lines
-  assert.deepEqual(press([entry('laptop', 'blocked', 'paused'), entry('mini')]), ['Mini changes to Studio. Laptop can’t change yet, and uses Desktop until then. After that the hub on Desktop turns off.'])
-  assert.deepEqual(press([entry('laptop', 'blocked', 'paused'), entry('mini', 'needs_approval')], OFF), ['Laptop and Mini can’t change yet and have no hub until then.'])
-  assert.deepEqual(press([entry('laptop'), entry('mini', 'left_out', 'other_hub')]), ['Laptop changes to Studio. Then the hub on Desktop turns off.', 'Mini has no hub after the move.'])
-  assert.deepEqual(press([entry('laptop')], RUNS, new Set(['laptop'])), ['Laptop changes to Studio. Then the hub on Desktop turns off.'])
+  assert.deepEqual(press([entry('laptop', 'blocked', 'paused'), entry('mini')]), ['Mini switches to Studio. Laptop can’t switch yet, and uses Desktop until then. After that the hub on Desktop turns off.'])
+  assert.deepEqual(press([entry('laptop', 'blocked', 'paused'), entry('mini', 'needs_approval')], OFF), ['Laptop and Mini can’t switch yet and have no hub until then.'])
+  assert.deepEqual(press([entry('laptop'), entry('mini', 'left_out', 'other_hub')]), ['Laptop switches to Studio. Then the hub on Desktop turns off.', 'Mini has no hub after the move.'])
+  assert.deepEqual(press([entry('laptop')], RUNS, new Set(['laptop'])), ['Laptop switches to Studio. Then the hub on Desktop turns off.'])
 })
 
 test('an account that is there already is offered beside the button that adds one, never one that is paired', () => {
@@ -463,7 +463,7 @@ test('an account that is there already is offered beside the button that adds on
 
 test('the end says why the old hub is still on, and where to turn it off', () => {
   const end = (from: Partial<HubPlanFrom>, computers = ALL) => endOf({ onOld: NOBODY, plan: plan({ endedAt: 'x', ...from }), computers, old: RUNS, to: 'Studio', uses: { teammates: [], devices: [] }, oldAccounts: [] })
-  const open = 'To turn it off, open its page and choose Turn off the hub in the menu.'
+  const open = 'To turn it off, open its page and choose “Turn off the hub” in the menu.'
   assert.equal(end({ state: 'on' }).still, open)
   assert.equal(end({ state: 'blocked', reason: 'stuck' }).still, `An earlier hub on Desktop can’t be ended. Restart Desktop, then try again. ${open}`)
   assert.match(end({ state: 'blocked', reason: 'too_old' }).still!, /legan hub off in Terminal there\.$/)

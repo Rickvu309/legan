@@ -16,7 +16,7 @@ const NAMED = 3
 
 const byChoice = (list: readonly Account[]): string => {
   const hub = list.find(one => one.hub?.guest && !one.stops)?.hub
-  return hub ? ` Work can also go through ${hub.label} once you choose it in What goes where.` : ''
+  return hub ? ` Or send work through ${hub.label}: choose it in What goes where.` : ''
 }
 
 const problemOf = (computer: Computer | undefined, id: string): string | undefined => computer?.agents?.find(agent => agent.id === id)?.problem
@@ -36,10 +36,10 @@ function uncheckedOn(open: readonly Computer[]): Asks | null {
 function needOf(open: readonly Computer[], usable: readonly AgentAccount[], accounts: readonly AgentAccount[]): Asks {
   const on = (state: AgentAccount['state']) => accounts.filter(account => account.state === state && open.some(computer => computer.id === account.machine))
   const [off] = on('disconnected')
-  if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
-  if (usable.some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent()} there.` }
+  if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect it again to give it new work.` }
+  if (usable.some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')) return { title: 'Your AI can’t work right now', text: 'Open a computer to see what to fix.' }
   const key = on('expired').find(account => !PEOPLE.has(account.method))
-  if (key) return { title: `Replace a key for ${AGENTS[key.agent].label}`, text: `The key or token on ${open.find(computer => computer.id === key.machine)!.name} has expired. Replace it there.` }
+  if (key) return { title: `Your ${AGENTS[key.agent].label} key has expired`, text: `Replace the key or token on ${open.find(computer => computer.id === key.machine)!.name}. Legan never asks for it here.` }
   const ended = [...on('signed_out'), ...on('expired')].some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')
   const unchecked = ended ? null : uncheckedOn(open)
   if (unchecked) return unchecked
@@ -48,7 +48,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
     title: open.length === 1 ? `Legan on ${open[0]!.name} is out of date` : 'Legan is out of date on your computers',
     text: howTheyUpdate(open),
   }
-  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} to start work.` }
+  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} there, and Legan can start.` }
 }
 
 function asksOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Asks & { calm?: true } {
@@ -58,21 +58,21 @@ function asksOf(computers: readonly Computer[], every: readonly AgentAccount[], 
   }
   const accounts = every.filter(account => knowsAgent(account.agent) && !cannotUse(account))
   const [first] = computers
-  if (!first) return { title: 'Add your first computer', text: `Legan runs your work on a computer where you’ve signed in to ${anyAgent()}.` }
+  if (!first) return { title: 'Add your first computer', text: 'Legan works on your own computer, with the AI you already use.' }
   const online = computers.filter(computer => computer.status === 'online')
   if (!online.length) return computers.length === 1
-    ? { title: `${first.name} is offline`, text: 'Wake it, or start Legan on it again.' }
-    : { title: 'All computers are offline', text: 'Wake a computer or start Legan on it.' }
+    ? { title: `${first.name} is offline`, text: 'Wake it up, or start Legan there.' }
+    : { title: 'All your computers are offline', text: 'Wake one up, or start Legan on it.' }
   const on = (state: AgentAccount['state'], among: readonly Computer[]) => accounts.filter(account => account.state === state && among.some(computer => computer.id === account.machine))
   const able = online.filter(computer => !isWindows(computer))
   if (!able.length) return {
-    title: 'Legan doesn’t start work on Windows yet',
-    text: 'Use a Mac or a Linux computer.',
+    title: 'Legan can’t work on Windows yet',
+    text: 'Add a Mac or a Linux computer.',
   }
   const [asks] = on('changed', able)
   if (asks) return {
-    title: 'Check your new sign-in',
-    text: `${AGENTS[asks.agent].label} changed accounts on ${online.find(computer => computer.id === asks.machine)!.name}. Choose whether to use the new sign-in.`,
+    title: `New sign-in on ${online.find(computer => computer.id === asks.machine)!.name}`,
+    text: `${AGENTS[asks.agent].label} is signed in with another account there. Choose if Legan may use it.`,
   }
   const open = able.filter(computer => !computer.pausedAt)
   const usable = on('ready', open)
@@ -81,11 +81,11 @@ function asksOf(computers: readonly Computer[], every: readonly AgentAccount[], 
   const own = list.filter(one => works.includes(one))
   const ready = [...new Set([...programs, ...own.map(one => one.own!.name)])]
   const names = !programs.length && own[0]?.called === 'hub' ? capital(and(ready)) : and(ready)
-  const count = computers.length === 1 ? `${first.name} is online.` : `${online.length} of ${computers.length} computers are online.`
+  const count = computers.length === 1 ? `${first.name} is online.` : online.length < computers.length ? `${online.length} of ${computers.length} computers are online.` : computers.length === 2 ? 'Both computers are online.' : `All ${computers.length} computers are online.`
   const says = ready.length ? `${count} ${names} ${ready.length === 1 ? 'is' : 'are'} ready.` : count
   if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says, calm: true }
   if (ready.length) return { title: 'Ready for work', text: says, calm: true }
-  if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: 'Open a computer’s page to let it take new work.' }
+  if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: `Open ${able.length === 1 ? 'it' : 'one'} and turn on “Take new work”.` }
   const { title, text } = list.find(one => one.lost)?.lost ?? needOf(open, usable, accounts)
   return { title, text: `${text}${byChoice(list)}` }
 }

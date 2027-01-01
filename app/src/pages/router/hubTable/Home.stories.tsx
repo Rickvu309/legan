@@ -24,6 +24,7 @@ const LEFT: PlansLeft = { plans: [
 ] }
 const counted = (day: string, tokens: number): TokenWeek['rows'][number] => ({ day, machine: 'laptop', agent: 'claude', kind: 'document', source: 'claude/mark/one', label: 'm•••@k•••.com', model: 'claude-opus-5-6', fresh: tokens / 5, cached: tokens * 3 / 5, written: tokens / 10, output: tokens / 10, notCounted: 0 })
 const TOKENS: TokenWeek = { from: '2026-12-14', first: '2026-12-02T09:00:00.000Z', rows: [counted('2026-12-14', 1_900_000), counted('2026-12-15', 3_400_000), counted('2026-12-16', 2_600_000), counted('2026-12-17', 4_100_000), counted('2026-12-18', 2_200_000)] }
+const NOT_COUNTED: TokenWeek = { ...TOKENS, first: null, rows: [] }
 const RUNS = [
   run('deck', 'claude/mark/one', 'document', { machine: 'laptop' }),
   run('login', 'codex/mark/one', 'build', { agent: 'codex', claimedAt: ago(11), createdAt: ago(13) }),
@@ -72,7 +73,7 @@ export const Quiet: Story = {
     await expect(jobs(canvasElement, 'Latest jobs')).toHaveLength(2)
   },
 }
-export const OneComputer: Story = { ...shows({ computers: [LAPTOP], runs: [], signedIn: SIGNED_IN.slice(0, 1) }), name: 'One computer and no job yet' }
+export const OneComputer: Story = { ...shows({ computers: [LAPTOP], runs: [], signedIn: SIGNED_IN.slice(0, 1), calls: { jobs: async () => NOT_COUNTED } }), name: 'One computer and no job yet' }
 export const WithoutHubs: Story = {
   ...shows({ computers: [LAPTOP, DESKTOP, STUDIO, MINI], calls: { open: async () => false } }),
   name: 'A workspace that can’t have a hub yet sees no place for one',
@@ -86,7 +87,7 @@ export const Many: Story = { ...shows({ computers: TEN }), name: 'Ten computers'
 export const LongNames: Story = { ...shows({ computers: LONG }), name: 'Long names' }
 export const LongNamesOnPhone: Story = inFrame('pages-router-home--long-names', 360, 'Long names, on a phone')
 export const Needs: Story = {
-  ...shows({ signedIn: [signIn('laptop', 'claude', { state: 'signed_out' })], runs: [], computers: [{ ...LAPTOP, agents: LAPTOP.agents.map(agent => ({ ...agent, problem: 'signed_out' })) }, MINI] }),
+  ...shows({ signedIn: [signIn('laptop', 'claude', { state: 'signed_out' })], runs: [], computers: [{ ...LAPTOP, agents: LAPTOP.agents.map(agent => ({ ...agent, problem: 'signed_out' })) }, MINI], calls: { jobs: async () => NOT_COUNTED } }),
   name: 'Something needs you',
   play: async ({ canvasElement }) => { await heading(canvasElement, 'Sign in on Laptop') },
 }
@@ -105,7 +106,7 @@ export const Nobody: Story = {
   ...shows({ computers: [], runs: [], signedIn: [] }),
   name: 'No computer yet: the scene shows what it will be',
   play: async ({ canvasElement }) => {
-    await expect(within(await pageMain(canvasElement)).getAllByRole('button', { name: 'Add computer' })).toHaveLength(1)
+    await expect(await within(await pageMain(canvasElement)).findAllByRole('button', { name: 'Add computer' })).toHaveLength(1)
   },
 }
 export const NobodyDark: Story = { ...Nobody, globals: { theme: 'dark' }, name: 'No computer yet, dark' }

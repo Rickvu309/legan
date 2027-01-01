@@ -18,9 +18,9 @@ import { firstStepOf, othersLine, reasonOf } from './planFacts.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
 
-export function Intro({ title, follows, wide, width, children }: { title: string; follows?: string | null; wide?: boolean; width?: number; children?: ReactNode }) {
+export function Intro({ title, follows, still, wide, width, children }: { title: string; follows?: string | null; still?: boolean; wide?: boolean; width?: number; children?: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title, follows])
+  useEffect(() => { if (!still && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title, follows, still])
   return (
     <div className="hubt-intro" data-wide={wide || undefined} style={width === undefined ? undefined : { maxWidth: px(width) }}>
       <h1 ref={ref} tabIndex={-1}>{title}</h1>
@@ -55,9 +55,9 @@ export function SetupParts({ table, main, does, bringIn }: { table: HubTable; ma
       <section aria-labelledby="hubt-know">
         <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" onClick={() => does.open({ is: 'hub', id: null })}>Details</Button></header>
         <ul className="hubt-checks">
-          <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Whoever controls {name} holds these accounts and can read every prompt sent through it.</span></span></li>
-          <li><Icon name="computer" size={16} /><span><b>When {name} is off or asleep</b><span>No computer that uses the hub has a model.</span></span></li>
-          <li><Icon name="people" size={16} /><span><b>Tailscale for work</b><span>Its free plan is for non-commercial use. For work you need a paid one.</span></span></li>
+          <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Anyone who controls {name} can use these accounts and read every prompt sent through it.</span></span></li>
+          <li><Icon name="computer" size={16} /><span><b>When {name} is off or asleep</b><span>Your other computers can’t use its AI accounts.</span></span></li>
+          <li><Icon name="people" size={16} /><span><b>Using it for work?</b><span>Tailscale’s free plan is for non-commercial use. Work needs a paid plan.</span></span></li>
         </ul>
       </section>
     </div>
@@ -68,7 +68,7 @@ export function Choosing({ choices, room, first, ended, onMade }: { choices: rea
   const computers = useMyComputers()
   const has = useMyHubs()[0]
   if (!choices.length) return (
-    <EmptyState title="Add a computer first" text="A hub is one of your own computers. Connect the one that stays on, then choose it here." action={<Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button>} />
+    <EmptyState title="Add a computer first" text="A hub is one of your own computers. Add the one that’s always on, then choose it here." action={<Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button>} />
   )
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>

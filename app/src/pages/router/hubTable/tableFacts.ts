@@ -75,7 +75,7 @@ export function choicesOf(computers: readonly Known[], times: Readonly<Record<st
     const isTold = !!lasting && !lasting.good && !lasting.isNew
     const before = beforeTheHub(facts, { ...computer, name: shortName(name) }, { isOnline: lit, isTold, now })
     const good = isTold || before.good === false ? false : lasting?.good ? before.good : null
-    return { ...about, able: true, lasting, good, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: [lasting?.tells ?? `Choose a computer that is on all day. ${WITHOUT}`, ...before.says].join(' ') }
+    return { ...about, able: true, lasting, good, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: [lasting?.tells ?? `Choose one that’s on all day. ${WITHOUT}`, ...before.says].join(' ') }
   })
   const sorted = list.map((choice, i) => ({ choice, i })).sort((a, b) => rank(a.choice) - rank(b.choice) || a.i - b.i).map(({ choice }) => choice)
   const [first] = sorted
@@ -115,7 +115,7 @@ function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[stri
     return online ? { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why, act: null } : { state: 'waits', says: { tone: 'neutral', text: 'Joins when it’s back' }, why, act: null }
   }
   if (failed) return { state: failed.old ? 'unable' : 'refused', says: { tone: failed.old ? null : 'error', text: failed.old ? REFUSED.too_old : 'Couldn’t connect' }, why: failed.text, act: failed.old ? null : AGAIN }
-  if (entry?.state === 'joining' && isStopped(plan, hub.on)) return { state: 'waits', says: { tone: 'neutral', text: 'Waits for the setup' }, why: `${computer.name} joins by itself when the setup goes on.`, act: null, waitsFor: 'setup' }
+  if (entry?.state === 'joining' && isStopped(plan, hub.on)) return { state: 'waits', says: { tone: 'neutral', text: 'Waits for the setup' }, why: `${computer.name} joins automatically when the setup goes on.`, act: null, waitsFor: 'setup' }
   if (entry) return inPlan()
   if (uses.some(({ machine }) => machine === computer.id)) return standingIn({ machine: computer.id, state: 'left_out', reason: 'teammates_hub' }, computer, { name: hubName, on: hub.on }, uses)
   if (row.line.startsWith('Uses the hub on ')) return onResting ?? { state: 'offers', says: { tone: null, text: 'Uses another hub' }, why, act: 'Use this hub' }
@@ -134,7 +134,7 @@ function withNeed(standing: Standing, need: Need | null | undefined): Standing {
 }
 
 const withAsked = (standing: Standing, { id, name, os }: Known, asked: ReadonlySet<string>): Standing => standing.state === 'asks' && asked.has(id)
-  ? { ...standing, says: { tone: 'pending', text: 'Asks again by itself' }, why: isMac(os) ? `Legan can’t read Tailscale on ${name} yet. Open it there and allow what macOS asks. Legan asks again by itself.` : `Legan can’t read Tailscale on ${name} now, so it asks again by itself.`, ...(isMac(os) && { atMac: true }) } : standing
+  ? { ...standing, says: { tone: 'pending', text: 'Keeps trying' }, why: isMac(os) ? `Legan can’t read Tailscale on ${name} yet. Open it there and allow what macOS asks. Legan keeps trying.` : `Legan can’t read Tailscale on ${name} right now. It keeps trying.`, ...(isMac(os) && { atMac: true }) } : standing
 
 const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'later', 'offers', 'unable']
 
@@ -274,7 +274,7 @@ export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteri
     need: needs[hub.machine] ?? null,
     name: holder?.name ?? 'A computer',
     shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
-    says: { tone: null, text: held.length ? 'Holds your AI accounts' : 'Hosts the network' },
+    says: { tone: null, text: held.length ? `Home to ${held.length} AI account${held.length === 1 ? '' : 's'}` : 'Hosts your network' },
     computers: others.map((one, i) => ({ one, i })).sort((a, b) => ORDER.indexOf(a.one.state) - ORDER.indexOf(b.one.state) || a.i - b.i).map(({ one }) => one),
     accounts: held.map(account => accountTile(away && (account.state === 'ready' || account.state === 'limit') ? { ...account, state: 'unknown' } : account, used[account.id] ?? null, now, away ? 'Computer is offline' : unread, own.has(account.id))),
   }
@@ -288,14 +288,14 @@ export function nextOf(computers: readonly OnTable[]): OnTable | undefined {
 function comingText(coming: readonly OnTable[]): string {
   const say = (list: readonly OnTable[], one: string, more: string) => list.length ? [`${and(list.map(({ name }) => name))} ${list.length === 1 ? one : more}`] : []
   return [
-    ...say(coming.filter(({ waitsFor }) => !waitsFor), 'joins by itself once both computers are awake', 'join by themselves once both computers are awake'),
+    ...say(coming.filter(({ waitsFor }) => !waitsFor), 'joins automatically once both computers are awake', 'join automatically once both computers are awake'),
     ...say(coming.filter(({ waitsFor }) => waitsFor === 'approval'), 'needs your approval when it’s back', 'need your approval when they’re back'),
     ...say(coming.filter(({ waitsFor }) => waitsFor === 'setup'), 'waits until the setup goes on', 'wait until the setup goes on'),
   ].join(', ')
 }
 
 function bringIn({ computers }: HubTable): Step {
-  const name = 'Bring in your other computers'
+  const name = 'Connect your other computers'
   const inState = (...states: OnTable['state'][]) => computers.filter(({ state }) => states.includes(state))
   const [joined, cut, open, coming, refused, later, offers] = [inState('joined'), inState('cut'), inState('asks'), inState('joining', 'waits'), inState('refused'), inState('later'), inState('offers')]
   if (joined.length + cut.length + open.length + coming.length + refused.length + later.length + offers.length === 0) return {
@@ -324,12 +324,12 @@ export function stepsOf(table: HubTable): Step[] {
   const usable = accounts.filter(one => one.usable)
   const unsure = accounts.find(one => one.unsure)
   return [
-    need ? { ok: false, name: 'Start your private network', says: needText(need), act: { does: 'see', machine: id, label: SEE } }
-      : { ok: true, name: 'Start your private network', says: `${shortName(name)} is on it, through Tailscale`, act: null },
+    need ? { ok: false, name: 'Create your private network', says: needText(need), act: { does: 'see', machine: id, label: SEE } }
+      : { ok: true, name: 'Create your private network', says: `${shortName(name)} is on it, with Tailscale`, act: null },
     bringIn(table),
     {
       ok: usable.length > 0, name: 'Add an AI account',
-      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : unsure ? `${shortName(unsure.name)}: ${unsure.says.text}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `A subscription, an API key or a model on ${shortName(name)}`,
+      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : unsure ? `${shortName(unsure.name)}: ${unsure.says.text}` : accounts.length ? 'None of these accounts can work for Legan right now' : `A subscription, an API key or a local model`,
       act: { does: 'add_account', label: usable.length ? 'Add another' : 'Add AI account' },
     },
   ]
