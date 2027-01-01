@@ -35,7 +35,7 @@ const note = what => fs.appendFileSync(at('programs'), does + ' ' + what + ';')
 const wait = name => { while (fs.existsSync(at(name))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20) }
 note('began')
 process.on('exit', () => { if (fs.existsSync(at('lingers'))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); note('ended') })
-if (does !== 'account') wait('hold-' + does)
+wait('hold-' + does)
 if (does === 'list') { console.log('[]'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(kept() ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(kept() ? 0 : 1) }
 fs.appendFileSync(at('asked'), 'x')
@@ -43,7 +43,6 @@ if (fs.existsSync(at('during'))) { fs.copyFileSync(at('during'), join(${JSON.str
 const first = account()
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const { id, method } = JSON.parse(line)
-  if (method === 'account/read') wait('hold-account')
   const answers = { initialize: { codexHome: fs.existsSync(at('names')) ? read(at('names')) ?? undefined : ${JSON.stringify(folder)} }, 'account/read': { account: first, requiresOpenaiAuth: true }, 'config/read': read(at('config.json')) }
   if (id && answers[method] === null) console.log(JSON.stringify({ id, error: { code: -32600, message: 'unknown variant' } }))
   else if (id) console.log(JSON.stringify({ id, result: answers[method] ?? {} }))
@@ -68,6 +67,8 @@ async function started(t, { config = { config: {} }, email = 'lan@example.org', 
   writeFileSync(auth, signIn(email))
   const accounts = watchAccounts({ commands: { codex: command }, home, log: line => logged.push(line), open: agent => agent === 'codex', clock: () => time.now, ticks: () => time.ticks, versionOf: () => time.version })
   await accounts.check()
+  const programs = () => readFileSync(join(dir, 'programs'), 'utf8').split(';').slice(0, -1)
+  await eventually(() => programs().filter(what => what.endsWith('began')).length === programs().filter(what => what.endsWith('ended')).length, 'the programs of the first look to end')
   const { method, fingerprint } = accounts.report()[0]
   const asked = () => readFileSync(join(dir, 'asked'), 'utf8').length
   const check = async (options, sent = { method, fingerprint }) => {
@@ -75,7 +76,6 @@ async function started(t, { config = { config: {} }, email = 'lan@example.org', 
     const problem = await accounts.problem('codex', sent, undefined, options)
     return [problem?.reason ?? null, asked() - before]
   }
-  const programs = () => readFileSync(join(dir, 'programs'), 'utf8').split(';').slice(0, -1)
   return { dir, folder, auth, time, command, home, accounts, logged, check, programs, sent: { method, fingerprint } }
 }
 
