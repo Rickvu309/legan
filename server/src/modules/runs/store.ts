@@ -19,7 +19,7 @@ import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
 import { lineAfter, stopLine, tellWriters } from './waiting.ts'
-import { backInLine, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
+import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
@@ -3287,7 +3287,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (refusesOutside(inserted, holdsIn(accountId))) await endWithoutRunner(tx, inserted, notHeldBy(holdsIn(accountId)))
       else await wake.notify(tx, accountId)
       await input.also?.(tx, view(inserted))
-      if (await noListBefore(tx, platform, accountId, input.sessionId, inserted.id)) await showLine(tx, inserted)
+      const isForgotten = await forgetReasons(tx, accountId, input.sessionId)
+      if (await noListBefore(tx, platform, accountId, input.sessionId, inserted.id) || isForgotten) await showLine(tx, inserted)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
     }).catch((error: unknown) => {
@@ -4200,7 +4201,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         const next = lease()
         const shown = unconfirmed(row)
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), takes_messages: await takes(tx, row, poll), ...(own && { sign_in: own.used }) })
-        if (!row.takes_messages && await backInLine(tx, platform, row.id)) await showLine(tx, row)
+        if (row.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         const later = await laterOf(tx, row)
@@ -4328,6 +4329,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), takes_messages: await takes(tx, row, poll), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
+          if (row.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
           const later = await laterOf(tx, row)

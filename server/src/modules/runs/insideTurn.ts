@@ -133,6 +133,10 @@ export async function noListBefore(tx: Tx, platform: Clock, accountId: AccountId
   return rows.length > 0 && noList(tx, platform, rows.map(({ id }) => id))
 }
 
+export async function forgetReasons(tx: Tx, accountId: AccountId, session: string): Promise<boolean> {
+  return !!(await tx.query("update runs_waiting set not_now = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and not_now not in ('file', 'quote')", [accountId, session])).rowCount
+}
+
 export async function backInLine(tx: Tx, { clock }: Clock, run: RunId): Promise<boolean> {
   return !!(await tx.query(`update runs_waiting set ${BACK} where run_id = $1 and state = 'handed'`, [run, clock.now()])).rowCount
 }
