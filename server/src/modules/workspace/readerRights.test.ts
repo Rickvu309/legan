@@ -479,3 +479,32 @@ for (const answer of ['snapshot', 'page'] as const) {
     assert.deepEqual((await sync.snapshot())?.value.records.map(record => record.id), ['later'])
   })
 }
+
+test('a document in a project without a team opens for everyone who can open the project, and reloads their pages when the project gets or loses a team', async t => {
+  const { owner, member, guest, write, sync } = await setup(t)
+  await write(['put', 'teams', 't', { access: 'invite', members: ['mv'] }], ['put', 'projects', 'p', { team: null, members: [] }])
+  await write(['put', 'documents', 'd', { owner, visibility: 'Portal', project: 'p' }], ['put', 'documents', 'closed', { owner, visibility: 'Restricted', project: 'p' }])
+  await write(['put', 'library', 'shelf', { doc: 'd', group: 'Notes' }], ['put', 'library', 'hidden', { doc: 'closed', group: 'Notes' }], ['put', 'documentVersions', 'v', { document: 'd', n: 1 }])
+  const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records
+    .filter(record => ['documents', 'library', 'documentVersions'].includes(record.collection)).map(({ collection, id }) => `${collection}:${id}`).toSorted()
+  const open = ['documentVersions:v', 'documents:d', 'library:shelf']
+  assert.deepEqual([await seen(member), await seen(guest)], [open, []])
+  for (const [team, shown] of [['t', []], [null, open]] as const) {
+    const { continuation } = (await sync(member).snapshot())!
+    await write(['patch', 'projects', 'p', { team }])
+    assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+    assert.deepEqual(await seen(member), shown)
+  }
+})
+
+test('the library follows its document, versions come only from the server, and a deletion belongs to the person who made it', async t => {
+  const { owner, member, records, mutations, write, sync } = await setup(t)
+  const reader = { workspace: owner, person: member }
+  await write(['put', 'projects', 'p', { team: null, members: [] }], ['put', 'documents', 'd', { owner, visibility: 'Portal', project: 'p' }], ['put', 'documents', 'closed', { owner, visibility: 'Restricted' }])
+  await write(['put', 'deletedDocuments', 'theirs', { doc: { id: 'theirs' }, user: 'mv' }])
+  const statuses = async (who: typeof reader, ...changes: Parameters<typeof mutations>) => (await records.mutate(who, 'browser', mutations(...changes))).map(result => result.status === 'refused' ? result.reason : result.status)
+  assert.deepEqual(await statuses(reader, ['put', 'library', 'a', { doc: 'd', group: 'Notes' }], ['put', 'library', 'b', { doc: 'closed', group: 'Notes' }], ['put', 'documentVersions', 'v', { document: 'd', n: 1 }]), ['applied', 'not_found', 'not_found'])
+  assert.deepEqual(await statuses(reader, ['put', 'deletedDocuments', 'mine', { doc: { id: 'mine' }, user: member }], ['put', 'deletedDocuments', 'forged', { doc: { id: 'forged' }, user: 'mv' }], ['patch', 'deletedDocuments', 'theirs', { user: member }]), ['applied', 'not_found', 'not_found'])
+  const deletions = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'deletedDocuments').map(({ id }) => id)
+  assert.deepEqual([await deletions(member), await deletions(owner)], [['mine'], ['theirs']])
+})
