@@ -126,11 +126,12 @@ async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, wh
       if (isOwn ? !why : await may(tx, id)) return
       if (!isNew) return void left.push(id)
       await tx.query(`update runs_waiting set ${BACK}, not_now = $3 where id = $1`, [id, clock.now(), isOwn ? why : null])
-      if (isOwn) shown.add(session)
+      shown.add(session)
     }, async error => {
       const isRefused = error instanceof HttpError && error.status < 500
       if (isRefused && isNew) {
         await tx.query("update runs_waiting set state = 'stopped', reason = $2, ended_at = $3, run_id = null where id = $1", [id, error.code, clock.now()])
+        shown.add(session)
         return ended(tx, id)
       }
       left.push(id)
