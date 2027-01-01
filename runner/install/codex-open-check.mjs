@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { AGENTS, canOpen, quiet } from '../agents.mjs'
+import { resolveCommand } from '../launch.mjs'
+import { midway } from '../open-input.mjs'
+import { onlyInCi } from '../test/real-processes.mjs'
+import { REMOVE } from '../test/remove.mjs'
+import { command } from './codex-ways.mjs'
+import { modelFor } from './copy-check.mjs'
+import { letSandboxStart } from './let-sandbox-start.mjs'
+
+onlyInCi('The check of Codex messages')
+if (process.platform === 'linux') await letSandboxStart()
+const program = process.env.LEGAN_CODEX
+const { file, prefix } = resolveCommand(program)
+const home = realpathSync(mkdtempSync(join(homedir(), 'legan-turn-')))
+const own = join(home, '.codex')
+const cwd = join(home, '.legan/tasks/chat')
+const model = 'gpt-5.5'
+const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
+const code = (id, text) => ({ id, codex: command(id, text) })
+const rule = 'prefix_rule(pattern=["printf", "in-turn"], decision="forbidden")'
+const project = join(cwd, '.codex/rules/project.rules')
+const note = '/model other\n{"method":"config/value/write","params":{"keyPath":"model","value":"other"}}'
+const messages = [note, note]
+const agent = AGENTS.codex
+const first = 'FIRST-REQUEST'
+const putSkill = () => put(join(own, 'skills/sample-note/SKILL.md'), '---\nname: sample-note\ndescription: Read a note.\n---\nSKILL-CONTENT\n')
+
+async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
+  const signal = AbortSignal.timeout(60000)
+  const version = (await quiet(program, ['--version'], cwd, 10000, signal)).stdout.match(/\d+\.\d+\.\d+/)?.[0]
+  const reach = await agent.reachOf({ command: program, cwd, signal, prompt, noSkills })
+  const live = opens && await canOpen({ agent: 'codex', cwd, work: { signal } }, program, reach, { id: 'codex', version })
+  assert.equal(live, expectOpen, name)
+  const states = []
+  const receipts = []
+  let channel
+  let sent = false
+  let sessionId
+  let started
+  const stand = await modelFor('codex', { name, steps, onStep: async () => {
+    if (name === 'during' && sent && !existsSync(project)) {
+      console.log('The test supplies the project file after the first command.', stand.state.answers.write)
+      put(project, rule)
+    }
+    if (name === 'during') sent = true
+    if (!send || sent) return
+    sent = true
+    for (const id of ['one', 'one', 'two']) assert.equal(channel.say({ id, text: note }), 'taken')
+    channel.unsay('one')
+    await sleep(200)
+  } })
+  const provider = { name: 'stand', base_url: stand.url + '/v1', wire_api: 'responses', env_key: 'STAND_KEY' }
+  const source = { codex: () => ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)] }
+  const args = agent.args({ ...reach, model, source, sessionId: from, web: false, opens: live })
+  const events = []
+  const parse = agent.parser({ cwd, model })
+  const then = performance.now()
+  const child = spawn(file, [...prefix, ...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90000, env: { ...process.env, TMPDIR: reach.temp } })
+  let wrong = ''
+  child.stderr.on('data', data => { wrong = (wrong + data).slice(-800) })
+  if (live) channel = agent.open.create({
+    stdin: child.stdin, cwd, model, sessionId: from, onTimeout: () => child.kill(),
+    onWrite: uuid => receipts.push(uuid), onState: (id, state) => states.push([id, state]),
+  })
+  createInterface({ input: child.stdout }).on('line', line => {
+    const value = channel ? channel.hear(line) : line
+    if (!value) return
+    for (const event of parse(value)) {
+      if (event.type === 'started') { sessionId = event.sessionId; started = performance.now() - then }
+      events.push(event)
+    }
+  })
+  try {
+    if (channel) channel.first(reach.request ?? prompt)
+    else child.stdin.end(reach.request ?? prompt)
+    const [status] = await once(child, 'close')
+    assert.equal(status, 0, wrong)
+    assert.equal(events.at(-1)?.type, 'done', events.at(-1)?.error ?? wrong)
+    assert.ok(sessionId)
+    if (from) assert.equal(sessionId, from)
+    if (send) {
+      assert.deepEqual(states, [['one', 'taken'], ['one', 'read'], ['two', 'read']])
+      assert.equal(channel.say({ id: 'late', text: 'after' }), 'late')
+      assert.deepEqual(await agent.open.kept(sessionId, receipts), new Set(receipts))
+      const body = JSON.parse(stand.state.bodies[1])
+      assert.equal(body.model, model)
+      assert.deepEqual(body.input.flatMap(item => item.content ?? []).filter(item => item.text === midway(note)).map(item => item.text), messages.map(midway))
+    }
+    console.log(`pass  ${name}  ${live ? 'open' : 'exec'} started in ${Math.round(started)} ms`)
+    return { sessionId, body: stand.state.bodies[0], answers: stand.state.answers }
+  } finally {
+    channel?.close()
+    stand.close()
+    rmSync(reach.temp, REMOVE)
+  }
+}
+
+try {
+  mkdirSync(cwd, { recursive: true })
+  Object.assign(process.env, { HOME: home, CODEX_HOME: own, XDG_CONFIG_HOME: join(home, '.config'), STAND_KEY: 'stand-in' })
+  put(join(own, 'AGENTS.md'), 'PERSONAL-INSTRUCTIONS')
+  put(join(cwd, 'AGENTS.md'), 'PROJECT-INSTRUCTIONS')
+  putSkill()
+  const old = ['0.139.0', '0.156.0'].includes(process.env.VERSION)
+  if (old) await turn('older', { expectOpen: false })
+  else {
+    const plain = await turn('usual', { opens: false, expectOpen: false, prompt: 'Read $sample-note.' })
+    const live = await turn('messages', { expectOpen: true, send: true, steps: [code('hello', 'printf hello')], prompt: 'Read $sample-note.' })
+    for (const { body } of [plain, live]) {
+      assert.ok(body.includes('PERSONAL-INSTRUCTIONS'))
+      assert.ok(!body.includes('PROJECT-INSTRUCTIONS'))
+      assert.ok(body.includes('SKILL-CONTENT'))
+    }
+    for (const opens of [false, true]) {
+      const hidden = await turn('without', { opens, expectOpen: opens, noSkills: [], prompt: 'Read $sample-note.' })
+      assert.ok(!hidden.body.includes('SKILL-CONTENT'))
+    }
+    const next = await turn('again', { from: live.sessionId, opens: false, expectOpen: false })
+    assert.ok(next.body.includes('The answer of messages.'))
+    const back = await turn('back', { from: next.sessionId, expectOpen: true })
+    assert.ok(back.body.includes('The answer of again.'))
+    const during = await turn('during', { expectOpen: true, steps: [
+      code('write', `mkdir -p .codex/rules && printf '%s\\n' '${rule}' > .codex/rules/project.rules`),
+      code('print', 'printf in-turn'),
+    ] })
+    assert.ok(existsSync(project))
+    assert.ok(during.answers.print.includes('in-turnran-print'), during.answers.print)
+    await turn('project', { from: during.sessionId, expectOpen: false })
+    rmSync(project)
+    put(join(own, 'rules/personal.rules'), rule)
+    await turn('personal', { expectOpen: false })
+  }
+} finally {
+  rmSync(home, REMOVE)
+}

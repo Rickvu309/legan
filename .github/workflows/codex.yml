@@ -123,6 +123,45 @@ jobs:
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/copy-check.mjs
 
+  codex-messages:
+    name: Codex ${{ matrix.version }} messages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+      LEGAN_CODEX_OPEN: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        version: ['0.177.3', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - *program
+      - shell: bash
+        timeout-minutes: 6
+        run: node runner/install/codex-open-check.mjs 2>&1 | tee messages.log
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        shell: bash
+        timeout-minutes: 18
+        run: node runner/install/codex-check.mjs 2>&1 | tee inside.log
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        shell: bash
+        timeout-minutes: 12
+        run: node runner/install/codex-tools-check.mjs 2>&1 | tee tools.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: messages-${{ matrix.version }}-${{ matrix.os }}
+          path: '*.log'
+          retention-days: 7
+
   tools:
     name: Codex ${{ matrix.version }} uses the tools of Legan (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -135,7 +174,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest]
-        version: ['0.139.0', latest]
+        version: ['0.139.0', '0.177.3', latest]
     steps:
       - *checkout
       - *clean
@@ -345,7 +384,7 @@ jobs:
 
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input]
+    needs: [stays-inside, codex-messages, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
