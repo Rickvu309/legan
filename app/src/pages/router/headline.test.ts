@@ -3,7 +3,9 @@ import test from 'node:test'
 import type { AgentAccount, Computer, Hub, HubUse } from '../../../../shared/index.ts'
 import { update } from '../../lib/store.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { headlineOf } from './headline.ts'
+import { headlineOf, type Headline } from './headline.ts'
+
+const wordsOf = ({ title, text }: Headline): string[] => [title, text]
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false,
@@ -16,7 +18,7 @@ const HUB: Hub = {
   id: 'desktop', machine: 'desktop', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }],
   callers: [{ join: 'j', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }],
 }
-const says = (hubs: Hub[], computers: Computer[], agentAccounts: AgentAccount[] = [], hubUses: HubUse[] = []) => Object.values(headlineOf(computers, agentAccounts, 0, accountsOf({ computers, agentAccounts, hubs, hubUses })))
+const says = (hubs: Hub[], computers: Computer[], agentAccounts: AgentAccount[] = [], hubUses: HubUse[] = []) => wordsOf(headlineOf(computers, agentAccounts, 0, accountsOf({ computers, agentAccounts, hubs, hubUses })))
 
 const LOST = ['The hub on Desktop doesn’t answer', 'Check that its computer is awake and the hub is on.']
 const SIGN_IN = ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.']

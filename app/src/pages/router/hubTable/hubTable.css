@@ -35,6 +35,7 @@
 @keyframes hubt-run-out { 0%, 45% { stroke-dashoffset: 9; } 92%, 100% { stroke-dashoffset: -100; } }
 
 .hubt-list { margin: 0; padding: 0; list-style: none; }
+.hubt-thing[data-place] .hubt-sprite { opacity: .45; filter: var(--hubt-faded); }
 .hubt-thing, .hubt-account { position: absolute; inset-inline-start: 0; inset-block-start: 0; width: 0; height: 0; transition: transform var(--duration-drawer) var(--ease-drawer); }
 .hubt-sprite { position: absolute; pointer-events: none; transition: filter var(--duration-medium) var(--ease-out); }
 .hubt-sprite img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity var(--duration-spring) var(--ease-out); }
@@ -61,6 +62,8 @@
 .hubt-dot { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; vertical-align: top; font-size: inherit; line-height: inherit; color: var(--muted); }
 .hubt-status .hubt-dot { color: var(--body); }
 .hubt-dot > :first-child { flex: none; }
+.hubt-status > span + span::before { content: '·'; margin-inline-end: var(--space-4); color: var(--caption); }
+.hubt-under .pc-state { display: inline-flex; align-items: center; gap: 7px; font-size: inherit; line-height: inherit; color: var(--muted); }
 .hubt-says { font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .hubt-under :is(.hubt-says, .hubt-dot > :last-child), .hubt-acc :is(.hubt-says, .hubt-dot > :last-child) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 
@@ -195,6 +198,10 @@
 .hubt-hour:hover i, .hubt-hour[data-now] i { opacity: 1; }
 .hubt-gone { position: absolute; inset-block: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-md) var(--r-md) 0 0; background: color-mix(in srgb, var(--hub-late) 8%, transparent); font-size: var(--text-xs); line-height: 17px; color: var(--body); white-space: nowrap; pointer-events: none; }
 .hubt-axis { display: grid; grid-template-columns: repeat(4, 1fr); margin-block-start: var(--space-1-5); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; color: var(--caption); }
+.hubt-hours[data-days] { gap: var(--space-2); }
+.hubt-axis[data-days] { grid-template-columns: repeat(7, 1fr); gap: var(--space-2); text-align: center; }
+.hubt-below { border-block-start: 1px solid var(--separator); }
+.hubt-below:empty { display: none; }
 .hubt-head { display: flex; align-items: center; gap: var(--space-1-5); }
 .hubt-counts .setlist-head { padding-inline: 0; }
 

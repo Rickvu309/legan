@@ -76,7 +76,7 @@ const toTable = (row: HTMLElement) => {
   if (active === document.body || active === row.firstElementChild) row.querySelector<HTMLElement>('.hubt-stage')?.focus({ preventScroll: true })
 }
 
-function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLElement; query: HubQuery }) {
+export function Running({ hub, room, row, query, notice = null }: { hub: Hub; room: Room; row: HTMLElement; query: HubQuery; notice?: string | null }) {
   const now = useNow()
   const time = useTime()
   const computers = useMyComputers()
@@ -148,7 +148,8 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const oldLine = move && moveStepOf(move) === 'accounts' ? oldHub(move.from, computers.find(one => one.id === move.from.machine)).says : null
   const awayTo = goesAway && shortName(computers.find(one => one.id === goesAway.hub.machine)?.name ?? 'another computer')
   const mayMove = !on && !turning && !!top && !top.goOn && !goesAway && !(isMove(mine) && !isOver)
-  const news = ended || !!(oldLine ?? awayTo ?? top ?? ready ?? unreadNews ?? limit)
+  const said = oldLine ?? awayTo ?? top ?? ready ?? unreadNews ?? limit
+  const news = ended || !!(said ?? notice)
   const { layout } = placesFor(table, room, news)
   const title = headingIn(layout.intro, layout.small, standing)
   const show = (next: HubQuery) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
@@ -220,6 +221,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
           {ended && <News text={ENDED} />}
           {ready && !top && <News text={ready}><Button kind={main?.does === 'ready' ? 'primary' : 'secondary'} onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
           {unreadNews && <News text={unreadNews}><Button onClick={readAgain}>Try again</Button></News>}
+          {notice && !said && !ended && <News text={notice} />}
           {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}
         </Intro>
         <HubTable table={table} room={room} news={news} on={on} main={main?.does === 'use' ? main.machine : null} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
