@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { change, loseMemory, turnsIn } from '../runs/testing/turns.ts'
+import { LONGEST_AWAY_MS } from './goesOn.ts'
 import { bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
 
@@ -52,10 +53,11 @@ test('a conversation that starts afresh and may use the web doesn’t get the ti
   else assert.match(turn.prompt, /A1/)
 })
 
-test('a sub-agent that stopped by itself is told so, and the person is not named', async () => {
+test('a sub-agent that stopped by itself after more than a day away is told so, and the person is not named', async () => {
   const s = await bench()
   const { main, session, specs, wakes } = await family(s, 1)
   await s.done(main)
+  s.platform.clock.advance(LONGEST_AWAY_MS + 1)
   await s.report(specs[0]!, [{ type: 'stopped' }])
   await s.drain()
   const [wake] = await wakes()

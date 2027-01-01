@@ -97,6 +97,7 @@ const stand = () => import('../../acceptance/agent.mjs')
 if (args.includes('auth') && real) spawn(real, args, { stdio: 'inherit' }).on('close', code => process.exit(code ?? 1))
 else if (args.includes('auth')) auth(args[args.indexOf('auth') + 1])
 else if (args.includes('--version')) await (real ? stand() : console.log(`${mode === 'outdated' ? OLD : VERSION} (Claude Code)`))
+else if (args.includes('--replay-user-messages')) await stand()
 else {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)

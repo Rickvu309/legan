@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
@@ -421,7 +422,7 @@ export const SettingsComputers: Story = {
   ...page('/router', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
   name: 'Computers',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByRole('heading', { level: 1, name: 'Sign in on Studio Mac' })).toBeVisible()
     const studio = within(c.getByText('Studio Mac', { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!)
     await expect(studio.getByText('Online')).toBeVisible()
@@ -433,7 +434,7 @@ export const SettingsComputersOffline: Story = {
   ...page('/router', { setup: () => update({ computers: [{ ...THINKPAD, lastSeenAt: minutesAgo(2) }] }) }),
   name: 'Computers, one offline',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     const row = within((await c.findByText('ThinkPad')).closest<HTMLElement>('.setlist-row')!)
     await expect(row.getByText('Offline')).toBeVisible()
     await expect(row.getByText('Last seen 2 minutes ago.')).toBeVisible()
@@ -475,7 +476,7 @@ export const SettingsComputersEmpty: Story = {
   ...page('/router/models', { setup: () => update({ computers: [] }) }),
   name: 'Models and permissions, no computer yet',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByText('Add a computer to choose its agent and models.')).toBeVisible()
     await expect(c.getByRole('button', { name: /^Default agent/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
@@ -503,7 +504,7 @@ export const SettingsAddComputerOnClose: Story = {
   name: 'Add computer runs onClose once after it closes',
   decorators: [Story => <><Story /><Input aria-label="Draft" /></>, withPairing],
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     const trigger = await c.findByRole('button', { name: 'Add computer' })
     const draft = () => screen.getByRole('textbox', { name: 'Draft' })
     let closed = 0

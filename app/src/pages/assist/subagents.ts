@@ -1,5 +1,5 @@
 import type { AgentSession, SessionRun, SubagentState, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
-import { STATE_LABEL, firstLine, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
+import { STATE_LABEL, firstLine, isLive, latestRun, opensTurn, sessionState } from '../../lib/agent/agentSession.ts'
 import { isStoppable } from '../../lib/stopping/stopping.ts'
 import { startedByChat } from './writer.ts'
 
@@ -29,8 +29,8 @@ export const subagentsOf = (sessions: readonly AgentSession[], main: string): re
 
 function isAsked({ runs, activities }: Chat): boolean {
   for (let i = runs.length - 1; i >= 0; i--) {
-    const prompt = activities.find(a => a.type === 'prompt' && a.runId === runs[i]!.id)
-    if (prompt?.by?.by === 'agent') return true
+    const prompt = activities.find(a => opensTurn(a) && a.runId === runs[i]!.id)
+    if (prompt?.by?.chat) return true
     const before = runs[i - 1]
     if (!before || (prompt && !activities.some(a => a.type === 'elicitation' && a.runId === before.id))) return false
   }
@@ -127,7 +127,7 @@ export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], i
   return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
 }
 
-export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { talks: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
+export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { moveSuggestion: unknown } | { wishes: unknown } | { messagesUsed: unknown } | { talks: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
   if (run.interrupted === true) return 'Stopped before finishing.'
   if (read && 'subagent' in read) {
     if (read.subagent.stoppedBy === 'with_main') return 'Stopped together with its main chat.'

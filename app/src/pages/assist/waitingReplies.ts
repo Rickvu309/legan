@@ -1,5 +1,5 @@
 import type { AgentSession } from '../../../../shared/index.ts'
-import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { isLive, latestRun, opensTurn } from '../../lib/agent/agentSession.ts'
 
 type Chat = Pick<AgentSession, 'runs' | 'activities'>
 
@@ -12,7 +12,7 @@ const seen = new Map<string, Seen>()
 export function goesOnByItself(chat: Chat): 'waiting' | 'working' | null {
   const run = latestRun(chat)
   if (!run || !isLive(run) || run.state === 'stopping') return null
-  const prompt = chat.activities.findLast(a => a.type === 'prompt' && a.runId === run.id)
+  const prompt = chat.activities.findLast(a => opensTurn(a) && a.runId === run.id)
   return prompt?.by?.by !== 'legan' ? null : run.state === 'queued' ? 'waiting' : 'working'
 }
 

@@ -91,7 +91,9 @@ test('after a move that came too late the chat keeps what was written, and goes 
   assert.ok(JSON.stringify(await s.record(s.person.accountId, 'agentSessions', 'talk')).includes('Half.'))
   const again = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: SHARED, machine: desk.machineId } as SourcePick })
   assert.ok(again.status < 300, JSON.stringify(again.body))
-  assert.equal((await s.claim(desk)).length, 1)
+  const [job] = await s.claim(desk)
+  assert.match(job!.prompt, /Earlier attempts.*Half\..*check before you do it again/s)
+  assert.doesNotMatch(job!.prompt, /This request moved here/)
 })
 
 for (const state of ['done', 'queued'] as const) {
@@ -126,3 +128,23 @@ for (const [minutes, moves] of [[59, true], [61, false]] as const) {
     }
   })
 }
+
+test('the hour for a move after lost contact starts at lease expiry', async () => {
+  const { s, move, waits, now } = await moving()
+  await move()
+  await waits(120)
+  await s.runs.sweep()
+  await s.outbox()
+  assert.equal((await now()).moving, 'refused')
+})
+
+test('a move recovered from a lost row ends no later than recovery', async () => {
+  const { s, move, run } = await moving()
+  await move()
+  const { clock, db } = s.platform
+  const now = clock.now()
+  await db.query(`update runs_runs set ${OLD_SERVER.lost} where id = $1`, [run.id, new Date(now.getTime() + MINUTE)])
+  await s.runs.sweep()
+  const { rows } = await db.query<{ ended_at: Date }>('select ended_at from runs_runs where id = $1', [run.id])
+  assert.deepEqual(rows[0]?.ended_at, now)
+})
