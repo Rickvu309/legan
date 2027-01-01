@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FileId, RunId } from '../../platform/index.ts'
+import { secondIn } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { askRowOf, writeInside } from '../runs/testing/turns.ts'
 import { askedWith, sendWith, untilAsked } from './testing/askFiles.ts'
@@ -10,7 +11,7 @@ import { makes } from './testing/makes.ts'
 import { copyOf, points, review } from './testing/reviews.ts'
 import { beside, deadlocksIn, meetAtWrite } from './testing/sideBySide.ts'
 import { pageOf } from './testing/talks.ts'
-import { calm, news, PRICES, TO } from './testing/work.ts'
+import { calm, news, newsTurn, PRICES, TO } from './testing/work.ts'
 
 const NO = /The person said no to your request about chat-prices00\. Go on without that chat\./
 type Scene = Awaited<ReturnType<typeof agreeing>>
@@ -145,6 +146,20 @@ test('a no ends a review under way: the page and the agent read why', async () =
   assert.deepEqual([state, why, mayStop, openPoints], ['stopped', 'You said no, so the review ended.', false, 0])
   assert.notEqual((await page.signs(t.main.sessionId))[0]!.rev, sign!.rev)
   assert.match((await review(t.s, t.main, 'Better').told()).text, NO)
+})
+
+for (const from of ['the person', 'Legan'] as const) test(`a turn that ${from} starts takes the answer of a round along on one connection, also after a no`, async () => {
+  const t = await agreeing()
+  const copy = await inReview(t)
+  await refusesWork(t)
+  await t.s.done(copy, { text: points(1) })
+  let prompt = ''
+  assert.deepEqual(await secondIn(t.s, async () => {
+    await t.s.done(t.main)
+    prompt = (from === 'Legan' ? await newsTurn(t.s, t.main) : await t.s.main({ sessionId: t.main.sessionId, message: 'And now?' })).prompt
+  }), [])
+  assert.match(prompt, /Point number 1/)
+  assert.match(prompt, /The person said no to writing to that chat/)
 })
 
 test('after a yes to round 1 and a no to round 2, round 2 with only the file of round 1 is refused, and the talk is over', async () => {

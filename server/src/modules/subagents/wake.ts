@@ -234,7 +234,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     rules: (sessionId, { by }, before) => (!sessionId.startsWith(SESSION) ? WORK_RULES
       : by === 'agent' && before && endedByItsComputer({ ...before, stopAsked: before.stop_requested_at !== null }) ? `${QUESTION_RULES}\n${MESSAGE_AFTER_A_RESTART}` : QUESTION_RULES),
     async ready(to, how, tx) {
-      const found = await read(tx ?? db, { accountId: to.accountId, main: to.sessionId }, { repeats: to.repeats })
+      const found = await read(tx ?? db, { accountId: to.accountId, main: to.sessionId }, { ...(tx && { tx }), repeats: to.repeats })
       if (!found) return null
       const had = hadIn(found, null)
       const { seen, closed, hears: words } = await readable(found, [...found.decision.ready.map(({ run }) => run), ...had], to, tx)
@@ -276,7 +276,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
         withheld: rows.flatMap(row => (row.hasWords && words(row.run, row.what === 'held' ? 'done' : row.what, 'all') !== 'words' ? [row.run] : [])),
       }
     },
-    mayGoOn: (q, accountId, main, person) => isOpen(q, { accountId, main }, person),
+    mayGoOn: (tx, accountId, main, person) => isOpen(tx, { accountId, main }, person, tx),
     broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords).map(row => row.run),
     leftOut: leaveOut,
     unreadAfter,
