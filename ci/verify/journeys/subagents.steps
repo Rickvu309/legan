@@ -1,5 +1,6 @@
 sign-in
 subagents-on
+grok-on
 go /router
 drawn
 click button Add computer
@@ -14,11 +15,21 @@ find dialog Add computer
 connect-second-computer
 in dialog Add computer: find listitem Claude Code: Ready
 in dialog Add computer: find listitem Codex: Ready
+in dialog Add computer: find listitem Grok Build: Ready
 click button Done
 go /settings/agents
 drawn
 click switch Let agents start sub-agents
 find switch ~Codex,
+find switch ~Grok Build,
+see Sub-agents can use it after you choose it once yourself.
+go /router
+drawn
+click button Sub-agents: Let the agent choose
+click menuitemradio ~Grok Build
+find dialog Use Grok Build?
+in dialog Use Grok Build?: click button Use Grok Build
+find button ~Sub-agents: Grok Build
 note one call starts three sub-agents on two computers, and the chat goes on by itself with their words
 go /work?home=work
 click textbox Message Legan
@@ -37,7 +48,14 @@ type {stand-in:team:held} Count it all again
 press Enter
 url /work/
 agents-working 2 here, 2 there
+in region Sub-agents: find link Count the beans
+copy-link
+in region Sub-agents: click link Count the beans
+see Started by
 click button Stop responding
+agents-working 2 here, 1 there
+open {link}
+click button Stop, also 2 sub-agents
 agents-working 0 here, 0 there
 note a computer is lost in the middle, and the chat still finishes with what the others found
 go /work?home=work

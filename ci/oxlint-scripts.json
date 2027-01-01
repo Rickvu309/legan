@@ -2,7 +2,6 @@
   "plugins": ["eslint", "unicorn", "oxc", "node", "promise"],
   "env": {
     "node": true,
-    "browser": true,
     "es2024": true
   },
   "categories": {
@@ -24,6 +23,12 @@
     "unicorn/prefer-string-starts-ends-with": "off"
   },
   "overrides": [
+    { "files": ["**/site/**", "**/docs-site/**", "**/cli/**"], "env": { "browser": true } },
+    {
+      "files": ["**/proof/shoot.mjs"],
+      "globals": { "document": "readonly", "getComputedStyle": "readonly", "innerHeight": "readonly", "scrollBy": "readonly" }
+    },
+    { "files": ["**/proof-ci.test.mjs"], "globals": { "document": "readonly" } },
     {
       "files": ["**/cli/templates/**"],
       "globals": {

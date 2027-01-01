@@ -17,7 +17,10 @@ export type TurnRefusal = { agent?: never; state?: never; computer?: never; refu
 export type TurnChoice = { agent: AgentId; routed: boolean } | TurnRefusal
 export type TurnWait = (Pick<WaitsFor, 'state' | 'computer' | 'guest' | 'unnamed' | 'needsCommand'> & { agent: AgentId }) | TurnRefusal
 
-export const turnWait = ({ state, computer, hub, guest, unnamed, needsCommand }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }), ...(unnamed && { unnamed }), ...(needsCommand && { needsCommand }) })
+export function turnWait({ state, computer, hub, guest, unnamed, needsCommand }: WaitsFor, agent: AgentId): TurnWait {
+  const at = state === 'runner_outdated' ? { computer } : { computer: hub ?? computer, ...(guest && { guest }) }
+  return { agent, state, ...at, ...(unnamed && { unnamed }), ...(needsCommand && { needsCommand }) }
+}
 
 export type ChatTurns = {
   questionPrefix: string

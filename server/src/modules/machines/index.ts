@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, PlansLeft, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { departure } from './departure.ts'
@@ -15,18 +15,27 @@ import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
-import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { POLL_BEAT_HEADER, POLL_STREAM_HEADERS } from './hold.ts'
+import { createHubAccounts } from './hub-accounts.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
+import { createHubHours, type ReadJobHours } from './hub-hours.ts'
+import { createHubPlans, type HubPlans } from './hub-plan.ts'
+import { createHubsOff, type HubsOff } from './hub-off.ts'
+import { createHubRequests, type HubAsk } from './hub-requests.ts'
+import { createRests, noLimitEnds, type ReadLimitEnds, type Rests } from './rests.ts'
 import { createHubUses } from './hub-uses.ts'
+import { createTailscaleSignIns } from './tailscale-sign-in.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft, createPlansLeft, fullUntil } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
-import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { createOnTimes } from './on-times.ts'
+import { createStaysOn } from './stays-on.ts'
+import { neverOn, noFollowers, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
@@ -57,10 +66,12 @@ export type RunSpec = {
   web?: boolean
   source?: string
   work?: WorkSpec
-  hub?: { join: string; name: string; kind: WorkKind }
+  ask?: 'fork' | 'again'
+  noSkills: string[] | false
+  hub?: { join: string; name: string; account?: string; kind: WorkKind }
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
 
 export type PollRequest = {
   machineId: MachineId
@@ -101,14 +112,19 @@ export type MachinesHandle = {
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
   onJoining(handler: JoiningHandler): void
+  hubFollowers(read: HubFollowers): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
+  jobHours(read: ReadJobHours): void
+  limitEnds(read: ReadLimitEnds): void
+  rests(q: Queryable, accountId: AccountId, person: AccountId): Promise<Rests>
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   holdsSource(signIn: SignInNow, source: string): boolean
-  costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
+  costsMoney(place: Parameters<typeof costsMoney>[0], signIns: readonly SignInNow[]): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
+  hubsOff: HubsOff
   addresses: Addresses
   left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
   fullUntil: typeof fullUntil
@@ -169,6 +185,8 @@ function reportFor({ agents, accounts, sources, left }: Told, os: string, open: 
   }
 }
 
+const noJobHours: ReadJobHours = async () => []
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -180,19 +198,24 @@ export const machines: Module<MachinesHandle> = {
     records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubPlans', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
     const joiningHandlers: JoiningHandler[] = []
+    let followers = noFollowers
     let switchedOff = neverOn
     let buildGate = neverOn
+    let jobHours = noJobHours
+    let limitEnds = noLimitEnds
     const context: PartContext = {
       mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
       records,
       requireReader: accounts.requireReader,
+      confirmedLately: accounts.confirmedLately,
       requireMachine,
-      computer: (accountId, machineId) => store.get(accountId, machineId),
+      computer: (accountId, machineId, q) => store.get(accountId, machineId, q),
     }
     const pageFor = async (c: Context<Env>, reader: { workspace: AccountId; person: AccountId }): Promise<PageAgents> => {
       const page = pageAgents(c)
@@ -203,38 +226,46 @@ export const machines: Module<MachinesHandle> = {
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
     const codeGrants = createCodeGrants(context)
-    const hubs = createHubs(context)
+    const pressing: HubPressing = (tx, accountId, person, computers, run) => hubPlans.pressing(tx, accountId, person, computers, run)
+    const hubs = createHubs(context, pressing, () => followers.costs)
+    const hubHours = createHubHours(context, hubs, (accountId, ask) => jobHours(accountId, ask))
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
-    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
+    const rests = createRests(platform.clock, plansLeft, (q, accountId, since) => limitEnds(q, accountId, since))
+    const hubRequests = createHubRequests(context, hubs, pressing)
+    const hubPlans: HubPlans = createHubPlans(context, hubs, hubRequests, { signIns: signIns.list, followers: () => followers })
+    const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, rests, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part, hubPlans.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await hubPlans.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
     const store = createStore(
       platform,
       mirror,
+      (tx, machineId) => hubPlans.lock(tx, machineId),
       async (tx, machine, change) => {
-        if (change === 'revoked') await hubs.lock(tx, machine.machineId)
+        if (change !== 'limit') await hubPlans.lock(tx, machine.machineId)
         for (const handler of changeHandlers) await handler(tx, machine, change)
         for (const part of parts) await part.changed?.(tx, machine, change)
       },
-      async (tx, machine, report) => {
-        for (const part of parts) await part.reported?.(tx, machine, report)
+      async (tx, machine, report, seenBefore) => {
+        for (const part of parts) await part.reported?.(tx, machine, report, seenBefore)
       },
       async (tx, before, after) => {
-        await hubs.lock(tx, before.machineId)
+        await hubPlans.lock(tx, before.machineId)
         for (const handler of replacedHandlers) await handler(tx, before, after)
         for (const part of parts) await part.replaced?.(tx, before, after)
       },
       async (tx, before, after) => {
+        await hubPlans.lock(tx, before.machineId)
         for (const part of parts) await part.returned?.(tx, before, after)
       },
       async (tx, machine, turnOn) => {
         for (const part of parts) await part.settled?.(tx, machine, turnOn)
       },
       async (tx, joining) => {
-        await hubs.lock(tx, joining.from)
+        await hubPlans.lock(tx, joining.from)
         for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
         return { busy: false }
       },
@@ -347,6 +378,7 @@ export const machines: Module<MachinesHandle> = {
         const settled = await Promise.allSettled([
           addresses ? addressing.asks({ machineId, accountId }, body.checking) : [],
           isBehind(body.version ?? null, CONNECT_FROM) ? [] : connecting.asks(machineId, body.checking),
+          isBehind(body.version ?? null, HUB_REQUESTS_FROM) ? [] : hubRequests.asks(machineId, body.checking),
         ])
         return settled.flatMap<RunnerCommand>(one => {
           if (one.status === 'fulfilled') return one.value
@@ -427,13 +459,14 @@ export const machines: Module<MachinesHandle> = {
       erase: {
         lockFirst: [
           "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
-          'select 1 from machines_computers where account_id = (select id from erasing) order by id for update',
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for no key update',
         ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
         rows: {
           machines_networks: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
+          machines_stays_on: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
           machines_address_checks: 'source_id in (select id from machines_sources where account_id = (select id from erasing))',
         },
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
@@ -452,6 +485,7 @@ export const machines: Module<MachinesHandle> = {
       costsMoney,
       sources: sourceFacts,
       hubs: hubPlaces,
+      hubsOff: createHubsOff(platform, hubs),
       addresses: ownSources,
       left: (accountId, person) => plansLeft(accountId, person),
       fullUntil,
@@ -507,9 +541,19 @@ export const machines: Module<MachinesHandle> = {
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
       onJoining: joining => void joiningHandlers.push(joining),
+      hubFollowers(read) {
+        followers = read
+      },
       workSwitch(read) {
         switchedOff = read
       },
+      jobHours(read) {
+        jobHours = read
+      },
+      limitEnds(read) {
+        limitEnds = read
+      },
+      rests: (q, accountId, person) => rests(q, accountId, person),
       buildGate(read) {
         buildGate = read
       },

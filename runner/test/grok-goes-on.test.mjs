@@ -101,6 +101,9 @@ test('the second time the sign-in runs out the work ends with what to do, and is
 
 test('a run whose sign-in the service refused goes on once, after the account was asked again', UNIX, async t => {
   const { dir, home, run: does } = await walled(t)
+  const accounts = join(home.home, 'accounts.json')
+  const keeps = () => JSON.parse(readFileSync(accounts, 'utf8'))
+  await eventually(() => existsSync(accounts) && keeps().grok?.account, 'the account of Grok Build')
   const asked = () => readFileSync(join(dir, 'account', 'grok.calls'), 'utf8').split('"authenticate":').length
   const before = asked()
   const { events } = await does({ prompt: '[refused]', folder: 'one' })
@@ -109,7 +112,7 @@ test('a run whose sign-in the service refused goes on once, after the account wa
   const [one, two] = calls(dir, 'grok')
   assert.equal(flagged(two.args, '-r'), flagged(one.args, '-s'))
   assert.ok(asked() - before >= 2)
-  const kept = JSON.parse(readFileSync(join(home.home, 'accounts.json'), 'utf8'))
+  const kept = keeps()
   assert.deepEqual([!!kept.grok.account, kept.grok.refusedAt], [true, undefined])
 })
 

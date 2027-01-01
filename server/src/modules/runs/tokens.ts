@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { listed } from '../../platform/agents/agentList.ts'
-import { HttpError, type Db } from '../../platform/index.ts'
+import { AGENT_IDS, AGENTS, listed } from '../../platform/agents/agentList.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../platform/index.ts'
 import type { JobTokens, TokenCounts, TokenWeek } from '../../../../shared/index.ts'
+import type { MachinesHandle } from '../machines/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import { AGENT_ACTIONS } from './work.ts'
 
@@ -97,6 +98,18 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
 export const shownTokens = (stored: StoredTokens | null): JobTokens[] | null =>
   stored?.own ? Object.entries(stored.own).map(([model, one]) => ({ model, ...one })) : null
 
+export async function usedBy(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<{ all: number; cached: number; notCounted: number }> {
+  const { rows: [sum] } = await q.query<{ all: number; cached: number; notCounted: number }>(
+    `select coalesce(sum(t.fresh + t.cached + t.written + t.output), 0) as all, coalesce(sum(t.cached), 0) as cached, (count(*) filter (where t.cached is null))::int as "notCounted"
+     from runs_runs r left join lateral (
+       select sum((o.counts->>'fresh')::float8) as fresh, sum((o.counts->>'cached')::float8) as cached, sum((o.counts->>'written')::float8) as written, sum((o.counts->>'output')::float8) as output
+       from jsonb_each(${OWN}) as o(model, counts)) t on true
+     where r.account_id = $1 and r.id = any($2) and r.ended_at is not null and r.claimed_at is not null and (r.agent_session_id is not null or r.tokens is not null)`,
+    [accountId, runIds],
+  )
+  return sum ?? { all: 0, cached: 0, notCounted: 0 }
+}
+
 const ZONE = /^[A-Za-z][\w+/-]{0,63}$/
 
 function isZone(zone: string): boolean {
@@ -111,10 +124,14 @@ const weekQuery = z.object({ from: z.iso.date().refine(day => day >= '2000', 'To
 
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 
+const RAN = "claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = any($6))"
+const ownJobs = (person: string) => `account_id = $1 and coalesce(started_by, account_id) = ${person}`
+const OWN = "case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end"
+
 export async function tokenWeek(db: Db, { workspace, person }: Reader, query: Record<string, string | undefined>): Promise<TokenWeek> {
   const { from, days, zone } = weekQuery.parse(query)
-  const own = 'account_id = $1 and coalesce(started_by, account_id) = $2'
-  const ran = `${own} and claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = any($6))`
+  const own = ownJobs('$2')
+  const ran = `${own} and ${RAN}`
   const began = `select min(ended_at) from runs_runs where ${own} and ended_at is not null and tokens is not null`
   try {
     const [{ rows: firsts }, { rows }] = await Promise.all([
@@ -127,7 +144,7 @@ export async function tokenWeek(db: Db, { workspace, person }: Reader, query: Re
          from (select ended_at, claimed_by, agent, source, source_label, tokens,
              coalesce(kind, case when work is not null then 'build' when factory is not null then 'factory_chat' when document_id is not null then 'document' else 'chat' end) as kind
            from runs_runs where ${ran} and ended_at >= $4::date::timestamp at time zone $3 and ended_at < ($4::date + $5::int)::timestamp at time zone $3 and ended_at >= (${began})) r
-         left join lateral jsonb_each(case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end) as t(model, counts) on true
+         left join lateral jsonb_each(${OWN}) as t(model, counts) on true
          group by 1, 2, 3, 4, 5, 6, 7 order by 1, 2, 3, 4, 5, 6, 7`,
         [workspace, person, zone, from, days, AGENT_ACTIONS],
       ),
@@ -137,4 +154,22 @@ export async function tokenWeek(db: Db, { workspace, person }: Reader, query: Re
     if (isUnknownZone(error)) throw new HttpError(400, 'unknown_time_zone', 'Legan doesn’t know this time zone.')
     throw error
   }
+}
+
+const PLAN_LABELS = AGENT_IDS.map(id => AGENTS[id].planSignIn.label)
+const ON_PLAN = "coalesce(on_plan, source_label = any($7) or source_label like '_•••@_•••.%')"
+
+type ReadJobHours = Parameters<MachinesHandle['jobHours']>[0]
+
+export async function jobHours(db: Db, accountId: AccountId, { signIns, from, to, zone }: Parameters<ReadJobHours>[1]): ReturnType<ReadJobHours> {
+  const { rows } = await db.query<Awaited<ReturnType<ReadJobHours>>[number]>(
+    `select date_trunc('hour', r.ended_at, $2) as at, r.source, coalesce(sum(t.tokens), 0) as tokens, (count(t.tokens))::int as jobs, (count(*) filter (where t.tokens is null))::int as "notCounted"
+     from (select ended_at, source, tokens from runs_runs
+       where account_id = $1 and ${RAN} and ended_at >= $3 and ended_at < $4 and ended_at >= (select min(ended_at) from runs_runs where ${ownJobs('$1')} and ended_at is not null and tokens is not null)
+         and ((split_part(sign_in, '/', 1) = any($5) and ${ON_PLAN}) or source like '%/hub/%')) r
+     cross join lateral (select sum((counts->>'fresh')::float8 + (counts->>'cached')::float8 + (counts->>'written')::float8 + (counts->>'output')::float8) as tokens from jsonb_each(${OWN}) as own(model, counts)) t
+     group by 1, 2`,
+    [accountId, zone, from, to, signIns, AGENT_ACTIONS, PLAN_LABELS],
+  )
+  return rows
 }

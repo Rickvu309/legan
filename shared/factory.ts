@@ -1,6 +1,7 @@
-import type { AgentId, PlanLimit, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunMove, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
+import type { ByOrder } from './router.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
@@ -257,7 +258,26 @@ export type CheckPress = {
   error: string | null
 }
 
-export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
+export type PullChecks =
+  | { state: 'none' }
+  | { state: 'unreadable' }
+  | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
+
+export type PullRequest = {
+  url: string
+  number: number
+  title: string
+  branch: string
+  head: string
+  state: 'open' | 'merged' | 'closed'
+  seenAt: string
+  lost?: true
+  draft?: true
+  merge?: 'clean' | 'conflicts' | 'unknown'
+  review?: 'approved' | 'changes_requested' | 'required' | 'none'
+  checks?: PullChecks
+  pushed?: string
+}
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
 
@@ -280,9 +300,11 @@ export type WorkSpec =
     from: string | null
     account: string
     proxy: WorkProxy | null
+    byOrder?: ByOrder
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
+    onto?: { number: number; head: string }
   }
   | {
     action: 'deliver'
@@ -297,6 +319,7 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
     quiet?: true
+    onto?: { number: number; head: string }
   }
   | {
     action: 'checks'
@@ -357,6 +380,7 @@ export type WorkFailure =
   | 'hub_left'
   | 'hub_refused'
   | 'hub_no_account'
+  | 'hub_outdated'
   | 'hub_account_refused'
   | 'machine_revoked'
   | 'machine_offline'
@@ -391,7 +415,9 @@ export type WorkFailure =
   | 'pull_request_refused'
   | 'pull_request_closed'
   | 'branch_moved'
+  | 'pull_request_moved'
   | 'commit_missing'
+  | 'unfinished_not_here'
   | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'
@@ -429,6 +455,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  moving?: RunMove
   startedAt: string
   endedAt: string | null
 }
@@ -575,7 +602,9 @@ export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'uns
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
-export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
+export type TailscaleSignInEnd = { endsAt: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null; signIn?: TailscaleSignInEnd | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 
@@ -611,7 +640,7 @@ export type AgentAccount = {
   expiresAt: string | null
 }
 
-export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string; reached?: boolean }
 
 export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
 

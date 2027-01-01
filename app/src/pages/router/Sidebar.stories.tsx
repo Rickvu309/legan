@@ -89,10 +89,14 @@ export const SidebarNoComputer: Story = {
 
 export const SidebarOneComputer: Story = {
   ...shows([LAPTOP], { steps: [mayHaveHubs] }),
-  name: 'The sidebar has no Hub section while the person has no hub',
+  name: 'The sidebar has a Hub section without a hub only while the person sets one up',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'Show setup' })
-    await expect(rows(await sidebar(canvasElement))).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Models and permissions'])
+    const setUp = await within(canvasElement).findByRole('link', { name: 'Set up a hub' })
+    const side = await sidebar(canvasElement)
+    await expect(rows(side)).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Models and permissions'])
+    await userEvent.click(setUp)
+    await waitFor(() => expect(rows(side)).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Hub', 'Set up a hub', 'Models and permissions']))
+    await expect(current(side)).toEqual(['Set up a hub'])
   },
 }
 
@@ -136,7 +140,7 @@ export const SidebarHub: Story = {
   name: 'The sidebar marks the open page',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
-    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
+    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/hub/desktop?open=hub', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions'], ['/router/hub/desktop/details', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
       navigate(path)
       await waitFor(() => expect(current(side)).toEqual([row]))
     }

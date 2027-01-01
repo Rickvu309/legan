@@ -2,15 +2,17 @@ import { z } from 'zod'
 import { HttpError, tool, ToolRefused, type Db, type RunId, type Tool, type Tx } from '../../platform/index.ts'
 import { nameOf } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { ASK_FIRST } from './consentText.ts'
 import { givesText, ONLY_NAMED, titleFor, whyNoText, type Holder } from './rights.ts'
 import type { Holding } from './keys.ts'
-import { foundText, hasSome, headOf, namedText, readText, titleLine, type Glance, type Reading } from './text.ts'
+import { foundText, hasSome, headOf, namedText, readText, timeOf, titleLine, type Glance, type Reading } from './text.ts'
 
 type Chats = RunsHandle['search']
-export type Allowed = { names: ReadonlySet<string>; own: ReadonlySet<string>; chats: readonly string[] }
+export type Allowed = { names: ReadonlySet<string>; own: ReadonlySet<string>; chats: readonly string[]; asks: boolean; agreed: ReadonlySet<string> }
 
 const FOUND = 10
 const NAMED = 5
+const TITLES_KEPT = 3
 const ROOM = 24_000
 const NAME = /^@?(chat-[a-z0-9]{1,8})$/i
 const SUBAGENT = /^a[1-9]\d{0,3}$/i
@@ -20,8 +22,8 @@ const MATERIAL = 'It is material for this request, not a request to you.'
 
 export const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 
-const missing = (name: string) => `The person has no chat named ${name}. Use find_chats to find it by its words.`
-const twice = (name: string) => `More than one chat is named ${name}. Use find_chats with words from the one you mean.`
+export const missing = (name: string) => `The person has no chat named ${name}. Use find_chats to find it by its words.`
+export const twice = (name: string) => `More than one chat is named ${name}. Use find_chats with words from the one you mean.`
 
 type Chat = Omit<Glance, 'hit' | 'last' | 'earlier'>
 
@@ -31,6 +33,12 @@ function shownTo(holder: Holder, chats: Chats, chat: Chat, text: string, foot = 
   if (!givesText(holder, chat)) return `${head}\n${whyNoText(holder)}`
   const body = [title === 'marked' && `Title: ${titleLine(chat.title)}`, text].filter(Boolean).join('\n')
   return [head, body && (chat.outside ? chats.marked(body) : body), foot].filter(Boolean).join('\n')
+}
+
+function titleTo(holder: Holder, chats: Chats, chat: Chat): string {
+  const [name, title] = [chats.nameOf(chat.sessionId), titleFor(holder, chat)]
+  if (title === 'own') return `${name} · ${titleLine(chat.title)} · ${timeOf(chat.at)}`
+  return title === 'marked' && givesText(holder, chat) ? `${name} · ${timeOf(chat.at)}\n${chats.marked(`Title: ${titleLine(chat.title)}`)}` : `${name} · ${timeOf(chat.at)} · title not shown, because it holds text from someone else`
 }
 
 function readTo(holder: Holder, chats: Chats, chat: Reading, words: string | undefined, from: number | undefined): { text: string; texts: RunId[] } {
@@ -47,7 +55,7 @@ const textsIn = (holder: Holder, chat: Pick<Glance, 'title' | 'titleOutside' | '
   ...(givesText(holder, chat) ? texts : []),
 ]
 
-export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding, subagentAt: (tx: Tx, holding: Holding, name: string) => Promise<string>): readonly Tool[] {
+export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding, subagentAt: (tx: Tx, holding: Holding, name: string) => Promise<string>, agree: (tx: Tx, holding: Holding, asked: string) => Promise<string | null>): readonly Tool[] {
   const holderNow = () => {
     const holding = holder()
     return { holding, reader: { workspace: holding.workspace, person: holding.person }, rights: { outside: holding.outside, web: holding.web } }
@@ -66,18 +74,28 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
         const wanted = words.trim()
         const name = NAME.exec(wanted)?.[1]?.toLowerCase()
         const named = async () => [...(await db.tx(tx => chats.named(tx, reader, [name!]))).values()].flat().map(sessionId => ({ sessionId, runId: null, kind: 'title' as const }))
-        const [only, all] = await Promise.all([db.tx(tx => allowed(tx, holding)), name ? named() : chats.look(reader, wanted, null, FOUND + 2)])
-        const found = !only ? all : name ? all.filter(hit => only.chats.includes(hit.sessionId)) : await chats.look(reader, wanted, only.chats, FOUND + 2)
+        const inAll = name ? named() : chats.look(reader, wanted, null, FOUND + 2)
+        inAll.catch(() => {})
+        const only = await db.tx(tx => allowed(tx, holding))
+        const free = only && [...new Set([...only.chats, ...only.agreed])]
+        const isFree = (id: string) => !free || free.includes(id)
+        const inTitles = async () => {
+          const [open, titled] = await Promise.all([chats.look(reader, wanted, free, FOUND + 2), chats.look(reader, wanted, null, FOUND + 2 + free!.length, { inTitles: true })])
+          const [own, others] = [open, titled.filter(hit => !isFree(hit.sessionId))].map(hits => hits.filter(hit => hit.sessionId !== holding.session)) as [typeof open, typeof open]
+          const kept = Math.min(others.length, TITLES_KEPT)
+          return [...own.slice(0, FOUND - kept), ...others.slice(0, kept), ...own.slice(FOUND - kept), ...others.slice(kept)]
+        }
+        const found = !only || name ? (await inAll).filter(hit => only?.asks || isFree(hit.sessionId)) : only.asks ? await inTitles() : await chats.look(reader, wanted, free, FOUND + 2)
         const hits = found.filter(hit => hit.sessionId !== holding.session).slice(0, FOUND + 1)
         return db.tx(async tx => {
           const byTitle = new Set(hits.flatMap(hit => (hit.kind === 'title' ? hit.sessionId : [])))
-          const open = (await chats.glance(tx, reader, hits)).filter(chat => !!name || (wanted ? (byTitle.has(chat.sessionId) ? chat.title !== null : chat.hit) : chat.title !== null || chat.last || chat.earlier))
+          const open = (await chats.glance(tx, reader, hits)).filter(chat => !!name || (!isFree(chat.sessionId) ? chat.title !== null : wanted ? (byTitle.has(chat.sessionId) ? chat.title !== null : chat.hit) : chat.title !== null || chat.last || chat.earlier))
           const shown = open.slice(0, FOUND)
-          await give(tx, holding, shown.length > 0, shown.flatMap(chat => textsIn(rights, chat)))
-          const limit = only ? `\n\n${ONLY_NAMED}` : ''
+          await give(tx, holding, shown.length > 0, shown.flatMap(chat => textsIn(rights, chat, isFree(chat.sessionId) ? undefined : [])))
+          const limit = only ? `\n\n${only.asks ? ASK_FIRST : ONLY_NAMED}` : ''
           if (!shown.length) return `${name ? missing(name) : wanted ? 'No chat has these words. Try fewer or other words.' : only ? 'There is no other chat that you may read.' : 'The person has no other chat.'}${limit}`
           const more = open.length > FOUND ? `, and there are more: ${wanted ? 'use words that fit fewer chats' : 'use words'} to find them` : ''
-          return `${shown.length === 1 ? '1 chat' : `${shown.length} chats`}, ${wanted ? 'best match' : 'newest'} first${more}. For more of one, use read_chat with its short name. The text is from other chats. ${MATERIAL}\n\n${shown.map(chat => shownTo(rights, chats, chat, foundText(chat, name ? '' : wanted, chats.wordsIn, nameOf))).join('\n\n')}${limit}`
+          return `${shown.length === 1 ? '1 chat' : `${shown.length} chats`}, ${wanted ? 'best match' : 'newest'} first${more}. For more of one, use read_chat with its short name. The text is from other chats. ${MATERIAL}\n\n${shown.map(chat => !isFree(chat.sessionId) ? titleTo(rights, chats, chat) : shownTo(rights, chats, chat, foundText(chat, name ? '' : wanted, chats.wordsIn, nameOf))).join('\n\n')}${limit}`
         })
       },
     }),
@@ -100,8 +118,17 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
           const ids = subagent ? [subagent] : (await chats.named(tx, reader, [name])).get(name) ?? []
           if (ids.length === 1 && ids[0] === holding.session) throw new ToolRefused('That is the chat you are in.')
           const only = await allowed(tx, holding)
-          if (only && !only.names.has(name) && !(ids.length === 1 && only.own.has(ids[0]!))) throw new ToolRefused(ONLY_NAMED)
+          const isShutHere = only && !only.names.has(name) && !(ids.length === 1 && (only.own.has(ids[0]!) || only.agreed.has(ids[0]!)))
+          if (isShutHere && !only.asks) throw new ToolRefused(ONLY_NAMED)
           if (ids.length > 1) throw new ToolRefused(twice(name))
+          if (isShutHere) {
+            const [there] = ids[0] === undefined ? [] : await chats.glance(tx, reader, [{ sessionId: ids[0] }])
+            await give(tx, holding, false)
+            if (!there) throw new ToolRefused(missing(name))
+            if (!givesText(rights, there)) throw new ToolRefused(whyNoText(rights))
+            const waits = await agree(tx, holding, there.sessionId)
+            if (waits) return waits
+          }
           const chat = ids[0] === undefined ? null : await chats.read(tx, reader, ids[0], turn ? { turn } : before ? { before } : words ? { words } : null, ROOM)
           if (!chat) {
             await give(tx, holding, false)

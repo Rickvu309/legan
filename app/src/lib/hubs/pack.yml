@@ -4,4 +4,4 @@ layer: platform
 public: [hubs.ts]
 dependencies:
   - app/src/lib
-max_public_names: 7
+max_public_names: 9

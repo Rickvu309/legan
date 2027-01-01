@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId } from '../../../../../shared/index.ts'
 import { Button, Composer, Icon, IconButton, Inline, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
-import { hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { navigate, useRoute } from '../../../lib/router.ts'
 import { officeHome } from '../officeHome.ts'
 import { holdComposer } from './newChat.ts'
 import { update, useStore } from '../../../lib/store.ts'
@@ -21,14 +21,14 @@ import { chosenModel, chooseAccount, moveAccount, moveWork, onListed, pickFor, p
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
-import { placeFor, saidOnPage, sendReason, standInWords, unreadyAgent } from './sendReason.ts'
+import { sendReason, standInWords, unreadyAgent } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
-import { AccountLine } from '../AccountLine.tsx'
 import { useStandIn, useWorkPick, useWorkTarget } from '../workTarget.ts'
-import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
+import { useOutsideChoice } from '../outsideChoice.tsx'
 import { startPick, type Touched } from '../pick.ts'
 import { computerSaid } from '../computerWords.ts'
+import { BeforeSending } from './BeforeSending.tsx'
 import { HomeHeading, HomeShelf, OFFICE_CARDS } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
 import './home.css'
@@ -319,13 +319,13 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const blocked = !!reason?.blocked
   const standsIn = (remote || code) && !blocked && here.known && (own || !here.chooses) && !selected && !existing && agentIds.includes(runsWith) ? standInWords(runsWith, usualAgent, here) : null
   const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
-  const said = outside ? null : saidOnPage(reason, { busy, files: uploads.files })
   const chooseAgent = () => modelSlot.current?.querySelector('button')?.click()
+  const chooseThis = (pick: Touched & { source: string }) => {
+    setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts))
+    focusText()
+  }
   const settle = () => {
-    if (outside) {
-      if (!outside.account) return navigate(COMPUTER_LINK)
-      return outside.choose(pick => { setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts)); focusText() })
-    }
+    if (outside) return outside.account ? outside.choose(chooseThis) : navigate(COMPUTER_LINK)
     return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? chooseAgent() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
   }
 
@@ -417,9 +417,14 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
       onCreated={() => setIssueRound(n => n + 1)} />
   )
 
+  const beforeSending = (
+    <BeforeSending outside={outside} listed={listed} uses={remote || code ? uses : null} waiting={waits} reason={reason} busy={busy} files={uploads.files} standsIn={standsIn}
+      agent={selected?.agent ?? runsWith} selected={selected} onOutside={settle} onAccount={chooseThis} onAgent={chooseAgent} />
+  )
+
   const route = useRoute()
   const welcome = !issue && !writing && officeHome(route.query)
-  const welcomeComputer = held ? chosen : null
+  const placed = synced ? chosen : null
   const chatItems = recentChats.length
     ? recentChats.map(item => ({ id: item.id, label: item.label, icon: 'asChat', onSelect: () => navigate('/work/' + item.id) }))
     : [{ id: 'none', label: 'No other chats', disabled: true }]
@@ -443,11 +448,13 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           backgroundLabel={reason?.action ? undefined : 'Start without opening'}
           submitLabel="Start chat"
           footerLeft={<>
-            <ComputerChip chosen={welcomeComputer} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} idle="No computer" idleMark="dashed" />
+            <ComputerChip chosen={placed} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} idle="No computer" idleMark="dashed" />
             <span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>
+            {chosenProject && projectChip}
           </>}
           footerRight={tools} />
-        {!welcomeComputer && <Button kind="ghost" size="sm" className="office-setup" onClick={addComputer}>
+        {beforeSending}
+        {!placed && <Button kind="ghost" size="sm" className="office-setup" onClick={addComputer}>
           <svg className="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
           Set up a computer
         </Button>}
@@ -468,16 +475,6 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
             </div>
           </section>
         )}
-        {outside && <Inline wrap padding={2}>
-          <span>{outside.help ?? reason?.text}</span>
-          {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
-          <OutsidePlace place={outside.place} />
-        </Inline>}
-        {standsIn && <Inline wrap padding={2}><span role="status">{standsIn}</span></Inline>}
-        {said && <Inline wrap padding={2}>
-          <span>{said}</span>
-          {reason?.agents && <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>}
-        </Inline>}
       </div>
       <div className="office-dock">
         <Button kind="ghost" size="sm" icon="agent" className="office-agent" onClick={() => actions.askLegan?.()}>Agent</Button>
@@ -503,18 +500,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           submitLabel={busy ? 'Open chat' : existing ? 'Continue chat' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<><span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
-        {!writing && outside && <Inline wrap padding={2}>
-          <span>{outside.help ?? reason?.text}</span>
-          {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
-          <OutsidePlace place={outside.place} />
-        </Inline>}
-        {!writing && standsIn && <Inline wrap padding={2}><span role="status">{standsIn}</span></Inline>}
-        {!writing && said && <Inline wrap padding={2}>
-          <span>{said}</span>
-          {reason?.agents && <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>}
-        </Inline>}
-        {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}
-        {(remote || code) && !writing && <AccountLine uses={uses} className="as-hero-uses" />}
+        {!writing && beforeSending}
         {!writing && !text && !issue && <HomeShelf onStart={start} />}
       </div>
     </Panel>

@@ -18,7 +18,7 @@ import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals, usedOf } from '../hub-usage.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
 const [HUB, AN, BO, OWN, AN_2] = ['127.0.0.1', '127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']
@@ -62,15 +62,10 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   let port
   async function start() {
     hub = createHub({ home, network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 0 }, now: () => clock.now })
-    for (let tries = 0; tries < 50 && !hub.address(); tries++) {
-      if (tries % 10 === 0) {
-        port = 24_000 + Math.floor(Math.random() * 8000)
-        store.saveSettings({ on: true, port, owner: 'Mira' })
-      }
-      if (!tries) await hub.start()
-      else await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
+    await startOnFreePort(hub, free => {
+      port = free
+      store.saveSettings({ on: true, port, owner: 'Mira' })
+    })
   }
   const stop = () => hub.close({ waitMs: 0 })
   await start()
@@ -378,7 +373,7 @@ test('a hub still says that it is there, and which model it has, to somebody at 
   const w = await world(t, { limits: { guest_an: { tokens: { max: 1, per: 'day' }, requests: 1 } } })
   assert.deepEqual(await statuses(w.an, w.an), [200, 429])
   const asked = await w.an({ method: 'GET', path: '/legan/model' })
-  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null }])
+  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null, responses: null }])
 })
 
 test('a limit and what was used of it are the same after a restart, and after off and on', LINUX, async t => {
@@ -700,7 +695,9 @@ test('the hub tells its owner’s account each limit and what is used of it', LI
   await w.run('allow', 'nan2', '--for', 'Dora')
   await eventually(() => joins.facts().state.guests.length === 3, 'the computer that was let in with a command')
   assert.deepEqual(joins.facts().state.guests.map(({ name, by }) => [name, by]).sort(), [['An', 'code'], ['Bo', 'code'], ['Dora', 'command']])
-  assert.equal(JSON.stringify(joins.facts()).includes('nown'), false)
+  assert.deepEqual(joins.facts().state.allowed, [{ id: 'c1', name: 'nown' }])
+  const told = JSON.stringify(joins.facts())
+  for (const kept of ['nOWN', w.store.callers()[0].hash]) assert.equal(told.includes(kept), false)
 
   w.write('2026-12-23', [record('guest_an', 300)])
   await sleep(150)

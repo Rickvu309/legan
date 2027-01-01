@@ -12,5 +12,6 @@ export { configuredMail, MAX_MAIL_ATTACHMENT_BYTES, MailError, unconfiguredMail,
 export { runServer, type RunningServer } from './server.ts'
 export { runErase } from './erase.ts'
 export { startModules, type Env, type Module, type ModuleHandle, type Platform, type Use } from './module.ts'
+export { beatUntil, within } from './beats.ts'
 export { answerTools, tool, ToolRefused, type Tool } from './tools.ts'
 export { cut, shortened, whole } from './whole.ts'

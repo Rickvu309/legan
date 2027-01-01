@@ -515,6 +515,77 @@ test('the same kind of refusal at the next check writes nothing again', async ()
   }
 })
 
+test('waiting checks are read every 5 minutes during the first day, and any other state keeps the 30 minute rhythm', async () => {
+  const t = await pulls()
+  const waiting = { state: 'waiting' as const, passed: 1, failed: 0, waiting: 2, failing: [] }
+  const failed = { state: 'failed' as const, passed: 12, failed: 2, waiting: 0, failing: [{ name: 'Lint' }] }
+  await t.answer((await t.after(30))[0], { checks: failed })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: { state: 'unreadable' } })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(5))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(24 * 60))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
+test('a pull request that opens before GitHub lists its checks is read again after 5 minutes, once', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { seenAt: t.clock.now().toISOString(), checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(5))[0], { checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
+test('a good pull request state is kept, a bad field is dropped, and the same answer writes nothing', async () => {
+  const t = await counted()
+  const before = await t.writes()
+  const failing = [
+    ...Array.from({ length: 12 }, (_, i) => ({ name: `n${String(i).padStart(2, '0')}`, url: i === 3 ? 'http://nope.example' : `https://github.com/acme/app/runs/${i}` })),
+    { name: '', url: 'https://github.com/acme/app/runs/empty' },
+    { name: 'ok', url: 'javascript:alert(1)' },
+  ]
+  const checks = { state: 'failed' as const, passed: 3, failed: 12, waiting: 0, failing }
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', draft: false as unknown as true, checks: { state: 'passed' } as unknown as PullRequest['checks'] })
+  const dropped = (await t.delivery())?.pullRequest
+  assert.equal(dropped?.merge, 'conflicts')
+  assert.equal(dropped?.review, 'changes_requested')
+  assert.equal(dropped?.draft, undefined)
+  assert.equal(dropped?.checks, undefined)
+  assert.equal((await t.delivery())?.unseen, undefined)
+  assert.equal(await t.writes(), before + 1)
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  const kept = (await t.delivery())?.pullRequest?.checks
+  assert.equal(kept?.state, 'failed')
+  assert.deepEqual(kept && 'failing' in kept ? kept.failing.map(one => one.name) : [], ['n00', 'n01', 'n02', 'n03', 'n04', 'n05', 'n06', 'n07', 'n08', 'n09'])
+  assert.equal(kept && 'failing' in kept ? kept.failing[3]?.url : 'kept', undefined)
+  assert.equal(kept && 'failing' in kept ? kept.failing[0]?.url : '', 'https://github.com/acme/app/runs/0')
+  const written = await t.writes()
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested' })
+  assert.equal((await t.delivery())?.pullRequest?.checks, undefined)
+  assert.equal(await t.writes(), written + 1)
+})
+
+test('a look that could not read the checks keeps what is known of the same commit, and forgets it for a new one', async () => {
+  const t = await counted()
+  const checks = { state: 'failed' as const, passed: 3, failed: 1, waiting: 0, failing: [{ name: 'Lint' }] }
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  const written = await t.writes()
+  await t.answer(await t.next())
+  const kept = (await t.delivery())?.pullRequest
+  assert.deepEqual([kept?.merge, kept?.review, kept?.checks], ['conflicts', 'changes_requested', checks])
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { head: 'c'.repeat(40) })
+  const newer = (await t.delivery())?.pullRequest
+  assert.deepEqual([newer?.merge, newer?.review, newer?.checks], [undefined, undefined, undefined])
+})
+
 test('the hourly limit in GitHub’s own words is named, and gives way, like the computer’s sentence for it', async () => {
   const t = await counted()
   for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 1.")

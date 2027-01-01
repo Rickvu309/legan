@@ -8,6 +8,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 import { nowMs } from '../kit/clock.ts'
+import { ALL_STAGES } from '../kit/stages.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { explain } from '../target/target.ts'
 
@@ -317,7 +318,7 @@ export const ComputerRemoved: Story = {
     setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'machine_revoked', error: '“Studio Mac” is no longer linked to Legan.', endedAt: ago(2) } })()
     update(s => ({
       computers: s.computers!.map(one => ({ ...one, id: 'mach-desk', name: 'Workstation', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
-      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
   } }),
@@ -345,7 +346,7 @@ export const BuildAgainWaits: Story = {
     const arrive = slowAnswers()
     update(s => ({
       computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
-      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
     await new Promise(resolve => setTimeout(resolve, 300))
@@ -356,6 +357,33 @@ export const BuildAgainWaits: Story = {
     arrive()
     await waitFor(() => expect(getState().workAttempts).toHaveLength(2))
     await expect(getState().workOrders?.[0]?.stage).toBe('queued')
+  },
+}
+
+const REASONS = ['branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked', 'gh_missing', 'push_refused', 'not_github', 'stopped']
+const SHOWN = [...ALL_STAGES.filter(stage => stage !== 'delivery_failed').map(stage => ({ stage, reason: null })), ...REASONS.map(reason => ({ stage: 'delivery_failed' as const, reason }))]
+const BUILDS: ReadonlySet<string> = new Set(['ready', 'failed', 'changes_requested', 'closed', 'branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked'])
+
+export const EveryBuildSaysItsPrice: Story = {
+  ...at({ stage: 'ready' }),
+  name: 'In every state with a Build button, the page names the account that costs money once',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const { stage, reason } of SHOWN) {
+      const title = `Order that is ${reason ?? stage}`
+      setup({ stage, title, delivery: reason ? { state: 'failed', reason, error: 'It did not work.', endedAt: ago(2) } : null })()
+      update(s => ({
+        computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+        agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'api_key', plan: null, label: 'API key', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+        workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
+      }))
+      const count = BUILDS.has(reason ?? stage) ? 1 : 0
+      await waitFor(() => {
+        expect(canvasElement).toHaveTextContent(title)
+        expect(canvas.queryAllByRole('button', { name: /^Build( again| attempt \d+)?$/ }), title).toHaveLength(count)
+        expect(canvas.queryAllByText('Claude Code, API key costs money for each use.'), title).toHaveLength(count)
+      })
+    }
   },
 }
 
@@ -489,3 +517,84 @@ const narrow = (id: string, name: string): Story => ({
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
 export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')
+
+const LONG_CHECK = `Typecheck_${'x'.repeat(160)}`
+const failedChecks: PullRequest['checks'] = {
+  state: 'failed', passed: 12, failed: 2, waiting: 0,
+  failing: [
+    { name: 'Lint', url: 'https://github.com/kestrel/client-portal/actions/runs/1' },
+    { name: LONG_CHECK, url: 'https://github.com/kestrel/client-portal/actions/runs/2' },
+  ],
+}
+
+export const ChecksFailed: Story = {
+  ...at(delivered({ draft: true, review: 'changes_requested', checks: failedChecks })),
+  name: 'Checks failed, with changes requested',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('2 of 14 checks failed')).toBeVisible()
+    await expect(within(card).getByText('Changes requested')).toBeVisible()
+    await expect(within(card).getByText('Draft')).toBeVisible()
+    await expect(within(card).getByRole('link', { name: 'Lint' })).toHaveAttribute('href', failedChecks.state === 'failed' ? failedChecks.failing[0]?.url : '')
+    await expect(within(card).getByRole('link', { name: LONG_CHECK })).toHaveAttribute('href', 'https://github.com/kestrel/client-portal/actions/runs/2')
+    await expect(within(card).getByText('2 of 14 checks failed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Changes requested').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Draft').closest('.dlv-fact')).not.toHaveAttribute('data-tone')
+  },
+}
+
+export const ChecksPassed: Story = {
+  ...at(delivered({ review: 'approved', checks: { state: 'passed', passed: 14, failed: 0, waiting: 0, failing: [] } })),
+  name: 'All checks passed, and approved',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('All 14 checks passed')).toBeVisible()
+    await expect(within(card).getByText('Approved')).toBeVisible()
+    await expect(within(card).getByText('All 14 checks passed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+    await expect(within(card).getByText('Approved').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+  },
+}
+
+export const ChecksWaiting: Story = {
+  ...at(delivered({ checks: { state: 'waiting', passed: 3, failed: 0, waiting: 2, failing: [] } })),
+  name: 'Checks still running',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Checks still running')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+  },
+}
+
+export const ChecksUnreadable: Story = {
+  ...at(delivered({ checks: { state: 'unreadable' }, merge: 'unknown' })),
+  name: 'Checks can’t be read with this sign-in',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Legan can’t read checks with this GitHub sign-in')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+    await expect(within(card).queryByText(/unknown|passed|Conflicts/)).toBeNull()
+  },
+}
+
+export const Conflicts: Story = {
+  ...at(delivered({ merge: 'conflicts' })),
+  name: 'Conflicts with the default branch',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Conflicts with the default branch')).toBeVisible()
+    await expect(within(card).getByText('Conflicts with the default branch').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+  },
+}
+
+export const ChecksFailedAt320: Story = {
+  ...inFrame('pages-factory-delivery--checks-failed', 320, 'Failed checks on a phone'),
+  name: 'Failed checks at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--checks-failed', found => found.querySelector('.dlv-card'))
+    const card = doc.querySelector('.dlv-card')!
+    await expect(card.scrollWidth, 'nothing in the card is cut').toBeLessThanOrEqual(card.clientWidth)
+    await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
+    const name = [...doc.querySelectorAll('a')].find(link => (link.textContent ?? '').startsWith('Typecheck_'))!
+    await expect(name.scrollWidth, 'a long check name stays in the card').toBeLessThanOrEqual(card.clientWidth)
+  },
+}

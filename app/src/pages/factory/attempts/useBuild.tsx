@@ -20,6 +20,8 @@ import { HELD, holdOf } from './held.ts'
 import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { choiceNote, goesOnFrom, isStuck } from './unfinished.ts'
+import { isOnTheMove, moveNote } from './move.ts'
+import { MoveActs, MoveBuild } from './MoveBuild.tsx'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
 import { nowMs } from '../kit/clock.ts'
@@ -95,7 +97,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
   const reason = shut ?? gate.reason
   const accessNote = access.mayBuild === false ? NOT_OPEN : <AccessUnknown access={access} />
-  const build = (label: string, choices = false): Step => {
+  const build = (label: string, choices = false, also: ReactNode = null): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
     const kind = access.mayBuild === false ? 'secondary' : 'primary'
     const on = choices ? unfinished : null
@@ -115,23 +117,24 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
-    return step(note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} /></>)
+    return step(note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} />{also}</>)
   }
-  const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
+  const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' && !isOnTheMove(latest) ? 'Stopping' : 'Stop'}</Button>
+  const live = latest && <>{stopButton}{isOnTheMove(latest) ? <MoveActs attempt={latest} /> : <MoveBuild order={order} attempt={latest} />}</>
   const name = latest?.target.machineName ?? 'your computer'
 
   switch (stage) {
     case 'ready': return build('Build')
     case 'closed':
-    case 'failed': return build('Build again', true)
+    case 'failed': return build('Build again', true, latest?.state === 'lost' && <MoveBuild order={order} attempt={latest} />)
     case 'changes_requested': return build(`Build attempt ${n}`)
-    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
-    case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
+    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, live)
+    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, live)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return {
       primary: null,
-      note: reason ? null : targetNote,
-      buildAgain: { press: () => press(), busy: waiting, reason, note: shut ?? (closed ? accessNote : blocked ? targetNote : null) },
+      note: null,
+      buildAgain: { press: () => press(), busy: waiting, reason, note: shut ?? (closed ? accessNote : targetNote) },
     }
     default: return null
   }

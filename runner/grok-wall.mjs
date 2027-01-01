@@ -1,8 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
-import { grokToolsDoor } from './grok-tools-door.mjs'
 import { everyBuildReads, grokFile, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
@@ -51,7 +50,11 @@ const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=
 n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+1)); [ $n -lt ${TRIES} ] || exit 1; sleep 0.02; done
 `
 
-export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state, company = COMPANY } = {}) {
+export function nameTools(file, { url, secret }) {
+  writeFileSync(file, readFileSync(file, 'utf8').replace('${LEGAN_TOOLS_URL}', url).replace('${LEGAN_TOOLS_TOKEN}', secret))
+}
+
+export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach, tools }, { contained = sandbox.contained, state, company = COMPANY } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
   if (outOfReach(company)) throw problem('The company settings for Grok Build on this computer are in a place that Legan keeps closed during its work, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
@@ -69,7 +72,6 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
     if (landing(path) !== path) throw problem(`${NOT_STARTED} ${path} is a link. Remove it and start the work again.`, 'computer_folder')
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
-  const tools = env.LEGAN_TOOLS_URL ? grokToolsDoor({ url: env.LEGAN_TOOLS_URL, key: env.LEGAN_TOOLS_TOKEN }) : null
   const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, tools: tools?.server, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
     const at = MAC ? door.port : INNER
@@ -81,8 +83,9 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
       reads: [landing(home), program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
     })
     const address = `http://127.0.0.1:${at}`
+    if (tools) nameTools(join(home, 'config.toml'), tools.at(toolsAt))
     return {
-      start: { ...start, env: { ...others, ...tools?.env(toolsAt), PATH: WALL_PATH, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
+      start: { ...start, env: { ...others, PATH: WALL_PATH, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
       trouble: door.trouble, close: door.close,
     }
   } catch (error) {

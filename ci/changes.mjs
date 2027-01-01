@@ -36,7 +36,7 @@ const ROWS = [
   { name: 'product list docs copy', match: p => p === 'docs-site/src/products.mjs', selects: { lanes: ['static', 'docs'], stories: null } },
   {
     name: 'workspace address',
-    match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|invitations|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
+    match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(codes|handover|index|invitations|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
     selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null },
   },
   {
@@ -66,10 +66,10 @@ const ROWS = [
   },
   { name: 'server tests', match: p => p.startsWith('server/src/') && p.endsWith('.test.ts'), selects: { lanes: ['server', 'runner'], stories: null } },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
-  { name: 'build permissions and hub counts, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'build permissions, hub counts, the times a computer was on, the link to sign in to Tailscale and a plan for a hub, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage|on-times|tailscale-sign-in|hub-plan)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
-    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
+    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources|stays-on)\.ts$/.test(p),
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },

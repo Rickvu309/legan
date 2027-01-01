@@ -14,7 +14,7 @@ In a shared workspace, only the Owner can build, run tests and deliver work.
 
 <Steps>
 <Step title="Check Build with">
-At the side of the work order, **Build with** shows the computer, the account and the model. Legan fills in what this work order used last. For a new one, it takes the account that **Router** has for **Builds**, or else your default agent, on a computer that has the repository. If Legan can't tell which one you want, you choose it. Select one to change it. Choices that can't be used say why.
+At the side of the work order, **Build with** shows the computer, the account and the model. Legan fills in what this work order used last. For a new one, it takes the account that **Router** has for **Builds**, or else your default agent, on a computer that has the repository. If that account has reached its limit and you set [an order of accounts](/your-computer/claude-code-and-codex#when-an-account-reaches-its-limit), it takes the next one. If Legan can't tell which one you want, you choose it. Select one to change it. Choices that can't be used say why.
 </Step>
 <Step title="Select Build">
 The line under the button says where the attempt starts. If something is missing, the line says what, and how to fix it. If the work order waits for another one whose pull request isn't merged yet, Legan asks once more before it starts.
@@ -83,9 +83,34 @@ Select **Stop**. The agent, its commands and the check that is running end, with
 
 Unfinished code is kept for seven days, and only for the next build. You can't review or deliver it, and no check runs on it. Files that Git ignores and files whose names can hold a secret, such as `.env`, are left out. If a change holds a key that is saved on that computer, Legan doesn't save the code, and the page says so.
 
-The same happens when a build fails or ends with a question. If the computer restarted or lost its connection, Legan saves the code once the computer is back.
+The same happens when a build fails or ends with a question. If the computer restarted or lost its connection, Legan saves the code once the computer is back. If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), the agent's files come back only when it finishes, so a stop before that keeps none.
 
 To stop everything in a project, open the **⋯** menu above the list of work orders and select **Stop all…**. Legan says how many builds stop. Work orders in line leave the line, and finished results stay. The menu is there only while something is being built or waits in line.
+
+## Move it to another computer
+
+To go on with a build at another of your computers, select **Move to another computer** beside **Stop**. Choose the computer, the account and the model, then select **Move to** with the computer's name. Legan stops the build, saves what the agent has written, and starts the next attempt from it there. Only the person who started the build can move it.
+
+| Goes along | Stays behind |
+| --- | --- |
+| Every file the build changed or added | What the agent remembers, and its steps |
+| Your answers, and the work order as it is now | Files that Git ignores, such as `node_modules`. The install command makes them again |
+| What you asked for in earlier reviews | Files whose names can hold a secret, such as an `.env` that the build made. Checks use the variables that are set on the new computer |
+
+If the agent already sent or posted something, that stays done.
+
+The move needs the same as going on from unfinished code: [the proxy](/software-factory/use-an-account-on-another-computer) on the first computer. If the code couldn't get to the new computer, Legan says why and stops nothing.
+
+| What you see | What it means |
+| --- | --- |
+| **Moving to** the computer | The first computer stops the build and saves the code. Until it heard of the stop, you can select **Cancel the move** |
+| **Waiting to move to** the computer | The code can't come yet: the first computer is off, its proxy is off, or it couldn't keep the code. The page says which |
+
+A move that waits starts by itself when the code can come, for up to seven days. It never starts without the code by itself: select **Start fresh on** the new computer to leave it out, or **Stop** to end the move. If it still waits after about five minutes, or ends without starting, you get one message in your Inbox. If the software factory is turned off while it waits, the move ends. If the code doesn't arrive although the next attempt has started, that attempt stops and says why. The code stays on the first computer, and you can select **Go on from the unfinished code**.
+
+If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), the agent's files come back only when it finishes. A move before that can lose them, and the next attempt most likely starts from the beginning. Legan says so before you move it.
+
+A build that waits for its turn moves at once. One that is done before it stops keeps its result, and nothing moves. If the agent asks you something, answer it first.
 
 ## Try again
 
@@ -101,7 +126,7 @@ Each new build is a new attempt. The earlier ones stay on the page with their fi
 
 An attempt after a review goes on from the files you reviewed. When you build on another of your computers, that computer gets them straight from the first one, over Tailscale. This needs [the proxy](/software-factory/use-an-account-on-another-computer) on the first computer, and both computers on. The step **Getting the code of attempt 1** shows how much has arrived, and **Stop** ends it.
 
-If the code can't come, the attempt starts from the default branch with the report of the earlier one, and the page says why. The build doesn't fail for that. Unfinished code that can't come is left out in the same way.
+If the code can't come, the attempt starts from the default branch with the report of the earlier one, and the page says why. The build doesn't fail for that. **Go on from the unfinished code** is different: it never starts without that code. If the code can't come, nothing is built, the page says why, and the code stays where it is. Fix the reason and go on again, or select **Start fresh**.
 
 To see the work order as an attempt got it, with your answers and requests, select **See what it was given**.
 

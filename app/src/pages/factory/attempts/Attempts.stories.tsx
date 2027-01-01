@@ -641,6 +641,154 @@ export const StoppedWithUnfinishedCode: Story = {
 }
 export const StoppedWithUnfinishedCodeStill: Story = scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: LEFT })] })
 
+const ON_WORKSTATION = { ...THERE, machine: THERE.accountMachine, machineName: THERE.accountMachineName }
+const NOT_HERE: Scene = {
+  stage: 'failed',
+  attempts: [
+    attempt(1, 'stopped', { unfinished: LEFT, target: ON_WORKSTATION }),
+    attempt(2, 'failed', { reason: 'unfinished_not_here', error: 'The unfinished code didn’t come, so this build didn’t start.', endedAt: at(3, 11), builtOn: { attempt: 1, how: 'summary', computer: 'Workstation', why: 'proxy_unreachable', unfinished: true } }),
+  ],
+  steps: { 'run-2': { said: 'Getting the repository ready.', steps: ['Getting the code of attempt 1'], end: 'The unfinished code didn’t come, so this build didn’t start.' } },
+}
+
+export const UnfinishedCodeDidNotCome: Story = {
+  ...scene(NOT_HERE),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await expect(two.getByText('The unfinished code of attempt 1 didn’t come')).toBeVisible()
+    await expect(two.getByText(/^So this build didn’t start: Studio Mac couldn’t reach Workstation over Tailscale\. The code is still kept\. Fix that and go on from it, or start fresh\.$/)).toBeVisible()
+    await expect(two.queryByText(/^Started without/)).toBeNull()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
+export const UnfinishedCodeNotFound: Story = {
+  ...scene({ ...NOT_HERE, attempts: NOT_HERE.attempts!.map(one => one.n === 2 ? { ...one, builtOn: { ...one.builtOn!, why: 'repo_missing' } } : one) }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 2)).getByText(/^So this build didn’t start: Workstation couldn’t open the repository\. Check that .+ The code may still be there\. Go on from it to try again, or start fresh\.$/)).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
+const WORKS = attempt(1, 'running', { target: ON_WORKSTATION })
+const TO_STUDIO = { machine: 'studio', computer: 'Studio Mac', agent: 'claude' as const }
+const moving = (state: 'stopping' | 'starting', more: Partial<NonNullable<typeof WORKS.moving>> = {}): Scene => ({ stage: 'running', attempts: [{ ...WORKS, state: 'stopping', moving: { ...TO_STUDIO, state, ...more } }] })
+
+export const MoveABuild: Story = {
+  ...scene({ stage: 'running', attempts: [WORKS] }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await userEvent.click(next.getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    const move = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
+    await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
+    await waitFor(() => expect(dialog.getByText('Legan stops this build on Workstation and saves what the agent has written. Then attempt 2 goes on from it on Studio Mac.')).toBeVisible())
+    await userEvent.dblClick(move)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(attempts()).toHaveLength(1)
+    await expect(next.getByText('Moving to Studio Mac. Workstation stops first.')).toBeVisible()
+    await userEvent.click(next.getByRole('button', { name: 'Cancel the move' }))
+    await waitFor(() => expect(attempts()[0]!.state).toBe('running'))
+    await expect(await next.findByRole('button', { name: 'Move to another computer' })).toBeVisible()
+  },
+}
+
+export const MoveDialog: Story = {
+  ...scene({ stage: 'running', attempts: [WORKS] }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Studio Mac' })).not.toHaveAttribute('aria-disabled'))
+  },
+}
+
+export const MoveWithoutTheFiles: Story = {
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE })] }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes\./)).toBeVisible())
+    await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).not.toHaveAttribute('aria-disabled'))
+  },
+}
+
+export const MoveABuildThatWaits: Story = {
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued', { target: ON_WORKSTATION })], steps: { 'run-1': { claimed: null } } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    const move = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
+    await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
+    await waitFor(() => expect(dialog.getByText('Nothing has started yet, so attempt 2 starts on Studio Mac at once.')).toBeVisible())
+    await userEvent.click(move)
+    await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation.')).toBeVisible()
+  },
+}
+
+export const MovingStops: Story = {
+  ...scene(moving('stopping', { sent: true })),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await expect(next.getByText('Moving to Studio Mac. Workstation stops first.')).toBeVisible()
+    await expect(next.queryByRole('button', { name: 'Cancel the move' })).toBeNull()
+  },
+}
+
+export const MovingSaves: Story = {
+  ...scene(moving('starting')),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await expect(next.getByText('Workstation is saving the unfinished code. Then attempt 2 starts on Studio Mac.')).toBeVisible()
+    await expect(next.getByRole('button', { name: 'Stop' })).toBeEnabled()
+    await userEvent.click(next.getByRole('button', { name: 'Start fresh on Studio Mac' }))
+    await card(canvasElement, 2)
+    await waitFor(() => expect(attempts().map(({ state, moving: to }) => [state, to?.state ?? null])).toEqual([['stopped', 'moved'], ['queued', null]]))
+  },
+}
+
+export const MovingWaits: Story = {
+  ...scene(moving('starting', { waits: { why: 'no_word', text: 'Workstation hasn’t handed over the unfinished code yet. Check that it’s on and connected.' } })),
+  play: async ({ canvasElement }) => {
+    await expect((await side(canvasElement)).getByText(/^Workstation hasn’t handed over .+ Attempt 2 starts on Studio Mac when the code can come\.$/)).toBeVisible()
+    await expect((await card(canvasElement, 1)).getByText('Waiting to move to Studio Mac')).toBeVisible()
+  },
+}
+
+export const MovingWayClosed: Story = scene(moving('starting', { waits: { why: 'out_of_reach', text: 'The unfinished code of attempt 1 can’t get to the computer you chose. The proxy is off on Workstation. To turn it on, run legan proxy on there.' } }))
+
+export const MovingCodeNotKept: Story = scene({ ...moving('starting', { waits: { why: 'not_kept', text: 'Workstation couldn’t keep the unfinished code, so it can’t come along.' } }) })
+
+export const MoveRefused: Story = {
+  ...scene({ stage: 'failed', attempts: [{ ...WORKS, state: 'stopped', endedAt: at(2, 24), unfinished: LEFT, moving: { ...TO_STUDIO, state: 'refused', text: 'Studio Mac is offline. Wake it up, or choose another computer.' } }] }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('This didn’t move to Studio Mac, and the build has stopped')).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
+export const Moved: Story = {
+  ...scene({ stage: 'running', attempts: [
+    { ...WORKS, state: 'stopped', endedAt: at(2, 24), unfinished: LEFT, moving: { ...TO_STUDIO, state: 'moved', next: 'run-2' } },
+    attempt(2, 'running', { builtOn: { attempt: 1, how: 'commit', unfinished: true } }),
+  ], steps: { 'run-2': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation, with the unfinished code of attempt 1.')).toBeVisible()
+    await expect(within(canvasElement).getByText(/^Stopped\. This build moved to Studio Mac\./)).toBeVisible()
+  },
+}
+
+export const MovedWithoutTheCode: Story = {
+  ...scene({ ...NOT_HERE, attempts: NOT_HERE.attempts!.map(one => one.n === 1 ? { ...one, moving: { ...TO_STUDIO, state: 'moved', next: 'run-2' } } : one) }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Show attempt 1' }))
+    await expect((await card(canvasElement, 1)).getByText(/^The move to Studio Mac didn’t work, because the unfinished code didn’t arrive there\. To go on from it, select Go on from the unfinished code\./)).toBeVisible()
+    await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation.')).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
+export const MoveOnAPhone: Story = phone('move-dialog')
+
 export const StoppedStartsFresh: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: { ...LEFT, left: 1 } })] }),
   play: async ({ canvasElement }) => {

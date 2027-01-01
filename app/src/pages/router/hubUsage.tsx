@@ -102,7 +102,7 @@ export function Tokens({ id, call = 'usage', groupings, words, current, now, new
   const { unit, never } = words
   const { label, column } = groupings.find(({ value }) => value === by)!
   return (
-    <SettingsSection className="s-section" title="Tokens" aria-busy={busy} description={description}
+    <SettingsSection className="s-section" data-part="tokens" title="Tokens" aria-busy={busy} description={description}
       actions={weeks.length > 1 && <Select size="sm" align="end" ariaLabel="Week" value={from} onChange={setFrom} options={weeks.map(one => ({ value: one, label: weekText(one, current), description: one === current ? 'This week' : undefined }))} />}>
       {!answer && <SettingsCard flush><SettingsRow label="Loading token counts…" /></SettingsCard>}
       {answer?.error && (

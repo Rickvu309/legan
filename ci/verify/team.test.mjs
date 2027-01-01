@@ -2,29 +2,34 @@ import '../../runner/test/made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { claudeArgs, codexArgs, probeAgents } from '../../runner/agents.mjs'
+import { claudeArgs, codexArgs, grokArgs, probeAgents } from '../../runner/agents.mjs'
 import { createCodexParser } from '../../runner/codex-json.mjs'
+import { openGrokHome } from '../../runner/grok-home.mjs'
+import { createGrokParser } from '../../runner/grok-json.mjs'
+import { grokNamed } from '../../runner/grok-mark.mjs'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { claudeTools } from '../../runner/tools.mjs'
+import { toolsFrom } from '../../runner/test/door-to.mjs'
 import { readCalls } from './core/call-log.mjs'
 import { makeComputer } from './factory/bench.mjs'
+import { grokCalls } from './factory/grok.mjs'
 import { FOUND, heard, partStep, teamStep, teamTimes } from './factory/team.mjs'
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_CONTEXT|LEGAN_|ACCEPTANCE_|STAND_IN_|GIT_)/.test(key)))
 
-function computer(t) {
+function computer(t, more = {}) {
   const home = mkdtempSync(join(tmpdir(), 'legan-team-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  return makeComputer(home, { remotes: join(home, 'remotes'), codex: true })
+  return makeComputer(home, { remotes: join(home, 'remotes'), codex: true, ...more })
 }
 
-async function run(at, command, args, prompt, env = {}) {
-  const child = spawn(command, args, { cwd: at.home, env: { ...clean, ...at.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
+async function run(at, command, args, prompt, env = {}, cwd = at.home) {
+  const child = spawn(command, args, { cwd, env: { ...clean, ...at.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
   const said = []
   child.stdout.on('data', chunk => said.push(chunk))
   child.stdin.end(prompt)
@@ -40,7 +45,7 @@ async function toolsServer(t) {
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     asked.push({ method, params, key: req.headers.authorization })
     if (id === undefined) return res.writeHead(202).end()
-    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: 'Started 3 of 3.\n\nA1' }] } : {}
+    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: 'Started 3 of 3.\n\nA1' }] } : { protocolVersion: '2025-11-25' }
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }))
   })
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
@@ -66,7 +71,7 @@ Your sub-agents are done.`
 
 test('the chat of the stand-in starts three sub-agents with one call, through the address and the key it was given', async t => {
   const [at, tools] = [computer(t), await toolsServer(t)]
-  const given = claudeTools({ allow: ['mcp__legan__start_subagent'], url: tools.url, key: 'made-up-key' })
+  const given = await toolsFrom(t, claudeTools, { ...tools, allow: ['mcp__legan__start_subagent'] })
   const lines = await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given }), 'Please. [stand-in:team:lost] Count', given.env)
   const calls = tools.asked.filter(({ method }) => method === 'tools/call')
   assert.equal(calls.length, 1)
@@ -76,7 +81,7 @@ test('the chat of the stand-in starts three sub-agents with one call, through th
   assert.deepEqual(parts.map(({ key, agent, computer: name, task }) => [key, agent, name, partStep(task)]), [
     ['milk', 'Claude Code', 'Verify computer', { name: 'milk', stays: false }],
     ['beans', 'Codex', 'Second computer', { name: 'beans', stays: true }],
-    ['cups', 'Claude Code', 'Second computer', { name: 'cups', stays: false }],
+    ['cups', 'Grok Build', 'Second computer', { name: 'cups', stays: false }],
   ])
   assert.ok(Object.values(FOUND).every(words => !JSON.stringify(parts).includes(words)), 'no task holds the answer')
   assert.equal(lines.flatMap(createStreamParser({ cwd: at.home })).at(-1).type, 'done')
@@ -87,7 +92,7 @@ test('a woken chat says what Legan brought and nothing of its own', async t => {
   assert.deepEqual(heard(WOKEN), ['A1 “Count the milk” is done. Its answer: Two\nlines', 'A2 “Count the beans” has lost contact with its computer. It has not failed.'])
   const at = computer(t)
   const tools = await toolsServer(t)
-  const given = claudeTools({ allow: ['mcp__legan__start_subagent'], url: tools.url, key: 'made-up-key' })
+  const given = await toolsFrom(t, claudeTools, { ...tools, allow: ['mcp__legan__start_subagent'] })
   const end = (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given, sessionId: 'made-up' }), WOKEN, given.env)).flatMap(createStreamParser({ cwd: at.home })).at(-1)
   assert.match(end.text, /^Together: A1 .*Two\nlines A2 .*lost contact/)
   assert.ok(Object.values(FOUND).every(words => !end.text.includes(words)))
@@ -102,6 +107,28 @@ test('the stand-in Codex is ready for Legan and answers its part in the form of 
   assert.equal(events[0].type, 'started')
   assert.deepEqual([events.at(-1).type, events.at(-1).text], ['done', FOUND.beans])
   assert.deepEqual(readCalls(at.calls).map(({ part, ended }) => part ?? ended), ['beans', true])
+})
+
+test('the stand-in Grok Build passes the checks of the runner and answers its part from one file', { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }, async t => {
+  const at = computer(t, { grok: true })
+  const command = at.env.LEGAN_GROK
+  const scratch = join(at.home, 'scratch')
+  const before = process.env.GROK_AUTH_PATH
+  process.env.GROK_AUTH_PATH = join(at.home, '.grok/auth.json')
+  t.after(() => { before === undefined ? delete process.env.GROK_AUTH_PATH : process.env.GROK_AUTH_PATH = before })
+  const [seen] = await probeAgents({ grok: command }, scratch, { whole: true, wallProblem: () => null })
+  assert.deepEqual([seen.id, seen.problem, seen.unsure], ['grok', undefined, undefined])
+  const { state, mark } = await grokNamed({ command, scratch, seal: value => value })
+  assert.deepEqual([state, JSON.parse(mark)], ['in', ['grok', 'made-up-owner', null]])
+  const cwd = join(at.env.LEGAN_HOME, 'tasks/made-up')
+  mkdirSync(cwd, { recursive: true })
+  const place = await openGrokHome({ command, cwd, closed: true })
+  t.after(place.close)
+  const session = 'b5a0c2d4-0000-4000-8000-000000000001'
+  const lines = await run(at, command, grokArgs({ newSession: session, closed: true }), 'Count. [stand-in:part:cups]', place.env, cwd)
+  const end = lines.flatMap(createGrokParser({ cwd, sessionId: session })).at(-1)
+  assert.deepEqual([end.type, end.text], ['done', FOUND.cups])
+  assert.deepEqual(grokCalls(at.env.LEGAN_HOME).map(({ part, ended }) => part ?? ended), ['cups', true])
 })
 
 test('a computer has the stand-in Codex only when its stack asks for it', t => {

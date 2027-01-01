@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
-import { madeSince, rememberCopies } from '../copies.mjs'
+import { dueFor, goneOnIn, madeSince, rememberCopies } from '../copies.mjs'
 import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
@@ -12,7 +12,7 @@ import { clearLeft, grokHome, openGrokHome } from '../grok-home.mjs'
 import { copyConversation } from '../grok-session.mjs'
 import { codexTools } from '../tools.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
-import { eventually, setup } from './harness.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 const [FIRST, OTHER] = ['b5a0c2d4-0000-4000-8000-000000000001', 'b5a0c2d4-0000-4000-8000-000000000002']
@@ -123,6 +123,52 @@ test('a question goes on only in a copy that this runner made with this agent, a
   assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: copy }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
 })
 
+test('a copy that someone went on in is not asked again', async t => {
+  const { dir, ask, over, queue, home } = await talking(t)
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'claude-home') })
+  await over(queue({ prompt: 'Hello' }))
+  const copy = copyIn(await ask())
+  const file = join(dir, 'claude-home/projects/one', `${copy}.jsonl`)
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, '')
+  const again = async () => last(await ask({ ask: 'again', resumeSessionId: copy }))
+  assert.equal((await again()).type, 'done', 'its own end is not a later change')
+  const later = new Date(Date.now() + 120_000)
+  utimesSync(file, later, later)
+  assert.equal((await again()).reason, 'not_a_copy')
+  assert.equal(home.readState().copies?.[`claude/${copy}`], undefined)
+})
+
+test('a copy with Codex that someone went on in is seen in its own file', async t => {
+  const { dir } = await setup(t)
+  const codexHome = join(dir, 'codex-home')
+  withEnv(t, { CODEX_HOME: codexHome })
+  const at = Date.now()
+  assert.equal(await goneOnIn('codex', OLD, at), false, 'no file')
+  const file = join(codexHome, 'sessions/2026/12/31', `rollout-${OLD}.jsonl`)
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, '')
+  const found = []
+  for (const more of [0, 50_000, 70_000]) {
+    utimesSync(file, new Date(at + more), new Date(at + more))
+    found.push(await goneOnIn('codex', OLD, at))
+  }
+  assert.deepEqual(found, [false, false, true])
+  assert.equal(await goneOnIn('grok', OLD, at), false)
+})
+
+test('the mark of a copy carries the end of its last question', async t => {
+  const { over, queue, held, home } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const { run, open } = await held('slow', { prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST })
+  const mark = () => Object.values(home.readState().copies ?? {})[0]
+  await eventually(() => mark(), 'the copy is marked at its start')
+  const [started, ending] = [mark(), Date.now()]
+  open()
+  await over(run)
+  assert.ok(started <= ending && mark() >= ending, JSON.stringify([started, ending, mark()]))
+})
+
 test('an agent that answers in the chat, or in any other conversation than its copy, is stopped, and that conversation never counts as a copy', async t => {
   const { ask, over, queue } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
@@ -150,6 +196,60 @@ test('a copy counts for 30 days after its last question', () => {
   now += 10 * day
   assert.deepEqual([copies.has('claude', FIRST), copies.has('claude', OTHER)], [false, true])
   assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${OTHER}`]: 100 * day }, 'older marks go when the runner starts')
+})
+
+const [OLD, NEW, LAST] = ['01a2ca8b-2082-7fa3-9038-cc91b90a1f04', '01a2ca8b-2172-7e90-a6a1-6a8809b9cd84', '01a2ca8b-4aaf-70d3-baeb-937d327c8aa5']
+
+test('an old copy with Codex keeps its mark until it is deleted, for 30 more days at most', () => {
+  const day = 24 * 60 * 60 * 1000
+  let now = 100 * day
+  const copies = rememberCopies({ [`codex/${OLD}`]: 69 * day, [`codex/${NEW}`]: 71 * day, [`claude/${OLD}`]: 69 * day, 'codex/--all': 69 * day }, () => now)
+  assert.deepEqual([copies.has('codex', OLD), copies.old()], [false, [{ id: OLD, at: 69 * day }]])
+  copies.forget('codex', OLD)
+  assert.deepEqual([copies.old(), copies.saved()], [[], { [`codex/${NEW}`]: 71 * day, 'codex/--all': 69 * day }])
+  now = 131 * day
+  assert.equal(rememberCopies(copies.saved(), () => now).saved(), undefined)
+})
+
+test('a copy is deleted only when nobody went on in it', () => {
+  const day = 24 * 60 * 60 * 1000
+  const now = 100 * day
+  const due = (at, changed) => dueFor({ at: at * day, changed: changed === null ? null : changed * day, now })
+  const minutes = count => count / (24 * 60)
+  assert.deepEqual([due(69, 69), due(69, 69 + minutes(0.5)), due(69, 69 + minutes(2)), due(69, 71), due(69, 99), due(69, null)], ['delete', 'delete', 'theirs', 'theirs', 'theirs', 'keep'])
+  assert.equal(due(70 - minutes(0.2), 70 + minutes(0.2)), 'keep')
+})
+
+const COPY_ENDS = {
+  'is deleted': { file: 'sessions', changed: 31, deletes: true, marked: false },
+  'that is put away is deleted': { file: 'archived_sessions', changed: 31, deletes: true, marked: false },
+  'keeps its mark when the deletion fails': { file: 'sessions', changed: 31, fails: true, deletes: true, marked: true },
+  'in which the person went on stays, and is no copy any more': { file: 'sessions', changed: 2, deletes: false, marked: false },
+  'without a file is left alone': { deletes: false, marked: true },
+  ...(process.platform !== 'win32' && { 'whose file can’t be read is left alone, and the next one is still looked at': { broken: true, deletes: false, marked: true } }),
+}
+for (const [what, { file, changed, fails, broken, deletes, marked }] of Object.entries(COPY_ENDS)) test(`an old copy with Codex ${what}`, async t => {
+  const ctx = await setup(t)
+  const day = 24 * 60 * 60 * 1000
+  const [asked, own] = [join(ctx.dir, 'deleted.txt'), join(ctx.dir, 'own-codex')]
+  withEnv(t, { CODEX_HOME: own })
+  const put = (folder, id, days) => {
+    const [at, path] = [new Date(Date.now() - days * day), join(own, folder, '2026/12/01')]
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, `rollout-${id}.jsonl`), '{}')
+    utimesSync(join(path, `rollout-${id}.jsonl`), at, at)
+  }
+  if (file) put(file, OLD, changed)
+  put('sessions', LAST, 31)
+  if (broken) symlinkSync(join(own, 'nowhere'), join(own, 'sessions', `rollout-${OLD}.jsonl`))
+  ctx.commands.codex = fakeAgent(ctx.dir, 'deletes', `if (process.argv.includes('delete')) { require('node:fs').appendFileSync(${JSON.stringify(asked)}, process.argv.slice(2).join(' ') + '\\n'); process.exit(process.argv.includes('${OLD}') && ${!!fails} ? 1 : 0) }
+console.log('codex-cli 0.180.0')`)
+  const marks = () => Object.keys(ctx.home.readState().copies)
+  ctx.home.writeState({ ...ctx.home.readState(), copies: { [`codex/${OLD}`]: Date.now() - 31 * day, [`codex/${NEW}`]: Date.now() - day, [`codex/${LAST}`]: Date.now() - 31 * day } })
+  ctx.start()
+  await eventually(() => !marks().includes(`codex/${LAST}`), 'the runner has looked at every old copy')
+  assert.deepEqual(readFileSync(asked, 'utf8').trim().split('\n'), [...(deletes ? [`delete --force ${OLD}`] : []), `delete --force ${LAST}`])
+  assert.deepEqual(marks(), [...(marked ? [`codex/${OLD}`] : []), `codex/${NEW}`])
 })
 
 test('the chat takes its next message while a question is answered from a copy of it', async t => {
@@ -223,11 +323,11 @@ test('only the copy of a conversation gets the words for a copy', () => {
   const closed = { closed: true, web: false, sessionId: FIRST, model: 'one' }
   const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, newSession: OTHER, fork })
   assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session', '--session-id', OTHER])
-  const tools = codexTools({ allow: ['mcp__legan__find_chats'], url: 'https://legan.example/tools', key: 'made-up' }, { servers: [], system: 'linux' })
+  const tools = codexTools({ allow: ['mcp__legan__find_chats'], file: '/made-up/run/tools.json' }, { servers: [], system: 'linux' })
   const codex = fork => codexArgs({ ...closed, task: '/one', tools, fork })
   assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])
   assert.deepEqual(codex(true).slice(2), codex(false).slice(2))
-  for (const setting of ['mcp_servers.legan_work.url="https://legan.example/tools"', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
+  for (const setting of ['mcp_servers.legan_work.enabled=true', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
   const grok = fork => grokArgs({ ...closed, newSession: OTHER, fork })
   assert.deepEqual([after(grok(true), '-r'), after(grok(true), '-s'), grok(true).includes('--fork-session')], [FIRST, OTHER, true])
   assert.deepEqual([grok(false).includes('-s'), grok(false).includes('--fork-session')], [false, false])
@@ -363,12 +463,12 @@ test('a conversation with Grok Build that has a link or a special file in it is 
 test('a saved conversation without any message has no copy', UNIX, async t => {
   const { run, first, talk, lying } = await grokTalk(t)
   const before = lying()
-  const gone = async () => { const { type, reason } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events); return [type, reason, lying()] }
+  const gone = async () => { const { type, reason, error } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events); return [type, reason, error, lying()] }
   for (const files of [{ 'summary.json': '{}', 'chat_history.jsonl': '' }, { 'summary.json': '{}' }, {}]) {
     rmSync(talk, { recursive: true })
     mkdirSync(talk)
     for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text)
-    assert.deepEqual(await gone(), ['failed', 'conversation_gone', before], Object.keys(files).join())
+    assert.deepEqual(await gone(), ['failed', 'conversation_gone', 'Grok Build has saved nothing of this chat yet, so there is nothing to answer from.', before], Object.keys(files).join())
   }
 })
 

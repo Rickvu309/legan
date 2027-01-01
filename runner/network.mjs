@@ -19,12 +19,19 @@ export function watchNetwork({ home, network, tell, held, open = () => false, ev
     latest = { ...state, mark: markOf(savedSharedKey(home), id), ...(addresses.length && { addresses }) }
   }
 
+  function begin() {
+    lookedAt = now()
+    looking = look().catch(() => {}).finally(() => { looking = null })
+    return looking
+  }
+
   return {
+    async again() {
+      await looking
+      await begin()
+    },
     report() {
-      if (network.state && !looking && Math.abs(now() - lookedAt) >= everyMs) {
-        lookedAt = now()
-        looking = look().catch(() => {}).finally(() => { looking = null })
-      }
+      if (network.state && !looking && Math.abs(now() - lookedAt) >= everyMs) begin()
       const { addresses, ...state } = latest ?? {}
       return { ...(latest && { network: { ...state, ...(addresses && open() && { addresses }), sharing: sharing.on() } }), ...(checking.size && { checking: [...checking] }) }
     },

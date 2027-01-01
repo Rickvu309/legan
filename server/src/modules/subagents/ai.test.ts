@@ -171,6 +171,7 @@ test('a name that another account shares, or that only says the agent, is not th
   ]
   for (const [label, others, message, named] of rows) {
     s.machines.hubs.places = async () => [place(own, label), place(other, others)]
+    s.machines.hubs.all = async () => ({ places: [place(own, label), place(other, others)], accounts: [] })
     await s.settings({ not: [own, sourceOf('claude')], source: other })
     const main = await s.main({ message })
     const answer = await s.start(main.id, { pick: { source: own } })
@@ -298,6 +299,7 @@ test('the hub of another person is used only as the default for sub-agents or wh
   const source = 'claude/hub/guest-1'
   const place = { source, own: source, agent: 'claude', label: 'Linh’s hub', machine: s.desk.machineId, machineName: 'Desk', owner: s.me, state: 'ready', on: true, shares: false, hub: 'Linh', guest: true } satisfies SourcePlace
   s.machines.hubs.places = async () => [place]
+  s.machines.hubs.all = async () => ({ places: [place], accounts: [] })
   const answer = await s.refused(main.id, { pick: { source } })
   assert.equal(answer.reason, 'costs')
   assert.match(answer.text, /belongs to another person/)
@@ -335,6 +337,25 @@ test('a default that can’t work is refused with why, and the agent’s own cho
   assert.ok(own.ok)
   assert.equal(await agentOf(s, own.subagent.run), 'codex')
   assert.match(own.note ?? '', /default for sub-agents can’t work now/)
+})
+
+const noteFor = async (usual: 'none' | 'claude' | 'key', wanted: 'key' | 'desk' | NonNullable<Parameters<Bench['start']>[1]>['pick']) => {
+  const s = await bench()
+  const key = await withKey(s)
+  await s.settings(usual === 'none' ? {} : usual === 'key' ? { source: key } : { agent: usual })
+  const pick = wanted === 'key' ? { source: key } : wanted === 'desk' ? { machine: s.desk.machineId } : wanted
+  const answer = await s.start((await s.main()).id, { ...(pick && { pick }) })
+  assert.ok(answer.ok, JSON.stringify(answer))
+  return answer.note
+}
+
+test('an agent hears that the default for sub-agents was used and not its own choice, and what the person can do', async () => {
+  const nameIt = 'The person’s default for sub-agents was used, not the AI you chose. To use another one, the person has to name it in the request.'
+  assert.equal(await noteFor('claude', { agent: 'codex' }), nameIt)
+  assert.equal(await noteFor('claude', { agent: 'claude', model: 'claude-other' }), nameIt)
+  assert.equal(await noteFor('key', { agent: 'claude' }), nameIt)
+  assert.equal(await noteFor('claude', 'key'), 'The person’s default for sub-agents was used, not the AI you chose. To use the one you chose, the person has to make it the default for sub-agents in Router.')
+  for (const [usual, wanted] of [['none', { agent: 'codex' }], ['claude', { agent: 'claude' }], ['claude', { source: sourceOf('claude') }], ['claude', 'desk'], ['claude', undefined], ['key', 'key']] as const) assert.equal(await noteFor(usual, wanted), undefined, JSON.stringify([usual, wanted]))
 })
 
 test('the usual AI is not changed in silence when it can’t hold text from outside', async () => {

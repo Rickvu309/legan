@@ -78,7 +78,7 @@ test('when the first computer has its proxy off or no longer has the commit, the
   const gone = b.second()
   const done = await b.last(gone, SLOW_BUILD)
   assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path)], ['done', ['again.js']], JSON.stringify(done))
-  assert.deepEqual(b.events(gone, 'code').map(({ how, why }) => [how, why]), [['summary', 'commit_missing']])
+  assert.deepEqual(b.events(gone, 'code').map(({ how, why }) => [how, why]), [['summary', 'commit_gone']])
   b.backend.grants.refuse.code = ['proxy_off', 'The proxy is off on Laptop.']
   const off = b.second(WITH, WITHOUT, { attempt: 3 })
   assert.equal((await b.last(off)).type, 'done')
@@ -150,7 +150,7 @@ test('a commit that is gone from the computer that made it is got again, or the 
   b.backend.grants.refuse.code = ['commit_missing', 'Gone.']
   const gone = b.order(WITH, { attempt: 2, ...own })
   const done = await b.last(gone, SLOW_BUILD)
-  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(gone, 'code').map(({ how, why }) => [how, why])], ['done', ['again.js'], [['summary', 'commit_missing']]], JSON.stringify(done))
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(gone, 'code').map(({ how, why }) => [how, why])], ['done', ['again.js'], [['summary', 'commit_gone']]], JSON.stringify(done))
   delete b.backend.grants.refuse.code
   assert.deepEqual((await b.last(b.order(WITH, { attempt: 3, ...own }))).evidence?.files.map(({ path }) => path), ['first.js', 'second.js'])
 })

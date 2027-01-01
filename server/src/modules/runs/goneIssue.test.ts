@@ -254,6 +254,18 @@ test('the deletion takes only the workspace, and ending the work takes the conve
   assert.equal(all.filter(one => one.kinds.join(' ') === 'conversations runs workspace session').length, 3)
 })
 
+test('work that a computer asks for while its issue is private and not yet deleted ends for that reason, and the deletion changes nothing', async () => {
+  const s = await working()
+  await s.change(put('SHUT', SHARED))
+  const { id } = await s.start({ issueId: 'SHUT' })
+  await s.change({ id: 'SHUT', op: 'patch', data: { project: null } })
+  assert.deepEqual(await s.claim(s.laptop), [])
+  await s.change(remove('SHUT'))
+  await s.settles()
+  const { state, reason } = await s.run(id)
+  assert.deepEqual([state, reason], ['failed', 'issue_private'])
+})
+
 test('a computer that asks for work while its issues are deleted never gets stuck, and none of that work starts', async () => {
   const s = await working()
   const ids = Array.from({ length: 12 }, (_, i) => `SHUT-${i}`)
@@ -263,6 +275,9 @@ test('a computer that asks for work while its issues are deleted never gets stuc
   await s.change(...ids.map((id): Change => ({ id, op: 'patch', data: { project: null } })))
   await Promise.all([s.claim(s.laptop), ...ids.map(id => s.change(remove(id)).then(s.settles)), s.claim(s.laptop)])
   await s.settles()
-  for (const { id } of runs) assert.match((await s.run(id)).state, /^stopp(ed|ing)$/)
+  for (const { id } of runs) {
+    const { state, reason } = await s.run(id)
+    assert.match(`${state} ${reason}`, /^(stopp(ed|ing) issue_gone|failed issue_private)$/)
+  }
   assert.deepEqual(await s.claim(s.laptop), [])
 })

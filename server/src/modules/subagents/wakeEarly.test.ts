@@ -157,6 +157,23 @@ test('a question goes to the main chat first and to the person when its turn end
   assert.equal((await wakes()).length, 1)
 })
 
+test('when the person answers the question of a sub-agent in its own chat, it works again and the main chat goes on with its answer', async () => {
+  const s = await bench()
+  const { main, session, specs, subs, wakes } = await family(s, 1)
+  await s.done(main)
+  await s.report(specs[0]!, [{ type: 'question', text: 'May I use the web for this?' }])
+  await s.drain()
+  assert.equal((await s.subagents.waits(s.me, s.me, session))?.subagents[0]?.state, 'asks_you')
+  const answered = await s.runs.answer(s.me, specs[0]!.id, { text: 'No, use the file', requestId: 'answer-1', startedBy: s.me })
+  assert.equal(answered.sessionId, subs[0]!.session)
+  assert.deepEqual([(await s.subagents.waits(s.me, s.me, session))?.subagents[0]?.state, (await wakes()).length], ['works', 0])
+  await s.report(await s.works(answered.id), [{ type: 'done', text: 'The file says nine.' }])
+  await s.drain()
+  const [wake, ...more] = await wakes()
+  assert.match(wake!.prompt, /The file says nine\./)
+  assert.equal(more.length, 0)
+})
+
 test('a question about rights goes to the person and not to the main chat', async () => {
   const s = await bench()
   const { main, specs, wakes } = await family(s, 1)

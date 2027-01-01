@@ -3,12 +3,13 @@ import { cut, type AccountId, type RunId, type Tx } from '../../platform/index.t
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
+import { laterIn } from './laterMessages.ts'
 import { OUTSIDE } from './prompt.ts'
 import { CHATS, IN_A_CHAT, OWN_CHATS, SAID_IN, answerOf, askedInChat, chatName, nameWord, ownerWord, titleIn, type Said as Stored } from './search.ts'
 import { agreementOf, basedOn, shownFiles, type RunRow, type Store } from './store.ts'
 import { placesOf, wordsOf } from './words.ts'
 
-type Said = { message: string; answer: string; writer: Writer | null; quotes: boolean }
+type Said = { message: string; later: { message: string; writer: Writer | null }[]; answer: string; writer: Writer | null; quotes: boolean }
 
 export type Glance = {
   sessionId: string
@@ -37,7 +38,9 @@ export type OtherChats = {
   named(tx: Tx, reader: Reader, names: readonly string[]): Promise<Map<string, string[]>>
   glance(tx: Tx, reader: Reader, chats: readonly { sessionId: string; runId?: RunId | null }[]): Promise<Glance[]>
   read(tx: Tx, reader: Reader, sessionId: string, from: From, room: number): Promise<Reading | null>
+  whole(tx: Tx, reader: Reader, sessionId: string): Promise<{ seen: RunId[]; hidden: RunId[] } | null>
   marked(text: string): string
+  between(text: string): string
   wordsIn(text: string): { word: string; at: number }[]
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
 }
@@ -59,7 +62,9 @@ const NAMED = `with hits as materialized (
 )
 select session_id from hits where account_id = $1 and person_id = $2 and kind = 'title' order by session_id`
 const endOf = ({ state, agent, reason, plan_limit: limit }: Row) => ({ state, agent, reason, resetsAt: limit?.resetsAt ?? null })
-const NOTHING: Said = { message: '', answer: '', writer: null, quotes: false }
+const NOTHING: Said = { message: '', later: [], answer: '', writer: null, quotes: false }
+
+const named = (writer: Writer | null): Writer | null => (writer?.by === 'agent' ? { by: 'agent', chat: chatName(writer.chat) } : writer)
 
 async function said(tx: Tx, reader: Reader, rows: readonly Row[]): Promise<Map<string, Said>> {
   if (!rows.length) return new Map()
@@ -70,8 +75,12 @@ async function said(tx: Tx, reader: Reader, rows: readonly Row[]): Promise<Map<s
     [reader.workspace, sessions],
   )
   const quotes = new Set(quoting.map(row => row.id))
-  return new Map(texts.map(text => [text.id, { message: text.message ?? '', answer: answerOf(text).trim(), writer: text.writer?.by === 'agent' ? { by: 'agent', chat: chatName(text.writer.chat) } : text.writer, quotes: quotes.has(text.id) }]))
+  const later = Map.groupBy(await laterIn(tx, reader.workspace, { runs: rows.map(row => row.id) }), one => one.run as string)
+  return new Map(texts.map(text => [text.id, { message: text.message ?? '', later: (later.get(text.id) ?? []).map(({ message, by }) => ({ message, writer: named(by) })), answer: answerOf(text).trim(), writer: named(text.writer), quotes: quotes.has(text.id) }]))
 }
+
+const rootOf = (run: Row): string => run.repeats ?? run.id
+const attemptsOf = (runs: readonly Row[], run: Row): Row[] => runs.slice(0, runs.indexOf(run) + 1).filter(one => rootOf(one) === rootOf(run))
 
 async function turnWith(tx: Tx, reader: Reader, sessionId: string, rows: readonly Row[], hidden: ReadonlySet<string>, text: string): Promise<number> {
   const { rows: found } = await tx.query<{ run_id: string }>(askedInChat, [reader.workspace, sessionId, wordsOf(text).map(word => `'${word}'`)])
@@ -138,16 +147,16 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
         const earlier = HAS_ANSWER.has(last.state) && isSeen(last) ? undefined : chat.runs.findLast(run => run !== last && HAS_ANSWER.has(run.state) && isSeen(run))
         return { ...chat, last, earlier }
       })
-      const told = await said(tx, reader, [...new Set(picked.flatMap(({ runs, hit, last, earlier }) => [hit, last, earlier].flatMap(run => (run ? [run, ...runs.filter(one => one.id === run.repeats)] : []))))].filter(isSeen))
+      const told = await said(tx, reader, [...new Set(picked.flatMap(({ runs, hit, last, earlier }) => [hit, last, earlier].flatMap(run => (run ? attemptsOf(runs, run) : []))))].filter(isSeen))
       const held = await holdOutside(tx, reader.workspace, wanted.map(chat => chat.sessionId))
-      const words = (run: Row | undefined): Told | null => {
+      const words = (runs: readonly Row[], run: Row | undefined): Told | null => {
         const own = run && told.get(run.id)
         const asked = run?.repeats ? told.get(run.repeats) : undefined
-        return own ? { ...own, ...(asked && { message: asked.message, writer: asked.writer, quotes: asked.quotes }), runId: run.id, ...endOf(run) } : null
+        return own ? { ...own, ...(asked && { message: asked.message, writer: asked.writer, quotes: asked.quotes }), later: attemptsOf(runs, run).flatMap(one => told.get(one.id)?.later ?? []), runId: run.id, ...endOf(run) } : null
       }
       return picked.map(({ sessionId, title, runs, ...chat }) => {
-        const [hit, last] = [words(chat.hit), words(chat.last)]
-        const earlier = last?.answer ? null : words(chat.earlier)
+        const [hit, last] = [words(runs, chat.hit), words(runs, chat.last)]
+        const earlier = last?.answer ? null : words(runs, chat.earlier)
         return { ...about(sessionId, title, runs, clean, held, shown), texts: [hit, last, earlier].flatMap(one => one?.runId ?? []), hit, last, earlier }
       })
     },
@@ -170,7 +179,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
         const texts = await said(tx, reader, batch.filter(run => !shown.hidden.has(run.id)))
         for (const [i, run] of batch.entries()) {
           const own = texts.get(run.id)
-          left -= AROUND_TURN + (own ? own.message.length + own.answer.length : 0)
+          left -= AROUND_TURN + (own ? own.message.length + own.later.reduce((sum, one) => sum + one.message.length, 0) + own.answer.length : 0)
           if (left < 0 && picked.length) break
           picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), ...endOf(run), leftOut: !own, files: own ? shownFiles(run).map(file => file.path) : [] })
         }
@@ -180,6 +189,16 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       const turns = isBack ? picked.toReversed() : picked
       return { ...about(sessionId, title, runs, clean, held, shown), texts: turns.flatMap(turn => (turn.leftOut ? [] : turn.runId)), turns, total: runs.length, isBack, hasWords }
     },
+
+    async whole(tx, reader, sessionId) {
+      const runs = (await open(tx, reader, [sessionId])).rows.get(sessionId)
+      if (!runs?.length) return null
+      const { hidden } = await shut(tx, reader.workspace, runs)
+      const ids = runs.map(run => run.id)
+      return { seen: ids.filter(id => !hidden.has(id)), hidden: ids.filter(id => hidden.has(id)) }
+    },
+
+    between: text => outsideBlock(text),
 
     marked: text => `${OUTSIDE}\n${outsideBlock(text)}`,
 

@@ -7,6 +7,7 @@ import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
+import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
@@ -66,7 +67,7 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
 const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
   const { chosen, refused } = await builds.resolve({ repository, pick: asked, ...session })
   refuseAtOnce(refused)
-  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model, ...(asked?.chosen && { chosen: true }) }
+  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model, ...(chosen.hubAccount && { account: chosen.hubAccount }), ...(chosen.pickedAccount && { pickedAccount: true }), ...(asked?.chosen && { chosen: true }) }
   if (asked) return asked
   throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
 }
@@ -290,8 +291,8 @@ export function createOrderPresses(factory: Factory) {
     const inLine = all.filter(one => one.line)
     for (const { id } of inLine) await orders.line(tx, accountId, id, null)
     const ids = all.flatMap(one => one.latestAttempt ?? [])
-    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'state', 'run'] })).flatMap(({ data }) => data ?? [])
-    const live = last.filter(one => one.state === 'queued' || one.state === 'running' || one.state === 'waiting_input')
+    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'state', 'run', 'moving'] })).flatMap(({ data }) => data ?? [])
+    const live = last.filter(one => one.state === 'queued' || one.state === 'running' || one.state === 'waiting_input' || isOnTheMove(one))
     const mayReturn = last.filter(one => one.state === 'lost')
     return { stopped: live.map(one => one.order), removed: inLine.map(one => one.id), runs: [...live, ...mayReturn].flatMap(one => parseId('run', one.run) ?? []) }
   }

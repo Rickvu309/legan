@@ -82,7 +82,7 @@ test('snapshot and change pages agree across hidden batches and projected revisi
 
 test('each person sees the same computer rows and tombstones across sync reads', async t => {
   const { db, members, put, sync } = await fixture(t)
-  const kinds = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']
+  const kinds = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']
   const expected: number[] = []
   for (const kind of kinds) {
     await put(kind, 'legacy', { person })

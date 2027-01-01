@@ -54,7 +54,7 @@ export async function readAgentsNamed(q: Queryable, accountId: AccountId, person
        union all
        select r.data -> 'value' -> 'runWith' ->> 'agent', null where r.collection = 'storeValues' and r.id = 'workView'
        union all
-       select agent, null from unnest(array['models', 'enabled', 'agents']) as field cross join lateral jsonb_object_keys(case when jsonb_typeof(setting.data -> field) = 'object' then setting.data -> field else '{}' end) as agent
+       select agent, null from unnest(array['models', 'order', 'enabled', 'agents']) as field cross join lateral jsonb_object_keys(case when jsonb_typeof(setting.data -> field) = 'object' then setting.data -> field else '{}' end) as agent
        union all
        select route -> 'agent' #>> '{}', null from jsonb_each(case when jsonb_typeof(setting.data -> 'routes') = 'object' then setting.data -> 'routes' else '{}' end) as routes(kind, route)
      ) as named
