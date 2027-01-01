@@ -26,6 +26,8 @@ type Fields = Record<string, unknown>
 type Row = { name: string; kind: Kind; from: string; do?: 'archive' | 'restore'; fields?: Fields; refused?: string; marked?: boolean; textBy?: 'agent' | 'edited'; stage?: string }
 type Stored = Record<string, unknown> & { id: string; key: string }
 
+const FRESH_IDS: ReadonlySet<string> = new Set(['a criterion more', 'the last missing part'])
+
 const KINDS: readonly Kind[] = ['requirement', 'blueprint', 'workOrder']
 const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders' } as const
 
@@ -80,7 +82,7 @@ async function shared(s: Editing) {
 async function started(s: Editing, { kind, from }: Row, { first, pinned }: Awaited<ReturnType<typeof shared>>): Promise<string> {
   const maker = from === 'by an agent' ? s.agent : s.page
   if (kind === 'requirement') {
-    const { id } = await s.makeRequirement(maker)
+    const { id } = maker === s.agent ? await s.plan.createRequirement(maker, s.spec()) : await s.makeRequirement()
     if (from === 'approved') await s.approveIt((await s.makeBlueprint([id])).id)
     if (from === 'archived') await s.typed(kind, id, { archivedAt: s.platform.clock.now().toISOString() })
     return id
@@ -135,10 +137,16 @@ for (const kind of KINDS) {
       const textBy = row.textBy === 'agent' ? { textBy: by } : row.textBy === 'edited' ? { textBy: { ...by, edited: true } } : {}
       const [latest, ...older] = expected.versions
       const isNewText = latest?.at === at && latest.reason === 'saved'
+      const own = (await s.kept(kind, agent)).data
+      const [theirs, listed] = [expected.data, own].map(data => (data['criteria'] ?? []) as Criterion[]) as [Criterion[], Criterion[]]
+      const fresh = theirs.filter(({ id }, i) => listed[i]?.id !== id)
+      assert.equal(fresh.length, FRESH_IDS.has(row.name) ? 1 : 0, row.name)
+      for (const one of fresh) assert.match(listed[theirs.indexOf(one)]!.id, /^crt_/, row.name)
+      const criteria = fresh.length ? { criteria: theirs.map((one, i) => ({ ...one, id: listed[i]!.id })) } : {}
       assert.deepEqual(await seen(agent), {
         rev: expected.rev,
-        data: { ...expected.data, ...(row.marked && { outside: true, agentWords: at }), ...textBy },
-        versions: isNewText ? [{ ...latest, agent: AGENT, ...textBy }, ...older] : expected.versions,
+        data: { ...expected.data, ...criteria, ...(row.marked && { outside: true, agentWords: at }), ...textBy },
+        versions: isNewText ? [{ ...latest, agent: AGENT, ...textBy, ...(fresh.length > 0 && { mark: markOf(own) }) }, ...older] : expected.versions,
       }, `${row.name}, sent by an agent`)
       assert.deepEqual(answer, (await s.kept(kind, agent)).data)
       assert.deepEqual(s.told, [[{ kind: kind === 'workOrder' ? 'work_order' : kind, id: agent, before, after: before + 1 }]], row.name)
@@ -325,12 +333,12 @@ test('a criterion whose text stays keeps its id, whatever id comes with it', asy
     ['a new text under an id whose text moved', [{ id: 'x', text: 'First.' }, { id: 'a', text: 'Other.' }], ['a', /^crt_/]],
     ['the same text twice', [{ id: 'x', text: 'First.' }, a], ['x', 'a']],
   ]
-  for (const kind of ['requirement', 'workOrder'] as const) for (const [name, criteria, expected] of rows) {
+  for (const actor of [s.page, s.agent]) for (const kind of ['requirement', 'workOrder'] as const) for (const [name, criteria, expected] of rows) {
     await s.typed(kind, ids[kind], { criteria: [a, b, c] })
-    await s.change(s.agent, kind, ids[kind], { criteria })
+    await s.change(actor, kind, ids[kind], { criteria })
     const listed = (await s.kept(kind, ids[kind])).data['criteria'] as { id: string; text: string }[]
     assert.deepEqual(listed.map(one => one.text), criteria.map(one => (one as { text: string }).text), name)
-    for (const [i, id] of expected.entries()) assert.match(listed[i]?.id ?? '', typeof id === 'string' ? new RegExp(`^${id}$`) : id, `${kind}, ${name}`)
+    for (const [i, id] of expected.entries()) assert.match(listed[i]?.id ?? '', typeof id !== 'string' ? id : id === 'x' && actor === s.agent ? /^crt_/ : new RegExp(`^${id}$`), `${kind}, ${name}`)
     assert.equal(new Set(listed.map(one => one.id)).size, listed.length, name)
   }
 })
@@ -351,7 +359,7 @@ test('good values repair a record whose parts can’t be read', async t => {
     await s.setRecord(kind, ids[kind], bad)
     await s.change(s.agent, kind, ids[kind], good).catch((error: unknown) => left.push(`${what}: ${String(error)}`))
     const { data } = await s.kept(kind, ids[kind])
-    for (const [field, value] of Object.entries(good)) if (!isDeepStrictEqual(data[field], value)) left.push(what)
+    for (const [field, value] of Object.entries(good)) if (!isDeepStrictEqual(field === 'criteria' ? (data[field] as Criterion[]).map(({ text }) => text) : data[field], field === 'criteria' ? criteria.map(({ text }) => text) : value)) left.push(what)
   }
   assert.deepEqual(left, [])
 })
