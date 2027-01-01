@@ -52,7 +52,7 @@ async function publishDocs() {
 
 function railway(args) {
   if (!env.RAILWAY_API_TOKEN) throw new Error('Missing Railway API token')
-  execFileSync('railway', args, { stdio: 'ignore', timeout: 120000, env: toolEnv(env, 'railway') })
+  execFileSync('railway', args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: 120000, env: toolEnv(env, 'railway') })
 }
 
 async function checkSource() {
