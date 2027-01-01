@@ -3,7 +3,7 @@ import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Rights } from './rights.ts'
 import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
-import { documentWritesIn } from './documentWrites.ts'
+import { documentWritesIn, FOLLOWS_WRITTEN } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceHandle, WorkspaceRecord } from './index.ts'
 import { isItem, isNewItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
@@ -115,7 +115,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   }
   const role = membership?.role
   const mayWriteProjectRecord = (collection: string) => PROJECT_PLACED.includes(collection) && (collection === 'updates' ? role !== 'Guest' : role === 'Owner')
-  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || mayWriteProjectRecord(collection) || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
+  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || FOLLOWS_WRITTEN.includes(collection) || mayWriteProjectRecord(collection) || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
   const allowed = sent.filter(mayWrite)
   if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
   const idOf = (m: Mutation) => (!isOwnKind(m) ? null : role === 'Owner' ? m.id : ownId(m.id, reader.person))
@@ -128,7 +128,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const results: MutationResult[] = []
   for await (const { run, claim } of identifierRuns(transaction, workspace, await writeRuns(tx, reader, allowed))) {
     const itemRule = itemWritesIn(tx, reader, role, roster, messages)
-    const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
+    const documents = run.some(m => m.collection === DOCUMENTS || FOLLOWS_WRITTEN.includes(m.collection)) ? await documentsNow() : null
     const places = placeWritesIn(tx, reader, membership, run, claim)
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
@@ -151,6 +151,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
           }
         }
         if (documents && m.collection === DOCUMENTS) return documents.rule(m, stored)
+        if (documents && FOLLOWS_WRITTEN.includes(m.collection)) return documents.follows(m, stored)
         return holdsOwnKinds(m.collection) && role !== 'Owner' && !isOwn(m, reader.person) ? { refused: 'not_found' } : { m }
       },
       afterMembers: async (m, stored) => {

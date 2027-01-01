@@ -531,10 +531,10 @@ test('the server knows which agents can answer from a copy of a chat and take a 
   const { token, machineId } = await pair(account)
   const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
   const kept = async (can?: unknown) => {
-    assert.equal((await poll(token, { agents: [{ ...claude, forks: can, takesMessages: can }], running: [] })).status, 200)
+    assert.equal((await poll(token, { agents: [{ ...claude, forks: can, takesMessages: can, messagesStay: can }], running: [] })).status, 200)
     return (await handle.get(account, machineId))?.agents
   }
-  assert.deepEqual(await kept(true), [{ ...claude, forks: true, takesMessages: true }])
+  assert.deepEqual(await kept(true), [{ ...claude, forks: true, takesMessages: true, messagesStay: true }])
   const { rows: [row] } = await platform.db.query<{ shown: { agents: object[] } }>('select shown from machines_computers where id = $1', [machineId])
   assert.deepEqual(row?.shown.agents, [claude])
   for (const other of [undefined, false, 'yes']) assert.deepEqual(await kept(other), [claude])

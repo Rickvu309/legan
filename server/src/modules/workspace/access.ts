@@ -18,8 +18,9 @@ function placeRole(doc: DocumentPlace, person: string, places: Places): DocAcces
   if (team && team.access !== 'open') return team.members.includes(person) ? 'Can edit' : null
   if (project && project.team !== null && !team) return null
   if (project?.members.includes(person)) return 'Can edit'
-  if (teamId) return team && places.role !== 'Guest' ? 'Can edit' : null
-  return !project && doc.visibility === 'Workspace' && places.role !== 'Guest' ? 'Can view' : null
+  if (places.role === 'Guest') return null
+  if (teamId) return team ? 'Can edit' : null
+  return project ? 'Can edit' : doc.visibility === 'Workspace' ? 'Can view' : null
 }
 
 export function roleOf(doc: DocumentPlace, { person }: Reader, places: Places): DocAccessRole | null {

@@ -9,7 +9,7 @@ import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
 import { downloadFormats } from './documentMenu.ts'
 import { isDeck } from './deckModel.ts'
 import { added, shareDocument, withRole } from './documentAccess.ts'
-import { documentPermissions, documentRole, documentTeam } from './documentState.ts'
+import { accessFrom, documentPermissions, documentRole, documentTeam } from './documentState.ts'
 import './DocShare.css'
 
 type MenuItem = NonNullable<ComponentProps<typeof PickButton>['items']>[number]
@@ -69,6 +69,8 @@ function ShareBody({ id }: BodyProps) {
   const everyone = doc.visibility !== 'Workspace' && team && (general === 'Can edit' || !doc.access) ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
+  const from = accessFrom(doc, { me, alone: false })
+  const self = people.find(p => p.id === me)
   const solo = people.length === 1 && people[0]!.id === me
   const formats = solo ? downloadFormats(doc) : ''
   return (
@@ -112,6 +114,12 @@ function ShareBody({ id }: BodyProps) {
               </div>
             )
           })}
+          {from && self && <div className="ws-sp-row ws-sp-from">
+            <Avatar person={self} size={16} />
+            <span className="wx-n">{self.name}</span>
+            <small>{from}</small>
+            <span className="ws-sp-role wx-static">{short(documentRole(doc, { me, alone: false }) ?? '')}</span>
+          </div>}
           {shareable && manage && <div className="ws-sp-h">General access</div>}
           {shareable && manage && <div className="ws-sp-row">
             <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} />
