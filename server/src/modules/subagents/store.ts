@@ -33,7 +33,7 @@ export type Store = {
   works(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
   talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
   addAsk(tx: Tx, accountId: AccountId, ask: NewAskRow): Promise<void>
-  askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null, carried?: readonly AskFile[]): Promise<void>
+  askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null, written?: Pick<AskRow, 'files' | 'carried'>): Promise<void>
   askersOf(q: Queryable, accountId: AccountId, asked: string): Promise<{ main: string; run: RunId }[]>
   mainOf(q: Queryable, accountId: AccountId, session: string): Promise<string | null>
   forget(tx: Tx, accountId: AccountId, mainSession: string, session?: string): Promise<void>
@@ -138,9 +138,9 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
       [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review, JSON.stringify([...files, ...marked(carried)])],
     )
   },
-  async askedAgain(tx, accountId, before, run, carried = []) {
+  async askedAgain(tx, accountId, before, run, { files, carried } = { files: [], carried: [] }) {
     await tx.query(`update subagents_asks set run_id = coalesce($3, run_id), tries = case when $3::text is null then $4 else tries + 1 end,
-       files = case when $3::text is null then files else jsonb_path_query_array(files, '$[*] ? (!exists (@.carried))') || $5::jsonb end where account_id = $1 and run_id = $2`, [accountId, before, run, MOST_TRIES, JSON.stringify(marked(carried))])
+       files = case when $3::text is null then files else $5::jsonb end where account_id = $1 and run_id = $2`, [accountId, before, run, MOST_TRIES, JSON.stringify([...files, ...marked(carried)])])
   },
   async talksOf(q, accountId, mainSession) {
     const { rows } = await q.query<{ talk: string }>('select distinct talk from subagents_asks where account_id = $1 and main_session = $2 and kind = \'ask\' order by talk', [accountId, mainSession])

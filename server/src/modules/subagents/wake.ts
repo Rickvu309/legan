@@ -10,6 +10,7 @@ import type { Ai } from './ai.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
+import { shownEnd } from './askEnds.ts'
 import { notesOn } from './askText.ts'
 import { nextMessages, unreadAfter, unreadSays, type Next, type Unread } from './next.ts'
 import { reviewNotes } from './reviews.ts'
@@ -141,7 +142,10 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!first && !asks.length && !works.length && !wishes.length && !alsoAlone) return null
     const askByRun = new Map(asks.map(one => [one.run, one]))
     const firsts = [...new Map(starts.toReversed().map(start => [start.session, start])).values()].toReversed()
-    const all = (await runs.chats.progress(q, accountId, [main, ...firsts.map(({ session }) => session), ...asks.map(({ talk }) => talk)])).filter(run => !run.sessionId.startsWith(TALK) || askByRun.has(run.runId))
+    const all = (await runs.chats.progress(q, accountId, [main, ...firsts.map(({ session }) => session), ...asks.map(({ talk }) => talk)])).flatMap((run): Progress[] => {
+      const row = askByRun.get(run.runId)
+      return row ? [shownEnd(row, run, clock.now())] : run.sessionId.startsWith(TALK) ? [] : [run]
+    })
     const cleanRuns = new Set(all.filter(({ isClean }) => isClean).map(({ runId }) => runId))
     const names = new Map<string, Named>([
       ...firsts.map(({ session, title, run, mainRun: from, number }) => [session, { name: `A${number}`, title, isOwnTitle: cleanRuns.has(run), from: [run, from] }] as const),

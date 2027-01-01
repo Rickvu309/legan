@@ -117,7 +117,7 @@ export const Approve: Story = {
   name: 'A signed-out computer joins after one approval',
   play: async ({ canvasElement }) => {
     const start = await row(canvasElement, 'Sign Laptop in to Tailscale')
-    await expect(start.getByText('Tailscale’s free plan is for non-commercial use, so for work you need a paid one.')).toBeVisible()
+    await expect(start.getByText('Tailscale’s free plan is for non-commercial use. Work needs a paid plan.')).toBeVisible()
     await expect(start.getByText('If you turned off Tailscale’s automatic updates there, they go back to your network’s default.')).toBeVisible()
     await expect((await laptop(canvasElement)).queryByRole('button', { name: JOIN })).toBeNull()
     start.getByRole('button', { name: 'Approve Laptop' }).focus()
@@ -221,10 +221,10 @@ export const Unreadable: Story = {
 
 export const MacAsksFirst: Story = {
   ...shows(found('unreadable')),
-  name: 'A Mac asks once before Tailscale runs there, and the page goes on by itself',
+  name: 'A Mac asks once before Tailscale runs there, and this page continues on its own',
   play: async ({ canvasElement }) => {
     const there = await row(canvasElement, 'Open Tailscale on Laptop')
-    await expect(there.getByText('Allow what macOS asks there. It asks this once, after Tailscale is installed.')).toBeVisible()
+    await expect(there.getByText('Allow what macOS asks there. It asks only once, after Tailscale is installed.')).toBeVisible()
     await expect(there.queryByRole('button')).toBeNull()
     seen.now = found('signed_out')
     window.dispatchEvent(new Event('focus'))

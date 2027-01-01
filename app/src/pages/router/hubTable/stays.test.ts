@@ -25,21 +25,21 @@ const lines = (...ask: Parameters<typeof stays>) => stays(...ask).map(({ id, ok,
 
 test('the four lines and the last week are one list', () => {
   assert.deepEqual(lines(FINE), [
-    ['sleep', true, 'Never sleeps', 'Desktop is set to stay awake when nobody uses it.'], ['restart', true, 'Starts after a restart', 'Also when nobody is logged in'],
-    ['power', true, 'On mains power', 'Desktop doesn’t run on a battery now.'], ['signIn', true, 'Tailscale sign-in', 'Doesn’t end'], ['week', null, 'On all week', 'The last seven days'],
+    ['sleep', true, 'Never sleeps', 'Desktop stays awake when nobody uses it.'], ['restart', true, 'Back after a restart', 'Even when nobody is signed in'],
+    ['power', true, 'On mains power', 'Desktop isn’t running on a battery.'], ['signIn', true, 'Tailscale sign-in', 'Doesn’t expire'], ['week', null, 'On all week', 'Last seven days'],
   ])
-  assert.deepEqual([lines(null), lines(null, { times: null })], [[['week', null, 'On all week', 'The last seven days']], []])
-  assert.deepEqual(lines(null, { times: { since: at(16, 9), computer: [{ from: at(16, 9), to: null, ended: null }], hub: [] } }), [['week', null, 'Its first day with Legan', 'The last seven days']])
+  assert.deepEqual([lines(null), lines(null, { times: null })], [[['week', null, 'On all week', 'Last seven days']], []])
+  assert.deepEqual(lines(null, { times: { since: at(16, 9), computer: [{ from: at(16, 9), to: null, ended: null }], hub: [] } }), [['week', null, 'Its first day with Legan', 'Last seven days']])
 })
 
 test('a computer that is away has no line that says OK, and one line for all it can’t tell', () => {
   assert.deepEqual(lines(FINE, { state: 'offline', times: null }), [['unknown', null, 'Sleep, after a restart, power, and Tailscale sign-in', 'Can’t tell. Desktop is offline.']])
   const [sleep, ...rest] = lines(IDLE, { state: 'offline', times: gone })
-  assert.deepEqual(sleep, ['sleep', false, 'Sleeps when idle', 'Likely why it went off'])
+  assert.deepEqual(sleep, ['sleep', false, 'Sleeps when idle', 'Why it probably went off'])
   assert.ok(rest.every(([, ok]) => ok !== true))
-  assert.notEqual(lines(IDLE, { state: 'offline', times: { ...gone, computer: [{ ...gone.computer[0]!, ended: 'restarted' }] } })[0]![3], 'Likely why it went off')
+  assert.notEqual(lines(IDLE, { state: 'offline', times: { ...gone, computer: [{ ...gone.computer[0]!, ended: 'restarted' }] } })[0]![3], 'Why it probably went off')
   assert.deepEqual(lines({ ...FINE, sleep: { state: 'no', why: 'on_battery', fix: null }, battery: true }, { state: 'offline', times: null }), [['unknown', null, 'Sleep, after a restart, power, and Tailscale sign-in', 'Can’t tell. Desktop is offline.']])
-  assert.notEqual(lines(IDLE)[0]![3], 'Likely why it went off')
+  assert.notEqual(lines(IDLE)[0]![3], 'Why it probably went off')
 })
 
 test('while the hub isn’t on, the line about the week says that it is about the computer', () => {
@@ -66,7 +66,7 @@ test('the week and the line about sleep have one source: what is too short for o
 
 test('Tailscale is explained once: when the page asks for it above, its line has no way of its own', () => {
   const signIn = stays({ ...FINE, signIn: { state: 'no', why: 'signed_out', fix: null } }, { need: 'Signed out of Tailscale' }).find(({ id }) => id === 'signIn')!
-  assert.deepEqual([signIn.ok, signIn.says, signIn.act], [false, 'Signed out of Tailscale. What to do stands at the top.', null])
+  assert.deepEqual([signIn.ok, signIn.says, signIn.act], [false, 'Signed out of Tailscale. See the top of this page.', null])
   const ends = stays({ ...FINE, signIn: { state: 'no', why: 'sign_in_ends', fix: 'keep_signed_in' }, signInEndsAt: new Date(2027, 5, 10, 9).toISOString() }).find(({ id }) => id === 'signIn')!
   assert.deepEqual([ends.ok, ends.says, ends.act?.fix], [false, 'Ends on Jun 10, 2027', 'keep_signed_in'])
 })
@@ -100,6 +100,6 @@ test('a hub that was turned off is another thing than a computer that is away', 
   assert.deepEqual([title, short, status, more], ['The hub on Desktop is off', 'The hub is off', 'Since 12:40 PM', '30 minutes'])
   assert.equal(text, 'Until it’s on again, your other computers can’t use its AI accounts. 1 job waits for it.')
   const why = (ended: 'stopped' | 'turned_off') => standing('off', { ...off, hub: [{ ...off.hub[0]!, ended }] }).text!.split('. ')[0]
-  assert.deepEqual([why('stopped'), why('turned_off')], ['It stopped by itself', 'It was turned off'])
+  assert.deepEqual([why('stopped'), why('turned_off')], ['It stopped unexpectedly', 'It was turned off'])
   assert.deepEqual([standing('off', null).status, standing('off', null).more], ['Off', null])
 })

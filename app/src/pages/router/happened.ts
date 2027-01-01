@@ -17,7 +17,7 @@ const STATES: Record<RunState, string> = {
 const COMPUTERS_PAGES: ComputersPages = { task: 'Router', factory: 'Settings, Computers' }
 const OF_THE_TASK_APP: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread'])
 
-const waitingWords = (reason: string, { choice, work }: Pick<Run, 'choice' | 'work'>): string =>
+export const waitingWords = (reason: string, { choice, work }: Pick<Run, 'choice' | 'work'>): string =>
   !work && choice && OF_THE_TASK_APP.has(choice.kind) ? reason : reason.replaceAll(COMPUTERS_PAGES.factory, COMPUTERS_PAGES.task)
 
 const WITHDRAWN = 'withdrawn'

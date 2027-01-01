@@ -23,7 +23,7 @@ export type SignInWay =
 
 export const signInLead = (name: string, way: SignInWay): { title: string; text: string } => {
   if (way.by === 'link') return leadOf(way.on.state, shortName(name))
-  return { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
+  return { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own private network, made with Tailscale. It’s yours, not Legan’s.' }
 }
 
 type PartProps = { on: OnTailscale; computer: Pick<Computer, 'id' | 'name' | 'os'>; quiet?: boolean; children?: ReactNode }
@@ -68,7 +68,7 @@ export function SignInPart({ on: { state, view, trouble, press, read }, computer
         {view.mark && <Dot tone={view.mark.tone}>{view.mark.label}</Dot>}
         {children}
       </div>}
-      {confirming.open && <ConfirmItsYou why={`Whoever approves ${shortName(name)} decides whose network it joins.`} close={confirming.close} done={() => { void goOn() }} />}
+      {confirming.open && <ConfirmItsYou why={`Whoever approves ${shortName(name)} adds it to their own network, so do it yourself.`} close={confirming.close} done={() => { void goOn() }} />}
     </>
   )
 }
@@ -116,7 +116,7 @@ export function HubSignIn({ name, shape, room, way, failed, others, onBack }: { 
       <ol className="hubt-steps">
         <FirstRow way={way} failed={failed}><Button kind="ghost" onClick={onBack}>Choose another computer</Button></FirstRow>
         <li><b>Your other computers</b><span>{others}</span></li>
-        <li><b>Add your AI accounts</b><span>You enter keys on {short}, never in Legan. Whoever controls {short} can read every prompt sent through it.</span></li>
+        <li><b>Add your AI accounts</b><span>You enter keys on {short}, never in Legan. Anyone who controls {short} can read every prompt sent through it.</span></li>
       </ol>
     </div>
   )

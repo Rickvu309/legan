@@ -50,7 +50,7 @@ function Subscription({ agent, computer, signIn }: { agent: AgentId; computer: C
     <>
       {missing && <>
         <h3>First, install {label} on {name}</h3>
-        <p>Run this in Terminal there. Legan finds it by itself.</p>
+        <p>Run this in Terminal there. Legan finds it on its own.</p>
         <CodeBlock filename="Terminal" code={install} showCopy />
       </>}
       <h3>{missing ? 'Then sign in there' : `Run this on ${name}`}</h3>
