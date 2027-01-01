@@ -94,6 +94,25 @@ test('a new workspace slug redraws links without moving the route', () => {
   assert.equal(getRoute().path, '/team/mkt/issues')
 })
 
+test('old addresses lead to where each page is now, as links, as pages opened and as old links', () => {
+  for (const [from, to] of [
+    ['/settings/members', '/members'], ['/settings/members?invite=1', '/members?invite=1'], ['/settings/members/p-ana', '/person/p-ana'],
+    ['/settings/teams', '/teams'], ['/settings/teams/mkt', '/settings/teams/mkt'], ['/settings/workspace', '/settings/workspace'],
+    ['/settings/connections/email?from=mail', '/bot/email?from=mail'], ['/settings/connections/telegram', '/bot/telegram'], ['/settings/connections/gmail', '/settings/connections/gmail'],
+    ['/settings/computer', '/router'], ['/settings/agents/computer', '/router'], ['/settings/computer/studio', '/router/computer/studio'], ['/settings/agents', '/settings/agents'],
+    ['/members', '/members'], ['/teams', '/teams'],
+  ]) assert.equal(hrefTo(from!), '/minh-law' + to, from)
+  navigate('/settings/members/p-ana')
+  assert.equal(here(), '/minh-law/person/p-ana')
+  url = new URL('/minh-law/settings/teams', url)
+  fire('popstate', {})
+  assert.equal(here(), '/minh-law/teams')
+  assert.equal(getRoute().path, '/teams')
+  url = new URL('/minh-law/issues#/settings/members', url)
+  fire('hashchange', {})
+  assert.equal(here(), '/minh-law/members')
+})
+
 test('legacy /workbench routes canonicalize to /work while keeping ids and queries', () => {
   assert.equal(hrefTo('/workbench'), '/minh-law/work')
   assert.equal(hrefTo('/workbench/'), '/minh-law/work')

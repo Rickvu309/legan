@@ -55,22 +55,21 @@ test('a field without a name is not saved, and names are trimmed', () => {
   assert.deepEqual(templateSaved(opened(), { ...NO_CHANGES, fields }).fields.map(one => one.label), ['Label a', 'Label b', 'Due'])
 })
 
-test('saved access changes only the role and the teams that were switched', () => {
+test('saved access changes only the teams that were switched', () => {
   const role: PersonRole = 'Member'
   const now = {
     people: [{ id: 'an', role, teams: ['law', 'tax'] }, { id: 'me', role: 'Admin' as PersonRole }],
     teams: [{ id: 'law', members: ['me', 'an'] }, { id: 'tax', members: ['an'] }, { id: 'ops', members: ['me'] }, { id: 'new', members: [] }],
   }
-  const saved = accessSaved(now, 'an', 'me', null, new Map([['law', false], ['ops', true]]))
+  const saved = accessSaved(now, 'an', 'me', new Map([['law', false], ['ops', true]]))
   assert.deepEqual(saved.people, [{ id: 'an', role, teams: ['tax', 'ops'] }, now.people[1]])
   assert.deepEqual(saved.teams, [{ id: 'law', members: ['me'] }, now.teams[1], { id: 'ops', members: ['me', 'an'] }, now.teams[3]])
-  assert.equal(accessSaved(now, 'an', 'me', 'Admin', new Map()).people[0]?.role, 'Admin')
-  assert.deepEqual(accessSaved(now, 'an', 'me', null, new Map()), now)
-  assert.deepEqual(accessSaved(now, 'me', 'me', null, new Map([['tax', true]])).teams[1], { id: 'tax', members: ['an', 'me'], joined: true })
+  assert.deepEqual(accessSaved(now, 'an', 'me', new Map()), now)
+  assert.deepEqual(accessSaved(now, 'me', 'me', new Map([['tax', true]])).teams[1], { id: 'tax', members: ['an', 'me'], joined: true })
 })
 
 test('saved access leaves a team alone whose members aren’t known', () => {
   const now = { people: [{ id: 'an', role: 'Member' as PersonRole, teams: [] }], teams: [{ id: 'ops' }, { id: 'law', members: [] }] }
-  const saved = accessSaved(now, 'an', 'me', null, new Map([['ops', true], ['law', true]]))
+  const saved = accessSaved(now, 'an', 'me', new Map([['ops', true], ['law', true]]))
   assert.deepEqual(saved, { people: [{ id: 'an', role: 'Member', teams: ['law'] }], teams: [{ id: 'ops' }, { id: 'law', members: ['an'] }] })
 })

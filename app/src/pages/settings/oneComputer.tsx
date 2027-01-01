@@ -21,6 +21,7 @@ import { savedComputer } from './workRoutes.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
+import { InRouter } from './computers.tsx'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
@@ -339,7 +340,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computers = useStore(s => s.computers) ?? NONE
   const computer = computers.find(c => c.id === id)
   const name = computer && (namesApart(computers).get(id) ?? computer.name)
-  const { list, one, sub, ready, jobs, leaves } = use(ComputersPlace)
+  const { list, one, sub, ready, jobs, leaves, router } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
   const own = computer?.name
   const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
@@ -356,6 +357,14 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   if (!computer) return (
     <Page crumbs={crumbs}>
       <EmptyState title="Computer not found" />
+    </Page>
+  )
+  if (router) return (
+    <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
+      {computer.lastSeenAt && ready?.(computer.id)}
+      {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds /></Readable> : <NothingYet />}
+      {computer.lastSeenAt && <Readable computer={computer} instead={<Unreadable />}><Repositories computer={computer} /></Readable>}
+      <InRouter to={router(computer.id)} name={computer.name}><DefaultComputer computer={computer} /></InRouter>
     </Page>
   )
   return (

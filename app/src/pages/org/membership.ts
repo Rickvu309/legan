@@ -52,3 +52,12 @@ export function memberContact(p: Pick<Person, 'name' | 'username' | 'email'> & {
 export function hasMemberAddress(people: readonly Pick<Person, 'email'>[], email: string) {
   return people.some(p => p.email?.toLowerCase() === email)
 }
+
+const ROLE_WORDS: Record<string, string> = {
+  Owner: 'Owns the workspace. Only the Owner changes workspace settings.',
+  Admin: 'Can invite people, change roles, remove members and manage teams.',
+  Member: 'Can work in open teams and in the teams they are on.',
+  Guest: 'Sees only projects they are a member of, with their issues, and documents shared with them.',
+}
+
+export const roleWords = (role: string): string | undefined => ROLE_WORDS[role]

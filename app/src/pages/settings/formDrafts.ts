@@ -54,11 +54,11 @@ type Access = { people: { id: string; role: PersonRole; teams?: string[] }[]; te
 
 const listed = (list: readonly string[], id: string, isIn: boolean) => (list.includes(id) === isIn ? list : isIn ? [...list, id] : list.filter(one => one !== id))
 
-export function accessSaved<S extends Access>({ people, teams }: S, id: string, me: string, role: PersonRole | null, switched: Switched): Pick<S, 'people' | 'teams'> {
+export function accessSaved<S extends Access>({ people, teams }: S, id: string, me: string, switched: Switched): Pick<S, 'people' | 'teams'> {
   const known = new Set(teams.filter(team => team.members).map(team => team.id))
   const inTeams = (own: readonly string[]) => [...switched].filter(([team]) => known.has(team)).reduce<readonly string[]>((list, [team, isIn]) => listed(list, team, isIn), own)
   return {
-    people: people.map(person => (person.id === id ? { ...person, ...(role && { role }), teams: inTeams(person.teams ?? []) } : person)),
+    people: people.map(person => (person.id === id ? { ...person, teams: inTeams(person.teams ?? []) } : person)),
     teams: teams.map(team => {
       const isIn = switched.get(team.id)
       return isIn === undefined || !team.members ? team : { ...team, members: listed(team.members, id, isIn), ...(id === me && { joined: isIn }) }

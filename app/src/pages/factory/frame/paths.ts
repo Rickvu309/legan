@@ -14,8 +14,16 @@ export const agentPath = (project: string, chat = ''): string => modulePath(proj
 
 export const settingsPath = (project: string, page = 'general'): string => modulePath(project, 'settings', page === 'general' ? '' : page)
 
-export const computersPath = (project: string, computer = '', at = ''): string =>
-  modulePath(project, 'settings', 'computers') + (computer && `/${encodeURIComponent(computer)}`) + (at && `?${new URLSearchParams({ at }).toString()}`)
+const IN_ROUTER = /^(take|at-once|account|same)\b/
+
+export const inRouter = (back: string, computer: string | null = null, at = ''): string =>
+  (computer ? `/router/computer/${encodeURIComponent(computer)}` : '/router') + `?${new URLSearchParams({ back, ...(at && { at }) }).toString()}`
+
+export const computersPath = (project: string, computer = '', at = ''): string => {
+  const page = modulePath(project, 'settings', 'computers') + (computer && `/${encodeURIComponent(computer)}`)
+  if (computer && IN_ROUTER.test(at)) return inRouter(page, computer, at)
+  return page + (at && `?${new URLSearchParams({ at }).toString()}`)
+}
 
 export const resultsPath = (project: string, words = '', kind: string | null = null): string => {
   const query = new URLSearchParams({ ...(words && { q: words }), ...(kind && { type: kind }) }).toString()

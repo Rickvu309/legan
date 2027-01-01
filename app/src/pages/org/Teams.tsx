@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { Person, Team, TeamAccess } from '../../../../shared/index.ts'
-import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
+import { CutText, findsIn, DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, Tooltip, confirmDialog, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { getState, useStore, update, insert } from '../../lib/store.ts'
+import { getState, useStore, update, insert, patch } from '../../lib/store.ts'
 import { besideOthers } from '../../lib/rights/rights.ts'
 import { remote } from '../../lib/remote/index.ts'
 import { savedBy, whenSaved } from '../../lib/saved/saved.ts'
@@ -13,6 +13,8 @@ import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
 import { joinTeam, startTeam } from './teamChanges.ts'
+import { teamKey } from '../settings/teamKey.ts'
+import { changeVisibility, staysOpen } from './teamVisibility.ts'
 
 type TeamColumn = ComponentProps<typeof DataTable<Team>>['columns'][number]
 
@@ -22,7 +24,6 @@ type TeamErrors = { name?: string | null; key?: string | null }
 
 type AccessChoice = [TeamAccess, string, string]
 
-const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
   const state = getState()
@@ -73,12 +74,33 @@ const MEMBERSHIP = [
   { value: 'any', label: 'Active' },
   { value: 'joined', label: 'Joined' },
   { value: 'not', label: 'Not joined' },
+  { value: 'archived', label: 'Archived' },
 ]
+
+function teamMenu(team: Team, me: string, role: Parameters<typeof teamRights>[2], privacy: boolean) {
+  const rights = teamRights(team, me, role)
+  const open = [
+    ...team.archived ? [] : [{ id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + team.id) }],
+    { id: 'settings', label: 'Team settings', icon: 'gear', onSelect: () => navigate('/settings/teams/' + team.id) },
+  ]
+  if (!rights.manage) return open
+  const priv = visibility(team) === 'Private'
+  return [
+    ...open,
+    { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => openEditTeam(team) },
+    ...privacy && !team.archived ? [{ id: 'vis', label: priv ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => changeVisibility(team, priv ? 'Workspace' : 'Private') }] : [],
+    { separator: true },
+    team.archived
+      ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', team.id, { archived: false, pinned: team.pinnedBeforeArchive ?? team.joined }); toast(`${team.name} restored`) } }
+      : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${team.name}?`, confirm: 'Archive', tone: 'danger', body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', team.id, { archived: true, pinnedBeforeArchive: team.pinned, pinned: false }); toast(`${team.name} archived`) } }) },
+  ]
+}
 
 export function Teams() {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const role = useStore(s => s.workspace.role)
+  const privacy = useStore(s => available('privateTeams', s))
   const me = useMe()
   const [q, setQ] = useState('')
   const [member, setMember] = useState('any')
@@ -88,25 +110,29 @@ export function Teams() {
 
   const counts = useMemo(() => Object.fromEntries(teams.map(t => [t.id, issues.filter(i => i.team === t.id).length])), [teams, issues])
   const shown = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const t = q.trim()
+    const finds = findsIn(t)
     const val = (x: Team) => {
       const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members?.length ?? -1, issues: counts[x.id], created: whenSort(x.created) }
       return fields[sort.key]
     }
-    return teams.filter(x => role ? !x.archived && teamRights(x, me.id, role).visible : availableTeam(x))
-      .filter(x => (member === 'any' || (member === 'joined') === !!(x.members && x.joined)) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
+    const archived = member === 'archived'
+    return teams.filter(x => archived ? !!x.archived && !!x.members && teamRights(x, me.id, role).visible : role ? !x.archived && teamRights(x, me.id, role).visible : availableTeam(x))
+      .filter(x => (archived || member === 'any' || (member === 'joined') === !!(x.members && x.joined)) && (!t || finds(x.name) || finds(x.key)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
   }, [teams, q, member, sort, counts, me.id, role])
   const columns = ([
     { key: 'name', label: 'Name', width: 312, render: team => (
       <span className="who">
         <Icon name={team.icon} style={{ color: 'var(--muted)' }} />
-        <span className="name">{team.name}</span><span className="key">{team.key}</span>
+        <CutText className="name ocut">{team.name}</CutText><span className="key">{team.key}</span>
         <MembershipPill team={team} me={me} />
       </span>
     ) },
-    { key: 'description', label: 'Description', render: team => <span className="muted">{teamRights(team, me.id, role).joinNotice ?? team.description}</span> },
-    { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
+    { key: 'description', label: 'Description', render: team => <CutText className="muted ocut">{teamRights(team, me.id, role).joinNotice ?? team.description}</CutText> },
+    { key: 'visibility', label: 'Visibility', width: 110, render: team => visibility(team) === 'Private'
+      ? <Tooltip label="Only its members can open its issues and projects"><span className="org-fact" tabIndex={0}>Private</span></Tooltip>
+      : visibility(team) },
     { key: 'members', label: 'Members', width: 92, render: team => team.members?.length ?? '-' },
     { key: 'issues', label: 'Issues', width: 82, render: team => team.members && counts[team.id] || '-' },
     { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
@@ -138,9 +164,14 @@ export function Teams() {
           <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
             groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member)!.label, rows: shown,
               open: !closed, onToggle: () => setClosed(c => !c) }]}
-            onRowClick={team => navigate('/team/' + team.id)} />
+            rowActions={team => teamMenu(team, me.id, role, privacy)}
+            onRowClick={team => navigate(team.archived ? '/settings/teams/' + team.id : '/team/' + team.id)} />
         ) : q.trim() ? (
           <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+        ) : member === 'archived' ? (
+          <EmptyState title="No archived teams">
+            <Button onClick={() => setMember('any')}>Show all teams</Button>
+          </EmptyState>
         ) : member === 'not' ? (
           <EmptyState title="You’re in every team">
             <Button onClick={() => setMember('any')}>Show all teams</Button>
@@ -174,7 +205,7 @@ function NewTeam({ close }: { close: () => void }) {
   const [errors, setErrors] = useState<TeamErrors>({})
   const lead = people.find(p => p.id === leadId)
 
-  const onName = (v: string) => { setName(v); if (!keyTouched) setKey(autoKey(v)); setErrors(e => ({ ...e, name: null, key: null })) }
+  const onName = (v: string) => { setName(v); if (!keyTouched) setKey(teamKey(v)); setErrors(e => ({ ...e, name: null, key: null })) }
   const create = () => {
     const e: TeamErrors = {}
     if (!name.trim()) e.name = 'Name your team'
@@ -215,7 +246,7 @@ function NewTeam({ close }: { close: () => void }) {
             {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
           </button>
         ))}
-        {access === 'invite' && <Text size="xs" tone="muted">Projects without a team stay open to everyone in the workspace.</Text>}
+        {access === 'invite' && <Text size="xs" tone="muted">{staysOpen}</Text>}
       </div>}
       {sharing && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
@@ -224,6 +255,43 @@ function NewTeam({ close }: { close: () => void }) {
     </FormDialog>
   )
 }
+function EditTeam({ close, team }: { close: () => void; team: Team }) {
+  const teams = useStore(s => s.teams)
+  const [name, setName] = useState(team.name)
+  const [key, setKey] = useState(team.key)
+  const [errors, setErrors] = useState<TeamErrors>({})
+  const save = () => {
+    const e: TeamErrors = {}
+    const nm = name.trim()
+    if (!nm) e.name = 'Name your team'
+    else if (teams.some(t => t.id !== team.id && t.name.toLowerCase() === nm.toLowerCase())) e.name = 'A team with this name exists'
+    if (!/^[A-Z0-9]{2,5}$/.test(key)) e.key = '2 to 5 letters or numbers'
+    else if (teams.some(t => t.id !== team.id && t.key === key)) e.key = `${key} is taken`
+    setErrors(e)
+    if (Object.keys(e).length) return
+    const s = getState()
+    const current = s.teams.find(t => t.id === team.id)
+    if (!current || !teamRights(current, s.session.me, s.workspace.role).manage) return close()
+    patch('teams', team.id, { name: nm, key })
+    toast('Team updated')
+    close()
+  }
+  return (
+    <FormDialog title="Edit team" onClose={close} width={516} top={165} submitLabel="Save" onSubmit={save}>
+      <div className="org-team-fields">
+        <Field label="Team name" error={errors.name} required>
+          <Input id="team-name" autoFocus value={name} onChange={e => { setName(e.target.value); setErrors(x => ({ ...x, name: null })) }} />
+        </Field>
+        <Field label="Identifier" error={errors.key} required>
+          <Input id="team-key" value={key} maxLength={5} onChange={e => { setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); setErrors(x => ({ ...x, key: null })) }} />
+        </Field>
+      </div>
+    </FormDialog>
+  )
+}
+
+export const openEditTeam = (team: Team) => openDialog(c => <EditTeam close={c} team={team} />)
+
 const TEAM_COLORS = ['#26B5CE', '#F2994A', '#4CB782', '#8B7FE0', '#EB5757', '#E88BD6']
 
 export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)

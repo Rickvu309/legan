@@ -50,8 +50,10 @@ drawn
 go /settings/workspace
 drawn
 go /settings/members
+url /members
 drawn
 go /settings/teams
+url /teams
 drawn
 go /settings/labels
 drawn

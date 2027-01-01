@@ -13,11 +13,16 @@ let workspaceSlug: Slug | null = null
 const byPath = (): boolean => workspaceSlug !== null
 const base = (): string => basePath(workspaceSlug!())
 
-function canonicalPath(raw: string): string {
-  const [path, q] = raw.split('?') as [string, string?]
-  const next = path === '/workbench' || path === '/workbench/' ? '/work' : path.startsWith('/workbench/') ? '/work' + path.slice('/workbench'.length) : path
-  return q === undefined ? next : next + '?' + q
-}
+const MOVED: readonly [RegExp, string][] = [
+  [/^\/workbench(\/.+?)?\/?$/, '/work$1'],
+  [/^\/settings\/(members|teams)$/, '/$1'],
+  [/^\/settings\/members\//, '/person/'],
+  [/^\/settings\/connections\/(email|telegram)$/, '/bot/$1'],
+  [/^\/settings\/(agents\/)?computer$/, '/router'],
+  [/^\/settings(?=\/computer\/)/, '/router'],
+]
+
+const canonicalPath = (raw: string): string => raw.replace(/^[^?]*/, path => MOVED.reduce((to, [from, next]) => to.replace(from, next), path))
 
 function rawRoute(): string {
   return byPath()

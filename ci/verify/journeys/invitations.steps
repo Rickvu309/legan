@@ -202,6 +202,18 @@ click button Comment
 server activity has Please add Friday’s topics.
 reload
 see Please add Friday’s topics.
+go /settings/members
+url /members
+find-no button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Members
+find link Teams
+find link Computers
+find-no link Software factory
+find-no link Import
 go /settings/documents
 find heading Documents
 find-no switch Allow export
@@ -234,9 +246,32 @@ click button Member, change role for Alex Birch
 click menuitemcheckbox Admin
 see Role changed to Admin
 find button Admin, change role for Alex Birch
+click cell ~Alex Birch
+url /person/
+see Can invite people, change roles, remove members and manage teams.
+go /settings/members
+url /members
+find button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Software factory
+find link Import
+go /members
 tab A
 go /members
 find button Invite
+go /settings/members
+url /members
+find button Invite
+go /settings/teams
+url /teams
+find button Create team
+go /settings/workspace
+find link Members
+find-no link Software factory
+find-no link Import
 go /teams
 find button Create team
 see-no Quiet planning

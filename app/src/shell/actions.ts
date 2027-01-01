@@ -101,7 +101,7 @@ type ComputersAt = {
   add?: 'primary' | 'secondary'
   defaults?: { title: string; description: string }
   says?: { ready: (agent: AgentId, builds: boolean) => string }
-  may?: readonly { label: string; description: string; allowed: boolean }[]
+  router?: (computer: string | null) => string
   show?: string | undefined
   ready?: (computer: string | null) => ReactNode
   mayBuild?: boolean | null
