@@ -71,8 +71,6 @@ async function textIn({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> 
 
 export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Clock): AgentDocuments {
   return {
-    written,
-
     async open(tx, reader, id, revision, keepOpen) {
       const doc = await store.read(reader.workspace, id, { tx })
       if (!doc) throw notFound()
