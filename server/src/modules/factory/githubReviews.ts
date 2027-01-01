@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Tx } from '../../platform/index.ts'
+import { sharedRuns } from '../machines/index.ts'
 import type { FeedbackPick, FeedbackRead, PullFeedback, WorkAttempt, WorkSpec } from '../../../../shared/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import { requestId } from './content.ts'
@@ -72,6 +73,8 @@ export function createGithubReviews(factory: Factory): Lane {
           const { machine } = await machines.followed(tx, workspace, person, attempt.target)
           const computer = (await machines.list(workspace, tx)).find(one => one.id === machine && one.owner === person)
           if (!computer) throw new HttpError(409, 'machine_revoked', 'This computer is no longer connected. Add it again to read GitHub.')
+          const blocked = sharedRuns.sharedWorkBlock(computer, { kind: 'delivery', addresses: machines.addresses.inUse(workspace), ...sharedRuns.sharedJob(work) })
+          if (blocked) throw new HttpError(409, blocked.reason, blocked.text)
           if (machines.tooOldFor(computer, work, [], [])) throw new HttpError(409, 'runner_outdated', `Update Legan on ${computer.name} to read GitHub, then try again.`)
           if (computer.status !== 'online' || computer.pausedAt) throw new HttpError(409, 'machine_offline', `Start or resume Legan on ${computer.name}, then try again.`)
           const run = await runs.start(workspace, { startedBy: person, projectId: attempt.project, sessionId: `github-${attempt.order}`, requestId: request, message: `Read pull request #${number}`, machineId: computer.id, work }, { tx })

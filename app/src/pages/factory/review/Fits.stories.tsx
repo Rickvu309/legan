@@ -127,13 +127,24 @@ const again = (fits: Partial<OrderFits>) => ({
   }),
 })
 
-export const WillCompareAgain: Story = {
+export const WaitingToCompare: Story = {
   ...again({ old: { since: at('01:40'), merged: 'wor-merged-912' } }),
   name: 'A merge made the answer old',
   play: async ({ canvasElement }) => {
     const said = await answer(canvasElement)
     await expect(said).toHaveTextContent('Git finds no conflicting lines with main.')
     await expect(said).toHaveTextContent('WO-912 was merged after this comparison.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const WillCompareAgain: Story = {
+  ...again({ old: { since: at('01:40'), merged: 'wor-merged-912', why: 'shared_compare' } }),
+  name: 'A shared computer waits to compare',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(said).toHaveTextContent('Git finds no conflicting lines with main.')
+    await expect(said).toHaveTextContent('A shared computer doesn’t compare results.')
     await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
   },
 }

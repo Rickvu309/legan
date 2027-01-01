@@ -33,10 +33,10 @@ type Deps = {
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
-export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
+export type WorkItem = { waitsForConsent?: true; line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
-  check(held: Holding, asked: string, message: string): Promise<void>
+  check(tx: Tx, held: Holding, asked: string, message: string): Promise<string | null>
   sendAgreed: Agreed
   takeBack(held: Holding, asked: string): Promise<string>
   stopping: Asking['stopping']
@@ -146,14 +146,22 @@ export function createWorking({ platform: { db, clock }, store, records, machine
 
   const isGone = (held: HeldBy | undefined): held is HeldBy => !!held && dueOf(held) <= clock.now()
 
-  async function given(tx: Tx, held: Holding, asked: string, message: string): Promise<string> {
-    const { workspace: accountId, session: main, runId } = held
-    const name = search.nameOf(asked)
-    const now = await asking.allowed(tx, held)
+  async function previous(tx: Tx, { workspace: accountId, session: main, runId }: Holding, asked: string, message: string) {
     const known = new Map((await line.of(tx, accountId, main)).map(one => [one.id, one]))
     const gave = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
     const same = gave.filter(row => known.get(row.run)?.message === message.trim())
     const waiting = same.map(row => known.get(row.run)!).find(one => one.state === 'waiting')
+    if (waiting || !same.length) return { waiting, hasIt: !!waiting }
+    const states = new Map((await workItems(tx, { store, runs }, accountId, main, same)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
+    const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
+    return { waiting, hasIt: same.some(row => hasIt(row)) }
+  }
+
+  async function given(tx: Tx, held: Holding, asked: string, message: string): Promise<string> {
+    const { workspace: accountId, session: main, runId } = held
+    const name = search.nameOf(asked)
+    const now = await asking.allowed(tx, held)
+    const { waiting, hasIt } = await previous(tx, held, asked, message)
     const heldNow = async () => (await line.held(tx, accountId, [asked])).get(asked)
     if (waiting) {
       const before = await heldNow()
@@ -163,9 +171,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       await tellAnew(tx, accountId, main, waiting.id as RunId, 'cant_start')
       return before && !after ? startsNowText(name) : againText(name)
     }
-    const states = new Map((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
-    const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
-    if (same.some(row => hasIt(row))) return againText(name)
+    if (hasIt) return againText(name)
     await asking.allowed(tx, held, { asked, kind: 'work', run: runId })
     await mayGiveMore(tx, held, asked, now.first)
     const put = await putInLine(tx, held, asked, message, now.first.run)
@@ -186,9 +192,12 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       }).catch(saidWhy(asked))
     },
 
-    async check(held, asked, message) {
+    async check(tx, held, asked, message) {
       fits(message)
-      await db.tx(async tx => mayGiveMore(tx, held, asked, (await asking.allowed(tx, held)).first)).catch(saidWhy(asked))
+      await store.hold(tx, held.workspace, held.session)
+      if ((await previous(tx, held, asked, message)).hasIt) return againText(search.nameOf(asked))
+      await mayGiveMore(tx, held, asked, (await asking.allowed(tx, held)).first).catch(saidWhy(asked))
+      return null
     },
 
     async sendAgreed({ accountId, person, main, asked, message, run }, { still, also }) {

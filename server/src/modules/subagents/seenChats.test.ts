@@ -88,7 +88,7 @@ for (const when of ['before the result is told', 'while the turn waits', 'before
   assert.match(spec.prompt, /are not here/)
 })
 
-for (const again of [false, true]) test(`what a chat made of a chat that it took over is left out when its message${again ? ', which was tried again,' : ''} is deleted`, async () => {
+for (const how of ['took over', 'quoted']) for (const again of [false, true]) test(`what a chat made of a chat that it ${how} is left out when its message${again ? ', which was tried again,' : ''} is deleted`, async () => {
   const s = await desk()
   const deleted = new Set<string>()
   s.runs.deletedMessages(async (_tx, _account, runs) => new Set(runs.filter(id => deleted.has(id))))
@@ -100,7 +100,7 @@ for (const again of [false, true]) test(`what a chat made of a chat that it took
     last = (await s.claim()).find(one => one.id === id)!
   }
   await s.end(last, 'Yes, 700.')
-  await s.end(await s.begin(MAIN, 'Go on with it', { carries: [last.id as RunId] }), 'So 700.')
+  await s.end(await s.begin(MAIN, 'Go on with it', how === 'quoted' ? { quote: [{ run: last.id, document: null }] } : { carries: [last.id as RunId] }), 'So 700.')
   const before = await s.begin(MAIN, 'And now?')
   assert.match(before.prompt, /So 700\./)
   await s.end(before, 'Fine.')

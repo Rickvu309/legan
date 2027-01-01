@@ -22,6 +22,7 @@ import { createTalkStop } from './reviews.ts'
 import { createStillGoes } from './stillGoes.ts'
 import { createMoveSuggestions } from './moveSuggestions.ts'
 import { createWishes } from './wishes.ts'
+import { chatsWaitingOn } from './workConsent.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
 
@@ -65,9 +66,16 @@ export const subagents: Module<SubagentsHandle> = {
     records.onRightsMoved(talks.rightsMoved)
     work.onSettings(talks.settingsWritten)
     const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, records, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
-    work.brings({ ...wakeUp.brings, atTake })
+    work.brings({
+      ...wakeUp.brings,
+      atTake,
+      async answered(tx, accountId, session) {
+        if (!store.on(accountId)) return
+        for (const main of await chatsWaitingOn(tx, accountId, session)) await talks.changed(tx, accountId, main)
+      },
+    })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
-    const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const wishes = createWishes({ changed: talks.changed, platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })

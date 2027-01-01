@@ -8,6 +8,7 @@ import type { Computer } from './store.ts'
 export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string; planned?: boolean; audience?: ComputerAudienceFacts['kind'] }
 export type MachineChange = 'revoked' | 'paused' | 'resumed' | 'limit'
 export type ChangeHandler = (tx: Tx, machine: MachineRef, change: MachineChange) => Promise<void>
+export type AudienceHandler = (tx: Tx, workspace: AccountId, machine: MachineId, audience: ComputerAudienceFacts['kind']) => Promise<void>
 
 export type Part = {
   reported?(tx: Tx, machine: MachineRef, report: Report, seenBefore: Date | null): Promise<void>

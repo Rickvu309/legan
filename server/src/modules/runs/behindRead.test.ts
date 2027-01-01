@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { FileId, RunId } from '../../platform/index.ts'
-import { behindRead } from './carried.ts'
+import type { AccountId, FileId, RunId } from '../../platform/index.ts'
+import { behindRead, withQuoted } from './carried.ts'
+import { setStarter } from './testing/kept.ts'
 import { bench } from './testing/router.ts'
 
 const s = await bench()
@@ -49,4 +50,13 @@ test('one query finds what stands behind many read turns', async t => {
   assert.equal(asked.mock.callCount(), 1)
   await behindRead(db, me, [[], []])
   assert.equal(asked.mock.callCount(), 1)
+})
+
+test('a message takes over the turns that it quotes from other chats of its person, and no other', async () => {
+  const [{ ids: [own] }, { ids: [other, colleague, build] }] = [await chat('ses-here', 1), await chat('ses-there', 3)]
+  await setStarter(db, me, 'acct_colleague' as AccountId, { id: colleague! })
+  await db.query("update runs_runs set turn = 'tests', mode = 'chat', web = false, message = '', prompt = '', state = 'running', ended_at = null where id = $1", [build])
+  const taken = async (quote: readonly { run: string | null; carried?: true; wrote?: { by: 'legan' } }[]) => (await withQuoted(db, me, { sessionId: 'ses-here', startedBy: me, quote, carries: [own!] })).carries
+  assert.deepEqual(await taken([own!, other!, colleague!, build!, 'run_none', null].map(run => ({ run }))), [own, other])
+  assert.deepEqual(await taken([{ run: other!, carried: true }, { run: other!, wrote: { by: 'legan' } }]), [own])
 })

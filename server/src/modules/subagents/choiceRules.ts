@@ -39,7 +39,7 @@ export const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, strin
   choose: NOT_NOW,
   only_by_choice: NOT_NOW,
   not_in_order: NOT_NOW,
-  personal_plan: 'the owner’s personal plan can only run their work, and an Admin can add an API key',
+  personal_plan: 'the owner’s personal plan can only run their work, and an Admin can add an AI address with an API key or a local model',
   rests: 'every account in the order of this person has reached its limit',
 }
 

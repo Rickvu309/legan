@@ -124,7 +124,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     await checkCosts(q, accountId, { source, account: bound?.account ?? null }, { main, usual, isNamed: named })
     const now = platform.clock.now()
     const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, model, now))?.resetsAt
-    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${until}, so it can’t answer now. Read the chat with read_chat instead.` })
+    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${time(until)}, so it can’t answer now. Read the chat with read_chat instead.` })
   }
 
   async function checkCosts(q: Queryable, accountId: AccountId, { source, account }: { source: string | null; account: string | null }, { main, usual, isNamed: named }: Pick<About, 'main' | 'usual'> & { isNamed: boolean }): Promise<void> {

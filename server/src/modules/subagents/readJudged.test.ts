@@ -21,6 +21,7 @@ const HOW: Record<string, (s: Now, old: RunId) => Promise<unknown>> = {
     await s.done(first)
   },
   'this chat took over': (s, old) => carry(s, CHAT, old, 'Go'),
+  'an earlier message quoted': async (s, old) => s.done(await s.main({ sessionId: CHAT, message: '> The budget is 700.\n\nGo', quote: [{ run: old, document: null }] })),
   'was taken over by the chat that this chat took over': async (s, old) => carry(s, CHAT, await carry(s, 'ses-between0', old, 'Go'), 'Go on'),
 }
 
@@ -31,10 +32,15 @@ async function readChat(how = 'an earlier turn read') {
   const ref = await s.files.put(s.me, { ...file, outside: false })
   await s.write('documents', 'PLAN', { title: 'Plan', body: 'x' })
   await s.write('projects', 'WORK', { name: 'Work' })
-  const old = await oldChat(s, READ, [['How much?', 'The budget is 700.']], { projectId: 'WORK', sources: ['PLAN'], inputs: [{ fileId: ref.id as FileId, path: 'inputs/plan.txt' }] })
+  await s.write('projects', 'THEIRS', { name: 'Theirs' })
+  await s.write('issues', 'ITEM', { title: 'Item', description: 'x', project: null })
+  await s.write('issues', 'IN', { title: 'In a project', description: 'x', project: 'THEIRS' })
+  const old = await oldChat(s, READ, [['How much?', 'The budget is 700.']], { projectId: 'WORK', sources: ['PLAN', 'ITEM', 'IN'], inputs: [{ fileId: ref.id as FileId, path: 'inputs/plan.txt' }] })
   await HOW[how]!(s, old.id as RunId)
   const marks: Record<string, () => Promise<unknown>> = {
     document: () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'documents', ['PLAN'])),
+    issue: () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'issues', ['ITEM'])),
+    'issue in a project': () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'issues', ['IN'])),
     project: () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'projects', ['WORK'])),
     file: () => s.files.put(s.me, { ...file, outside: true }),
   }
@@ -48,7 +54,7 @@ async function taken(s: Now) {
   return assert.fail('the computer took no turn')
 }
 
-for (const how of Object.keys(HOW)) for (const what of ['document', 'project', 'file']) for (const when of ['before', 'after']) test(`a turn has no web when a ${what} of a chat that ${how} is marked ${when} the send`, async () => {
+for (const how of Object.keys(HOW)) for (const what of ['document', 'issue', 'issue in a project', 'project', 'file']) for (const when of ['before', 'after']) test(`a turn has no web when a ${what} of a chat that ${how} is marked ${when} the send`, async () => {
   const { s, marks } = await readChat(how)
   if (when === 'before') await marks[what]!()
   const sent = await next(s)
