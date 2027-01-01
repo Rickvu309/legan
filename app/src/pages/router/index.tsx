@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
-import { computersOf, isSharedComputer } from '../../lib/agent/computer.ts'
+import { computersOf } from '../../lib/agent/computer.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
@@ -18,7 +18,7 @@ import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, type Job } from './jobs.ts'
-import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
+import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs, useSharedComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, usedHubPath } from './moved.ts'
 import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
@@ -166,10 +166,8 @@ const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
 function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; back: string | null }) {
-  const places = useMyComputers()
-  const none = !places.length
-  const own = places.some(computer => !isSharedComputer(computer))
-  const asked = useStore(s => !!s.computers?.some(computer => computer.may?.answer))
+  const none = !useMyComputers().length
+  const shared = useSharedComputers()
   const hub = useHomeHub()
   const ran = useStore(s => !!s.agentRuns?.length)
   const current = thisWeek()
@@ -179,9 +177,9 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
     <Panel title="Router" actions={<>{back && <BackTo to={back} />}{head}</>}>
       <Suspense fallback={<div aria-busy="true" />}>
         <HomeScreen week={week}>
-          {(!none || ran || asked) && (
+          {(!none || ran || shared) && (
             <SettingsPage className="s-page">
-              {own && (
+              {!none && (
                 <SettingsSection className="s-section" title="My computers">
                   <SettingsCard flush>
                     <Parts at={COMPUTERS_AT} id={null} />

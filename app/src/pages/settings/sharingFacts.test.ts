@@ -18,7 +18,8 @@ test('the line says who a computer is for in plain words', () => {
   assert.equal(facts.whoFor({ kind: 'person', teamName: null }, 'Kestrel Co', 'Lan Phạm'), 'Only Lan Phạm')
   assert.equal(facts.whoFor({ kind: 'workspace', teamName: null }, 'Kestrel Co', null), 'Everyone in Kestrel Co')
   assert.equal(facts.whoFor({ kind: 'team', teamName: 'Design' }, 'Kestrel Co', null), 'The Design team')
-  assert.equal(facts.whoFor({ kind: 'team', teamName: null }, 'Kestrel Co', null), 'One team')
+  assert.equal(facts.whoFor({ kind: 'team', teamName: null }, 'Kestrel Co', null), 'A team you’re not on')
+  assert.equal(facts.listLine({ kind: 'team', team: null, teamName: null }), 'For a team you’re not on')
   assert.equal(facts.listLine({ kind: 'workspace', teamName: null }), 'For everyone')
   assert.equal(facts.listLine({ kind: 'team', teamName: 'Design' }), 'For the Design team')
   assert.equal(facts.listLine(undefined), null)
@@ -28,9 +29,10 @@ test('only a computer for a team or everyone sits among the shared ones', () => 
   assert.equal(facts.isShared(base), false)
   assert.equal(facts.isShared({ ...base, audience: { kind: 'person', teamName: null } }), false)
   assert.equal(facts.isShared({ ...base, audience: { kind: 'team', teamName: 'Design' } }), true)
-  assert.equal(facts.isShared(work), true)
+  assert.equal(facts.isShared({ ...work, audience: { kind: 'workspace', teamName: null } }), true)
   assert.equal(facts.detailsMine(base), true)
-  assert.equal(facts.detailsMine(work), false)
+  assert.equal(facts.detailsMine({ ...work, audience: { kind: 'workspace', teamName: null } }), false)
+  assert.equal(facts.detailsMine(work), true)
 })
 
 test('an open request of somebody else waits for an answer, and one of your own does not', () => {

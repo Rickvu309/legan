@@ -14,7 +14,7 @@ export const asksAnswer = (computer: Computer): boolean => !!computer.may?.answe
 
 export const showsWhoFor = (computer: Computer): boolean => !!computer.may && !!computer.audience
 
-const teamWords = (teamName: string | null) => teamName ? `the ${teamName} team` : 'one team'
+const teamWords = (teamName: string | null) => teamName ? `the ${teamName} team` : 'a team you’re not on'
 const toWhom = ({ kind, teamName }: Pick<Audience, 'kind' | 'teamName'>, workspace: string) => kind === 'workspace' ? `everyone in ${workspace}` : teamWords(teamName)
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 

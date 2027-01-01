@@ -3,6 +3,8 @@ import { Collapse, Sidebar, SidebarItem, SidebarSection, Text } from '../../desi
 import { productOf } from '../../lib/places/places.ts'
 import { useRoute } from '../../lib/router.ts'
 import { isSharedComputer } from '../../lib/agent/computer.ts'
+import { useStore } from '../../lib/store.ts'
+import type { Computer } from '../../../../shared/index.ts'
 import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 import { AccountBar } from '../../shell/AccountBar.tsx'
 import { actions } from '../../shell/actions.ts'
@@ -12,6 +14,8 @@ import { State } from './hubParts.tsx'
 import { useIsJoined, useMyComputers, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
 import { HUB_SETUP, MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
 import './sidebar.css'
+
+const NONE: Computer[] = []
 
 const TASK = '/workspace'
 
@@ -28,6 +32,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function RouterSidebar() {
   const { path } = useRoute()
   const computers = useMyComputers()
+  const shared = useStore(s => s.computers ?? NONE).filter(isSharedComputer)
   const hubs = useMyHubs()
   const joined = useIsJoined()
   const settingUp = path.startsWith(HUB_SETUP) && !hubs.length && !joined
@@ -55,12 +60,12 @@ export function RouterSidebar() {
           </Group>
         )}
         <Group title="My computers">
-          {computers.filter(computer => !isSharedComputer(computer)).map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
+          {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {computers.some(isSharedComputer) && (
+        {shared.length > 0 && (
           <Group title="Shared computers">
-            {computers.filter(isSharedComputer).map(computer => link(computerPath(computer.id), 'computer', String(computer.name), <State tone={computer.status === 'online' ? 'review' : 'neutral'} label={computer.status === 'online' ? 'Online' : 'Offline'} />))}
+            {shared.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), <State tone={computer.status === 'online' ? 'review' : 'neutral'} label={computer.status === 'online' ? 'Online' : 'Offline'} />))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>
