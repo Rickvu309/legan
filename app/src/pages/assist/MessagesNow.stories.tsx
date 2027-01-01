@@ -147,7 +147,7 @@ export const SendsAfterThis: Story = {
     await userEvent.type(await box(canvasElement), 'By train')
     within(canvasElement).getByRole('button', { name: 'When to send' }).focus()
     await userEvent.keyboard('{Enter}')
-    await expect(await screen.findByRole('menuitem', { name: 'Send after this' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Send after this' })).toBeVisible())
     await expect(screen.getByRole('menuitem', { name: 'Send now' })).toBeVisible()
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await waitFor(() => expect(sent.map(({ message, waits, now }) => [message, waits, now])).toEqual([['By train', true, undefined]]))
