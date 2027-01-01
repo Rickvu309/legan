@@ -321,12 +321,11 @@ test('code that is saved between the decision to start and the start comes along
   const { find } = s.runs.buildMoves
   let reads = 0
   s.runs.buildMoves.find = async (tx, asked) => {
-    const found = await find(tx, asked)
     if (++reads === 2) assert.equal(await s.send(spec, { commit: LEFT }), 200)
-    return found
+    return find(tx, asked)
   }
   await s.minute()
-  assert.ok(reads > 2)
+  assert.ok(reads >= 2)
   assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
   assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
 })
@@ -433,7 +432,7 @@ test('another person of the workspace can’t move a build, cancel its move or s
   const starterMoves = { status: 403, code: 'starter_moves' }
   const place = { machine: s.laptop.machineId, computer: 'Laptop', agent: 'claude' as const, account: s.laptop.account, model: null }
   assert.equal((await s.move('theirs', 1, {}, there)).status, 404)
-  await assert.rejects(s.inTx(tx => s.runs.buildMoves.begin(tx, { ...asked, pick: null }, place)), starterMoves)
+  await assert.rejects(s.inTx(tx => s.runs.buildMoves.begin(tx, { ...asked, pick: null }, place, async () => assert.fail())), starterMoves)
   assert.deepEqual(await now(), ['running', null])
   await s.move()
   const canceled = await s.call(there, 'POST', `/runs/${spec.id}/move/cancel`, {})
@@ -459,11 +458,96 @@ test('the permission of a build that moves ends when it stops, before the next a
 test('what comes next follows from what the first computer said', () => {
   const at = new Date('2026-12-31T00:00:00Z')
   const attempt = { builtOn: null, target: { machineName: 'Desk' } } as Parameters<typeof nextOf>[1]
-  const move = { taken: true, began: true, unfinished: null, endedAt: at } satisfies Parameters<typeof nextOf>[0]
+  const move = { attempt: 1, initial: { from: null }, taken: true, began: true, unfinished: null, endedAt: at } satisfies Parameters<typeof nextOf>[0]
   const later = new Date(at.getTime() + 4 * MINUTE)
   assert.deepEqual(nextOf(move, attempt, later), { waits: { why: 'no_word', text: 'Desk hasn’t handed over the unfinished code yet. Check that it’s on and connected.' } })
   assert.deepEqual(nextOf({ ...move, began: false }, attempt, at), { waits: null })
-  assert.deepEqual(nextOf({ ...move, began: false }, attempt, later), { from: undefined })
+  assert.deepEqual(nextOf({ ...move, began: false }, attempt, later), { code: null })
   assert.equal((nextOf({ ...move, began: false, cut: true }, attempt, at) as { waits: { why: string } }).waits.why, 'no_word')
-  assert.deepEqual(nextOf({ ...move, unfinished: { why: 'nothing' } }, { ...attempt, builtOn: { attempt: 1, how: 'summary' } }, at), { from: 'default_branch' })
+  assert.deepEqual(nextOf({ ...move, unfinished: { why: 'nothing' } }, { ...attempt, builtOn: { attempt: 1, how: 'summary' } }, at), { code: null })
+})
+
+test('a queued move keeps its chosen attempt and commit across later saves', async () => {
+  const s = await bench()
+  const first = await s.working()
+  await s.call(s.person, 'POST', `/runs/${first.id}/stop`, {})
+  await s.stops(first)
+  await s.tell(first, { commit: LEFT })
+  await s.press('two', { from: 'default_branch' })
+  const second = only(await s.desk.claim([], LENT))
+  await s.desk.report(second, [{ seq: 1, type: 'started', sessionId: 'second' }])
+  await s.call(s.person, 'POST', `/runs/${second.id}/stop`, {})
+  await s.stops(second)
+  await s.press('three', { from: 'unfinished' })
+  assert.equal((await s.attempt(3)).builtOn?.attempt, 1)
+  assert.equal(await s.tell(second, { commit: 'e'.repeat(40) }), 200)
+  assert.equal((await s.move('move', 3)).status, 200)
+  const code = buildOf(only(await s.laptop.claim())).code
+  assert.deepEqual([code?.attempt, code?.commit], [1, LEFT])
+})
+
+test('a move using a borrowed account asks before stopping even while the page shows queued', async () => {
+  const s = await bench()
+  const old = { ...LENT, version: OLD }
+  await s.laptop.claim([], old)
+  await s.press('one', { account: s.laptop.account })
+  const spec = only(await s.desk.claim([], old))
+  const events = [{ seq: 1, type: 'started', sessionId: 'one' }, { seq: 2, type: 'step', id: 'write', tool: 'Write', label: 'Wrote a file' }]
+  const res = await s.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, events }) })
+  assert.equal(res.status, 200)
+  assert.equal((await s.attempt(1)).state, 'queued')
+  assert.equal(codeOf(await s.move()), 'code_stays')
+  assert.deepEqual(await s.states(), [['running', null]])
+  assert.equal((await s.move('confirmed', 1, { withoutCode: true })).status, 200)
+})
+
+for (const together of [false, true]) test(`a ${together ? 'group' : 'page'} stop follows a moved build`, async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  await s.tell(spec, { commit: LEFT })
+  const next = (await s.attempt(2)).run
+  if (together) {
+    const stopped = await s.inTx(tx => s.runs.stopTogether(tx, s.person.accountId, [spec.id as RunId], ({ runs }) => runs.at(-1) === next))
+    assert.deepEqual(stopped, [{ asked: spec.id, state: 'stopped', stopped: true }])
+  } else {
+    const end = await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+    assert.equal(end.status, 200)
+    assert.equal((end.body as { run: { id: string } }).run.id, next)
+  }
+  assert.deepEqual(await s.laptop.claim(), [])
+})
+
+for (const worked of [true, false]) test(`a claimed build reporting ${worked ? 'steps' : 'a stop'} waits for the save without a conversation ID`, async () => {
+  const s = await bench()
+  await s.press('one')
+  const spec = only(await s.desk.claim([], LENT))
+  if (worked) await s.desk.report(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'write', tool: 'Write', label: 'Wrote a file' }])
+  await s.move()
+  await s.desk.report(spec, [{ seq: worked ? 3 : 1, type: 'stopped' }])
+  s.platform.clock.advance(4 * MINUTE)
+  await s.laptop.claim()
+  await s.minute()
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal(await s.tell(spec, { commit: LEFT }), 200)
+  assert.equal((await s.attempt(1)).moving?.waits?.why, 'out_of_reach')
+  assert.deepEqual(await s.laptop.claim(), [])
+  await s.desk.claim([], LENT)
+  await s.minute()
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
+})
+
+test('a queued move respects the keep time of its exact starting commit', async () => {
+  const s = await bench()
+  const first = await s.working()
+  await s.call(s.person, 'POST', `/runs/${first.id}/stop`, {})
+  await s.stops(first)
+  await s.tell(first, { commit: LEFT })
+  await s.press('two', { from: 'unfinished' })
+  s.platform.clock.advance(7 * DAY + 1)
+  await s.laptop.claim()
+  assert.equal((await s.move('move', 2)).status, 200)
+  assert.equal((await s.attempt(2)).moving?.state, 'refused')
+  assert.equal((await s.order()).attempts, 2)
 })

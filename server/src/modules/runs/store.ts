@@ -1154,7 +1154,8 @@ export type Going = { asked: RunId; runs: RunId[] }
 
 async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
   const { rows: links } = await q.query<RunLink>(
-    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool from runs_runs
+    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool,
+       case when work->>'action' = 'build' then moving->>'next' end as moved from runs_runs
      where account_id = $1 and turn is null and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
     [accountId, runIds],
   )
@@ -3621,6 +3622,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
       let last = row
+      if (row.work?.action === 'build') {
+        while (last.moving?.next) {
+          const next = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work->>'action' = 'build' for update`, [accountId, last.moving.next])
+          if (!next || next.started_by !== row.started_by || next.session_id !== row.session_id || (person !== null && await sourceClosed(tx, next))) return null
+          last = next
+        }
+        await stopRow(tx, last)
+        return view(last)
+      }
       while (last.moving?.next) last = await heldRow(tx, accountId, last.moving.next) ?? { ...last, moving: null }
       await stopRow(tx, last)
       return view(row)
