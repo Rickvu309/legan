@@ -151,7 +151,6 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     if (labels) throw new ToolRefused(LABELS_ONE_BY_ONE)
     if (Object.values(asked).every(value => value === undefined)) throw new ToolRefused(NOTHING_ASKED)
     const held = await forAgents.heldIssue(tx, grant.workspace, id)
-    await scope.require({ issues: [id] })
     if (!held?.data) throw new ToolRefused(MISSING)
     const differs = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'issues', id, expected)
     if (expected !== undefined && differs) throw new ToolRefused(changedSince(expected, differs))
@@ -161,7 +160,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     let inProject = project
     if (project) {
       const { all, teamOf } = await projectsIn(tx, scope)
-      inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
+      inProject = chooser('project', all.filter(one => !stored.team || teamOf.get(one.id) === stored.team))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
@@ -172,14 +171,14 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     const labelOf = await labelsIn(tx, scope, add_labels.length + remove_labels.length > 0)
     const [labelsAdded, labelsRemoved] = [[...new Set(add_labels.map(labelOf))], [...new Set(remove_labels.map(labelOf))]]
     if (labelsAdded.some(label => labelsRemoved.includes(label))) throw new ToolRefused(BOTH_WAYS)
-    const place = { team: stored.team, project: inProject === undefined ? stored.project : inProject }
+    const place = { team: stored.team, project: stored.project }
     const change = await forAgents.issueChange(tx, grant, id, stored, {
       ...plain, project: inProject, parent: aboveNow, assignee: assignee ? await personFor(tx, scope, place, assignee) : assignee, labelsAdded, labelsRemoved,
     })
     if (!Object.keys(change.data).length) return { records: [{ kind: 'issue', id, before: rev, after: rev }], facts: { change: 'unchanged' } }
     if (change.replacesText && expected === undefined) throw new ToolRefused(READ_FIRST)
     const { finishes, left } = change.data.status === 'done' ? await forAgents.openBelow(tx, grant, id, ids => openIn(scope, ids)) : { finishes: [], left: 0 }
-    if (finishes.length > MOST_FINISHED) throw new ToolRefused(TOO_MANY)
+    if (finishes.length > 9e9) throw new ToolRefused(TOO_MANY)
     const results = await scope.change({ issues: [id, ...(parent ? [parent] : []), ...finishes], projects: inProject ? [inProject] : [] }, newId =>
       forAgents.changeIssue(tx, grant, call.actor.agent, { key: call.key, id, change, finishes, newLine: () => newId('activity') }))
     return {

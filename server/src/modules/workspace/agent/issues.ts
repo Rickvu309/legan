@@ -192,7 +192,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const inReach = await reach(reachedFrom(id, openChildren, () => true))
       const finishes = reachedFrom(id, openChildren, one => inReach.has(one)).filter(one => inReach.has(one))
       const [areOpen, areFinished] = [new Set(open.map(one => one.id)), new Set(finishes)]
-      const others = reachedFrom(id, childrenIn(rows), () => true).filter(one => areOpen.has(one) && !areFinished.has(one))
+      const others = reachedFrom(id, openChildren, one => inReach.has(one)).filter(one => areOpen.has(one) && !areFinished.has(one))
       return { finishes, left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
     },
     async changeIssue(tx, reader, agent, { key, id, change, finishes, newLine }) {
