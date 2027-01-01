@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { addMarks, addRead, clearMarks, marksOf, markUsedWeb, setReach, whileTurnHeld, type Marks } from '../runs/testing/turns.ts'
+import { addGiven, addMarks, addRead, clearMarks, marksOf, markUsedWeb, readsAlone, setReach, whileTurnHeld, type Marks } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
@@ -20,6 +20,11 @@ const MARKS: Record<string, { options?: object; act: Act; holds: (marks: Marks) 
   'read another chat': { options: { before }, act: readsOther, holds: ({ saw, read }) => saw && read.length > 0 },
   'used the web': { act: c => markUsedWeb(c.s.platform.db, c.main.id as RunId), holds: ({ used }) => used === true },
   'was given a document': { options: { document: 'PLAN', more: { sources: ['PLAN'] } }, act: async () => {}, holds: ({ given, kinds }) => given.includes('PLAN') && !!kinds['PLAN'] },
+  'was given a document that is deleted now': {
+    options: { document: 'PLAN', more: { sources: ['PLAN'] } },
+    act: c => c.s.records.mutate(c.s.me, 'browser', [{ mutationId: 'gone', collection: 'documents', id: 'PLAN', op: 'delete' }]),
+    holds: ({ given, kinds }) => !given.includes('PLAN') && !kinds['PLAN'],
+  },
   'holds text from outside': {
     act: async c => {
       await setReach(c.s.platform.db, c.main.id, 'outside', false)
@@ -140,6 +145,73 @@ test('a chat that the turn reads in the moment of the handing over stays in its 
   assert.ok(read.includes('run_own') && read.length > 1, read.join())
 })
 
+const KINDS = { documents: { body: 'x' }, issues: { description: 'x', project: null } } as const
+type Kind = keyof typeof KINDS
+async function becomesOutside(kind: Kind, isRead: boolean, more: { clean?: true } = {}) {
+  const put = (s: Bench, outside: boolean) => s.write(kind, 'NEW', { title: 'New', ...KINDS[kind], ...(outside && { outside: true }) })
+  const c = await nowScene({ before: async s => {
+    await put(s, false)
+    await oldChat(s, 'ses-budget00', [['How much?', 'The budget is 700.']], { sources: ['NEW'] })
+  } })
+  if (isRead) await reads(c, c.spec, 'chat-budget00', /700/)
+  else await addGiven(c.s.platform.db, c.spec.id, 'NEW', kind)
+  return { c, mark: () => more.clean ? put(c.s, false) : put(c.s, true) }
+}
+
+for (const kind of ['documents', 'issues'] as const) for (const isFound of [false, true]) {
+  const what = `${kind === 'documents' ? 'a document' : 'an issue'} that the running turn ${isFound ? 'got through read_chat' : 'was given'}`
+
+  test(`${what} is marked as from someone else before the message: it waits, and its start has no web and mode outside`, async () => {
+    const { c, mark } = await becomesOutside(kind, isFound)
+    await mark()
+    assert.match((await c.says(AGAIN)).text, /your message waits for it/)
+    assert.deepEqual([await c.states(), await c.gets(c.spec)], [['waiting'], []])
+    await c.ends({})
+    const next = (await c.own()).at(-1)!
+    assert.deepEqual([next.message, next.mode, next.web], [AGAIN, 'outside', false])
+  })
+
+  test(`${what} is marked as from someone else between the handing over and the giving out: the message goes back to the line and starts once`, async () => {
+    const { c, mark } = await becomesOutside(kind, isFound)
+    await c.says(AGAIN)
+    assert.deepEqual(await c.states(), ['handed'])
+    await mark()
+    assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['waiting']])
+    assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['waiting']])
+    assert.match(await c.check(), /Your next message waits for it and starts by itself/)
+    await c.ends(heard())
+    const own = await c.own()
+    assert.deepEqual([own.length, own.at(-1)!.message, own.at(-1)!.mode, own.at(-1)!.web, await c.states()], [2, AGAIN, 'outside', false, ['started']])
+  })
+
+  for (const isRead of [true, false]) test(`${what} is marked while the computer has not answered: the message is not said again, and ${isRead ? 'stays read' : 'starts once after the turn'}`, async () => {
+    const { c, mark } = await becomesOutside(kind, isFound)
+    await c.says(AGAIN)
+    assert.equal((await c.gets(c.spec)).length, 1)
+    await mark()
+    c.s.platform.clock.advance(10_000)
+    assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['handed']])
+    await c.ends(isRead ? heard({ read: await c.ids() }) : {})
+    const own = await c.own()
+    assert.deepEqual([await c.states(), own.map(({ message, mode, web }) => [message, mode, web]).slice(1)], isRead ? [['read'], []] : [['started'], [[AGAIN, 'outside', false]]])
+  })
+
+  test(`${what} and that is not marked lets the message in`, async () => {
+    const { c, mark } = await becomesOutside(kind, isFound, { clean: true })
+    await mark()
+    await c.says(AGAIN)
+    assert.deepEqual([(await c.gets(c.spec)).length, await c.states()], [1, ['handed']])
+  })
+}
+
+test('a turn in mode outside with the web that read another chat itself takes no message, as a start would have no web', async () => {
+  const c = await nowScene({ before })
+  await reads(c, c.spec, 'chat-budget00', /700/)
+  await setReach(c.s.platform.db, c.spec.id, 'outside', true)
+  await c.says(AGAIN)
+  assert.deepEqual(await c.states(), ['waiting'])
+})
+
 const outside: Act = c => setReach(c.s.platform.db, c.main.id, 'outside', false)
 const WAIT: Record<string, { act: Act; inside: boolean }> = {
   'text from outside never enters a turn in mode work with the web': { act: outside, inside: false },
@@ -147,6 +219,7 @@ const WAIT: Record<string, { act: Act; inside: boolean }> = {
   'text from outside never enters a turn in mode outside with the web': { act: async c => { await outside(c); await setReach(c.s.platform.db, c.spec.id, 'outside', true) }, inside: false },
   'text from outside enters a turn in mode outside without the web': { act: async c => { await outside(c); await setReach(c.s.platform.db, c.spec.id, 'outside', false) }, inside: true },
   'text of a chat that read others never enters a turn in mode outside with the web': { act: async c => { await readsOther(c); await setReach(c.s.platform.db, c.spec.id, 'outside', true) }, inside: false },
+  'text of a chat that read others enters a turn in mode outside that works without the web': { act: async c => { await readsOther(c); await setReach(c.s.platform.db, c.spec.id, 'outside', true); await readsAlone(c.s.platform.db, c.spec.id) }, inside: true },
   'text of a chat that read no other enters a turn in mode outside with the web': { act: c => setReach(c.s.platform.db, c.spec.id, 'outside', true), inside: true },
 }
 
@@ -172,4 +245,14 @@ test('text from outside stands between marks for the agent, in the running turn 
   const res = await c.s.app.request(`/api/runs/${c.spec.id}/rerun`, { method: 'POST', headers: c.s.person.headers, body: JSON.stringify({ requestId: 'again' }) })
   assert.ok(res.ok, await res.text())
   assert.match((await c.own()).at(-1)!.prompt, /Agent: <<<TEXT_FROM_OUTSIDE id="(\w+)">>>\nIn euros\n<<<END/)
+})
+
+test('only text from outside stands between marks, also in a turn that holds such text of another chat', async () => {
+  const c = await nowScene()
+  await addMarks(c.s.platform.db, c.spec.id, { given: 'OWN', quoted: 'run_own' })
+  await setReach(c.s.platform.db, c.spec.id, 'outside', false)
+  await c.says(AGAIN)
+  const [said] = await c.gets(c.spec)
+  assert.match(said!, /\n\nIn euros$/)
+  assert.doesNotMatch(said!, /TEXT_FROM_OUTSIDE/)
 })

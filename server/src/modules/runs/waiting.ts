@@ -122,8 +122,8 @@ async function endInside(tx: Tx, { clock }: Pick<Told, 'clock'>, which: string, 
 async function endAgents(tx: Tx, platform: Told, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>, reason: string): Promise<void> {
   const { rows } = await tx.query<{ from: string | null }>(
     `update runs_waiting set state = 'stopped', reason = $4, ended_at = $3 where account_id = $1 and session_id = $2 and state = 'waiting' and from_session is not null returning from_session as "from"`, [accountId, session, platform.clock.now(), reason])
-  const inside = await endInside(tx, platform, `account_id = $1 and session_id = $2`, [accountId, session, reason])
-  await tell(tx, platform, accountId, `${id}:stopped`, [...rows, ...inside])
+  await endInside(tx, platform, `account_id = $1 and session_id = $2`, [accountId, session, reason])
+  await tell(tx, platform, accountId, `${id}:stopped`, rows)
 }
 
 export async function lineAfter(tx: Tx, platform: Told, show: ShowLine, row: Ended, unread: string | null): Promise<void> {

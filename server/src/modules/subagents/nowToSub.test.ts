@@ -12,6 +12,7 @@ import { heard, nowScene } from './testing/nowToSub.ts'
 
 const AGAIN = 'In euros'
 const NOW = /^A1 “Part 1” has your message and reads it at its next step\. Its result comes with a later turn of yours\. If this turn of it ends first, the message starts by itself as its next turn\. /
+const READ = /It read your message while it worked\./
 const WAITS = /^A1 “Part 1” still works, so your message waits for it\. Your message starts by itself as its next turn/
 
 test('a message to an own sub-agent goes into the turn that it works on, and comes back as one result', async () => {
@@ -51,7 +52,7 @@ test('the tools speak of the running turn only while the switch is on', async ()
     const { result } = await res.json() as { result: { tools: { name: string; description: string }[] } }
     return result.tools.find(({ name }) => name === 'message_chat')!.description
   }
-  assert.match(await told(), /answer its question\. While it still works, your message waits and starts by itself as its next turn\. Then end/)
+  assert.match(await told(), /answer its question\. While it still works, your message waits and starts by itself as its next turn\. When it asked you something, your message is the answer and goes before a message of the person that waits there\. Then end/)
   c.s.platform.config.messagesNow = true
   assert.match(await told(), /it reads your message at its next step\. If that isn’t possible, your message waits/)
 })
@@ -160,6 +161,20 @@ test('the count of one request covers messages in a turn, each once, also after 
   await c.opens((await c.own()).at(-1)!.id)
   assert.match((await c.says('The last one')).text, NOW)
   assert.match((await c.says('One more')).text, /already sent 20 next messages/)
+})
+
+test('check_subagents counts the messages of the turn that works now, and none of the turns before it', async () => {
+  const c = await nowScene()
+  await c.says(AGAIN)
+  await c.gets(c.spec)
+  await c.reports(c.spec, { type: 'message', id: (await c.ids())[0], state: 'read' })
+  assert.match(await c.check(), READ)
+  await c.ends(heard({ read: await c.ids() }))
+  const next = await c.nextTurn()
+  await c.says('In dollars', next)
+  await c.opens((await c.own()).at(-1)!.id)
+  assert.equal((await c.own()).length, 2)
+  assert.doesNotMatch(await c.check(next), READ)
 })
 
 test('five messages at most wait or are unread, whichever way they went', async () => {

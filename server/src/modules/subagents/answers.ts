@@ -77,11 +77,11 @@ const waitingLine = ({ waiting, state }: Checked): string | false => {
   return `${many} by ${waiting > 1 ? 'themselves, one after the other' : 'itself'}, when ${state === 'waiting_input' ? 'the question is answered and this turn is done' : 'this turn is done'}.`
 }
 
-const insideLine = ({ name, inside }: Checked): string | false => {
+const insideLine = ({ name, state, inside }: Checked): string | false => {
   if (!inside) return false
   const { handed, read, unclear } = inside
   return [
-    handed > 0 && `It has ${handed === 1 ? 'a message' : `${handed} messages`} of yours and reads ${handed === 1 ? 'it' : 'them'} at its next step.`,
+    handed > 0 && state !== 'stopping' && `It has ${handed === 1 ? 'a message' : `${handed} messages`} of yours and reads ${handed === 1 ? 'it' : 'them'} at its next step.`,
     read > 0 && `It read ${read === 1 ? 'your message' : `${read} messages of yours`} while it worked.`,
     unclear > 0 && unclearSays(name, unclear),
   ].filter(Boolean).join(' ')

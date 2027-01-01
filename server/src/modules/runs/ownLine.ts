@@ -2,6 +2,7 @@ import type { AgentId, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingTe
 import { HttpError, newId, type AccountId, type FileId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
+import type { StartGivesLess } from './judged.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
 import { nextChange, refusalTime, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
@@ -52,6 +53,7 @@ type Deps = {
   costs(q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null>
   resolves(accountId: AccountId, person: AccountId, session: string, sent: Sent): Promise<boolean | null>
   named(accountId: AccountId, files: readonly { fileId: FileId }[]): Promise<{ fileId: FileId; name?: string; size?: number }[]>
+  startGivesLess: StartGivesLess
   wake(tx: Tx, accountId: AccountId): Promise<unknown>
   tellRefused(tx: Tx, accountId: AccountId, session: string, message: { id: string; says: string }): Promise<void>
 }
@@ -181,7 +183,7 @@ async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, req
   if (rows.length) throw alreadyGiven()
 }
 
-export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, issuesBehind, targetClosed, closed, costs, resolves, named, wake, tellRefused }: Deps): OwnLine {
+export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, issuesBehind, targetClosed, closed, costs, resolves, named, startGivesLess, wake, tellRefused }: Deps): OwnLine {
   const isClosed = async (tx: Tx, accountId: AccountId, words: Words) => quoteSpans(words.message, true).length > 0 && await closed(tx, accountId, words)
 
   const says = async (tx: Tx, accountId: AccountId, words: Words, { code, message }: Refusal): Promise<Refusal> =>
@@ -233,7 +235,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
   }
 
   async function tryNow(tx: Tx, accountId: AccountId, row: Row, run: RunId): Promise<void> {
-    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source))
+    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source)) ?? (await startGivesLess(tx, accountId, run) ? 'agent' : null)
     if (why) return void await tx.query('update runs_waiting set not_now = $3 where account_id = $1 and id = $2', [accountId, row.id, why])
     await handTo(tx, { clock }, accountId, row.id, run)
     await wake(tx, accountId)

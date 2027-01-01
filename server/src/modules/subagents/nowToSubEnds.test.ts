@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import { HttpError, type RunId } from '../../platform/index.ts'
 import { checkFailsOnce } from '../runs/testing/turns.ts'
 import { sourceOf } from './testing/bench.ts'
 import { calm } from './testing/work.ts'
@@ -133,6 +133,7 @@ test('Stop against a turn that is done at that moment: a message that was not re
 for (const isTold of [true, false]) test(`stop_subagent ends a message that the computer ${isTold ? 'has, and says that it may have been read' : 'never got, and says that it was not read'}`, async () => {
   const { c, id } = await given({}, isTold)
   const text = await c.stops()
+  assert.doesNotMatch(await c.check(), /reads it at its next step/)
   assert.match(text, /^A1 “Part 1” is stopped\./)
   assert.deepEqual([/It may already have read your last message\./.test(text), /It didn’t read your message/.test(text), await c.states()], [isTold, !isTold, [isTold ? 'handed: taken_back' : 'stopped: taken_back']])
   c.alive.delete(c.spec.id)
@@ -151,11 +152,49 @@ for (const isTold of [true, false]) test(`Stop all ends the message with everyth
   assert.deepEqual([await messages(c), await c.states(), (await c.wakes()).length], [['Read it'], ['stopped: with_main'], 0])
 })
 
-test('the chat of the sub-agent is deleted: the message goes with it, and nothing starts', async () => {
-  const { c } = await given()
+const DELETED = /A1 “Part 1” was deleted by the person, so there will be no result\./
+for (const [how, { isTold, report, isWaiting }] of Object.entries({
+  'the computer never got it': { isTold: false, report: () => heard() },
+  'the computer has it': { isTold: true, report: () => heard() },
+  'the agent says that it was not read': { isTold: true, report: (id: string) => heard({ unread: [id] }) },
+  'the agent says that it isn’t known': { isTold: true, report: (id: string) => heard({ unclear: [id] }) },
+  'the main agent waits already': { isTold: true, report: (id: string) => heard({ unread: [id] }), isWaiting: true },
+} as Record<string, { isTold: boolean; report: (id: string) => object; isWaiting?: true }>)) test(`a sub-agent is deleted with a message in its running turn, and ${how}: the main agent hears once of the deletion and not of the message`, async () => {
+  const { c, id } = await given({}, isTold)
+  if (isWaiting) await c.ends({}, c.main)
   await c.s.write('agentSessions', c.sub.session, null)
-  await c.reports(c.main)
+  await calm(c.s)
+  c.alive.delete(c.spec.id)
+  await c.tell(c.spec, [{ type: 'stopped', ...report(id) }])
+  await calm(c.s)
   assert.deepEqual(await c.states(), ['refused: chat_deleted'])
+  const wakes = isWaiting ? (await c.wakes()).map(({ prompt }) => prompt) : await c.wake()
+  assert.deepEqual([wakes.length, count(wakes, DELETED), count(wakes, /didn’t read|isn’t known/)], [1, 1, 0])
+})
+
+for (const isLater of [false, true]) test(`a message waits behind a turn of the person and the sub-agent is deleted: the main agent hears once of the deletion, when it wrote ${isLater ? 'in a later turn' : 'in the turn that brought it the result'}`, async () => {
+  const c = await nowScene()
+  await c.ends({})
+  await c.s.done(c.main)
+  c.alive.delete(c.main.id)
+  await calm(c.s)
+  let writer = await c.works((await c.wakes())[0]!.id)
+  if (isLater) {
+    await c.s.done(writer)
+    c.alive.delete(writer.id)
+    await calm(c.s)
+    writer = await c.works((await c.write('And now?')).id)
+  }
+  await c.opens((await c.s.runs.start(c.s.me, { sessionId: c.sub.session, requestId: 'mine', message: 'My question', startedBy: c.s.me })).id)
+  await c.says(AGAIN, writer)
+  assert.deepEqual(await c.states(), ['waiting'])
+  await c.s.write('agentSessions', c.sub.session, null)
+  await calm(c.s)
+  await c.s.done(writer)
+  c.alive.delete(writer.id)
+  await calm(c.s)
+  const wakes = (await c.wakes()).map(({ prompt }) => prompt).slice(1)
+  assert.deepEqual([wakes.length, count(wakes, DELETED), count(wakes, /didn’t read|isn’t known/)], [1, 1, 0])
 })
 
 const LOST_RIGHTS: Record<string, { act: (c: NowScene) => Promise<unknown>; reason: string; says?: RegExp }> = {
@@ -188,19 +227,28 @@ test('with the switch turned off, a message that was not given is not checked an
   assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['handed']])
 })
 
-test('a message that the computer has is said again without a new check', async () => {
+test('a message that the computer did not answer is said again after ten seconds', async () => {
   const { c } = await given()
-  await c.s.settings(null)
+  assert.deepEqual(await c.gets(c.spec), [])
   c.s.platform.clock.advance(10_000)
-  assert.equal((await c.gets(c.spec)).length, 1)
-  assert.deepEqual(await c.states(), ['handed'])
+  assert.deepEqual([(await c.gets(c.spec)).length, await c.states()], [1, ['handed']])
 })
 
-test('a check that breaks keeps its message for the next time, and the other turns get theirs', async () => {
+for (const isRead of [true, false]) test(`a message that lost its right is not said again, and the end of the turn says if it was read: ${isRead}`, async () => {
+  const { c, id } = await given()
+  await c.s.settings(null)
+  c.s.platform.clock.advance(10_000)
+  assert.deepEqual([await c.gets(c.spec), await c.states()], [[], ['handed']])
+  await c.ends(isRead ? heard({ read: [id] }) : {})
+  await calm(c.s)
+  assert.deepEqual([await messages(c), (await c.states())[0] === 'read'], [['Read it'], isRead])
+})
+
+for (const [what, error] of Object.entries({ 'that breaks': undefined, 'that can’t be made now': new HttpError(503, 'not_ready', 'Not now.') })) test(`a check ${what} keeps its message for the next time, and the other turns get theirs`, async () => {
   const c = await nowScene({ count: 2 })
   await c.says(AGAIN)
   await c.says('In dollars', c.main, 'A2')
-  const broke = checkFailsOnce(c.s.platform.db)
+  const broke = checkFailsOnce(c.s.platform.db, error)
   const said = async () => (await c.polls([])).flatMap(command => (command.type === 'say' ? [command.text.split('\n').at(-1)] : []))
   assert.deepEqual([await said(), broke(), await c.states()], [['In dollars'], 1, ['handed', 'handed']])
   c.s.platform.clock.advance(10_000)

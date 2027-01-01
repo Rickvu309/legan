@@ -183,11 +183,16 @@ export async function setReach(q: Queryable, run: string, mode: 'work' | 'outsid
   await q.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, mode, web])
 }
 
+export const readsAlone = async (q: Queryable, run: string): Promise<void> => void await q.query("update runs_runs set read = '{}' where id = $1", [run])
+
 export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
 export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, given = '{}', kinds = null where id = $1", [run])
 
 export const addMarks = async (q: Queryable, run: string, own: { given: string; quoted: string }): Promise<void> => void await q.query(
   `update runs_runs set used_web = true, given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, '["documents"]'::jsonb), quote = coalesce(quote, '[]') || jsonb_build_array(jsonb_build_object('run', $3::text, 'document', null, 'carried', true)) where id = $1`, [run, own.given, own.quoted])
+
+export const addGiven = async (q: Queryable, run: string, id: string, kind: string): Promise<void> => void await q.query(
+  `update runs_runs set given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, jsonb_build_array($3::text)) where id = $1`, [run, id, kind])
 
 export const addRead = async (q: Queryable, run: string, read: string): Promise<void> => void await q.query('update runs_runs set saw_chats = true, read_runs = read_runs || $2::text where id = $1', [run, read])
 
@@ -195,7 +200,7 @@ export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (awa
   `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
      array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!
 
-export function checkFailsOnce(db: Db): () => number {
+export function checkFailsOnce(db: Db, error?: Error): () => number {
   const { tx } = db
   let times = 0
   db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
@@ -204,6 +209,7 @@ export function checkFailsOnce(db: Db): () => number {
     held.query = (async (sql: string, values?: unknown[]) => {
       if (isChecking && !times) {
         times++
+        if (error) throw error
         return query('select 1 / 0')
       }
       isChecking = String(sql) === 'savepoint giving'
@@ -216,4 +222,6 @@ export function checkFailsOnce(db: Db): () => number {
 
 export const GIVES_INSIDE = /set state = 'handed'/
 export const SAYS_INSIDE = /update runs_waiting set told_at/
+export const CHECKS_INSIDE = /told_at is null as "isNew" from runs_waiting/
+export const FORGETS_LINE = /update runs_waiting set message = case when state = 'read'/
 export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case when told_at/

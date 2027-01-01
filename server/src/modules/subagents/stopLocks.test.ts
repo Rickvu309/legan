@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { ENDS_INSIDE, HOLDS_TURNS, LOCKS_CHATS, SAYS_INSIDE, signInOf, TURNS_MAY_CHANGE, turnsIn } from '../runs/testing/turns.ts'
+import { CHECKS_INSIDE, ENDS_INSIDE, FORGETS_LINE, HOLDS_TURNS, LOCKS_CHATS, SAYS_INSIDE, signInOf, TURNS_MAY_CHANGE, turnsIn } from '../runs/testing/turns.ts'
 import { askedWith, sendWith, untilAsked, withFiles } from './testing/askFiles.ts'
 import { askRun, leaves, oldChat } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
@@ -118,4 +118,25 @@ test('Stop all against the poll that gives the message out, side by side: nothin
     await settle(c.s, other)
     assert.deepEqual([locks, await c.states()], [[], [first === 'the stop' ? 'stopped: with_main' : 'handed: with_main']])
   }
+})
+
+const MEETS = { 'the deletion ended its messages': FORGETS_LINE, 'the deletion holds the turns': HOLDS_TURNS, 'the poll looks at the message': CHECKS_INSIDE, 'the poll gives the message out': SAYS_INSIDE }
+for (const [when, moment] of Object.entries(MEETS)) test(`the chat of the sub-agent is deleted against the poll that gives a message out, and nothing blocks when ${when}`, async t => {
+  const c = await nowScene()
+  const other = await beside(c.s)
+  other.platform.config.messagesNow = true
+  t.after(() => other.platform.close())
+  await c.says('In euros')
+  const locks = deadlocksIn(c.s, other)
+  const deletes = async (by: Other) => {
+    const [answer] = await by.records.mutate(c.s.me, 'browser', [{ mutationId: 'gone', collection: 'agentSessions', id: c.sub.session, op: 'delete' }])
+    assert.equal(answer?.status, 'applied')
+    await by.platform.outbox.drain()
+  }
+  const said = when.startsWith('the poll') ? (await meetAtWrite(c.s, moment, () => c.gets(c.spec), () => deletes(other)))[0] : (await meetAtWrite(c.s, moment, () => deletes(c.s), () => c.gets(c.spec, other)))[1]
+  await settle(c.s, other)
+  const later = (await c.gets(c.spec)).filter(text => text.includes('In euros'))
+  assert.deepEqual([locks, said.filter(text => text.includes('In euros')).length, later, await c.states()], [[], when.startsWith('the poll') ? 1 : 0, [], ['refused: chat_deleted']])
+  const wakes = await c.wake()
+  assert.deepEqual([wakes.length, wakes.filter(prompt => /was deleted by the person/.test(prompt)).length, wakes.filter(prompt => /didn’t read|isn’t known/.test(prompt)).length], [1, 1, 0])
 })

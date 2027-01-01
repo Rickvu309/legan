@@ -76,27 +76,59 @@ export async function handTo(tx: Tx, { clock }: Clock, accountId: AccountId, id:
      where account_id = $1 and id = $2 and state = case when ${IS_OWN} then 'own_waiting' else 'waiting' end`, [accountId, id, run, clock.now()])
 }
 
-export type Giving = { adds: AddsInside; may(tx: Tx, messageId: string): Promise<void>; ended(tx: Tx, messageId: string): Promise<void> }
+export type Giving = {
+  adds: AddsInside
+  givesLess(tx: Tx, run: RunId): Promise<boolean>
+  may(tx: Tx, messageId: string): Promise<boolean>
+  ended(tx: Tx, messageId: string): Promise<void>
+  hold(tx: Tx): Promise<unknown>
+  show(tx: Tx, session: string): Promise<void>
+}
 
-async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, runs: readonly RunId[], { may, ended }: Giving): Promise<string[]> {
-  const { rows } = await tx.query<{ id: string }>(`select id from runs_waiting where run_id = any($1) and state = 'handed' and told_at is null and leaves_at is null and not (${IS_OWN}) order by handed_at, n for update`, [runs])
-  const left: string[] = []
-  for (const { id } of rows) {
-    await tx.query('savepoint giving')
-    try {
-      await may(tx, id)
-    } catch (error) {
-      await tx.query('rollback to savepoint giving')
-      if (error instanceof HttpError && error.status < 500) {
-        await tx.query("update runs_waiting set state = 'stopped', reason = $2, ended_at = $3, run_id = null where id = $1", [id, error.code, clock.now()])
-        await ended(tx, id)
-      } else {
-        left.push(id)
-        log.warn('runs.message_not_checked', { message: id, error: error instanceof Error ? error.message : String(error) })
-      }
-    }
-    await tx.query('release savepoint giving')
+const TO_SAY = `run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $2) and ($3 or told_at is not null)`
+
+async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unknown) => unknown): Promise<void> {
+  await tx.query('savepoint giving')
+  try {
+    await work()
+  } catch (error) {
+    await tx.query('rollback to savepoint giving')
+    await failed(error)
   }
+  await tx.query('release savepoint giving')
+}
+
+async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, may, ended, hold, show }: Giving): Promise<string[]> {
+  const { rows: withOwn } = await tx.query<{ run: RunId }>(`select distinct run_id as run from runs_waiting where ${TO_SAY} and taken_at is null and ${IS_OWN} order by run_id`, [...which])
+  const [less, unknown] = [new Set<RunId>(), new Set<RunId>()]
+  const warn = (about: object, error: unknown) => log.warn('runs.message_not_checked', { ...about, error: error instanceof Error ? error.message : String(error) })
+  for (const { run } of withOwn) await guarded(tx, async () => {
+    if (await givesLess(tx, run)) less.add(run)
+  }, error => {
+    unknown.add(run)
+    warn({ run }, error)
+  })
+  if (less.size) await hold(tx)
+  const { rows } = await tx.query<{ id: string; run: RunId; session: string; isOwn: boolean; isNew: boolean }>(
+    `select id, run_id as run, session_id as session, ${IS_OWN} as "isOwn", told_at is null as "isNew" from runs_waiting where ${TO_SAY} and taken_at is null order by handed_at, n for update`, [...which])
+  const left: string[] = []
+  for (const { id, run, isOwn, isNew } of rows) {
+    if (isOwn && unknown.has(run)) left.push(id)
+    else await guarded(tx, async () => {
+      if (isOwn ? !less.has(run) : await may(tx, id)) return
+      if (isNew) await tx.query(`update runs_waiting set ${BACK}, not_now = case when ${IS_OWN} then 'agent' end where id = $1`, [id, clock.now()])
+      else left.push(id)
+    }, async error => {
+      const isRefused = error instanceof HttpError && error.status < 500
+      if (isRefused && isNew) {
+        await tx.query("update runs_waiting set state = 'stopped', reason = $2, ended_at = $3, run_id = null where id = $1", [id, error.code, clock.now()])
+        return ended(tx, id)
+      }
+      left.push(id)
+      if (!isRefused) warn({ message: id }, error)
+    })
+  }
+  for (const session of new Set(rows.flatMap(row => (row.isOwn && row.isNew && less.has(row.run) ? [row.session] : [])))) await show(tx, session)
   return left
 }
 
@@ -111,17 +143,18 @@ export async function sayTo(tx: Tx, platform: Clock & Pick<Platform, 'log'>, isO
   if (!due.length) return { commands: [], againMs: waiting.length ? TOLD_AGAIN_MS : Infinity }
   const { rows: held } = await tx.query<Omit<SaidInside, 'accountId' | 'message'> & { id: RunId }>(
     `select id, id as "runId", session_id as "sessionId", coalesce(started_by, account_id) as "startedBy", agent, mode is distinct from 'work' as outside, web and read is null as web from runs_runs where id = any($1) and state = 'running' for update skip locked`, [due])
-  const left = isOn ? await checked(tx, platform, held.map(one => one.id), giving) : []
-  const { rows } = await tx.query<{ id: string; run: RunId; message: string; byChat: boolean; outside: boolean; taken: boolean; leaves: boolean }>(
+  const which = [held.map(one => one.id), new Date(now.getTime() - TOLD_AGAIN_MS), isOn] as const
+  const left = await checked(tx, platform, which, giving)
+  const { rows } = await tx.query<{ id: string; run: RunId; message: string; byChat: boolean; outside: boolean; keeps: boolean; leaves: boolean }>(
     `with told as (
-       update runs_waiting set told_at = $2 where run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $3) and ($4 or told_at is not null) and not (id = any($5))
+       update runs_waiting set told_at = $4 where ${TO_SAY} and (leaves_at is not null or not (id = any($5)))
        returning id, run_id, message, taken_at, leaves_at, handed_at, n, not (${IS_OWN}) as by_chat, ${WRITER_CARRIES} as outside
-     ) select id, run_id as run, message, by_chat as "byChat", outside, taken_at is not null as taken, leaves_at is not null as leaves from told order by handed_at, n`,
-    [held.map(one => one.id), now, new Date(now.getTime() - TOLD_AGAIN_MS), isOn, left])
+     ) select id, run_id as run, message, by_chat as "byChat", outside, taken_at is not null or id = any($5) as keeps, leaves_at is not null as leaves from told order by handed_at, n`,
+    [...which, now, left])
   const turns = new Map(held.map(({ id, ...turn }) => [id, turn]))
   const commands: RunnerCommand[] = []
-  for (const { id, run, message, byChat, outside, taken, leaves } of rows) {
-    if (!taken) commands.push({ type: 'say', runId: run, message: id, text: byChat ? saidByChat(message, outside) : [message, await giving.adds(tx, { accountId, message, ...turns.get(run)! })].filter(Boolean).join('\n\n') })
+  for (const { id, run, message, byChat, outside, keeps, leaves } of rows) {
+    if (!keeps) commands.push({ type: 'say', runId: run, message: id, text: byChat ? saidByChat(message, outside) : [message, await giving.adds(tx, { accountId, message, ...turns.get(run)! })].filter(Boolean).join('\n\n') })
     if (leaves) commands.push({ type: 'unsay', runId: run, message: id })
   }
   return { commands, againMs: held.length < due.length ? LOOK_AGAIN_MS : TOLD_AGAIN_MS }

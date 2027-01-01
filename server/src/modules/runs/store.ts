@@ -48,7 +48,7 @@ import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile
 import type { IdentityHandle } from '../identity/index.ts'
 import { departure } from './departure.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
-import { createOutsideNow, type OutsideNow } from './judged.ts'
+import { createOutsideNow, createStartGivesLess, type OutsideNow, type StartGivesLess } from './judged.ts'
 import { createFromChat, type FromChat } from './fromChat.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
@@ -1479,6 +1479,7 @@ export type Store = {
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   outsideNow: OutsideNow
   fromChat: FromChat & { mayRead: MayRead }
+  startGivesLess: StartGivesLess
   closedFor: ClosedFor
   openChats: OpenChats
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -2697,7 +2698,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return ids.filter(id => !shut.has(id))
   }
 
-  const fromChat = createFromChat({ records, outsideNow, passedOn })
+  const startGivesLess = createStartGivesLess(outsideNow)
+  const fromChat = createFromChat({ records, outsideNow, startGivesLess, passedOn })
 
   const mayRead: MayRead = async (tx, accountId, message, run) => {
     const { rows: [turn] } = await tx.query<{ id: RunId; model: string | null }>('select id, model from runs_runs where account_id = $1 and id = $2', [accountId, run])
@@ -2707,11 +2709,16 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const giving = (accountId: AccountId): Giving => ({
     adds: rules.addsInside,
+    givesLess: (tx, run) => startGivesLess(tx, accountId, run),
     async may(tx, id) {
       const message = await messageOf(tx, accountId, id)
-      if (message?.run) await mayRead(tx, accountId, message, message.run)
+      if (!message?.run || message.from === null || message.writtenBy?.by !== 'agent') return false
+      await mayRead(tx, accountId, message, message.run)
+      return !!await fromChat.fits(tx, accountId, { turn: message.run, from: message.from, person: message.person, writer: message.writtenBy.run })
     },
     ended: (tx, id) => tellWriterOf(tx, platform, accountId, id),
+    hold: tx => records.mutate(accountId, 'server:runs', [], { tx }),
+    show: (tx, session) => lineIn(records, platform)(tx, accountId, session),
   })
 
   const givenTo: Store['givenTo'] = async (accountId, runIds, { tx, currentOnly } = {}) => {
@@ -5622,6 +5629,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     closedRuns,
     outsideNow,
     fromChat: { ...fromChat, mayRead },
+    startGivesLess,
     closedFor,
     openChats,
     holdRunning,

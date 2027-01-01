@@ -151,6 +151,18 @@ for (const isTold of [true, false]) for (const type of ['done', 'stopped'] as co
   assert.deepEqual([await s.messages(), (await s.line()).map(({ state, reason }) => [state, reason])], [['Go'], [['paused', 'stopped']]])
 })
 
+test('a Stop in the moment of the handing over does not set the version of a message back', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const revision = async () => BigInt((await s.line())[0]!.revision!)
+  await s.writes('One')
+  const before = await revision()
+  await s.runs.stop(s.me, spec.id as RunId)
+  await s.says(spec, s.about('wait_other', 'read'))
+  const { revision: now } = await s.read((await s.line())[0]!.id)
+  assert.ok(BigInt(now!) >= before, `${now} ${before}`)
+})
+
 test('a message the runner never got is back in the line when the turn ends, with a list or without one', async () => {
   for (const messages of [undefined, { read: [], unread: [], unclear: [] }]) {
     const s = await open()

@@ -108,6 +108,7 @@ export async function realRunner<Line extends object>(t: TestContext, { script, 
   const { code } = await post<{ code: string }>('/api/machines/pairing')
   const [exit] = await cli('pair', code, '--server', `http://127.0.0.1:${(server.address() as AddressInfo).port}`, '--name', 'CI computer')
   assert.equal(exit, 0, output)
+  platform.outbox.start()
   setPollHold(platform, 1000)
   void cli('start')
   await until(async () => (await h!.machines.list(me))[0]?.lookedAt, said('the runner to look at the computer'))
