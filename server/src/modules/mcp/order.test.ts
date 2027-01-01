@@ -226,3 +226,44 @@ test('a hold can be released once by the attempt that waits behind it', async t 
   assert.equal((await s.attemptOf(next))?.hold, undefined)
   factOf(await resume())
 })
+
+test('a batch asks for each order once', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  assert.deepEqual(await s.start([id, id], pick), refusal('Give each work order once.'))
+})
+
+test('a concurrent retry and a later replay keep the same attempt', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  const send = () => s.start([id], { ...pick, request_id: 'repeat' })
+  const pair = await Promise.all([send(), send()])
+  const result = factOf(pair.find(one => !one.isError)!)
+  assert.deepEqual(result['started'], [id + ':1'])
+  assert.deepEqual(factOf(await send()), result)
+  assert.match((await s.start([id], { request_id: 'repeat' })).content[0].text, /another call/)
+  assert.equal((await s.orderOf(id)).data.attempts, 1)
+})
+
+test('orders start on both sides of a refusal', async t => {
+  const s = await shop(t)
+  const a = await s.add()
+  const b = await s.add()
+  const c = await s.add()
+  await s.post('/factory/work-orders/' + b + '/cancel')
+  const result = factOf(await s.start([a, b, c], pick))
+  assert.deepEqual(result['started'], [a + ':1', c + ':1'])
+  assert.deepEqual(result['refused'], [b])
+  assert.equal((await s.orderOf(c)).data.attempts, 1)
+})
+
+test('a simultaneous change of input keeps one request result', async t => {
+  const s = await shop(t)
+  const a = await s.add()
+  const b = await s.add()
+  const send = (id: string) => s.start([id], { ...pick, request_id: 'once' })
+  const both = await Promise.all([send(a), send(b)])
+  assert.equal(both.filter(one => !one.isError).length, 1)
+  assert.match(both.find(one => one.isError)!.content[0].text, /another call/)
+  assert.equal((await s.orderOf(a)).data.attempts + (await s.orderOf(b)).data.attempts, 1)
+})
