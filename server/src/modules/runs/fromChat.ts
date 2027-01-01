@@ -15,7 +15,7 @@ async function marks(q: Queryable, accountId: AccountId, turn: RunId, { writer, 
   await q.query(
     `update runs_runs set used_web = case when $3 then true else used_web end, quote = case when $4::jsonb is null or quote @> $4 then quote else coalesce(quote, '[]') || $4 end where account_id = $1 and id = $2`,
     [accountId, turn, carried.usedWeb, carried.outside ? JSON.stringify([{ run: writer, document: null, carried: true }]) : null])
-  await passOnChats(q, accountId, turn, [writer])
+  await passOnChats(q, accountId, turn, { carries: [writer] })
 }
 
 export function createFromChat({ outsideNow, startGivesLess, passGiven }: Deps): FromChat {
