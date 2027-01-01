@@ -19,6 +19,8 @@ const CHANGED = /^REQ-1 changed since you read it, so nothing was suggested\. Re
 
 const outOfPlace = (named: string) => `${named} is not in this project. Choose another one.`
 
+const nothing = async () => {}
+
 const refused = (sent: Sent, said: RegExp | string) => {
   assert.equal(sent.isError, true, sent.content[0].text)
   if (typeof said === 'string') assert.equal(sent.content[0].text, said)
@@ -327,7 +329,6 @@ test('a new record names only records and suggestions of its own project, and th
 
 test('sixty new records that wait in a project that is deleted or closed to the connection do not count in another project', async t => {
   const d = await desk(t)
-  const nothing = async () => {}
   const fill = async (by: Joined) => {
     const actor = { ...d.owner, agent: { id: by.id, name: 'Stand-in' }, still: nothing, done: nothing }
     for (let n = 0; n < 60; n++) await d.suggest.record(actor, { requestId: `${by.id}-${n}`, project: 'later', kind: 'requirement', title: `Title ${n}`, body: [], why: WHY })
