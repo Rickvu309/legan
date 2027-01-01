@@ -58,8 +58,12 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(config.edgeSecret?.reveal())]
-  const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant)).map(tool =>
-    tool.writes && tool.factoryTarget && !isOffered({ ...tool, app: 'factory' }, grant) ? tool.factoryTarget.office : tool)
+  const offered = (grant: Grant, tool: AgentTool, kind?: unknown): AgentTool | undefined => {
+    if (!isOffered(tool, grant)) return
+    if (!tool.writes || !tool.factoryTarget || isOffered({ ...tool, app: 'factory' }, grant)) return tool
+    return kind === tool.factoryTarget.kind ? undefined : tool.factoryTarget.office
+  }
+  const list: Calls['list'] = grant => tools.flatMap(tool => offered(grant, tool) ?? [])
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
     if (!now) throw new ToolRefused(ENDED)
@@ -141,7 +145,9 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
   return {
     list,
     async use(grant, name, given, signal) {
-      const tool = list(grant).find(one => one.name === name)
+      const named = tools.find(one => one.name === name)
+      const kind = given && typeof given === 'object' && 'kind' in given ? given.kind : undefined
+      const tool = named && offered(grant, named, kind)
       if (!tool) return refusal(NO_TOOL)
       try {
         return await answered(grant, tool, given, signal)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
-import { newId } from '../../platform/index.ts'
+import { newId, type Tx } from '../../platform/index.ts'
 import { factory } from '../factory/index.ts'
 import { builtFrom } from '../factory/testing/builtFrom.ts'
 import { evidence } from './testing/factoryDesk.ts'
@@ -119,10 +119,6 @@ test('the connection, level and repository are checked at the write and a projec
   const id = await s.add()
   const far = await s.b.connect(s.owner, { projects: ['elsewhere'] })
   for (const one of [id, 'wor_gone']) assert.deepEqual(await far.use('start_work', { kind, ids: [one] }), refusal(MISSING))
-  const mate = await s.b.c.join(await s.b.c.person(), await s.b.c.person('Beside'))
-  const other = await s.b.connect(mate)
-  assert.ok(!(await other.offered()).includes('run_checks'))
-  assert.equal((await other.use('start_work', { kind, ids: [id] })).isError, true)
   assert.equal((await s.start([id], { ...pick, computer: 'Gone' })).isError, true)
   assert.deepEqual(await s.start([id], { ...pick, model: 'bad model!' }), refusal('model: Give a valid model name.'))
   await s.connection.narrow({ repositories: [REPO] })
@@ -310,4 +306,85 @@ test('an ended build is neither stopped nor answered', async t => {
   assert.equal(answer.isError, true)
   assert.match(answer.content[0].text, /answer was not used/)
   assert.deepEqual(await s.desk.claim(), [])
+})
+
+const workCalls = (id: string) => [
+  ['start_work', { kind, ids: [id] }],
+  ['answer_question', { kind, id, text: 'Hanoi' }],
+  ['stop_work', { kind, id }],
+] as const
+
+test('all work order calls are absent outside the person’s own workspace', async t => {
+  const s = await shop(t)
+  const mate = await s.b.c.join(await s.b.c.person(), await s.b.c.person('Beside'))
+  const other = await s.b.connect(mate)
+  assert.ok(!(await other.offered()).includes('run_checks'))
+  const missing = await other.use('nothing')
+  for (const [name, args] of workCalls(await s.add())) assert.deepEqual(await other.use(name, args), missing, name)
+})
+
+test('every work order call checks Factory access again when it holds the connection', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  const { hold } = s.b.c.grants
+  const { opensOwn } = s.b.identity
+  let held = false
+  const checks: string[] = []
+  s.b.c.grants.hold = async (...args) => {
+    const grant = await hold(...args)
+    held = true
+    return grant
+  }
+  s.b.identity.opensOwn = async (...args) => {
+    checks.push(held ? 'hold' : 'look')
+    return !held && opensOwn(...args)
+  }
+  for (const [name, args] of workCalls(id)) {
+    held = false
+    checks.length = 0
+    assert.deepEqual(await s.use(name, args), refusal('There is no such tool.'), name)
+    assert.deepEqual(checks, ['look', 'hold'], name)
+  }
+  assert.equal((await s.orderOf(id)).data.attempts, 0)
+})
+
+test('each work order write holds the connection and locks the Factory before entering the workspace', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  const { hold } = s.b.c.grants
+  const { lock } = s.b.factory
+  const { watchWrites } = s.b.records
+  const steps = new Map<Tx, string[]>()
+  s.b.c.grants.hold = async (tx, grant) => {
+    const held = await hold(tx, grant)
+    const order = ['connection']
+    steps.set(tx, order)
+    const { query } = tx
+    tx.query = (sql, params) => {
+      if (sql.includes("hashtextextended('workspace:'")) order.push('workspace')
+      return query(sql, params)
+    }
+    return held
+  }
+  s.b.factory.lock = async (tx, workspaceId) => {
+    await lock(tx, workspaceId)
+    steps.get(tx)?.push('factory')
+  }
+  s.b.records.watchWrites = async (tx, workspaceId) => {
+    steps.get(tx)?.push('scope')
+    return watchWrites(tx, workspaceId)
+  }
+  for (const [name, args] of workCalls(id)) {
+    if (name === 'answer_question') {
+      const run = await s.claimed()
+      assert.equal(await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }]), 200)
+    }
+    steps.clear()
+    factOf(await s.use(name, args))
+    const scoped = [...steps.values()].filter(order => order.includes('scope'))
+    assert.ok(scoped.length, name)
+    for (const order of scoped) assert.deepEqual(order.slice(0, 3), ['connection', 'factory', 'scope'], name)
+    assert.ok(scoped.some(order => order.includes('workspace')), name)
+    await s.now.outbox.drain()
+  }
 })
