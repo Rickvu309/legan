@@ -24,7 +24,7 @@ import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
-import { BUILD_MOVE_TOPIC, createBuildMoves, type BuildMoves } from './buildMoves.ts'
+import { BUILD_MOVE_TOPIC, createBuildMoves, currentBuild, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -1152,7 +1152,7 @@ export type Going = { asked: RunId; runs: RunId[] }
 
 async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
   const { rows: links } = await q.query<RunLink>(
-    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool from runs_runs
+    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool, work->>'action' = 'build' as build from runs_runs
      where account_id = $1 and turn is null and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
     [accountId, runIds],
   )
@@ -1163,7 +1163,8 @@ async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunI
   const going: Array<Going & { row: RunRow }> = []
   for (const work of works) {
     const last = work.runs.at(-1)
-    const row = last && byId.get(last)
+    const found = last && byId.get(last)
+    const row = found?.work?.action === 'build' ? await currentBuild(q, COLUMNS, found, lock, work.runs) : found
     if (row && (LIVE.includes(row.state) || row.state === 'lost' || isMoving(row) || (await stillAsks(q, row)))) going.push({ ...work, row })
   }
   return going
@@ -3638,6 +3639,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
+      if (row.work?.action === 'build') {
+        const current = await currentBuild(tx, COLUMNS, row, true)
+        if (!current || (person !== null && current !== row && await sourceClosed(tx, current))) return null
+        await stopRow(tx, current)
+        return view(current)
+      }
       let last = row
       while (last.moving?.next) last = await heldRow(tx, accountId, last.moving.next) ?? { ...last, moving: null }
       await stopRow(tx, last)
@@ -3714,7 +3721,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (rows.length) return false
     await tx.query(
       `select id from runs_runs r where account_id = $1 and session_id = any($2)
-         and (state = 'lost' or not exists (select 1 from runs_runs later where later.account_id = r.account_id and later.session_id = r.session_id and later.n > r.n)) order by n for update`,
+         and (state = 'lost' or moving->>'state' = 'starting' or not exists (select 1 from runs_runs later where later.account_id = r.account_id and later.session_id = r.session_id and later.n > r.n)) order by n for update`,
       [accountId, sessionIds],
     )
     await records.mutate(accountId, ORIGIN, [], { tx })
