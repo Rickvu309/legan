@@ -377,13 +377,13 @@ test('a pause explains only its saved reason even after the earlier message is g
   assert.doesNotMatch(whyWaits(item('a', 'paused'), chatOf('waiting_input'), []).text, /until you answer/)
 })
 
-test('a paused reply shows the saved reason and pause time before the chat refreshes', async t => {
+test('a paused reply shows the saved reason and revision before the chat refreshes', async t => {
   const { sent, answers } = open(t, 'running')
   followUp(ID, 'Stay here')
   await settled()
-  const one = item(sent[0]!.requestId, 'paused', { pausedAt: at, reason: 'late_report' })
+  const one = item(sent[0]!.requestId, 'paused', { revision: '101', reason: 'late_report' })
   answers[0]!.give({ waiting: one })
   await settled()
   const [waiting] = lineOf(chat(), getState())
-  assert.deepEqual([waiting?.state, waiting?.reason, waiting?.pausedAt], [one.state, one.reason, at])
+  assert.deepEqual([waiting?.state, waiting?.reason, waiting?.revision], [one.state, one.reason, one.revision])
 })

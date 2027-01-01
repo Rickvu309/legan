@@ -78,12 +78,12 @@ async function edit(session: string, item: Shown, box: Box): Promise<void> {
   if (back.withoutQuotes) toast(LEFT_OUT)
 }
 
-async function send({ id, state, says, reason, pausedAt }: Shown, way?: SendWay): Promise<void> {
+async function send(item: Shown, way?: SendWay): Promise<void> {
   const waiting = hostedRuns()?.waiting
-  const answer = await (way === 'now' ? waiting?.now(id) : waiting?.send(id, { state, ...(reason && { reason }), ...(pausedAt && { pausedAt }) }))?.catch(() => null)
+  const answer = await waiting?.[way === 'now' ? 'now' : 'send'](item.id, item).catch(() => null)
   if (!answer) toast(FAILED, { tone: 'error', replaceKey: 'waiting-failed' })
   else if (answer.state === 'question') toast('Answer the question first. This message comes after it.')
-  else if (state === 'refused' && answer.state === 'refused' && answer.says && answer.says === says) toast(answer.says)
+  else if (answer.says && ((!item.revision && answer.reason === 'costs_now') || (item.state === 'refused' && answer.state === 'refused' && answer.says === item.says))) toast(answer.says)
 }
 
 function useText(session: string, item: Shown) {
