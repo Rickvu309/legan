@@ -33,6 +33,14 @@ on:
       - runner/test/grok-chat.test.mjs
       - runner/test/grok-proof.test.mjs
       - runner/test/grok-tools.test.mjs
+      - ci/verify/core/legan.mjs
+      - ci/verify/factory/grok.mjs
+      - ci/verify/factory/programs-*.mjs
+      - ci/verify/factory/team-server.mjs
+      - server/src/modules/subagents/runTools.ts
+      - server/src/modules/subagents/start.ts
+      - server/src/modules/subagents/wake.ts
+      - server/src/modules/subagents/wantedAi.ts
 
 permissions:
   contents: read
@@ -197,6 +205,45 @@ jobs:
       - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
       - run: node runner/install/words-check.mjs
 
+  sub-agents:
+    name: Chats start sub-agents on each other (${{ matrix.versions }} programs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { versions: oldest, claude: '2.1.319', codex: '0.139.0', grok: '1.0.121' }
+          - { versions: newest, claude: latest, codex: latest, grok: latest }
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - env:
+          CLAUDE: ${{ matrix.claude }}
+          CODEX: ${{ matrix.codex }}
+          GROK: ${{ matrix.grok }}
+        run: |
+          mkdir claude-program codex-program grok-program
+          npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$CLAUDE" &
+          npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@$CODEX" &
+          npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@$GROK" &
+          for job in $(jobs -p); do wait "$job"; done
+          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
+          {
+            echo "LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude"
+            echo "LEGAN_CODEX=$PWD/codex-program/node_modules/.bin/codex"
+            echo "LEGAN_REAL_GROK=$PWD/grok-program/grok"
+          } >> "$GITHUB_ENV"
+      - run: node ci/verify/factory/programs-check.mjs
+
   grok-tools:
     name: Grok Build ${{ matrix.version }} uses the tools of Legan
     runs-on: ubuntu-24.04
@@ -271,7 +318,7 @@ jobs:
 
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, skills, words, grok-tools, setup, open-input]
+    needs: [stays-inside, tools, skills, words, sub-agents, grok-tools, setup, open-input]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

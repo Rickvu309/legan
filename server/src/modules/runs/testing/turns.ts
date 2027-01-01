@@ -81,9 +81,14 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
 
+export const CHANGES_TURN = /update runs_runs set/
+export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
+export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
 export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
+
+export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.stringify((await q.query('select message, sent, said from runs_waiting where from_session is null order by n')).rows)
 
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
@@ -99,4 +104,19 @@ export async function repeatAsk(db: Db, count: number, messageOf: (i: number) =>
     `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', r.id || '-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
      from runs_runs r, unnest($1::text[]) with ordinality again(message, i) where r.ask is not null order by i returning id`, [messages])
   return rows.map(({ id }) => id)
+}
+
+export const seenByEarlierServer = async (q: Queryable, session: string): Promise<string[]> =>
+  (await q.query<{ id: string }>("select id from runs_waiting where session_id = $1 and state = 'waiting' order by n", [session])).rows.map(({ id }) => id)
+
+export async function stopByEarlierServer(q: Queryable, run: string, state: 'stopping' | 'stopped', at: Date): Promise<void> {
+  await q.query("update runs_runs set state = $2::text, stop_requested_at = $3::timestamptz, ended_at = case when $2::text = 'stopped' then $3::timestamptz end, lease_hash = case when $2::text = 'stopping' then lease_hash end where id = $1", [run, state, at])
+}
+
+export async function leftByEarlierServer(q: Queryable, id: string, message: string, after: RunId): Promise<void> {
+  await q.query("update runs_waiting set state = 'own_waiting', message = $2, sent = '{}', reason = null, ended_at = null, starts_after = $3 where id = $1", [id, message, after])
+}
+
+export async function endedByEarlierServer(q: Queryable, session: string): Promise<void> {
+  await q.query('update runs_waiting set starts_after = null where session_id = $1', [session])
 }

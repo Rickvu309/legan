@@ -14,6 +14,7 @@ const laptopOf = (s: Bench) => {
   const made = laptops.get(s) ?? s.pair('Laptop').then(async at => {
     await s.poll(at)
     await s.roomy(at)
+    await s.settings({}, { machine: s.desk.machineId })
     return at
   })
   laptops.set(s, made)

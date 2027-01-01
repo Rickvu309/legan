@@ -96,6 +96,8 @@ test('a build that waits for the plan says so, and one that waits for a computer
 test('an order in a stage this page doesn’t know is not said to be building', () => {
   const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'running' }
   const rows = (stage: string, attempts: WorkAttempt[]) => buildingNow(facts({ orders: [{ ...demo.workOrders[0]!, stage: stage as WorkOrder['stage'], latestAttempt: attempt.id }], attempts }))
+  const moving = { ...attempt, state: 'stopping' as const, moving: { state: 'starting' as const, machine: 'studio', computer: 'Studio Mac', agent: 'claude' as const, waits: { why: 'no_word' as const, text: 'Not yet.' } } }
+  assert.deepEqual(rows('running', [moving]).map(one => one.step), ['Waiting to move to Studio Mac'])
   const steps = (stage: string) => [[attempt], [{ ...attempt, state: 'stopping' as const }], []].map(attempts => rows(stage, attempts).map(one => one.step))
   assert.deepEqual(steps('newer_stage'), [['Other'], ['Other'], ['Other']])
   assert.deepEqual(steps('running'), [[`Building on ${attempt.target.machineName}`], ['Stopping'], ['Building']])

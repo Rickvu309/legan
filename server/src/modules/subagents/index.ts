@@ -44,7 +44,7 @@ export const subagents: Module<SubagentsHandle> = {
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
-    } })
+    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
     const lookLater: typeof wakeUp.later.add = async (tx, accountId, main, at) => {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)

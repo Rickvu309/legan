@@ -27,7 +27,7 @@ test('the conversation state names the person’s own computer when a colleague 
   c.at(HOUR)
   const state = await c.app.request('/api/bot/state', { headers: c.headers })
   assert.equal(state.status, 200)
-  assert.deepEqual(await state.json(), { account: c.accountId, on: true, until: 'Home is on', answering: null })
+  assert.deepEqual(await state.json(), { account: c.accountId, on: true, until: 'Home is on', answering: null, linesUp: true })
 })
 
 test('a waiting turn gives the name and last connection time of the person’s own computer', async t => {

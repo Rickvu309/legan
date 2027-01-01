@@ -22,10 +22,12 @@ test('delivery removes the runner’s pull request refusal and keeps the detail'
 })
 
 test('delivery reads the closed pull request number from the runner’s sentence', () => {
-  const template = /'pull_request_closed', `([^`]+)`/.exec(source)?.[1]
-  assert.ok(template)
-  const error = template.replace('${plan.pullRequest.number}', '128')
-  assert.equal(failureWords({ reason: 'pull_request_closed', error }, place).title, 'Pull request #128 was closed on GitHub')
+  const templates = Array.from(source.matchAll(/'pull_request_closed', `([^`]+)`/g), match => match[1]!)
+  assert.ok(templates.length)
+  for (const template of templates) {
+    const error = template.replace(/\$\{(?:plan\.pullRequest\.)?number\}/, '128')
+    assert.equal(failureWords({ reason: 'pull_request_closed', error }, place).title, 'Pull request #128 was closed on GitHub', template)
+  }
 })
 
 const refusals = Array.from(source.matchAll(/new Failed\('pull_request_refused', (["`])(.+?)\1\)/g), match => match[2]!)
