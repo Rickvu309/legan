@@ -308,6 +308,7 @@ export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string
 const SOURCE_CLOSED = { reason: 'source_closed', error: 'A source is no longer available.' } as const
 export const FACTORY_ACCESS_LOST = { reason: 'factory_access_lost', error: 'The person who started this work can’t use Factory in this project any more.' } as const
 const FACTORY_ACCESS_TOPIC = 'runs.factory_access_lost'
+const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace
 export const WORK_TOPIC = 'runs.changed.factory'
 export type WorkRunChanged = { runId: RunId; accountId: AccountId }
 export const NOTICES_TOPIC = 'runs.changed.bot'
@@ -2125,7 +2126,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   type FactoryStarter = FactoryRun & Pick<RunRow, 'account_id' | 'started_by'>
-  const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace
   const checksFactoryAccess = (row: FactoryStarter) => factoryTracked(row.account_id, row.started_by) &&
     (row.work?.action === 'build' || (row.work?.action === 'deliver' && (!row.work.pullRequest || !!row.work.onto)))
 

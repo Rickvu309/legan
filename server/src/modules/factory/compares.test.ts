@@ -410,8 +410,8 @@ test('a comparison shows the pair only to a reader who may open both projects', 
   assert.ok(job)
   assert.equal(await s.answer(job, undefined, (a, b) => [a, b].includes('WO-3') ? { answer: 'no', files: ['private.ts'] } : { answer: 'yes' }), 200)
   const fits = await s.allOf(one)
-  assert.ok(fits)
-  assert.ok(fits.others?.some(result => result.order === two && result.answer === 'no' && result.files.includes('private.ts')))
+  assert.ok(fits?.others)
+  assert.ok(fits.others.some(result => result.order === two && result.answer === 'no' && result.files.includes('private.ts')))
   const since = s.clock.now().toISOString()
   const [saved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
     mutationId: 'factory:stale-comparison', collection: 'workOrders', id: one, op: 'patch', data: { fits: { ...fits, old: { since, merged: two } } },
