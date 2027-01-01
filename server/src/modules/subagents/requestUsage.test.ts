@@ -84,6 +84,16 @@ test('a refused start spends nothing and a completed start still counts after de
   assert.equal((await s.refused(main.id)).reason, 'too_many_for_request')
 })
 
+test('two sub-agents of one request are deleted one after the other, and both starts still count', async t => {
+  const { s, main, starts } = await together(t)
+  const subs = [await s.started(main.id), await s.started(main.id)]
+  for (const { session } of subs) {
+    await s.write('agentSessions', session, null)
+    await calm(s)
+    assert.equal(await starts(), 2)
+  }
+})
+
 test('deleting the chat that gave work preserves its counts for the chat that received it', async t => {
   const { s, main, peer, other, starts, messages, work } = await together(t)
   const sub = await s.started(main.id)
