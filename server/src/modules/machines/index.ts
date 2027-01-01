@@ -92,7 +92,6 @@ export type PollRequest = {
   running: RunId[]
   stopping: RunId[] | null
   signal: AbortSignal
-  replaced: AbortSignal
   closes: boolean
 }
 
@@ -407,9 +406,7 @@ export const machines: Module<MachinesHandle> = {
 
     const hurriesFor = (machineId: MachineId, { agentsHeld, open }: Report): boolean => {
       if (!agentsHeld?.length) hurried.delete(machineId)
-      if (hurried.has(machineId) || !agentsHeld?.some(agent => isAgent(agent) && open(agent))) return false
-      hurried.add(machineId)
-      return true
+      return !hurried.has(machineId) && !!agentsHeld?.some(agent => isAgent(agent) && open(agent))
     }
 
     const recheck = async () => {
@@ -503,12 +500,9 @@ export const machines: Module<MachinesHandle> = {
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
           if (replaced.aborted) return []
-          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running: runIds(body.running), stopping: body.stopping ? runIds(body.stopping) : null, signal, replaced, closes: body.closes })
+          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running: runIds(body.running), stopping: body.stopping ? runIds(body.stopping) : null, signal, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
-        } catch (error) {
-          if (replaced.aborted) return []
-          throw error
         } finally {
           hub.end()
           set.delete(revoked)
@@ -523,6 +517,7 @@ export const machines: Module<MachinesHandle> = {
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
       const answerOf = (commands: RunnerCommand[]) => {
         if (replaced.aborted) return REPLACED
+        if (!revoked.signal.aborted && hurriesFor(machineId, body)) hurried.add(machineId)
         const offered = commands.find(command => command.type === 'run')
         const shared = offered ? !!offered.run.work?.shared : alive !== 'person'
         const mode = !isBehind(body.version ?? null, SHARED_FROM) && (shared || alive !== 'person' || body.sharedComputer) ? { computerMode: shared ? 'shared' : 'personal' } : {}

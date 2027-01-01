@@ -316,8 +316,8 @@ test('the poll handler gets the computer, its agents and its runs, and its comma
   const { token, machineId } = await pair(account)
   const runId = newId('run') as RunId
   const seen: unknown[] = []
-  handle.onPoll(async ({ signal, replaced, ...request }) => {
-    seen.push({ ...request, aborted: signal.aborted || replaced.aborted })
+  handle.onPoll(async ({ signal, ...request }) => {
+    seen.push({ ...request, aborted: signal.aborted })
     return [{ type: 'stop', runId }]
   })
   assert.throws(() => handle.onPoll(async () => []), /already has a handler/)

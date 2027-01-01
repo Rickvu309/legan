@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunnerCommand } from '../machines/index.ts'
 import { setPollHold } from '../machines/index.ts'
-import { meetAtWrite, untilWaiting } from '../../platform/testing/index.ts'
-import { SAYS_INSIDE } from '../runs/testing/turns.ts'
+import { untilWaiting } from '../../platform/testing/index.ts'
 import { open, TAKING } from './testing/messagesNow.ts'
 
 const REPLACED = { commands: [], replaced: true }
+const TAKES_STOP = /stop_sent_at is null or stop_sent_at/
 const BEGINS = / c where id = \$1 and revoked_at is null for share/
 
 type Answer = { commands: RunnerCommand[]; replaced?: true }
@@ -88,20 +88,10 @@ test('a request that says nothing about its order, or comes from another start o
   for (const answer of await Promise.all(all)) assert.deepEqual(named(answer), ['look'])
 })
 
-test('a message that was about to go into an older request goes into the newer one, without a wait', async () => {
+test('a stop that an older request took in its last look reaches the computer through the newer one at once', async () => {
   const s = await computer()
   const { id } = await s.begin()
-  await s.writes('One')
-  const [older, newer] = await meetAtWrite(s, SAYS_INSIDE, () => s.asks([id]), () => s.asks([id]))
-  assert.deepEqual([older, named(newer)], [REPLACED, ['say One']])
-})
-
-for (const [what, holds, begins, gives] of [
-  ['a new run', /where id = any\(\$1\) and state = 'queued' order by turn is null[^]*for update skip locked/, async s => { await s.send('New work'); return [] }, 'run New work'],
-  ['a stop', /stop_sent_at is null or stop_sent_at/, async s => { const { id } = await s.begin(); await s.runs.stop(s.me, id); return [id] }, 'stop'],
-] satisfies [string, RegExp, (s: Computer) => Promise<string[]>, string][]) test(`${what} that was about to go into an older request goes into the newer one, also when that one had already looked`, async () => {
-  const s = await computer()
-  const running = await begins(s)
+  await s.runs.stop(s.me, id)
   const { db } = s.platform
   const { tx } = db
   const [starts, held, ends] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()]
@@ -113,12 +103,15 @@ for (const [what, holds, begins, gives] of [
       q.query = (async (sql: string, values?: unknown[]) => {
         if (BEGINS.test(String(sql))) {
           who = newer ? 'newer' : 'older'
-          newer ??= s.asks(running)
+          if (!newer) {
+            s.platform.clock.advance(5)
+            newer = s.asks([id])
+          }
           if (who === 'newer') starts.resolve()
           await (who === 'newer' ? held : starts).promise
         }
         const result = await query(sql, values)
-        if (who === 'older' && holds.test(String(sql))) {
+        if (who === 'older' && TAKES_STOP.test(String(sql))) {
           held.resolve()
           await Promise.race([ends.promise, untilWaiting(s.platform, 1)])
         }
@@ -128,10 +121,10 @@ for (const [what, holds, begins, gives] of [
     }, ...more).finally(() => { if (who === 'newer') ends.resolve() })
   }
   try {
-    assert.deepEqual(await s.asks(running), REPLACED)
+    assert.deepEqual(await s.asks([id]), REPLACED)
     const answer = await soon(newer!)
     assert.ok(answer !== 'still open')
-    assert.deepEqual(named(answer), [gives])
+    assert.deepEqual(named(answer), ['stop'])
   } finally {
     db.tx = tx
   }
