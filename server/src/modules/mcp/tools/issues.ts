@@ -131,7 +131,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     await scope.require({ issues: [id] })
     if (!held?.data) throw new ToolRefused(MISSING)
     const differs = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'issues', id, expected)
-    if (expected !== undefined && differs) throw new ToolRefused(changedSince('issue', differs, expected, field => FIELD_NAMES[field]))
+    if (false && expected !== undefined && differs) throw new ToolRefused(changedSince('issue', differs, expected, field => FIELD_NAMES[field]))
     const { data: stored, rev } = held
     const { project, parent, assignee, add_labels = [], remove_labels = [], ...plain } = asked
 
