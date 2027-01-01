@@ -67,7 +67,9 @@ test('a shared computer advertises and claims only builds for configured AI addr
   report.commands = false
   assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
   assert.equal(await blocked(), 'shared_sandbox')
-  assert.equal((await target()).block?.reason, 'shared_sandbox')
+  const refused = await target()
+  assert.ok(!refused.target)
+  assert.equal(refused.block.reason, 'shared_sandbox')
   assert.equal((await choose('build')).refused?.reason, 'shared_sandbox')
   assert.match((await runs.get(workspace, run.id))?.queuedReason ?? '', /working safety sandbox/)
   report.commands = true
