@@ -1,6 +1,7 @@
 import type { MessageWriter } from '../../../../shared/index.ts'
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { Activity } from './fold.ts'
+import { quoteSpans, type Span } from './outsideText.ts'
 import type { PromptMessage } from './prompt.ts'
 
 export type LaterMessage = { id: string; key: string; run: RunId; message: string; by: MessageWriter | null; at: Date }
@@ -24,9 +25,14 @@ export async function laterIn(q: Queryable, accountId: AccountId, within: Within
   return rows
 }
 
-export const shownLater = ({ id, key, run, message, by, at }: LaterMessage): Activity =>
-  ({ id, runId: run, requestId: key, at: at.toISOString(), type: 'prompt', body: message, inside: true, ...(by && { by }) })
+const quotedIn = ({ message, by }: LaterMessage): { quoted?: Span[] } => {
+  const quoted = by ? [] : quoteSpans(message)
+  return quoted.length > 0 ? { quoted } : {}
+}
 
-export const laterWords = ({ message, by }: LaterMessage): PromptMessage => ({ from: by ? 'agent' : 'person', text: message })
+export const shownLater = (later: LaterMessage): Activity =>
+  ({ id: later.id, runId: later.run, requestId: later.key, at: later.at.toISOString(), type: 'prompt', body: later.message, ...quotedIn(later), inside: true, ...(later.by && { by: later.by }) })
+
+export const laterWords = (later: LaterMessage): PromptMessage => ({ from: later.by ? 'agent' : 'person', text: later.message, ...quotedIn(later) })
 
 export const withLater = (message: string, later: readonly LaterMessage[]): string => [message, ...later.flatMap(one => (one.by ? [] : one.message))].join('\n')

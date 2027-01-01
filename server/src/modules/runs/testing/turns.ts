@@ -107,13 +107,13 @@ export async function endedByEarlierServer(q: Queryable, session: string): Promi
   await q.query('update runs_waiting set starts_after = null where session_id = $1', [session])
 }
 
-export type Inside = { state?: string; from?: string | null; person?: AccountId; at?: Date }
+export type Inside = { sent?: object; state?: string; from?: string | null; person?: AccountId; at?: Date }
 
-export async function writeInside(q: Queryable, run: RunId | string, message: string, { state = 'read', from = null, person, at }: Inside = {}): Promise<string> {
+export async function writeInside(q: Queryable, run: RunId | string, message: string, { sent, state = 'read', from = null, person, at }: Inside = {}): Promise<string> {
   const { rows: [row] } = await q.query<{ id: string }>(
     `insert into runs_waiting (id, account_id, session_id, person_id, from_session, request_key, message, sent, sent_at, state, run_id, handed_at, ended_at)
-     select 'wait_' || gen_random_uuid(), account_id, session_id, coalesce($3, started_by, account_id), $4, 'key_' || gen_random_uuid(), $2, case when $5 = 'read' then null else '{}'::jsonb end, created_at, $5, id, created_at, case when $5 = 'read' then coalesce($6, ended_at, created_at) end
-     from runs_runs where id = $1 returning id`, [run, message, person ?? null, from, state, at ?? null])
+     select 'wait_' || gen_random_uuid(), account_id, session_id, coalesce($3, started_by, account_id), $4, 'key_' || gen_random_uuid(), $2, coalesce($7, case when $5 = 'read' then null else '{}'::jsonb end), created_at, $5, id, created_at, case when $5 = 'read' then coalesce($6, ended_at, created_at) end
+     from runs_runs where id = $1 returning id`, [run, message, person ?? null, from, state, at ?? null, sent ? JSON.stringify(sent) : null])
   return row!.id
 }
 

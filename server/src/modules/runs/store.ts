@@ -3074,7 +3074,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         damaged,
         cutShort,
         message: message.text,
-        later: later.map(laterWords),
+        later: later.map(laterWords).map(({ quoted, ...words }) => ({ ...words, ...(outsideRules.on && quoted && { quoted }) })),
         writer: written?.wrote ?? null,
         ...(outsideRules.on && { quoted: message.quoted ?? [], answer: omitQuote ? null : said.answer ?? null }),
         ...(held.mode === 'outside' && { outside: outsideIds }),
