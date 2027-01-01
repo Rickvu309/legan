@@ -115,6 +115,8 @@ function asWriter(items, { shop, more: way, other }, isClaude) {
   }
   if (!version) return write({ version: 1 })
   const last = items.at(-1)
+  const again = items.filter(({ is, failed, text }) => is === 'result' && failed && text.includes('Try it again')).length
+  if (last.is === 'result' && last.failed && last.text.includes('Try it again') && again <= 2) return { tool: [last.name, items.findLast(({ is, name }) => is === 'call' && name === last.name).input], again }
   if (last.is === 'result' && last.failed) return { over: true, text: `FAILED ${last.name}: ${last.text.slice(0, 1500)}` }
   const since = items.slice(items.findLastIndex(isWrite))
   const sentAt = since.findLastIndex(({ is, name }) => is === 'call' && SENDS[way].includes(name))
@@ -161,7 +163,7 @@ function answerOf(items, isClaude, last) {
   const role = roleOf(items)
   if (!role) return null
   const step = role.role === 'check' ? asChecker(items, role) : asWriter(items, role, isClaude)
-  return { role, step, entry: { task: role.role, shop: role.shop, agent: isClaude ? 'claude' : 'codex', ...(step.check && { check: step.check }), ...(step.version && { version: step.version }), ...(step.why && { why: step.why }), ...(step.over && { over: true }), last: last && { is: last.is, name: last.name, text: (last.raw ?? last.text)?.slice(0, 2500) } } }
+  return { role, step, entry: { task: role.role, shop: role.shop, agent: isClaude ? 'claude' : 'codex', ...(step.check && { check: step.check }), ...(step.version && { version: step.version }), ...(step.why && { why: step.why }), ...(step.again && { again: step.again }), ...(step.over && { over: true }), last: last && { is: last.is, name: last.name, text: (last.raw ?? last.text)?.slice(0, 2500) } } }
 }
 
 const inFolder = (body, path) => {
