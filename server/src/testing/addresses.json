@@ -27,6 +27,8 @@
   "POST /api/grants/open": ["signed-in", "who asks to connect, own workspace, projects and repositories", "office"],
   "POST /api/grants/answer": ["signed-in", "the address back to the app, with a code or a refusal", "office"],
   "GET /api/grants": ["signed-in", "the address where agents connect, if they are open for the workspace", "office"],
+  "GET /api/grants/connections/:id/actions": ["signed-in", "recent actions of the person’s connection", "office"],
+  "POST /api/grants/connections/:id/undo": ["signed-in", "what was undone for the person", "office"],
   "GET /api/grants/connections": ["signed-in", "own connected agents in the workspace, its projects and repositories", "office"],
   "PATCH /api/grants/connections/:id": ["signed-in", "a mark of what an agent may do now", "office"],
   "DELETE /api/grants/connections/:id": ["signed-in", "nothing (204)", "office"],

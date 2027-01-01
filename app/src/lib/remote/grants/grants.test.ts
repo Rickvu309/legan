@@ -18,11 +18,15 @@ test('each step is one JSON request of the page itself, and every way it can fai
   sent.length = 0
   await api.address()
   await api.connections()
+  await api.actions('grant_1')
+  await api.undo('grant_1', 'one')
   await api.change('grant_1/x', 'mark', { level: 'read', projects: ['portal'], repositories: 'all' })
   await api.disconnect('grant_1')
   assert.deepEqual(sent, [
     ['GET', '/api/grants', undefined, 'same-origin', undefined],
-    ['GET', '/api/grants/connections', undefined, 'same-origin', undefined],
+    ['GET', '/api/grants/connections?history=yes', undefined, 'same-origin', undefined],
+    ['GET', '/api/grants/connections/grant_1/actions', undefined, 'same-origin', undefined],
+    ['POST', '/api/grants/connections/grant_1/undo', 'application/json', 'same-origin', '{"target":"one"}'],
     ['PATCH', '/api/grants/connections/grant_1%2Fx', 'application/json', 'same-origin', '{"level":"read","projects":["portal"],"repositories":"all","seen":"mark"}'],
     ['DELETE', '/api/grants/connections/grant_1', undefined, 'same-origin', undefined],
   ])

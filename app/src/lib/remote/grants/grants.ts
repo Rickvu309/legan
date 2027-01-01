@@ -25,7 +25,9 @@ export function createGrantsApi(send: Send = (url, init) => fetch(url, init)) {
     open: (ask: string, workspace?: string) => request('POST', '/open', { ask, workspace }),
     answer: (ask: string, choice: Choice | null) => request('POST', '/answer', { ask, choice }),
     address: () => request('GET', ''),
-    connections: () => request('GET', '/connections'),
+    connections: () => request('GET', '/connections?history=yes'),
+    actions: (id: string) => request('GET', `${connection(id)}/actions`),
+    undo: (id: string, target: string) => request('POST', `${connection(id)}/undo`, { target }),
     change: (id: string, seen: string, allowed: Allowed) => request('PATCH', connection(id), { ...allowed, seen }),
     disconnect: (id: string) => request('DELETE', connection(id)),
   }

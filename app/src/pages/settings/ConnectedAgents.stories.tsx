@@ -418,3 +418,29 @@ export const AgentsSeveralPhone: Story = {
 export const AgentsNonePhone = phone('pages-connected-agents--agents-none', 'None yet, phone', 'No agents connected yet')
 export const AgentsChangePhone = phone('pages-connected-agents--agents-change-dialog', 'Change dialog, phone', 'Change what Codex may do')
 export const AgentsDisconnectPhone = phone('pages-connected-agents--agents-disconnect-dialog', 'Disconnect dialog, phone', 'Disconnect Claude Code?')
+
+const history = {
+  list: async () => listed({ ...CLAUDE, endedAt: ago(HOUR) }),
+  actions: async () => [
+    { id: 'one', at: ago(2 * HOUR), label: 'Changed an issue', link: { path: '/issue/ADV-82', title: 'Check the launch date' }, canUndo: true, note: null },
+    { id: 'two', at: ago(3 * HOUR), label: 'Created a document', canUndo: false, note: null },
+  ],
+}
+const openActions = async (root: HTMLElement) => {
+  const c = await opened(root)
+  await userEvent.click(await c.findByRole('button', { name: /^Actions by Claude Code/ }))
+  await expect(await c.findByRole('link', { name: 'Check the launch date' })).toHaveAttribute('href', '#/issue/ADV-82')
+  return c
+}
+export const AgentsActions = shown('Actions after disconnect', history, async ({ canvasElement }) => {
+  const c = await openActions(canvasElement)
+  await expect(c.getByText('Created a document')).toBeVisible()
+  await expect(c.getByRole('button', { name: 'Undo' })).toBeVisible()
+})
+export const AgentsActionsPhone = phone('pages-connected-agents--agents-actions', 'Actions, phone', 'Check the launch date')
+const undone = fn<Calls['undo']>().mockResolvedValue({ message: 'Undone.' })
+export const AgentsUndo = shown('Undo after disconnect', { ...history, undo: undone }, async ({ canvasElement }) => {
+  const c = await openActions(canvasElement)
+  await userEvent.click(c.getByRole('button', { name: 'Undo' }))
+  await expect(undone).toHaveBeenCalledWith('claude', 'one')
+})
