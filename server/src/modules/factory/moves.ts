@@ -177,12 +177,15 @@ export function createMoves(factory: Factory): Lane {
     if (own?.sessionId !== attempt.session) throw new HttpError(403, 'not_yours', 'Only the person who started this build can move it.')
     const { machine, account } = input
     const source = !input.pick && account && (await records.get(accountId, 'agentAccounts', account, { tx }))?.data?.source
-    const destination = source ? { ...input, pick: { source, machine, account, model: input.model, pickedAccount: true } } : input
+    const before = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
+    const named = source ? { source, machine, account, model: input.model, pickedAccount: true } : runs.readPick(input.pick)
+    const isSame = !!named?.model && named.model === before?.requestedModel
+    const destination = named ? { ...input, pick: isSame ? { ...named, usualModel: !before.choice?.modelChosen } : named } : input
     const { pick, target, model } = await starts.place(own, attempt.project, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
     if (!input.pick) requireDestination(input, target)
     if (attempt.onto) {
       const computer = await records.get(accountId, 'computers', target.machine, { tx })
-      const work = (await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }))?.work
+      const work = before?.work
       const answered = work?.action === 'build' && !!work.resumed
       if (answered && attempt.onto.resolve && !work.code && !work.from && !work.resumed?.waits) throw new HttpError(409, 'unfinished_gone', 'The saved resolution is missing. Resolve the conflicts again from the current branches.')
       const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered, attempt.onto.resolve)

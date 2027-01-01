@@ -69,7 +69,7 @@ test('a build goes only to its own computer with its work and its prompt untouch
   s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
   s.runs.keepResults()
   const run = await s.start(work(s.laptop.machineId))
-  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', build(1, s.account)])
+  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', { ...build(1, s.account), modelChosen: true }])
   assert.deepEqual(await s.claim(s.desk.token), [])
   const spec = only(await s.claim(s.laptop.token))
   assert.deepEqual([spec.id, spec.prompt, spec.model, spec.inputs, spec.resumeSessionId, spec.work], [run.id, 'Build the reminder job.', 'haiku', [], undefined, build(1, s.account)])

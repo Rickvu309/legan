@@ -116,6 +116,7 @@ import { createWake } from './wake.ts'
 export { MAX_BUILD_PROMPT } from './answered.ts'
 export { MESSAGE_LIMIT } from './chats.ts'
 export { cleaned } from './outsideText.ts'
+export { awayFromPage } from './editToChoose.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }

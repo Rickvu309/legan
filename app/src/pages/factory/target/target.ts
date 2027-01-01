@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, isSharedComputer, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { costLine } from '../../../lib/order/orderWords.ts'
@@ -36,6 +36,7 @@ export type TargetNames = {
   repository: string
   hub: string
   guest?: boolean | undefined
+  shared?: boolean | undefined
   until?: string | null | undefined
   os?: string | undefined
   update?: Updated | null | undefined
@@ -50,7 +51,7 @@ export type Choice = { machine: string | null; account: string | null; model: st
 
 export type Facts = { resolving?: boolean; computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; hubs?: readonly HubPlace[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
-export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
+export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null; shared: string | null }
 
 export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null }; through?: HubPlace; costs?: boolean }
 
@@ -129,7 +130,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
-  no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
+  no_usable_computer: n => ({ says: n.shared ? (n.count === 1 ? 'This computer can’t build this yet.' : `None of these ${n.count} computers can build this yet.`) : n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
   no_accounts: () => ({ says: `No ${anyAgent('builds')} account is connected yet.`, fix: { text: '', action: { does: 'open_computers', label: 'Open Computers' } } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
@@ -168,15 +169,28 @@ export const byItself = ({ agent }: Pick<AgentAccount, 'agent'>): boolean => may
 
 const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
 
+const AI_KIND = { key: 'API key', local: 'Local model' } as const
+
+export function sharedLine(computer: Computer, answer: WorkTargets | null | undefined): string | null {
+  if (!isSharedComputer(computer)) return null
+  const kinds = [
+    ...(answer?.sharedSources ?? []).filter(source => source.machine === computer.id && source.state === 'ready').map(source => source.kind),
+    ...(computer.shareSources ?? []).filter(source => source.ready).map(source => source.kind),
+  ]
+  const words = (['key', 'local'] as const).filter(kind => kinds.includes(kind)).map(kind => AI_KIND[kind])
+  return words.length ? `Shared. ${words.join(', ')}.` : 'Shared.'
+}
+
 export function computerOptions({ computers, answer, resolving }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
+    const shared = sharedLine(computer, answer)
     const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
     if (resolving && found?.resolveBlock && !found.block) {
       const blocked = explainBlock(found.resolveBlock, names)
-      return { computer, blocked: { ...blocked, says: `Update Legan on ${computer.name} to resolve conflicts.`, short: 'Update Legan to resolve conflicts.' }, warning: null }
+      return { computer, blocked: { ...blocked, says: `Update Legan on ${computer.name} to resolve conflicts.`, short: 'Update Legan to resolve conflicts.' }, warning: null, shared }
     }
-    return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
+    return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null, shared }
   }))
 }
 
@@ -285,7 +299,7 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
   if (computer?.blocked) return computer.blocked
   if (choice.account && !account) return explain(isAddress(choice.account) ? 'address_removed' : 'account_removed')
   if (account?.blocked) return account.blocked
-  if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length })
+  if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length, shared: computers.some(c => c.shared) })
   if (!accounts.length) return noAccounts(computer?.computer)
   if (accounts.every(a => a.blocked)) return explain('no_usable_account')
   if (!computer) return explain(account ? 'computer_not_chosen' : 'nothing_chosen')

@@ -4,7 +4,7 @@ import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import { awayFromPage, type RunSettled, type RunsHandle, type RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -71,7 +71,7 @@ export function untilItStarts(run: RunView | null, who?: WhoMay): string | null 
   if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside' && who) return [`${nameOf(run.agent)} is not ready on any online computer.`, who.why, who.step && `${who.step} on a computer, and the work starts by itself.`].filter(Boolean).join(' ')
   const reason = run.queuedReason
   if (run.queuedCause === 'agent_not_ready' && reason?.includes('”. Choose it as your default agent, then ') && AGENT_IDS.some(id => reason.startsWith(`${nameOf(id)} is ready on “`))) return reason
-  return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
+  return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? (reason ? awayFromPage(reason) : 'It has not started yet.')
 }
 
 const SAID_GONE = ':gone'

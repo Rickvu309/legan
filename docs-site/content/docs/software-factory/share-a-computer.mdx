@@ -1,0 +1,68 @@
+---
+title: Share a computer with your team
+description: Let a team or everyone in your workspace build on one Linux computer, with its AI key and its GitHub account.
+icon: people
+waits: sharedComputers
+---
+
+A computer you connect is yours alone. You can share it with a team or with everyone in your workspace, so that they build work orders on it too. It's useful for a strong machine that stays on, or for one key that the whole team pays for.
+
+## Before you start
+
+- **Linux**, with the [safety sandbox](/software-factory/get-a-computer-ready) working. A Mac or a Windows computer stays yours alone.
+- **An AI address with an API key, or a local model.** A personal plan, such as Claude Max, only ever works for its own person. Add an address on that computer:
+
+```bash
+~/.legan/bin/legan source add
+```
+
+- **The repositories** the team builds, added on that computer as in [Get a computer ready](/software-factory/get-a-computer-ready#add-a-repository).
+
+## Share it
+
+<Steps>
+<Step title="Open the computer">
+In Router, open the computer. Under **Who is it for?** it says **Only you**. Choose **Share**.
+</Step>
+<Step title="Choose who">
+Choose a team or everyone in your workspace. Read what the people you share with can do, below. If something is missing, the window names the one thing to fix first, with the command to copy.
+</Step>
+<Step title="Share, or ask to share">
+The Owner and Admins choose **Share**, and it's shared at once. A Member chooses **Ask to share**, for a team they are on or for everyone. The computer stays yours alone until the Owner or an Admin says yes. Choose **Take back** to take the request back.
+</Step>
+</Steps>
+
+<Screenshot story="pages-sharing--member-asked" alt="A computer's page with Who is it for?, the request to share it with a team, and Take back" />
+
+## Answer a request
+
+The Owner and Admins see each request at the top of **Shared computers** in Router: who wants to share which computer, and with whom. Choose **Allow** to share it, or **Not now** to leave it with its person. If the computer can't be shared yet, the request says what its person has to fix first.
+
+<Screenshot story="pages-sharing--router-list" alt="Router with a request to share a computer at the top of Shared computers, and two shared computers under it" />
+
+## What the people you share with can do
+
+- **Build here with this computer's AI key.** Their builds use its AI address, and so its money.
+- **Send their work to GitHub with this computer's GitHub account.** A pull request from this computer comes from that account. GitHub's own checks may then run their code.
+
+Share only with people you trust with these repositories. Each person builds in their own space on the computer, without your settings, skills or instructions, and keeps their own packages. A build can't change `.github/`.
+
+They see the computer under **Shared computers** in Router and where they choose a computer for a build, with **Shared** and the AI it has. They see its name, whether it's online and what it can run. They don't see its accounts, keys, folders or network.
+
+## Who manages it
+
+The Owner and Admins can pause it, change how many jobs it runs at once, change who it's for and remove it. They never see its keys or sign-ins. The person who connected it keeps its sign-ins, keys and repositories, can pause and remove it, and can choose **Use it only for me**. That ends the waiting and running work of the others on it. Their finished work stays.
+
+## What it doesn't do yet
+
+A shared computer runs builds, checks without the internet, and deliveries. It doesn't run chats, documents, checks that need the internet, a new install, or the comparison of two results, and it doesn't read GitHub issues. That holds for the person who connected it too: for your own chats and documents, use another computer.
+
+## When somebody leaves
+
+- If a person leaves the team or the workspace, or loses their role, their waiting and running work on the computer ends and says why. Their finished work stays.
+- If the person who connected it leaves, the computer stays shared, with its AI address and the work of the others. It belongs to the workspace's Owner then. It can't become one person's computer again: remove it and connect it again.
+
+<Cards>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Add a repository, its checks and the sandbox.</Card>
+<Card title="Build a work order" href="/software-factory/build-a-work-order" icon="bot">Choose a computer and an account, and start.</Card>
+</Cards>

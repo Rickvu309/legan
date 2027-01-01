@@ -1,0 +1,145 @@
+sign-in lan@verify-legan.test
+invitations-open
+note a Member asks to share a computer, the Owner allows it, a teammate builds there, and the Member makes it theirs alone again
+tab Binh in another browser
+sign-in binh@verify-legan.test
+tab Owner in another browser
+sign-in builder
+url /workspace
+feature factory on
+go /members
+click button Invite
+fill textbox Your name = Taylor
+fill textbox Email addresses = lan@verify-legan.test, binh@verify-legan.test
+click switch Factory
+click button Invite 2 people
+click button Done
+see lan@verify-legan.test
+tab A
+open /app/invitations
+fill textbox Your name = Lan Pham
+click button Join
+url /workspace
+tab Binh
+open /app/invitations
+fill textbox Your name = Binh Tran
+click button Join
+url /workspace
+tab A
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+repository add
+shared-on
+go /router
+drawn
+see-later Local model
+click link ~Verify computer
+drawn
+find region Who is it for?
+see Only you
+click button Share
+find dialog ~Who is
+click radio ~Everyone in
+see People you share with can: run builds here with this computer’s AI key
+see This computer then runs builds only.
+click button Ask to share
+find-no dialog ~Who is
+see-later You asked to share this with everyone in
+shot a-asked
+tab Owner
+go /router
+drawn
+see-later Lan Pham wants to share Verify computer with everyone in
+shot owner-request
+click button Allow: Verify computer
+find dialog ~Share
+see Everyone in
+in dialog ~Share: click button Allow
+find-no dialog ~Share
+find region Shared computers
+see-later For everyone.
+click link ~Verify computer
+drawn
+see For everyone.
+find-no region Repositories
+find switch Take new work
+tab A
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+drawn
+click button New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at or below their threshold are listed
+click button Create requirement
+find-no dialog New requirement
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+click button New blueprint
+fill textbox Blueprint title = Low stock list
+fill textbox Description = Add lowStock(items) to src/stock.mjs.
+click button Create blueprint
+find-no dialog New blueprint
+click link ~Low stock list
+url /blueprint/BP-1
+drawn
+click button Approve
+see Approved revision 1
+click button New work order
+fill textbox Work order title = Add the low stock list
+fill textbox Description = Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+go /work-order/WO-1
+drawn
+click button Mark ready
+find button Build
+note the computer's runner stops, so the teammate's build waits for it
+stop-computer
+tab Binh
+go /router
+drawn
+find region Shared computers
+see For everyone.
+go /work-order/WO-1
+drawn
+in region Build with: click button ~Computer:
+find menuitemradio ~Verify computer
+see Shared
+click menuitemradio ~Verify computer
+in region Build with: click button ~Account:
+click menuitemradio ~Local model
+click button Build
+find heading Attempts 1
+see-no your computer
+shot binh-waits
+tab A
+go /router
+drawn
+click link ~Verify computer
+drawn
+click button Use it only for me
+find alertdialog ~only for you
+in alertdialog ~only for you: click button Use it only for me
+see-later Only you
+tab Binh
+go /work-order/WO-1
+drawn
+see-later can no longer use this computer
+shot binh-ended

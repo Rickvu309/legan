@@ -9,8 +9,13 @@ export const hasModel = (place: SourcePlace, model: string): boolean => {
   return listed(place.agent)?.models === 'any' || !place.models?.length || place.models.includes(model)
 }
 
+function listedFor({ agent, models }: SourcePlace, model: string): boolean {
+  const known = listed(agent)
+  return (models ?? known?.usualModels ?? []).includes(model) || (!!known?.modelsBegin && model.startsWith(known.modelsBegin))
+}
+
 export const knowsModel = (place: SourcePlace | undefined, model: string | null): boolean =>
-  !!place && model !== null && (isHub(place) || (place.custom ? hasModel(place, model) : (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model)))
+  !!place && model !== null && (isHub(place) || (place.custom ? hasModel(place, model) : listedFor(place, model)))
 
 export const listsModel = (place: SourcePlace, model: string): boolean => (place.custom ? place.custom.model === model : !isHub(place) && !!place.models?.includes(model))
 
