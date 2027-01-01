@@ -140,7 +140,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
         throw new ToolRefused(`Read page ${page} of the patch for this attempt, then continue to the end.`)
       })
-      if (!seen) throw new ToolRefused('Read the attempt to the end for its latest results and review.')
+      if (!seen && !row.results) throw new ToolRefused('Read the attempt to the end for its latest results and review.')
     }
     try {
       await call.act(async ({ actorFor, key: requestId }) => {
