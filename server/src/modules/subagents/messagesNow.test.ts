@@ -7,7 +7,7 @@ import type { RunSpec } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
-import { addTurns, insideOf, turnEndedByEarlierServer, whileTurnHeld, writeInside } from '../runs/testing/turns.ts'
+import { addTurns, forgetSource, insideOf, turnEndedByEarlierServer, whileTurnHeld, writeInside } from '../runs/testing/turns.ts'
 import { answer, askedBefore, oldChat, question, refusal } from './testing/asks.ts'
 import { PROGRAMS, signIn, turn } from './testing/bench.ts'
 import { open, TAKING, type Now } from './testing/messagesNow.ts'
@@ -613,6 +613,47 @@ test('the AI costs money from the moment between the handing over and the giving
   assert.equal((await s.writes('Two')).state, 'handed')
   assert.deepEqual([await s.gets(spec), (await s.record(spec.id)).state], [['say Two'], 'running'])
   assert.deepEqual((await s.line()).map(({ state, notNow }) => [state, notNow]), [['waiting', 'costs'], ['handed', undefined]])
+})
+
+for (const isFree of [true, false]) test(`a message that waits because the AI costs money ${isFree ? 'starts by itself when the AI costs nothing at the end of the work' : 'is not started while the AI still costs money, and starts once when the person sends it'}`, async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id } = await s.writes('One')
+  s.signsIn(COSTS)
+  assert.deepEqual(await s.gets(spec), [])
+  if (isFree) s.signsIn(signIn('claude'))
+  await s.polls([spec.id])
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [], unclear: [] } })
+  await s.drain()
+  if (!isFree) {
+    const { state, reason, revision } = (await s.line())[0]!
+    assert.deepEqual([await s.messages(), state, reason], [['Go'], 'refused', 'costs_now'])
+    await s.request(`/api/runs/waiting/${id}/send`, { state, reason, revision })
+    await s.drain()
+  }
+  assert.deepEqual([await s.messages(), await s.line()], [['Go', 'One'], []])
+})
+
+test('an edited message goes into the work at the new price, and the old one never starts', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id, requestId } = await s.writes('One')
+  s.signsIn(COSTS)
+  assert.deepEqual(await s.gets(spec), [])
+  await s.press('remove', id)
+  const two = await s.writes('Two', { insteadOf: [requestId] })
+  assert.deepEqual([two.state, await s.gets(spec)], ['handed', ['say Two']])
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [two.id], unread: [], unclear: [] } })
+  await s.drain()
+  assert.deepEqual(await s.messages(), ['Go'])
+})
+
+test('when the price of the work is not known, a message that was sent at no cost goes in', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  assert.equal((await s.writes('One')).state, 'handed')
+  await forgetSource(s.platform.db, spec.id)
+  assert.deepEqual(await s.gets(spec), ['say One'])
 })
 
 test('a message that the computer has not answered is not said again once the AI costs money', async () => {

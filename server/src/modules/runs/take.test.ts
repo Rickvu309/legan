@@ -6,7 +6,7 @@ import type { Tx } from '../../platform/index.ts'
 import { queriesFiles } from '../files/testing/queries.ts'
 import { testSignIn } from '../identity/index.ts'
 import { setPollHold, type RunSpec } from '../machines/index.ts'
-import { queriesDocumentsAndIssues } from '../workspace/testing/queries.ts'
+import { queriesDocumentsAndIssues, queriesMarks } from '../workspace/testing/queries.ts'
 import { setup } from './testing/setup.ts'
 
 const OMITTED = 'Something attached to this work has since been deleted or closed to Legan, so it isn’t here. If your answer may depend on it, say so.'
@@ -188,7 +188,7 @@ test('another computer takes the work without its deleted document', async () =>
   assert.doesNotMatch(JSON.stringify(again.inputs) + again.prompt, /Cost table|Draft total/)
 })
 
-test('unchanged work keeps the exact prompt, input list and web with one metadata check per kind', async t => {
+test('unchanged work keeps the exact prompt, input list and web with one metadata check per kind, and two looks at the marks', async t => {
   const s = await waiting()
   const file = await s.files.put(s.accountId, { name: 'brief.txt', body: Buffer.from('Words'), source: 'export', outside: false })
   const run = await s.send({ sources: ['doc-a'], inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] })
@@ -203,7 +203,8 @@ test('unchanged work keeps the exact prompt, input list and web with one metadat
   const after = await s.stored(run.id)
   assert.deepEqual([spec.prompt, after.inputs, spec.mode, spec.web], [before.prompt, before.inputs, 'work', true])
   assert.equal(queries.filter(queriesFiles).length, 1)
-  assert.equal(queries.filter(queriesDocumentsAndIssues).length, 1)
+  assert.equal(queries.filter(sql => queriesDocumentsAndIssues(sql) && !queriesMarks(sql)).length, 1)
+  assert.equal(queries.filter(queriesMarks).length, 2)
 })
 
 test('two polls hand the work out once, with the latest change', async () => {

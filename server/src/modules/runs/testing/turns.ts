@@ -228,3 +228,7 @@ export const SAYS_INSIDE = /update runs_waiting set told_at/
 export const CHECKS_INSIDE = /told_at is null as "isNew" from runs_waiting/
 export const FORGETS_LINE = /update runs_waiting set message = case when state = 'read'/
 export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case when told_at/
+
+export async function forgetSource(db: Db, run: RunId): Promise<void> {
+  await db.query('update runs_runs set source = null where id = $1', [run])
+}
