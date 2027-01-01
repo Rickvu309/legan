@@ -58,7 +58,9 @@ test('an unlisted model falls back to Default in both the selector and Send', ()
 })
 
 test('a choice still being checked cannot be sent', () => {
-  assert.ok(previewOf(original, ready(), {}, false).problem)
+  const checking = previewOf(original, ready(), {}, false)
+  assert.ok(checking.problem && checking.isChecking)
+  for (const done of [previewOf(original, ready(), {}, true), previewOf(original, ready(), {}, false, () => {})]) assert.equal(done.isChecking, undefined)
 })
 
 const usual = { agent: 'claude', model: 'opus', machineId: 'desk' } as const

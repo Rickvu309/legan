@@ -6,6 +6,8 @@ import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
+import { EditedAnswer } from './EditedAnswer.tsx'
+import { useSendWhenChecked } from './sendWhenChecked.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { goesOnByItself } from './waitingReplies.ts'
 import { takesNow } from './messagesNow.ts'
@@ -729,7 +731,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     field.focus({ preventScroll: true })
     field.setSelectionRange(prompt.length, prompt.length)
   }
-  const send = (later?: true) => {
+  const send = useSendWhenChecked(runChoice.edit, text, (later?: true) => {
     const q = text.trim()
     if (!q || runChoice.unable.length) return
     if (runChoice.unready?.blocked) return
@@ -739,7 +741,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     setText('')
     if (quote) setQuote(null)
     conv.send(withQuote(quote, q), context)
-  }
+  })
 
   const fresh = !!onOpen && !started
   const body = (
@@ -798,6 +800,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
         </p>
       )}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
+      {session && <EditedAnswer session={session} />}
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined}
         onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}

@@ -9,6 +9,8 @@ import { ReplyPill, stampOf } from '../chat.tsx'
 import { goesOnByItself } from '../waitingReplies.ts'
 import { takesNow } from '../messagesNow.ts'
 import { takesLine } from '../waitingLine.ts'
+import { EditedAnswer } from '../EditedAnswer.tsx'
+import { useSendWhenChecked } from '../sendWhenChecked.ts'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
@@ -260,13 +262,13 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
-  const send = (later?: true) => {
+  const send = useSendWhenChecked(edit, text, (later?: true) => {
     if (followUp(session.id, text, { later, preview: edit, documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
       if (quote) setQuote(null)
       follow.toEnd()
     }
-  }
+  })
   const choice = runModel({ edit, target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
   const model = picksModel(agentIds, choice.agent) && isOwnChat(session) ? {
@@ -320,6 +322,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           <LatestPill follow={follow} />
           {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
+          <EditedAnswer session={session} />
           <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {(!live || edit) && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>

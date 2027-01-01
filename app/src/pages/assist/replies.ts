@@ -14,6 +14,7 @@ import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasKey, extrasOf, keepExtras, type Original } from './keptExtras.ts'
 import { joinedSources, picked, type Picks, placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
+import { joinChoices } from './joinChoices.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { filesKey, putBackFiles } from './keptUploads.ts'
 import { isLive, latestRun, opensTurn } from '../../lib/agent/agentSession.ts'
@@ -423,24 +424,28 @@ export function discardReply(id: string, requestId: string): (() => void) | unde
 
 export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { ...(carried?.original && { original: carried.original }), documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, ...(carried?.later && { later: carried.later }), instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
 
-export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'with'>): void {
+export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'with'>): boolean {
   const box = replyDraftKey(id)
-  const { quote: held, quoted: heldFrom = [], insteadOf = [], ...standingSources } = extrasOf(box)
+  const { quote: held, quoted: heldFrom = [], insteadOf = [], original: standingChoice, ...standingSources } = extrasOf(box)
+  const { original, isOtherAi, document } = joinChoices(standingChoice, reply.with?.original)
   const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
   const words = joins ? withQuote(reply.quote, reply.text) : reply.text
   const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.original && { original: reply.with.original }), ...(reply.with?.insteadOf && { insteadOf: [...new Set([...insteadOf, ...reply.with.insteadOf])] }) })
-  if (reply.with?.sources?.length) keepExtras(box, joinedSources(reply.with, standingSources))
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(original && { original }), ...(reply.with?.insteadOf && { insteadOf: [...new Set([...insteadOf, ...reply.with.insteadOf])] }) })
+  const opened = document ? [document] : []
+  if (reply.with?.sources?.length || opened.length) keepExtras(box, joinedSources(reply.with ?? {}, standingSources, { sources: opened, addedByHand: opened }))
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
+  return isOtherAi
 }
 
-export function editReply(id: string, requestId: string): void {
+export function editReply(id: string, requestId: string): boolean {
   const reply = unsentReply(id, requestId)
-  if (!reply) return
-  backToBox(id, reply)
+  if (!reply) return false
+  const isOtherAi = backToBox(id, reply)
   dropReply(id, requestId)
+  return isOtherAi
 }
 
 export function moveToReply(id: string, from: DraftKey, moveFiles: (to: DraftKey, also: { unfinished: true }) => void): boolean {

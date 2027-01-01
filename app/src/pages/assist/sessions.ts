@@ -28,7 +28,7 @@ import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
 import { isPersons } from './writer.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
-import { arrived, forgetReply, flightOf, addStop, dropStop, haltReply, isInLane, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
+import { arrived, forgetReply, flightOf, addStop, dropStop, haltReply, isInLane, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, retryReply, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
 import { forgetWaiting, goesOnByItself, nextFor } from './waitingReplies.ts'
 import { changeChoice, type EditPreview } from './editChoice.ts'
 import { sentDuring, stopInChat } from './waitingActions.ts'
@@ -815,7 +815,9 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
     if (error?.code === 'edited_elsewhere') toast(error.message!)
     throw await namingFiles(error, files, sendAgain)
   }
-  if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
+  const replaces = lines && !!added.insteadOf?.length
+  const isAsked = run?.state === 'waiting_input' && run.id !== added.past && !!text && !added.tool
+  if (isAsked && !replaces) {
     const requestId = added.requestId ?? newRequestId()
     sendReply(session.id, { requestId, text, quote, with: { documentId, answers: run.id, quoted: added.quoted, ...brought } }, trip => afterSave({ documentId, sources: added.sources }, session, () => runs.answer(run.id, answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...brought })).then(answer => { answered(session.id); return answer }), trip)().catch(nameFiles), added.instead)
     return true
@@ -836,7 +838,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const carried = { duringRun: added.duringRun === undefined ? duringRun ?? null : added.duringRun, ...(original && { original }), documentId, quoted: added.quoted, past: added.past ?? run?.id, ...(added.insteadOf?.length && { insteadOf: added.insteadOf }), ...(added.tool && { tool: added.tool }), ...(!original && added.touched && { touched: added.touched }), ...(added.later && { later: added.later }), ...brought }
   const sent = { ...input, ...(lines && { waits: true as const }), ...(!added.later && lines && takesNow(session, s) && { now: true as const }), ...(lines && added.insteadOf?.length && { insteadOf: added.insteadOf }) }
   const ready = flight && added.duringRun === undefined ? flight.then(id => { if (id) carried.duringRun = id }) : after
-  if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start({ ...sent, ...(lines && carried.duringRun && { duringRun: carried.duringRun }) }), trip, ready)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead, lines && isWaiting)
+  if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start({ ...sent, ...(lines && carried.duringRun && { duringRun: carried.duringRun }) }), trip, ready)().then(sent => { toolTaken(input); if (isAsked) answered(session.id); return sent }).catch(nameFiles), added.instead, lines && isWaiting)
   else {
     const taken = added.includeIssueInputs ? null : keepInBox(session.id, brought)
     void queue(session.id, input).then(sent => { if (sent) taken?.() })
@@ -913,6 +915,16 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
   }
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
+  return true
+}
+
+export function tryAgain(id: string, reply: NonNullable<ReturnType<typeof unsentReply>>): boolean {
+  const session = sessionById(getState(), id)
+  const busy = !!session && isBusy(session)
+  const waits = busy && takesLine(session)
+  if (busy && !waits && !goesOnByItself(session)) return false
+  if (!waits && !reply.with?.duringRun && retryReply(id, reply.requestId)) return true
+  followUp(id, reply.text, { quote: reply.quote, ...sentAgainWith(reply), duringRun: undefined })
   return true
 }
 

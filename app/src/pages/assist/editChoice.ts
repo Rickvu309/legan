@@ -48,7 +48,7 @@ export function forSending(original: Original, chosen: SourceAnswer['chosen']): 
   return { ...original, pick: next, ...(next.machine !== pick.machine && { machineId: next.machine }), ...(next.model !== pick.model && { model: next.model }) }
 }
 
-export type EditPreview = { original: Original; problem: string | null; retry?: () => void }
+export type EditPreview = { original: Original; problem: string | null; isChecking?: true; retry?: () => void }
 
 export function previewOf(original: Original, { chosen, refused }: SourceAnswer, target: Parameters<typeof modelStill>[0], known: boolean, retry?: () => void): EditPreview {
   const sent = !original.pick && known && chosen ? { ...original, model: chosen.model } : forSending(original, chosen)
@@ -56,6 +56,7 @@ export function previewOf(original: Original, { chosen, refused }: SourceAnswer,
   const model = sent.model ?? sent.pick?.model
   if (!known && retry) return { original: sent, problem: 'Legan couldn’t check the account. Checking again. Please try once more.', retry }
   const problem = known ? refused?.text ?? null : 'Legan is checking which account to use. Try again in a moment.'
-  if (!sent.pick?.model || !model || modelStill(target, agent, model)) return { original: sent, problem }
-  return { original: { ...sent, model: null, ...(sent.pick && { pick: { ...sent.pick, model: null } }) }, problem }
+  const checking = !known && { isChecking: true as const }
+  if (!sent.pick?.model || !model || modelStill(target, agent, model)) return { original: sent, problem, ...checking }
+  return { original: { ...sent, model: null, ...(sent.pick && { pick: { ...sent.pick, model: null } }) }, problem, ...checking }
 }
