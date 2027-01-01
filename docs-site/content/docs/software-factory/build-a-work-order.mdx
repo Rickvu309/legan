@@ -7,7 +7,12 @@ icon: bot
 A build is one try at a work order. Legan calls it an attempt. The agent works in its own copy of your repository, so you can keep working in yours.
 
 <When open="invitations">
+<When held="factoryMembers">
 In a shared workspace, only the Owner can build, run tests and deliver work.
+</When>
+<When open="factoryMembers">
+In a shared workspace, the Owner, Admins and Members with Factory can build, run tests and deliver work in the projects they can open. A Member without Factory doesn’t see Factory.
+</When>
 </When>
 
 ## Start it
@@ -70,7 +75,12 @@ Lists use shorter words for some of these: **Waiting**, **Needs you** and **Revi
 When the agent finishes, Legan saves its changes as one commit on a new branch. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters. Then it runs your checks. The agent knows from the start which checks these are. It's also asked to say what it did for each criterion, and you see that in [the review](/software-factory/review-and-accept#read-what-the-agent-says). The branch stays on your computer until you deliver it.
 
 <When open="invitations">
+<When held="factoryMembers">
 Anyone who can open the Owner’s finished build can see its changes and the output of its checks. The workspace Owner and the person who started the build can see its errors and unfinished work.
+</When>
+<When open="factoryMembers">
+Anyone with Factory who can open the project can see a finished build’s changes and the output of its checks.
+</When>
 </When>
 
 ## Answer a question

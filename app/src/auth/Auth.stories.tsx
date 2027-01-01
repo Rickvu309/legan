@@ -712,6 +712,12 @@ export const LogInJoin: Story = {
   },
 }
 export const LogInJoinDark = { ...LogInJoin, ...dark, name: 'Join a workspace, dark' }
+export const LogInJoinWithFactory: Story = {
+  ...offered('Join as a Member with Factory', { invitations: [{ ...studio, factory: true }], name: null }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/invited you as/)).toHaveTextContent('Sam invited you as a Member with Factory.')
+  },
+}
 export const LogInInvitations = offered('Choose an invitation', { invitations: [studio, library], name: 'Linh' })
 export const LogInJoinAdmin: Story = {
   ...LogInInvitations, name: 'Join as an Admin',
