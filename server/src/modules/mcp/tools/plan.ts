@@ -155,7 +155,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
 
   type Words = Pick<Awaited<ReturnType<typeof forAgents.text>>, 'links'> & { body?: unknown; facts: Facts }
 
-  async function wordsOf({ kind, text, edits, revision: seen }: RecordAsked, { workspace, person }: WriteCall['actor'], present: Present | null): Promise<Words> {
+  async function wordsOf({ text, edits, revision: seen }: RecordAsked, { workspace, person }: WriteCall['actor'], present: Present | null): Promise<Words> {
     const none = { links: { issues: [], documents: [] }, facts: {} }
     if (text === undefined && !edits) return none
     if (present && present.rev !== seen) return { ...none, body: present.blocks.body }
