@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, Computer, RunState, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { scriptWillRun } from './workTarget.ts'
 import { scriptRuns } from './replies.ts'
@@ -12,7 +12,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string; files?: string[]; model?: string }
-type Options = { choices?: boolean; end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string; answer?: Partial<WaitingItem> }
+type Options = { choices?: boolean; end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string; answer?: Partial<WaitingItem>; onIssue?: boolean; ran?: string; model?: string }
 
 const ID = 'ses-trip'
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
@@ -29,12 +29,12 @@ const DESK: Computer = { id: 'mach_desk', name: 'Desktop', os: 'Ubuntu 24.04', s
 const OPUS = { agent: 'claude', machine: DESK.id, source: 'claude/mark/studio', model: 'opus' } as const
 let seen: WaitingItem | undefined
 let reads = 0
-let sent: { message: string; insteadOf?: string[]; waits?: boolean; run?: string }[] = []
+let sent: { message: string; insteadOf?: string[]; waits?: boolean; run?: string; pick?: { model?: string | null } }[] = []
 
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
 
-function open(state: RunState, messages: readonly Message[] = LINE, { choices, end, others = false, holds = false, edited = false, remove, unread = false, before: first, answer }: Options = {}) {
+function open(state: RunState, messages: readonly Message[] = LINE, { choices, end, others = false, holds = false, edited = false, remove, unread = false, before: first, answer, onIssue = false, ran = 'sonnet', model }: Options = {}) {
   const line = messages.map(itemOf)
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -58,8 +58,8 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
         change(before => [...before, { ...waiting, state: 'waiting', at: at(10) }])
         return { waiting }
       }
-      const toQuestion = async (run: string, { text, insteadOf }: { text: string; insteadOf?: string[] }) => {
-        sent.push({ message: text, ...(insteadOf && { insteadOf }), run })
+      const toQuestion = async (run: string, { text, insteadOf, pick }: { text: string; insteadOf?: string[]; pick?: { model?: string | null } }) => {
+        sent.push({ message: text, ...(insteadOf && { insteadOf }), ...(pick && { pick }), run })
         return { id: 'run-answer', state: 'queued' }
       }
       const waiting = {
@@ -89,12 +89,13 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
       return () => { scriptRuns(null); if (choices) scriptWillRun(null) }
     },
     setup: () => {
+      const issue = onIssue ? getState().issues.find(one => one.team === 'mkt')!.id : null
       update(s => ({
         ...(choices && { computers: [DESK] }),
         linesUp: true, waitingTexts: {}, takenBack: [], composerDrafts: {}, ...(others && { workspace: { ...s.workspace, isShared: true } }),
         agentSessions: [{
-          id: ID, title: 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', issue: null, document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
-          runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), agent: 'claude', model: 'sonnet' }],
+          id: ID, title: 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', issue, ...(model && { model }), document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
+          runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), agent: 'claude', model: ran }],
           activities: [
             { id: 'ask', runId: 'run-1', at: at(0), type: 'prompt', body: 'Plan the trip and compare the three hotel offers.' },
             { id: 'step', runId: 'run-1', at: at(1), type: 'action', action: { tool: 'Read', label: 'Read offers.pdf', detail: '', state: 'done' } },
@@ -102,7 +103,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
           ],
         }],
       }))
-      return '/work/' + ID
+      return issue ? '/issue/' + issue : '/work/' + ID
     },
   })
 }
@@ -382,8 +383,33 @@ export const EditedAnswerLeaves: Story = {
     await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
     await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
     await userEvent.type(await box(canvasElement), '{Enter}')
-    await waitFor(() => expect(sent).toEqual([{ message: TRAIN, insteadOf: ['req-0'], run: expect.any(String) }]))
+    await waitFor(() => expect(sent).toEqual([{ message: TRAIN, insteadOf: ['req-0'], pick: OPUS, run: 'run-1' }]))
     await waitFor(() => expect(within(canvasElement).queryByText(/goes to Legan as the answer/)).toBeNull())
+  },
+}
+
+const ASKS = 'Which day do you want to travel?'
+
+export const AnswerWithAnotherModel: Story = {
+  ...open('waiting_input', [], { choices: true, end: ASKS, onIssue: true, ran: 'opus', model: 'haiku' }),
+  name: 'On a work item, an answer with another model names it above the box',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
+    const reply = within(canvasElement.querySelector<HTMLElement>('.ses-reply-box')!)
+    await userEvent.type(reply.getByRole('textbox'), 'On Monday.')
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(sent).toEqual([{ message: 'On Monday.', pick: { agent: 'claude', model: 'haiku' }, run: 'run-1' }]))
+  },
+}
+
+export const EditedAnswerWithAnotherModel: Story = {
+  ...open('waiting_input', [{ text: TRAIN, model: 'haiku' }], { choices: true, end: ASKS, onIssue: true, ran: 'opus' }),
+  name: 'On a work item, an edited answer with another model names it above the box',
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByText(/^Your reply goes to/)).toBeNull()
+    await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
+    await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan asked you a question. Your edited message goes to Legan as the answer.')).toBeVisible()
   },
 }
 
