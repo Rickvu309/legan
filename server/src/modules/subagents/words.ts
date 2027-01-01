@@ -4,6 +4,7 @@ import type { What } from './decide.ts'
 import { shownQuestion } from './questions.ts'
 import { endLine, isKnownEnd } from './whyEnded.ts'
 import { buildSays } from './buildText.ts'
+import { oneLine, quoted } from './names.ts'
 import { isRefused, refusedBecause, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
@@ -48,8 +49,7 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
 
 type BroughtFile = { fileId: FileId; path: string; broughtBy: RunId }
 type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'>
-const oneLine = (title: string): string => title.replace(/\s+/g, ' ').trim()
-const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} “${oneLine(title)}”` : name)
+const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} ${quoted(title)}` : name)
 const titleOf = ({ title, isOwnTitle }: Titled): string | null => (isOwnTitle || !title ? null : `Its title: ${oneLine(title)}`)
 
 export const beforeOf = (parts: readonly (Titled & { isBuild?: true })[]): BroughtPart[] =>
@@ -95,8 +95,8 @@ export function filesFor(parts: readonly Pick<Part, 'name' | 'what' | 'run' | 'h
 
 function filesLine(made: number, given: number, name: string): string | false {
   if (!made) return false
-  if (given === made) return `Files it made are in the folder “${name}”.`
-  return given ? `${given} of its ${made} files ${given === 1 ? 'is' : 'are'} in the folder “${name}”. Read the rest with read_chat and the name ${name}.` : `It made ${made === 1 ? 'a file that is' : `${made} files that are`} not here. Read ${made === 1 ? 'it' : 'them'} with read_chat and the name ${name}.`
+  if (given === made) return `Files it made are in the folder ${quoted(name)}.`
+  return given ? `${given} of its ${made} files ${given === 1 ? 'is' : 'are'} in the folder ${quoted(name)}. Read the rest with read_chat and the name ${name}.` : `It made ${made === 1 ? 'a file that is' : `${made} files that are`} not here. Read ${made === 1 ? 'it' : 'them'} with read_chat and the name ${name}.`
 }
 
 const LEFT_OUT = {

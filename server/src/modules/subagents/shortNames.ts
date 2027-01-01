@@ -1,12 +1,10 @@
-import { shortened } from '../../platform/index.ts'
+import { quoted } from './names.ts'
 
 export type Named = { number: number; title: string | null; clean: boolean }
 
 const SHOWN = 10
 
-export const oneLine = (text: string, most: number): string => `“${shortened(text.replace(/[“”"\s]+/g, ' ').trim(), most)}”`
-
-export const shortTitle = (title: string): string => oneLine(title, 80)
+export const shortTitle = (title: string): string => quoted(title, 80)
 
 export const shortName = ({ number }: Pick<Named, 'number'>): string => `A${number}`
 

@@ -5,6 +5,7 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
 import { time } from './computersText.ts'
 import { FOR_SUBAGENTS, type ForWork } from './forWork.ts'
+import { quoted } from './names.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
@@ -85,7 +86,7 @@ function checkComputer(computers: readonly SourceComputer[], machine: string | u
   if (!machine) return
   const computer = computers.find(({ id }) => id === machine)
   if (!computer) throw new NotStarted({ ok: false, reason: 'unknown_computer', text: 'The person has no computer with that id. Name one of their own computers, or leave the computer out.' })
-  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `“${computer.name}” ${AWAY[computer.state]}, so no ${one} can start there now. Name another computer, or leave the computer out.` })
+  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `${quoted(computer.name)} ${AWAY[computer.state]}, so no ${one} can start there now. Name another computer, or leave the computer out.` })
 }
 
 const turnedOff = (name: string, one: string) => new NotStarted({ ok: false, reason: 'turned_off', text: `${name} is turned off in Legan, so no ${one} can use it. The person can turn it on in Router. Until then, choose another AI.` })
@@ -108,7 +109,7 @@ export function createAi({ platform, machines, runs, work = FOR_SUBAGENTS }: Dep
     const found = (account ? named.filter(place => place.account === account) : places).filter(place => at(place, source) && (!machine || place.machine === machine))
     const [first] = found
     if (!first) throw new NotStarted({ ok: false, reason: 'not_ready', text: 'That AI account isn’t on any of the person’s computers now. Choose another AI.' })
-    const name = first.custom || first.guest ? `“${first.label}”` : `The ${nameOf(first.agent)} account of the person`
+    const name = first.custom || first.guest ? quoted(first.label) : `The ${nameOf(first.agent)} account of the person`
     if (found.every(isOff)) throw turnedOff(name, one)
     if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for ${many}, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for ${many} in Router. Until then, choose another AI.` })
     const allowed = found.some(place => isAllowed(about, place))
@@ -136,7 +137,7 @@ export function createAi({ platform, machines, runs, work = FOR_SUBAGENTS }: Dep
     const [first] = found
     if (first && found.some(place => place.costs) && !named && !found.some(place => isAllowed({ main, usual }, place))) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
-      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on “${first.label}”, which ${why}, so you can write to it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
+      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on ${quoted(first.label)}, which ${why}, so you can write to it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
     }
   }
 
@@ -166,7 +167,7 @@ export function createAi({ platform, machines, runs, work = FOR_SUBAGENTS }: Dep
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
     if (instead) return instead
     const meant = pick ? places.filter(place => (pick.source ? at(place, pick.source) : place.agent === pick.agent)) : places.filter(place => chosen?.source ? at(place, chosen.source) : place.agent === chosen?.agent)
-    const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? `“${meant[0].label}”` : 'That AI'
+    const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? quoted(meant[0].label) : 'That AI'
     if (meant.length && meant.every(isOff)) throw turnedOff(name, one)
     if (no) throw new NotStarted({ ok: false, reason: no.reason, text: no.text })
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })

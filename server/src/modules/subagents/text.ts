@@ -1,5 +1,6 @@
 import { cut, type RunId } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { oneLine, quoted } from './names.ts'
 import { whyEnded } from './whyEnded.ts'
 
 type Chats = RunsHandle['search']
@@ -16,7 +17,6 @@ const STATES: Record<State, string> = {
   queued: 'waits to start', running: 'is working', stopping: 'is stopping', waiting_input: 'waits for an answer of the person', done: 'done', failed: 'failed', stopped: 'stopped', lost: 'lost contact with its computer',
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 export const timeOf = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
 
 type Hits = ReturnType<WordsIn>
@@ -53,7 +53,7 @@ export function short(text: string, size: number): string {
 
 type Names = (agent: string) => string
 
-export const titleLine = (title: string | null): string => `“${title || 'Untitled'}”`
+export const titleLine = (title: string | null): string => quoted(title || 'Untitled')
 
 export const headOf = ({ title, agent, at, state }: Pick<Glance, 'title' | 'agent' | 'at' | 'state'>, name: string, nameOf: Names, showsTitle: boolean): string =>
   [name, title === null ? 'title not shown, because something in it is deleted or closed to Legan' : showsTitle && titleLine(title), nameOf(agent), timeOf(at), STATES[state]].filter(Boolean).join(' · ')
@@ -103,7 +103,7 @@ export function namedText({ last, earlier }: Pick<Glance, 'last' | 'earlier'>, n
 const FILES = 10
 
 const madeText = (files: readonly string[]): string => {
-  const names = files.slice(0, FILES).map(name => `“${short(oneLine(name), 120)}”`).join(', ')
+  const names = files.slice(0, FILES).map(name => quoted(name, 120)).join(', ')
   return names && `Files it made: ${names}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`
 }
 

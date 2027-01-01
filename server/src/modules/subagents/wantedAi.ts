@@ -1,7 +1,7 @@
 import type { AgentId } from '../../../../shared/index.ts'
 import { AGENT_IDS, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { AT_THE_COMPUTER, isOfTheAgent, OF_THE_AGENT, whatItIs, type Choices } from './computersText.ts'
-import { agentNamed, sameName, uniqueNames } from './names.ts'
+import { agentNamed, quoted, sameName, uniqueNames } from './names.ts'
 
 export type WantedAi = { agent?: string | undefined; model?: string | undefined; computer?: string | undefined }
 export type Pick = { agent?: AgentId; source?: string; model?: string; machine?: string }
@@ -36,7 +36,7 @@ function likeIt(asked: string, places: readonly Place[]): string[] {
 }
 
 function computerFor(all: Choices, names: ReadonlyMap<string, string>, asked: string): Computer | { refused: string } {
-  const nameAt = ({ id }: Computer) => `“${names.get(id)}”`
+  const nameAt = ({ id }: Computer) => quoted(names.get(id) ?? '')
   const found = all.find(({ id }) => sameName(names.get(id) ?? '', asked))
   if (!found) {
     const twins = all.filter(({ name }) => sameName(name, asked))
@@ -75,7 +75,7 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
   const computer = askedComputer === undefined ? null : computerFor(all, names, askedComputer)
   if (computer && 'refused' in computer) return computer
   const machine = computer ? { machine: computer.id } : {}
-  const everywhere = all.flatMap(one => one.agents.map((choice): Place => ({ choice, computer: one, at: `“${names.get(one.id)}”` })))
+  const everywhere = all.flatMap(one => one.agents.map((choice): Place => ({ choice, computer: one, at: quoted(names.get(one.id) ?? '') })))
   let places = everywhere
 
   let program: AgentId | null = null
@@ -119,7 +119,7 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
   const ready = places.filter(({ choice }) => choice.state === 'ready')
   const goodPlaces = once(ready.map(({ at }) => at))
   const orThere = goodPlaces.length ? ` It is ready on ${some(goodPlaces)}. Name ${goodPlaces.length === 1 ? 'that one' : 'one of them'}, or leave the computer out.` : ' Choose another agent.'
-  if (!here.length) return { refused: `${name}${askedModel === undefined ? '' : ` with the model ${said(askedModel)}`} isn’t on “${names.get(computer?.id ?? '')}”.${orThere}` }
+  if (!here.length) return { refused: `${name}${askedModel === undefined ? '' : ` with the model ${said(askedModel)}`} isn’t on ${quoted(names.get(computer?.id ?? '') ?? '')}.${orThere}` }
   const good = here.filter(({ choice }) => choice.state === 'ready')
   if (!good.length) {
     const { choice: { state }, at } = here[0]!
@@ -132,6 +132,6 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
   const model = askedModel === undefined ? null : modelOf(choice, askedModel) ?? askedModel
   const at = once(good.map(place => place.at))
   const isUntold = model !== null && !isAddress(choice) && modelOf(choice, model) === null
-  const note = isUntold ? `${inWords(at)} didn’t tell Legan ${at.length === 1 ? 'its' : 'their'} models, so ${nameOf(choice.agent)} decides whether it has “${model.replace(/[“”"\s]+/g, ' ')}”.` : null
+  const note = isUntold ? `${inWords(at)} didn’t tell Legan ${at.length === 1 ? 'its' : 'their'} models, so ${nameOf(choice.agent)} decides whether it has ${quoted(model)}.` : null
   return { pick: { ...(own && choice.source ? { source: choice.source } : { agent: choice.agent }), ...(model && !(isAddress(choice)) && { model }), ...machine }, note }
 }
