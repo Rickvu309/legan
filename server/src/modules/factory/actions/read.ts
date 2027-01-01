@@ -40,6 +40,8 @@ type AttemptRead = {
   question: string | null
 }
 
+type ApprovalRead = { revision: number | null; texts: { kind: 'blueprint' | 'requirement'; id: string; key: string | null; mark: string; textMark: string }[] }
+
 export type ReadActions = {
   access(tx: Tx, caller: Caller): Promise<Access>
   list(tx: Tx, caller: Caller, kind: Kind, ids?: readonly string[]): Promise<Listed[]>
@@ -47,6 +49,7 @@ export type ReadActions = {
   idsOf(tx: Tx, caller: Caller, kind: Exclude<Kind, 'attempt'>, names: readonly string[]): Promise<(string | null)[]>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
+  approval(tx: Tx, caller: Caller, blueprint: string): Promise<ApprovalRead | null>
   workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; inLine: string | null; hasSteps: boolean; outside: boolean } | null>
   textMark(tx: Tx, caller: Caller, kind: 'requirement' | 'blueprint' | 'work_order', id: string): Promise<string | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
@@ -70,6 +73,8 @@ const textMarkOf = (data: object): string => {
   const { outOfScope, repository, pins } = data as Partial<WorkOrder>
   return contentMark([markOf(data), outOfScope ?? '', repository ?? '', pins ?? null])
 }
+
+const textOn = (kind: 'blueprint' | 'requirement', id: string, data: object, key: unknown): ApprovalRead['texts'][number] => ({ kind, id, key: textOf(key) || null, mark: markOf(data), textMark: textMarkOf(data) })
 
 const dataOf = ({ data }: Row) => data as unknown as Draft<'blueprints'>['data']
 
@@ -189,6 +194,15 @@ export function createReadActions(factory: Factory): ReadActions {
     blueprint: whenOn(async (tx, accountId, id: string) => {
       const found = await readOwn(tx, accountId, 'blueprints', id)
       return found && { ...found, words: blueprintWords(id, found.data, await textsFor(tx, accountId, [found.data])) }
+    }),
+
+    approval: whenOn(async (tx, accountId, id: string) => {
+      const found = await store.read(accountId, 'blueprints', id, tx)
+      if (!found) return null
+      const { requirements, approved } = found.data
+      const ids = Array.isArray(requirements) ? [...new Set(requirements)] : []
+      const rows = new Map(ids.length ? (await rowsOf(tx, accountId, 'requirement', ['key', 'title', 'body', 'criteria'], ids)).map(row => [row.id, row]) : [])
+      return { revision: approved?.revision ?? null, texts: [textOn('blueprint', id, found.data, found.data.key), ...ids.map(one => textOn('requirement', one, rows.get(one)?.data ?? {}, rows.get(one)?.data['key']))] }
     }),
 
     workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
