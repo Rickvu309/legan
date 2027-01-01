@@ -205,6 +205,39 @@ export const OrderRows: Story = {
   play: async () => seesRows(document, ORDER_ROWS()),
 }
 
+const APPROVED = 'pages-factory-agent-steps--approved-row'
+const approvedBy = (step: Partial<AgentStep>) => update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === 'bpr-1' && one.n === 2 ? { ...one, agent: undefined, ...step } : one)) }))
+const approvedRow = (doc: Document) => within(doc.body).queryByRole('button', { name: /BP-1, revision 2/ })
+const saysWhoApproved = async (doc: Document) => {
+  const row = approvedRow(doc)!
+  await expect(row).toHaveTextContent(`Approved by ${LONG_AGENT} for ${nameHere('hp')}`)
+  await expect(row.scrollWidth, 'nothing is cut').toBeLessThanOrEqual(row.clientWidth)
+  await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+}
+
+export const ApprovedRow: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: () => {
+    showOrder()
+    approvedBy(long('hp'))
+  } }),
+  name: 'A work order names the agent that approved its blueprint',
+  play: async () => {
+    await waitFor(() => expect(approvedRow(document)).toBeVisible())
+    await saysWhoApproved(document)
+    approvedBy({})
+    await waitFor(() => expect(approvedRow(document)).not.toHaveTextContent('Approved by'))
+    approvedBy(long('hp'))
+  },
+}
+
+export const ApprovedRowOnAPhone: Story = {
+  ...inFrame(APPROVED, 390, 'Who approved the blueprint of a work order, on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, APPROVED, approvedRow)
+    await saysWhoApproved(doc)
+  },
+}
+
 export const DecidedRows: Story = {
   ...page('/work-order/WO-7/review', { beforeEach: online, setup: showOrder }),
   name: 'A review names the agent that ran the checks and decided, and the check stays beside the words',
