@@ -47,7 +47,7 @@ export function refusalText({ by, reason }: HubRefusal, caller: string, hub: str
     case 'tailscale_off': return `Tailscale is off on ${here}. Turn it on and try again.`
     case 'other_device': return `Tailscale now shows another device in place of ${there}. Check ${there} in Tailscale, then try again.`
     case 'removed_on_hub': return `${caller} was removed on ${hub}. Try again to make a new key.`
-    case 'too_old': return `Legan on ${here} is too old. Update it there, then try again.`
+    case 'too_old': return `Legan on ${here} needs an update. Update it there, then try again.`
     case 'windows_hub': return `${hub} runs Windows, so it can’t be a hub. Use a hub on a Mac or a Linux computer.`
     default: return `${here} refused. Check Tailscale on both computers, then try again.`
   }
@@ -166,7 +166,7 @@ const servesWhom = (form: HubServes['form']): string => {
 
 export const servesText = ({ form }: Pick<HubAccount, 'form'>): string => servesWhom(form)
 
-export const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
+export const TRUST = 'Anyone who controls this computer can use these accounts and read every prompt sent through it. While it’s asleep or off, no other computer can use them. Tailscale’s free plan is for non-commercial use only.'
 
 export const logText = (name: string): string => `The log on ${name} names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.`
 

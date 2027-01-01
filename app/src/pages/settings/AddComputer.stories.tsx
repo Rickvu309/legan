@@ -252,7 +252,7 @@ export const AddComputerWindowsJoins: Story = {
   play: async () => {
     const { dialog } = await openDialog()
     await waitFor(() => expect(dialog.getByText('Connected')).toBeVisible())
-    await waitFor(() => expect(dialog.getByText('Legan doesn’t start work on Windows yet. Use a Mac or a Linux computer.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Legan can’t work on Windows yet. Add a Mac or a Linux computer.')).toBeVisible())
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
     await expect(getState().computer.machine).not.toBe('mach_pc')
   },
@@ -328,7 +328,7 @@ export const AddComputerWentBack: Story = {
   decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'went_back' } }), ...pairing(), onMac],
   play: async () => {
     const { dialog } = await openDialog()
-    await waitFor(() => expect(dialog.getByText('Back on an earlier version. Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170. It takes the next version by itself. You don’t need to do anything.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Back on an earlier version. Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170. It updates by itself. You don’t need to do anything.')).toBeVisible())
     await expect(dialog.queryByText(/Update available/)).toBeNull()
   },
 }
@@ -339,7 +339,7 @@ export const AddComputerNewVersionNotStarted: Story = {
   decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'not_started' } }), ...pairing(), onMac],
   play: async () => {
     const { dialog } = await openDialog()
-    await waitFor(() => expect(dialog.getByText('The new version didn’t start. Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170. It takes the next version by itself. You don’t need to do anything.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('The new version didn’t start. Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170. It updates by itself. You don’t need to do anything.')).toBeVisible())
     await expect(dialog.queryByText(/Update available/)).toBeNull()
   },
 }
@@ -363,7 +363,7 @@ export const AddComputerUpdateNeedsCommand: Story = {
   decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand: UPDATE }), ...pairing(), onMac],
   play: async () => {
     const { dialog } = await openDialog()
-    await waitFor(() => expect(dialog.getByText('This update needs a command. Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this on it while no Legan work runs there:')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('This update needs a command. Runner 0.2.171 comes with a newer Node.js, which this computer can’t install on its own. To update, run this on it while no Legan work runs there:')).toBeVisible())
     await expect(dialog.getByRole('button', { name: `Copy ${UPDATE}` })).toBeVisible()
     await expect(dialog.queryByText(/Update available/)).toBeNull()
   },
@@ -392,7 +392,7 @@ export const AddComputerWindows: Story = {
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
     await waitFor(() => expect(dialog.getByText(/\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/)).toBeVisible())
     await readToTheEnd(dialog.getByRole('button', { name: COPY }))
-    await waitFor(() => expect(dialog.getByText('Run in standard PowerShell (not as administrator). Legan doesn’t start work on Windows yet.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Run in standard PowerShell (not as administrator). Legan can’t work on Windows yet.')).toBeVisible())
     await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))
     await expect(dialog.queryByText(/not as administrator/)).toBeNull()
   },

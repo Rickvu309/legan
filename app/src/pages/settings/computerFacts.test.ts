@@ -40,8 +40,8 @@ test('with builds off, the line never mentions repositories or work orders', () 
 })
 
 test('a Windows computer says that no work starts on it, with builds on or off, and has no green mark', () => {
-  for (const builds of [true, false]) assert.equal(line({ os: 'Windows 11' }, builds, [account]), 'Windows 11. Legan doesn’t start work on Windows yet.')
-  assert.equal(line({ os: 'Windows 11', status: 'offline' }), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
+  for (const builds of [true, false]) assert.equal(line({ os: 'Windows 11' }, builds, [account]), 'Windows 11. Legan can’t work on Windows yet.')
+  assert.equal(line({ os: 'Windows 11', status: 'offline' }), 'Last seen 2 days ago. Wake it up, or start Legan there.')
   const { tone, label } = computerMark({ ...mac, os: 'Windows 11' }, [])
   assert.deepEqual([tone, label], ['neutral', 'Online'])
 })
@@ -64,7 +64,7 @@ test('an account on another computer, or one that is signed out, is not counted'
 
 test('an offline computer shows when it was seen and none of its details', () => {
   const offline = { status: 'offline' } as const
-  assert.equal(line(offline), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
+  assert.equal(line(offline), 'Last seen 2 days ago. Wake it up, or start Legan there.')
   assert.equal(line({ ...offline, pausedAt: mac.lastSeenAt }), 'Paused. Last seen 2 days ago.')
   assert.equal(line({ ...offline, lastSeenAt: null }), 'Not connected yet')
 })
@@ -80,16 +80,16 @@ const signedOut = { agents: [{ ...claude, problem: 'signed_out' }, { ...codex, p
 test('an online computer never says when it was last seen, and says that it is online only where its state says something else', () => {
   assert.deepEqual(beside({}), ['', 'Online'])
   assert.deepEqual(beside({ lastSeenAt: null }), ['', 'Online'])
-  assert.deepEqual(beside({ os: 'Windows 11' }), ['Legan doesn’t start work on Windows yet.', 'Online'])
+  assert.deepEqual(beside({ os: 'Windows 11' }), ['Legan can’t work on Windows yet.', 'Online'])
   assert.deepEqual(beside(signedOut), ['Online.', 'Not ready'])
-  assert.deepEqual(beside({ ...signedOut, os: 'Windows 11' }), ['Online. Legan doesn’t start work on Windows yet.', 'Not ready'])
+  assert.deepEqual(beside({ ...signedOut, os: 'Windows 11' }), ['Online. Legan can’t work on Windows yet.', 'Not ready'])
   assert.deepEqual(beside({ pausedAt: fiveMinutes }), ['Online. Paused for new work.', 'Paused'])
 })
 
 test('a computer that isn’t online says when it was last seen, or that it never connected', () => {
   assert.deepEqual(beside(away), ['Last seen 1 hour ago.', 'Offline'])
   assert.deepEqual(beside({ ...away, pausedAt: fiveMinutes }), ['Last seen 1 hour ago. Paused for new work.', 'Offline'])
-  assert.deepEqual(beside({ ...away, os: 'Windows 11' }), ['Last seen 1 hour ago. Legan doesn’t start work on Windows yet.', 'Offline'])
+  assert.deepEqual(beside({ ...away, os: 'Windows 11' }), ['Last seen 1 hour ago. Legan can’t work on Windows yet.', 'Offline'])
   assert.deepEqual(beside({ ...away, lastSeenAt: null }), ['Not connected yet.', 'Offline'])
 })
 
@@ -181,10 +181,10 @@ test('a computer that doesn’t take a newer version names both and why, and any
     const { title, says, next, brief } = notTakenWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } })!
     return [title, says, next, brief]
   }
-  const alone = ['It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.', 'It takes the next version by itself. You don’t need to do anything.']
+  const alone = ['It updates by itself when it’s online and no Legan work runs there. You don’t need to do anything.', 'It updates by itself. You don’t need to do anything.']
   assert.deepEqual(words('went_back'), ['Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.', ...alone])
   assert.deepEqual(words('not_started'), ['The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.', ...alone])
-  assert.deepEqual(words('needs_command'), ['This update needs a command', 'Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself.', 'To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.', 'To update, run this on it while no Legan work runs there:'])
+  assert.deepEqual(words('needs_command'), ['This update needs a command', 'Runner 0.2.171 comes with a newer Node.js, which this computer can’t install on its own.', 'To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.', 'To update, run this on it while no Legan work runs there:'])
   for (const computer of [{}, { runnerVersion: '0.2.170' }, { runnerVersion: null, notTaken: { version: '0.2.171', why: 'went_back' as const } }]) assert.equal(notTakenWords(computer), null)
 })
 
@@ -344,7 +344,7 @@ test('sign-in commands stay folded while every agent of a computer is still bein
   assert.deepEqual(facts.commandsFor(desk, []), ['claude', 'grok'])
 })
 
-test('Claude Code signed out, and Grok Build signed out before and now unchecked: only the command for Claude Code opens by itself, and by hand both show', () => {
+test('Claude Code signed out, and Grok Build signed out before and now unchecked: only the command for Claude Code opens on its own, and by hand both show', () => {
   const desk = deskWith(['claude', 'signed_out'], ['codex', 'missing'], ['grok', 'unchecked'])
   const accounts = [onDesk('claude', 'signed_out'), onDesk('grok', 'signed_out')]
   assert.equal(facts.asksSignIn(sourcesOf([desk], accounts)), true)
@@ -352,7 +352,7 @@ test('Claude Code signed out, and Grok Build signed out before and now unchecked
   assert.deepEqual(facts.commandsFor(desk, accounts), ['claude', 'grok'])
 })
 
-test('only an agent that is still being checked is left out of the commands that open by themselves', () => {
+test('only an agent that is still being checked is left out of the commands that open on their own', () => {
   for (const problem of [undefined, 'signed_out', 'expired', 'outdated', 'sandbox']) {
     const desk = deskWith(['claude', problem], ['codex', 'missing'])
     assert.deepEqual([facts.commandsByItself(desk, []), facts.commandsFor(desk, [])], [['claude'], ['claude']], problem)
