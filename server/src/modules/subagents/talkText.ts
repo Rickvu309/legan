@@ -4,8 +4,10 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import { endsOf } from './askEnds.ts'
 import type { AskEnd, WaitingMessage } from './fromRuns.ts'
+import type { AskFiles, Look } from './askFiles.ts'
 import { roundsOf } from './reviews.ts'
 import { wordsBefore, type Round } from './rounds.ts'
+import { shownFiles } from './shownFiles.ts'
 import type { Store } from './store.ts'
 import { CURSOR, pageOf, roundsIn, talksIn, type Pair, type TalkRow } from './talkRows.ts'
 import { askEnd, workEnd } from './talkState.ts'
@@ -13,9 +15,9 @@ import { worksIn, type Talks } from './talks.ts'
 import { closedTo } from './titles.ts'
 import type { WorkItem } from './work.ts'
 
-type Deps = { platform: Pick<Platform, 'db' | 'clock'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'> }
+type Deps = { platform: Pick<Platform, 'db' | 'clock'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'>; askFiles: Pick<AskFiles, 'seen'> }
 type Known = {
-  asks: ReadonlyMap<RunId, AskEnd>; lines: ReadonlyMap<string, WaitingMessage>; works: ReadonlyMap<string, WorkItem>; rounds: ReadonlyMap<RunId, { round: number; verdict: Round['verdict'] }>
+  asks: ReadonlyMap<RunId, AskEnd>; lines: ReadonlyMap<string, WaitingMessage>; works: ReadonlyMap<string, WorkItem>; rounds: ReadonlyMap<RunId, { round: number; verdict: Round['verdict'] }>; look: Look
   agents: ReadonlyMap<RunId, AgentId>; closed: ReadonlySet<string>; outside: ReadonlySet<string>; answerer: AgentId | null; chats: { main: string | null; asked: string | null }
 }
 
@@ -25,10 +27,18 @@ const CHARS_AT_ONCE = 400_000
 const kindOf = ({ kind, review }: TalkRow): SubagentsTalkMessage['kind'] => (kind === 'work' ? 'work' : review ? 'review' : 'question')
 const textOr = (text: string | null | undefined, isClosed: boolean): Pick<SubagentsTalkMessage, 'text' | 'missing'> => (isClosed ? { text: null, missing: 'closed' } : text === null || text === undefined ? { text: null, missing: 'deleted' } : { text, missing: null })
 
-function asksOf(row: TalkRow, { asks, lines, rounds, agents, closed, outside, chats }: Known): SubagentsTalkMessage | null {
+const filesStateOf = (ask: AskEnd | undefined): Pick<SubagentsTalkMessage, 'filesState'> => {
+  const { state } = askEnd(ask, false)
+  return ask?.wasTaken || state === 'done' ? { filesState: 'went' } : state === 'waits' ? { filesState: 'waits' } : {}
+}
+
+function asksOf(row: TalkRow, { asks, lines, rounds, look, agents, closed, outside, chats }: Known): SubagentsTalkMessage | null {
   const agent = agents.get(row.mainRun)
   const words = (row.kind === 'work' ? lines.get(row.run)?.message : asks.get(row.run)?.question) || null
-  return agent ? { id: `${row.key}:asks`, chat: chats.main, agent, side: 'asks', kind: kindOf(row), round: rounds.get(row.run)?.round ?? null, at: row.at.toISOString(), ...textOr(words, closed.has(row.mainRun)), outside: outside.has(row.mainRun), end: null } : null
+  if (!agent) return null
+  const its = textOr(words, closed.has(row.mainRun))
+  const files = its.missing ? [] : shownFiles(row.files.filter(({ kept }) => !kept), look)
+  return { id: `${row.key}:asks`, chat: chats.main, agent, side: 'asks', kind: kindOf(row), round: rounds.get(row.run)?.round ?? null, at: row.at.toISOString(), ...its, ...(files.length > 0 && { files, ...filesStateOf(asks.get(row.run)) }), outside: outside.has(row.mainRun), end: null }
 }
 
 function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside, answerer, chats }: Known): SubagentsTalkMessage | null {
@@ -51,7 +61,7 @@ function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside,
 
 const sizeOf = (messages: readonly (SubagentsTalkMessage | null)[]): number => messages.reduce((sum, message) => sum + (message?.text?.length ?? 0), 0)
 
-export function createTalkText({ platform: { db, clock }, store, runs, talks }: Deps) {
+export function createTalkText({ platform: { db, clock }, store, runs, talks, askFiles }: Deps) {
   async function pairOf(reader: Reader, id: string): Promise<Pair | null> {
     const { workspace, person } = reader
     if (!store.on(workspace)) return null
@@ -77,11 +87,11 @@ export function createTalkText({ platform: { db, clock }, store, runs, talks }: 
     const isRun = (run: string): boolean => !lines.has(run)
     const about = [...new Set([...rows.map(({ mainRun }) => mainRun), ...rows.map(({ run }) => run), ...[...works.values()].map(({ progress }) => progress.runId)])].filter(isRun)
     const last = (await runs.chats.newest(db, workspace, [asked])).get(asked)
-    const [asks, closed, outside, agents, rounds] = await Promise.all([
+    const [asks, closed, outside, agents, rounds, look] = await Promise.all([
       endsOf(db, { runs, clock }, workspace, rows), closedTo(runs, { accountId: workspace, person, documentId: null }, about), runs.chats.outsideNow(workspace, about),
-      runs.chats.agentsOf(db, workspace, [...about, ...(last ? [last.runId] : [])]), roundsFor(workspace, rows),
+      runs.chats.agentsOf(db, workspace, [...about, ...(last ? [last.runId] : [])]), roundsFor(workspace, rows), askFiles.seen({ accountId: workspace, person }, rows.flatMap(({ files }) => files)),
     ])
-    return { asks, lines, works, rounds, agents, closed, outside, answerer: (last && agents.get(last.runId)) ?? null, chats }
+    return { asks, lines, works, rounds, look, agents, closed, outside, answerer: (last && agents.get(last.runId)) ?? null, chats }
   }
 
   return async (reader: Reader, id: string, before: string | null): Promise<SubagentsTalkText | null> => {

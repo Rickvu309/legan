@@ -6,7 +6,7 @@ import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
 import { oneLine, quoted } from './names.ts'
-import { isRefused, refusedBecause, workSays } from './workText.ts'
+import { isRefused, notAgain, refusedBecause, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
@@ -25,7 +25,7 @@ export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made
 
 const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
   if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
-  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. Don’t send it again.`
+  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. ${notAgain(run.reason)}`
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
   if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'

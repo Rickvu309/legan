@@ -104,9 +104,9 @@ function scrubber(cwd) {
   return { line, replace, check }
 }
 
-async function argsFor(runnerDir, scenario, model, sessionId) {
+async function argsFor(runnerDir, scenario, model, sessionId, cwd) {
   const { claudeArgs, codexArgs } = await import(pathToFileURL(join(runnerDir, 'agents.mjs')).href)
-  return scenario.agent === 'claude' ? claudeArgs({ model, sessionId }) : codexArgs({ model, sessionId })
+  return scenario.agent === 'claude' ? claudeArgs({ model, sessionId }) : codexArgs({ model, sessionId, task: realpathSync(cwd) })
 }
 
 function timed(command, args, cwd, keep = false) {
@@ -129,7 +129,7 @@ export async function record(name, { runnerDir, model, work, cwd, sessionId, see
     mkdirSync(dirname(join(cwd, path)), { recursive: true })
     writeFileSync(join(cwd, path), content)
   }
-  const args = await argsFor(runnerDir, scenario, model, sessionId)
+  const args = await argsFor(runnerDir, scenario, model, sessionId, cwd)
   const { line: scrub, check } = scrubber(cwd)
   const lines = []
   const changes = []

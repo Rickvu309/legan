@@ -5,7 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { endsOf } from './askEnds.ts'
 import { TALKS_SHOWN } from './limits.ts'
-import { firstRequest } from './mayWrite.ts'
+import { closedByNo, firstRequest } from './mayWrite.ts'
 import { requestIn } from './request.ts'
 import type { StillGoes } from './stillGoes.ts'
 import { roundsOf, stoppedReviews } from './reviews.ts'
@@ -19,10 +19,10 @@ import { synthetic, workItems, type WorkItem } from './work.ts'
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock' | 'outbox'>
-  store: Pick<Store, 'on' | 'hold' | 'works' | 'askersOf'>
+  store: Pick<Store, 'on' | 'hold' | 'works' | 'askersOf' | 'latest'>
   records: Pick<WorkspaceHandle, 'get'>
   stillGoes: StillGoes
-  runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>
+  runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get' | 'search'>
 }
 export type Seen = { talk: Talk; shown: Shown; standing: Standing | null; at: Date; closed: string }
 
@@ -55,6 +55,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
 
   async function askingOf(q: Queryable, accountId: AccountId, main: string, last: TalkRow, is: Standing['is'] | undefined, tx?: Tx): Promise<Asking> {
     const goes = (at: Tx) => stillGoes(at, accountId, { main, request: last.requestRun, by: last.mainRun })
+    if (is === 'open' && await closedByNo(q, { db, records, runs, store }, { accountId, main, person: last.startedBy, asked: last.asked, run: last.mainRun }, tx)) return { goesOn: false, isSameRequest: false, saidNo: true }
     if (is === 'open') return { goesOn: await (tx ? goes(tx) : db.tx(goes)), isSameRequest: false }
     const now = is === 'undecided' ? (await runs.chats.newest(q, accountId, [main])).get(main) : undefined
     return { goesOn: false, isSameRequest: !!now && (await firstRequest(q, runs.chats, accountId, now.runId)).run === last.requestRun }

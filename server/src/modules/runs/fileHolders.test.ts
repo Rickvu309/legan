@@ -28,6 +28,17 @@ test('a run holds what it was given and what it made, for the person who started
   assert.deepEqual(await held(member), { given: [holder('one', true), holder('two', false)], made: [holder('one', true)], other: [] })
   assert.deepEqual(await held(owner), { given: [holder('one', false), holder('two', true)], made: [holder('one', false)], other: [] })
 
+  await run('build', owner, member, [], ['result'])
+  await db.query(`update runs_runs set work = '{}' where id = 'build'`)
+  for (const [id, file] of [['one', 'saved'], ['build', 'patch'], ['build', 'result'], ['three', 'patch']]) await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $2, $2, now())', [id, file])
+  const made = async (person: typeof owner, mayRead: boolean) => {
+    const asked: string[] = []
+    const found = await db.tx(tx => runsHolding(tx, { workspace: owner, person }, ['saved', 'patch', 'result'], async id => { asked.push(id); return mayRead }))
+    return [Object.fromEntries(found), [...new Set(asked)]]
+  }
+  for (const mayRead of [true, false]) assert.deepEqual(await made(member, mayRead), [{ saved: [holder('one', true)], patch: [holder('build', mayRead)], result: [holder('build', mayRead)] }, ['build']])
+  assert.deepEqual(await made(owner, true), [{ saved: [], patch: [], result: [holder('build', false)] }, []])
+
   await db.query(`insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at)
     select 'many' || n, $1, 's' || n, 'claude', 'Go', 'Go', jsonb_build_array(jsonb_build_object('fileId', 'file_' || n)), 'f', 'done', now() from generate_series(1, 5000) n`, [owner])
   await db.query('analyze runs_runs')
