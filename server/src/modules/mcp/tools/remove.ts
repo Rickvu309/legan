@@ -24,14 +24,14 @@ const LOST = 'Messages that still waited in its threads are gone for good.'
 const input = {
   kind: z.enum(KINDS),
   id: z.string().min(1).max(128),
-  revision: z.int().min(1).describe('The revision that read gave. If it has changed since, nothing is deleted.'),
+  revision: z.int().min(1).describe('From read. Refused if it changed.'),
 }
 const facts = { kind: KINDS, others: 'number', bin: 'boolean', threads: 'boolean' } as const
 
 export function removeTools({ records: { forAgents }, runs, factory }: Pick<ToolParts, 'records' | 'runs' | 'factory'>): readonly AgentTool[] {
   const remove: WriteTool<typeof input> = {
     name: 'delete', title: 'Delete', app: 'office', level: 'full', writes: true, destructive: true, idempotent: true, input, facts,
-    words: 'Delete one issue, project or document, as a person does on its page. Comments and threads of an issue go too. Sub-issues and what was in a project stay. Refused while work goes on there, or if something that would change is closed to this connection.',
+    words: 'Delete one issue, project or document, as on its page. An issue takes its comments and threads along. Refused while work goes on there.',
     write: ({ kind, id, revision }, call) => call.save(async (tx, scope) => {
       const { grant } = scope
       const { workspace } = grant
