@@ -130,7 +130,7 @@ async function start() {
 const say = (what, rows) => console.log(`CASE ${name} ${version} ${what}: ${show(Object.entries(Object.groupBy(rows, row => show(row))).map(([row, all]) => `${all.length} x ${row}`))}`)
 const renews = async (seconds, age) => { put(auth, sheet(seconds, age)); return (await count(() => codexAsker({})(program, H, ['account/read', { refreshToken: false }])))[0] > 0 }
 async function border(low, high, step, isOver) {
-  while (high - low > step) { const at = (low + high) / 2; if (await isOver(at)) high = at; else low = at }
+  while (high - low > step) { const at = Math.round((low + high) / 2); if (await isOver(at)) high = at; else low = at }
   return high
 }
 const margin = await renews(3600, 0) ? null : await border(0, 3600, 2, async at => !await renews(at, 0))
@@ -142,7 +142,7 @@ console.log(`CASE ${name} ${version} renews by age alone: ${byAge}${byAge ? `, f
 const rows = []
 for (let i = 0; i < ROUNDS; i++) { accounts.lookAnew('codex'); put(auth, sheet(-3600)); rows.push(await start()) }
 say('due before a whole check', rows)
-for (const [what, make] of [['token ends', () => sheet(Math.ceil(margin) + 8, 0)], ...(byAge ? [['age is reached', () => sheet(864000, age - 8000)]] : [])]) {
+for (const [what, make] of [['token ends', () => sheet(margin + 8, 0)], ...(byAge ? [['age is reached', () => sheet(864000, age - 8000)]] : [])]) {
   const first = []
   const later = []
   const after = []
