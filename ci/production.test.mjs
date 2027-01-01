@@ -25,6 +25,7 @@ test('only green pushes to main, the timer or a manual request can publish, afte
   assert.equal(job.concurrency.queue, 'max')
   assert.equal(job.concurrency.group, 'production-${{ matrix.component }}')
   assert.equal(job.uses, './.github/workflows/release-component.yml')
+  assert.equal(job.secrets, 'inherit')
   assert.equal(release.needs, 'build')
   assert.match(release.environment, /rehearse.*release-rehearsal.*production/)
   assert.equal(build.environment, undefined)
