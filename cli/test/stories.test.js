@@ -32,6 +32,8 @@ export const FromSidebar: Story = {
 `)
   const slugs = examples.map(([slug]) => slug)
   const result = json(root, 'check', ...slugs)
+  assert.ok(result.steps.length > 0)
+  for (const step of result.steps) console.log(`cli-check ${step.name} ${step.seconds}s`)
   const expected = slugs.flatMap(slug => ['fresh', 'page'].map(id => 'pages-feature-' + slug + '--' + id))
   expected.push('pages-feature-qa-collection--from-sidebar')
   expected.push('pages-feature-qa-detail--delete')
