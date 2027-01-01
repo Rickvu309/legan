@@ -129,9 +129,9 @@ test('when the last sub-agent that works is deleted, the main chat goes on with 
   await s.done(specs[0]!, { text: 'One.' })
   await s.write('agentSessions', subs[1]!.session, null)
   await s.drain()
-  assert.match((await wakes())[0]!.prompt, /One\./)
+  assert.match((await wakes())[0]!.prompt, /One\.[^]*was deleted by the person|was deleted by the person[^]*One\./)
   const rows = async () => (await s.platform.db.query('select 1 from subagents_told where main_session = $1', [session])).rowCount
-  assert.equal(await rows(), 1)
+  assert.equal(await rows(), 2)
   await s.write('agentSessions', session, null)
   await s.drain()
   assert.equal(await rows(), 0)

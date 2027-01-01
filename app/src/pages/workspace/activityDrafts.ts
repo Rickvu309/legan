@@ -7,10 +7,12 @@ type Kind = 'project' | 'initiative'
 
 export const commentKey = (kind: Kind, id: string) => `activity:comment:${kind}:${id}` as const
 export const updateKey = (kind: Kind, id: string) => `activity:update:${kind}:${id}` as const
+export const editUpdateKey = (project: string, update: string) => `${updateKey('project', project)}:edit:${update}` as const
 
 export function removeActivityDrafts(kind: Kind, id: string) {
-  const keys = [commentKey(kind, id), updateKey(kind, id)]
   const drafts = getState().composerDrafts
+  const edits = kind === 'project' ? Object.keys(drafts ?? {}).filter((key): key is ReturnType<typeof editUpdateKey> => key.startsWith(editUpdateKey(id, ''))) : []
+  const keys = [commentKey(kind, id), updateKey(kind, id), ...edits]
   for (const key of keys) if (drafts?.[key]) saveDraft(key, '')
   return () => {
     for (const key of keys) {

@@ -17,6 +17,7 @@ const NO_SERVER = {
   agentAccess: ['/settings/agents/legan'],
   demoCalendar: [],
   localDocuments: [],
+  localProjectUpdates: [],
   localRunner: [],
   localFiles: [],
   localChannels: [],
@@ -32,7 +33,7 @@ const NEEDS_SERVER: ReadonlySet<string> = new Set(['conversation'])
 
 type Feature = keyof typeof NO_SERVER
 
-const DATA_PATHS: ReadonlySet<Feature> = new Set<Feature>(['demoCalendar', 'localDocuments', 'localFiles', 'localChannels', 'localSessions'])
+const DATA_PATHS: ReadonlySet<Feature> = new Set<Feature>(['demoCalendar', 'localDocuments', 'localProjectUpdates', 'localFiles', 'localChannels', 'localSessions'])
 
 const liveFeatures = (): boolean => import.meta.env?.['VITE_LEGAN_LIVE_FEATURES'] === '1'
 
