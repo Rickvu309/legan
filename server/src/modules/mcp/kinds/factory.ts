@@ -279,7 +279,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
       kind, id: asked, title: loaded.title, status: loaded.status, rev: loaded.rev, outside,
       facts: { record: { own: id }, ...(project && { project }), ...loaded.facts, ...(notes && { note: { own: notes } }), ...(kind === 'attempt' && { change: { own: change } }) },
       parts: [...said('text', body, outside), ...loaded.parts, ...links],
-      ...(sent && !notes && { served: span => served.note(actor, [{ ...sent, ...span }]) }),
+      ...(sent && { served: span => served.note(actor, [{ ...sent, ...span }]) }),
     }, from)
   }
 
