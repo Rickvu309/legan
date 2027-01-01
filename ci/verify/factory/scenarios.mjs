@@ -940,8 +940,14 @@ const settings = (page, w) => page.go(`${w.state.site}/${w.person.slug}/settings
 
 async function disconnect(page, agent) {
   await press(page, `~Disconnect ${agent.name}.`)
+  const at = performance.now()
   await press(page, 'Disconnect')
-  await until(async () => (await page.text()).includes('Disconnected'), 'the connection to end')
+  await until(async () => {
+    const words = await page.text()
+    assert.doesNotMatch(words, /Couldn’t disconnect it/, 'Settings could not disconnect the agent')
+    return words.includes('Disconnected')
+  }, 'the connection to end', 8000)
+  return at
 }
 
 const buildWith = ids => ({ kind: 'work_order', ids, agent: 'claude', model: 'haiku' })
@@ -968,6 +974,7 @@ async function pendingWait(agent, id) {
     ended = true
     return result.content[0].text
   })
+  answer.catch(() => {})
   await sleep(350)
   assert.equal(ended, false)
   return { answer }
@@ -1024,7 +1031,7 @@ const OUTSIDE = {
     assert.deepEqual(before[0], before[1])
     const edits = await Promise.all(agents.map((one, i) => one.call('save_issue', { id: issue, expected: before[i].rev, title: one.name })))
     assert.equal(edits.filter(edit => edit.isError).length, 1)
-    assert.match(edits.find(edit => edit.isError).content[0].text, /changed since/i)
+    assert.match(edits.find(edit => edit.isError).content[0].text, /Since revision .*changed: title/)
     const after = await agent.read(issue)
     assert.equal(after.rev, before[0].rev + 1)
     assert.equal(after.title, agents[edits.findIndex(edit => !edit.isError)].name)
@@ -1078,11 +1085,12 @@ const OUTSIDE = {
   },
   async failed({ w, agent }) {
     const order = await w.order('bad')
+    const { key } = await w.read('workOrders', order)
     const id = await startedBy(agent, order)
     await reached(agent, id, 'done')
     const refused = await agent.call('review_work', await inspectBuild(agent, id, 'failed'))
     assert.ok(refused.isError)
-    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${order}/review?attempt=1`), refused.content[0].text)
+    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${key}/review?attempt=1`), refused.content[0].text)
     assert.equal(await w.stage(order), 'review')
     assert.deepEqual(pulls(w), [])
     await w.accept(order)
@@ -1098,8 +1106,7 @@ const OUTSIDE = {
     await agentStarted(w, 'build')
     await settings(page, w)
     const { answer } = await pendingWait(agent, result.started[0])
-    await disconnect(page, agent)
-    const at = performance.now()
+    const at = await disconnect(page, agent)
     assert.equal(await answer, 'This connection has ended.')
     assert.ok(performance.now() - at < 2000)
     await agent.disconnected()
