@@ -34,6 +34,7 @@ done
 find "$dir" -name 'legan-*.dump.partial' -mmin +1440 -exec rm -f {} +
 first="$(ls -1 "$dir" | grep '^legan-.*\.dump' | sort | head -n 1)"
 echo "volume clock $now oldest ${first:-none}"
+df -Pk "$dir" 2>/dev/null | awk 'NR == 2 && $2 > 0 && $3 >= 0 && $3 <= $2 { print "volume used " int(100 * $3 / $2) "%" }' 2>/dev/null || :
 name="legan-$(date -u +%Y%m%dT%H%M%SZ).dump"
 trap 'rm -f "$dir/$name.partial"' EXIT
 pg_dump --format=custom --no-owner --no-privileges --file="$dir/$name.partial"

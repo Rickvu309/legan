@@ -380,6 +380,7 @@ function volumeOf(t, names, pgDump = 'exit 0') {
   for (const name of names) writeFileSync(join(folder, name), name)
   writeFileSync(join(bin, 'pg_dump'), `#!/bin/sh\nfor a; do case "$a" in --file=*) echo half > "\${a#--file=}";; esac; done\n${pgDump}\n`, { mode: 0o755 })
   return {
+    df: body => writeFileSync(join(bin, 'df'), `#!/bin/sh\n${body}\n`, { mode: 0o755 }),
     there: () => readdirSync(folder).sort(),
     go: limits => spawnSync('sh', [PG_BACKUP], { env: { PATH: `${bin}:/usr/bin:/bin`, RAILWAY_VOLUME_MOUNT_PATH: join(w.dir, 'pg'), ...limits }, encoding: 'utf8' }),
   }
@@ -483,7 +484,7 @@ test('pg-backup.sh deletes dumps by age on the volume and keeps good ones when t
   const left = readdirSync(folder).sort()
   assert.equal(left.length, 2)
   assert.equal(left[0], newer)
-  assert.match(made.stdout, new RegExp(`^volume clock \\d+ oldest ${good}\\nbackup /legan-backups/${left[1]} sha256 [0-9a-f]{64} bytes 5\\n$`))
+  assert.match(made.stdout.replace(/^volume used \d+%\n/m, ''), new RegExp(`^volume clock \\d+ oldest ${good}\\nbackup /legan-backups/${left[1]} sha256 [0-9a-f]{64} bytes 5\\n$`))
 })
 
 test('the timer files name commands and paths that exist', () => {
@@ -507,4 +508,42 @@ test('backup check needs a manifest', async t => {
   t.after(w.cleanup)
   assert.equal(await run(['check', w.dir], w.io), 2)
   assert.match(w.lines.at(-1), /No manifest at/)
+})
+
+test('the database volume reports whole percentages when available', t => {
+  const volume = volumeOf(t, [])
+  volume.df("echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'; echo 'disk 1000 849 151 85% /data'")
+  const said = volume.go(LIMITS)
+  assert.equal(said.status, 0)
+  assert.match(said.stdout, /^volume used 84%$/m)
+  volume.df('exit 1')
+  const silent = volume.go(LIMITS)
+  assert.equal(silent.status, 0)
+  assert.doesNotMatch(silent.stdout, /volume used/)
+})
+
+test('database copies warn at 70 and 85 percent and the release check shows the latest reading', async t => {
+  const w = world()
+  t.after(w.cleanup)
+  filesHere(w, 0)
+  const output = readFileSync(join(w.dir, 'railway/ssh-backup.txt'), 'utf8')
+  const start = Date.now()
+  const hour = DAY / 24
+  t.mock.timers.enable({ apis: ['Date'], now: start })
+  for (const [value, warn, hours = 0] of [[69, false], [70, true], [84, false], [85, true], [84, false, 1], [86, false, 19], [87, true, 20], [100, false, 21], [101, false, 22]]) {
+    t.mock.timers.setTime(start + hours * hour)
+    w.lines.length = 0
+    w.put('ssh-backup.txt', `volume used ${value}%\n${output}`)
+    assert.equal(await run(['db'], w.io), 0)
+    assert.deepEqual(w.lines.filter(line => line.startsWith('warn')), warn ? [`warn    database   ${value}% used`] : [])
+  }
+  w.lines.length = 0
+  assert.equal(await run(['check', '--json'], w.io), 0)
+  assert.ok(JSON.parse(w.lines.at(-1)).steps.some(step => step.status === 'warn' && step.detail === '100% used, 1 hour old'))
+  t.mock.timers.setTime(start + 24 * hour)
+  assert.equal(await run(['check'], w.io), 0)
+  assert.match(w.text(), /warn +database +100% used, 3 hours old/)
+  writeFileSync(join(w.out, 'database-volume.json'), JSON.stringify({ usedPercent: 88, warnedAt: start, warnedPercent: 85 }))
+  assert.equal(await run(['check'], w.io), 0)
+  assert.match(w.text(), /warn +database +88% used, age unknown/)
 })

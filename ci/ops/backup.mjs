@@ -6,6 +6,7 @@ import { erasedSince, forgetErased, readErased } from './data/erased.mjs'
 import { bytes, checkCopy, copiesIn, copyRoot, isAhead, manifestPath, newestCopies, ownerOnly, pruneCopies, readManifest, sha256, sizeOf, stamp, timeOf, walk, writeManifest } from './data/files.mjs'
 import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { MINUTE, downloadArgs, failure, railway, sshArgs } from './data/railway.mjs'
+import { recordVolume, showVolume } from './data/volume.mjs'
 import { UsageError, backupsFolder, guarded } from './data/report.mjs'
 
 export const summary = 'backup db | files | check [<folder>]: copy the live database or files to this computer, prove a copy, or show how old the newest are'
@@ -101,12 +102,14 @@ async function askThenDelete(report, env, out, args, minutes) {
     await deleteOld(report, out, saidByServer(''))
     throw error
   }
-  return { answer, ...await deleteOld(report, out, saidByServer(answer.stdout)) }
+  const server = saidByServer(answer.stdout)
+  return { answer, clock: server.clock, ...await deleteOld(report, out, server) }
 }
 
 export async function backupDb(report, env, out, options) {
   await openBackups(out)
-  const { answer: dumped, late } = await askThenDelete(report, env, out, sshArgs(options.service, pgBackup()), 10)
+  const { answer: dumped, clock, late } = await askThenDelete(report, env, out, sshArgs(options.service, pgBackup()), 10)
+  await recordVolume(report, out, dumped.stdout, clock)
   if (dumped.code !== 0 || dumped.timedOut) {
     report.step('failed', 'dump', failure(`railway ssh --service ${options.service}`, dumped, 10))
     return report.finish(1, 'No database dump was made.')
@@ -206,6 +209,7 @@ export async function backupFiles(report, env, out, options) {
 }
 
 async function checkAge(report, out) {
+  await showVolume(report, out)
   const newest = await newestCopies(out)
   const said = []
   let bad = false

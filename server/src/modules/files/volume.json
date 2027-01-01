@@ -1,0 +1,6 @@
+{
+  "warnPercent": 70,
+  "urgentPercent": 85,
+  "serverRepeatHours": 24,
+  "copyRepeatHours": 20
+}
