@@ -10,7 +10,7 @@ export const startOptions = ({ port, twoAddresses = false, invitations = false, 
 
 export const serverSettings = ({ builders = '', bots = '', invitations = false, switches = [], apps = null }) => ({
   FACTORY_BUILDERS: builders,
-  ...(invitations ? { INVITES_OPEN_FOR: 'all' } : {}),
+  ...(invitations ? { INVITES_OPEN_FOR: 'all', FACTORY_MEMBERS_FOR: 'all' } : {}),
   ...(bots ? { BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: bots } : {}),
   ...switchedOn(switches),
   ...(apps ? { ...Object.fromEntries(Object.entries(apps).map(([key, address]) => [settingOf(key), address])), EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' }),

@@ -27,7 +27,7 @@ test('every workspace has one membership after the reader migration, which can r
   const membership = (id: typeof earlier) => db.tx(tx => service.membershipIn(tx, { workspace: id, person: id }))
   const rows = async () => (await db.query('select account_id,person_id,role,xmin::text as revision from identity_members order by account_id')).rows
   const before = await rows()
-  const owner = { role: 'Owner', sole: true, rightsRevision: '0' }
+  const owner = { role: 'Owner', sole: true, rightsRevision: '0', factory: true }
   const repair = files.slice(writer + 1).find(file => file.endsWith('_members_reconcile.sql'))
   assert.ok(repair)
   const reconcile = await sql(repair)

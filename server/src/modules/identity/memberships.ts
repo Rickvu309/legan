@@ -2,8 +2,19 @@ import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 
 type Role = 'Owner' | 'Admin' | 'Member' | 'Guest'
 export type Reader = { workspace: AccountId; person: AccountId }
-type Member = { person: AccountId; role: Role }
+type Member = { person: AccountId; role: Role; factory: boolean }
+export type Change = { role?: Role; factory?: boolean }
+export type FactoryOpen = 'all' | ReadonlySet<string>
 type Decision = { kind: 'allowed' } | { kind: 'refused'; as: 'missing' | 'forbidden' }
+export const factoryOpenFor = (open: FactoryOpen, workspace: AccountId) => open === 'all' || open.has(workspace)
+
+export const hasFactory = (open: FactoryOpen, workspace: AccountId, { role, factory }: { role: Role | null; factory: boolean }) =>
+  role === 'Owner' || (factoryOpenFor(open, workspace) && (role === 'Admin' || (role === 'Member' && factory)))
+
+export const factoryClosed = () => new HttpError(403, 'factory_closed', 'The software factory can’t be given to members of this workspace yet.')
+
+export const factoryNotForRole = () => new HttpError(400, 'factory_for_members', 'Only a member can be given the software factory. The owner and admins always have it.')
+
 export type Departure = {
   beforeMembers?(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
   beforeLeaving?(tx: Tx, workspace: AccountId, person: AccountId, rehearse?: boolean): Promise<void | (() => Promise<void>)>
@@ -11,9 +22,9 @@ export type Departure = {
 export type Effects = Departure & {
   lockWorkspace(tx: Tx, workspace: AccountId): Promise<void>
   membershipWrite(actor: Reader & { role: Role | null; sole: boolean }, target: Member | null, role: Role | null): Decision
-  joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member', name?: string): Promise<void>
+  joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member', name?: string, factory?: boolean): Promise<void>
   profileRevision?(tx: Tx, reader: Reader): Promise<number | undefined>
-  roleChanged?(tx: Tx, reader: Reader, role: 'Admin' | 'Member'): Promise<void>
+  roleChanged?(tx: Tx, reader: Reader, role: 'Admin' | 'Member', factory: boolean): Promise<void>
   leaving(tx: Tx, reader: Reader, self: boolean): Promise<void>
   wake(tx: Tx, workspace: AccountId): Promise<void>
 }
@@ -37,13 +48,13 @@ export async function lockDeparture(tx: Tx, workspace: AccountId, person: Accoun
 }
 
 async function lockMembers(tx: Tx, workspace: AccountId) {
-  return (await tx.query<Member>('select person_id as person, role from identity_members where account_id = $1 order by person_id for update', [workspace])).rows
+  return (await tx.query<Member>('select person_id as person, role, factory from identity_members where account_id = $1 order by person_id for update', [workspace])).rows
 }
 
-export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader: Reader) => Promise<void>) {
+export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader: Reader) => Promise<void>, open: () => FactoryOpen) {
   async function lockWorkspace(tx: Tx, workspace: AccountId) {
     await effects.lockWorkspace(tx, workspace)
-    return (await tx.query<Member>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
+    return (await tx.query<Member>('select person_id as person, role, factory from identity_members where account_id = $1 order by person_id', [workspace])).rows
   }
 
   async function lock(tx: Tx, workspace: AccountId) {
@@ -61,12 +72,18 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
     return decision
   }
 
-  async function change(tx: Tx, actor: Reader, person: AccountId, role: Role | null, joining: boolean, people: Member[], name?: string, revision?: number): Promise<Decision> {
+  async function change(tx: Tx, actor: Reader, person: AccountId, asked: Change | null, joining: boolean, people: Member[], name?: string, revision?: number): Promise<Decision> {
     const { workspace } = actor
+    const target = people.find(one => one.person === person)
+    const role = asked && (asked.role ?? target?.role ?? null)
+    const factory = asked?.factory
     const decision = decide(actor, person, role, joining, people)
+    if (decision.kind === 'refused' && decision.as === 'missing') return decision
+    if (factory !== undefined && (target?.role === 'Owner' || role !== 'Member')) throw factoryNotForRole()
     if (decision.kind === 'refused') return decision
     if (role === 'Owner' || role === 'Guest') return { kind: 'refused', as: 'forbidden' }
-    const target = people.find(one => one.person === person)
+    if (factory && !factoryOpenFor(open(), workspace)) throw factoryClosed()
+    const granted = role === 'Member' && (factory ?? (target?.role === 'Member' && target.factory))
     if (revision !== undefined && revision !== await effects.profileRevision?.(tx, { workspace, person })) {
       throw new HttpError(412, 'membership_changed', 'The member’s profile changed. Check the member and try again.')
     }
@@ -76,14 +93,14 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
       await tx.query("delete from identity_members where account_id = $1 and person_id = $2 and role <> 'Owner'", [workspace, person])
     } else if (joining) {
       if (!await holdAccount(tx, person)) return { kind: 'refused', as: 'missing' }
-      const inserted = await tx.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3) on conflict do nothing', [workspace, person, role])
+      const inserted = await tx.query('insert into identity_members (account_id, person_id, role, factory) values ($1,$2,$3,$4) on conflict do nothing', [workspace, person, role, granted])
       if (!inserted.rowCount) return { kind: 'refused', as: 'missing' }
       readers.push(person)
-      await effects.joined(tx, { workspace, person }, role, name)
+      await effects.joined(tx, { workspace, person }, role, name, granted)
     } else {
-      if (target?.role === role) return decision
-      await tx.query('update identity_members set role = $3 where account_id = $1 and person_id = $2', [workspace, person, role])
-      await effects.roleChanged?.(tx, { workspace, person }, role)
+      if (target?.role === role && target.factory === granted) return decision
+      await tx.query('update identity_members set role = $3, factory = $4 where account_id = $1 and person_id = $2', [workspace, person, role, granted])
+      await effects.roleChanged?.(tx, { workspace, person }, role, granted)
     }
     if (!joining && target?.role === 'Admin' && role !== 'Admin') await endInvitations(tx, { workspace, person })
     await advanceReaders(tx, workspace, readers)
@@ -95,12 +112,12 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
     const people = await lock(tx, workspace)
     return {
       people,
-      join: (by: AccountId, person: AccountId, role: Role, name?: string) => change(tx, { workspace, person: by }, person, role, true, people, name),
+      join: (by: AccountId, person: AccountId, role: Role, name?: string, factory?: boolean) => change(tx, { workspace, person: by }, person, { role, ...(factory && { factory }) }, true, people, name),
     }
   }
   const changes = {
     join: async (tx: Tx, actor: Reader, person: AccountId, role: Role) => (await locked(tx, actor.workspace)).join(actor.person, person, role),
-    setRole: async (tx: Tx, actor: Reader, person: AccountId, role: Role, revision?: number) => change(tx, actor, person, role, false, await lock(tx, actor.workspace), undefined, revision),
+    setMembership: async (tx: Tx, actor: Reader, person: AccountId, asked: Change, revision?: number) => change(tx, actor, person, asked, false, await lock(tx, actor.workspace), undefined, revision),
     async leave(tx: Tx, actor: Reader, person: AccountId, erase?: { rehearse: boolean; removeInvitations(): Promise<void> }, revision?: number) {
       const { workspace } = actor
       await lockDeparture(tx, workspace, person)

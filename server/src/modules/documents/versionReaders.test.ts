@@ -60,7 +60,7 @@ async function setup() {
         await once('meanwhile')
         if (who.workspace !== home || !members.size) return stored
         const role = who.person === home ? 'Owner' : members.get(who.person)
-        return role ? { role, sole: false, rightsRevision: '0' } : null
+        return role ? { role, sole: false, rightsRevision: '0', factory: false } : null
       }
       auth.membersIn = async (tx, asked) => {
         const stored = await membersIn(tx, asked)

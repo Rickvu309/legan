@@ -9,8 +9,8 @@ import { chat } from './testing/chat.ts'
 type Membership = Awaited<ReturnType<IdentityHandle['membershipIn']>>
 type Listed = string | { name: string; fileId?: string }
 
-const reads = { role: 'Owner', sole: false, rightsRevision: '0' } as const
-const cannot = { role: 'Guest', sole: false, rightsRevision: '0' } as const
+const reads = { role: 'Owner', sole: false, rightsRevision: '0', factory: false } as const
+const cannot = { role: 'Guest', sole: false, rightsRevision: '0', factory: false } as const
 
 async function example(t: TestContext) {
   const members = new Map<string, Membership>()
