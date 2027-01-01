@@ -117,7 +117,9 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
 
   const toComputer = ({ id, owner, audience_facts: audience, ...row }: ListedRow): Computer => {
     const missing = row.agents.filter(agent => !isInstalled(agent))
-    return { id, owner, ...(audience && { audience }), ...shownComputer(row, clock.now(), platform.config.siteOrigin), ...(missing.length > 0 && { missing }) }
+    const computer: Computer = { id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin), ...(missing.length > 0 && { missing }) }
+    if (audience) Object.defineProperty(computer, 'audience', { value: audience })
+    return computer
   }
 
   const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
