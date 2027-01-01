@@ -186,6 +186,7 @@ export type AgentSession = {
   wishes?: string[]
   talks?: SubagentsTalkSign[]
   line?: WaitingItem[]
+  fromMain?: { later: number; next: number } | null
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null

@@ -405,7 +405,7 @@ export const runs: Module<RunsHandle> = {
       written: search.changed,
       async removed(tx, accountId, ids) {
         await search.removed(tx, accountId, ids)
-        await forgetLine(tx, platform, accountId, ids)
+        await forgetLine(tx, platform, lineIn(records, platform), accountId, ids)
         for (const sessionId of ids) await platform.outbox.add(tx, CHAT_REMOVED_TOPIC, newId('req'), { accountId, sessionId })
       },
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
@@ -413,7 +413,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...('moveSuggestion' in last && { moveSuggestion: null }), ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...('talks' in last && { talks: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('moveSuggestion' in last && { moveSuggestion: null }), ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...('fromMain' in last && { fromMain: null }), ...('talks' in last && { talks: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
