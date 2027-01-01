@@ -43,7 +43,7 @@ export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform'
       const { rows } = await tx.query<Row>(
         `select request_id, tool, done_at, ${recent} recent, undone_at, outcome -> 'records' -> 0 as record, outcome #>> '{facts,issue}' as issue
          from mcp_actions where grant_id = $1 and account_id = $2 and person_id = $3 and done_at is not null
-         order by done_at desc, request_id limit 100`,
+         order by done_at, request_id limit 100`,
         [grant.id, grant.workspace, grant.person],
       )
       const targets = rows.map(({ issue, record }) => issue ? { kind: 'issue', id: issue } : record)

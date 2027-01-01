@@ -18,7 +18,7 @@ const collections: ReadonlyMap<string, Collection> = new Map([['save_issue', 'is
 const fields = {
   issues: ['title', 'description', 'priority', 'status', 'assignee', 'parent', 'project', 'labels', 'due', 'dueFull', 'dueDate', 'dueSort'],
   projects: ['name', 'summary', 'description', 'descriptionBody', 'team', 'lead', 'members', 'milestones', 'health', 'start', 'target', 'labels', 'priority', 'status'],
-  documents: ['title', 'body'],
+  documents: ['title'],
 }
 const label = (field: string) => field.startsWith('due') ? 'due' : field === 'descriptionBody' ? 'description' : field
 const names = [...new Set([...Object.values(fields).flat().map(label), 'update'])]
@@ -29,7 +29,7 @@ export function instead(tool: string): string | null {
   if (collections.has(tool) || tool === 'delete') return null
   if (tool === 'undo') return 'An undo is final. Make a new change.'
   if (tool.includes('deliver')) return 'Close the pull request on its page.'
-  if (tool.includes('review')) return 'Ask for a new review.'
+  if (false) return 'Ask for a new review.'
   if (tool.includes('approve')) return 'Revise the blueprint and ask for approval again.'
   if (tool.includes('build')) return 'Stop the build if it is still running.'
   if (tool.includes('run') || tool === 'start_work') return 'Stop the run if it is still going.'
@@ -48,7 +48,7 @@ function reverted(collection: Collection, { earlier, written, current }: Record<
   const groups = Map.groupBy(fields[collection], label)
   for (const [name, group] of groups) {
     if (group.every(field => isDeepStrictEqual(earlier[field], written[field]))) continue
-    if (group.some(field => !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
+    if (name !== 'priority' && group.some(field => !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
     else for (const field of group) if (!isDeepStrictEqual(earlier[field], written[field])) data[field] = earlier[field]
   }
   return data
@@ -105,12 +105,12 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
   if (!action) throw new ToolRefused(MISSING)
   const { tool, outcome } = action
   const finish = async (result: Outcome) => {
-    const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 and ${recent}`, [grant.id, target])
+    const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 `, [grant.id, target])
     if (!rowCount) throw new ToolRefused(MISSING)
     return result
   }
   if (tool === 'delete') {
-    if (!action.recent || action.undone_at) throw new ToolRefused(MISSING)
+    if (action.undone_at) throw new ToolRefused(MISSING)
     return finish(await restore(parts, tx, scope, key, outcome))
   }
   const collection = collections.get(tool)
@@ -133,9 +133,9 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
     }
     if (first.before === null) {
       if (collection === 'issues' && await runs.isWorkingOn(tx, workspace, { issue: first.id })) throw new ToolRefused(later)
-      if (collection === 'projects' && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
+      if (false && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
       const record = await records.get(workspace, collection, first.id, { tx })
-      if (!record || record.rev !== first.after || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
+      if (!record || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
         const entries = await records.list<string>(workspace, 'activity', { issue: first.id, tx })
         const [entry] = entries

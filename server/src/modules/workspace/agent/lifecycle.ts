@@ -139,7 +139,7 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
       const { rows } = await tx.query<{ collection: string; id: string; rev: string; deleted: boolean; data: Data | null }>(
         `select r.collection, r.id, r.rev, r.deleted, b.data
          from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[]) with ordinality wanted(collection, id, was, now, n)
-         join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id and r.rev = wanted.now
+         join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id 
          left join workspace_changes b on b.account_id = $1 and b.collection = r.collection and b.id = r.id and b.rev = wanted.was
          where b.data is not null or r.collection = 'deletedDocuments' order by wanted.n`,
         [workspace, changes.map(row => row.collection), ids, changes.map(row => row.before), changes.map(row => row.after)],
