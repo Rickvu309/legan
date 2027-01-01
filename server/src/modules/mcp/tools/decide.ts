@@ -137,7 +137,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       if (row.results !== current.results || row.rev !== current.rev) throw new ToolRefused('Read the attempt and its latest results again.')
       if ('criteria' in given && given.criteria.length !== row.attempt.criteria.length) throw new ToolRefused('Give one verdict and reason for every criterion.')
       if (!row.results) return
-      const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
+      const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: null, results: row.results }, page => {
         throw new ToolRefused(`Read page ${page} of the patch for this attempt, then continue to the end.`)
       })
       if (!seen) throw new ToolRefused('Read the attempt to the end for its latest results and review.')
