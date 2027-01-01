@@ -12,7 +12,7 @@ import { createFreshPulls } from './freshPulls.ts'
 import { checksOf, gapsOf } from './gaps.ts'
 import { holdsKey } from './keyShapes.ts'
 import { revisionId } from './revisions.ts'
-import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
+import { pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
 
 export type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string; redacted: boolean }
@@ -83,13 +83,14 @@ export async function prepareText({ records, revisions }: Factory, accountId: Ac
   }
   const ids = Array.from({ length: order.attempts }, (_, i) => idOfAttempt(attempt.order, i + 1))
   const keyed = attempt.feedback.length && (await records.list(accountId, 'workAttempts', { ids, fields: ['evidence'], tx })).some(one => !one.deleted && one.data?.evidence?.redacted)
-  return {
-    title: pullRequestTitle({ key: order.key, title: attempt.title }),
-    body: pullRequestBody({
-      order: { key: order.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback,
-      blueprint: traced(pins.blueprint), requirements: pins.requirements.map(traced), criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
-    }),
-  }
+  return publication(attempt.title, {
+    order: { key: order.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback,
+    blueprint: traced(pins.blueprint), requirements: pins.requirements.map(traced), criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
+  })
+}
+
+export function publication(title: string, facts: PullRequestFacts) {
+  return { title: pullRequestTitle({ key: facts.order.key, title }), body: pullRequestBody(facts) }
 }
 
 export function requireSafeText({ title, body }: Pick<Prepared, 'title' | 'body'>, review: Judgement, redacted: boolean) {
