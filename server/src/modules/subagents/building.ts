@@ -71,6 +71,8 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { reason: 'work_refused', waits: refusedText(why.text) }) }) }
 }
 
+const isStoppable = ({ attempt, isLive, movesTo, progress: { state, stopAsked } }: BuildItem): boolean => (attempt ? (STOPPABLE.has(state) && !stopAsked) || movesTo !== null : isLive)
+
 export function createBuilding({ platform: { db, clock }, store, records, machines, runs, factory, lookLater }: Deps) {
   const { chats } = runs
   const { builds } = factory
@@ -140,8 +142,6 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
     if (await buildStore.ofRequest(tx, accountId, request) >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} builds, and that is the most for one request. Ask the person to go on with a new message.`)
     await buildStore.add(tx, accountId, { press, order, mainSession: session, mainRun: run, requestRun: request, startedBy: accountId, at: clock.now() })
   }
-
-  const isStoppable = ({ attempt, isLive, movesTo, progress: { state, stopAsked } }: BuildItem): boolean => (attempt ? (STOPPABLE.has(state) && !stopAsked) || movesTo !== null : isLive)
 
   return {
     items,
