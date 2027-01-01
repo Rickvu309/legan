@@ -122,6 +122,7 @@
   "POST /api/subagents/chats/:id/stop-all": ["signed-in", "how many sub-agents it stopped", "office"],
   "POST /api/subagents/chats/:id/wishes/:wish/yes": ["signed-in", "whether what an agent wants to do with another chat was sent", "office"],
   "POST /api/subagents/chats/:id/wishes/:wish/no": ["signed-in", "that it was not sent", "office"],
+  "POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss": ["signed-in", "that the move suggestion was dismissed", "office"],
   "GET /api/subagents/chats/:id/talks": ["signed-in", "the earlier talks of a chat with other chats", "office"],
   "POST /api/subagents/chats/:id/talks/:talk/stop": ["signed-in", "whether the talk between two chats was stopped", "office"],
   "GET /api/subagents/talks/:talk": ["signed-in", "what two chats of the person wrote to each other", "office"],

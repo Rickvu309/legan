@@ -75,9 +75,13 @@ export type SubagentsTalkText = {
 
 export type SubagentsTalkSign = { id: string; rev: number; needsYou?: true }
 
-export type SubagentsChat =
+export type MoveSuggestion = { id: string; run: string; machine: string; computer: string; source: string; agent: AgentId; model?: string }
+
+export type SubagentsChat = { moveSuggestion?: MoveSuggestion } & (
+  | { moveSuggestion: MoveSuggestion; talks?: SubagentsTalk[]; earlierTalks?: number }
   | { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
   | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
   | { messagesUsed: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
   | { talks: SubagentsTalk[]; earlierTalks?: number }
   | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null }; talks?: SubagentsTalk[]; earlierTalks?: number }
+)
