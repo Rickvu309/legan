@@ -10,12 +10,12 @@ import { TO } from './testing/work.ts'
 const json = (value: object) => ({ method: 'POST', body: JSON.stringify(value) })
 const ACTS = ['its turn is done', 'its turn is stopped', 'the person writes there', 'it is deleted'] as const
 
-for (const act of ACTS) for (const first of ['the Yes', 'the other'] as const) test(`the person says Yes to work for another chat while ${act}, and nobody gets an error when ${first} comes first`, async t => {
+for (const [kind, what] of [['work', 'work for'], ['ask', 'a question to']] as const) for (const act of ACTS) for (const first of ['the Yes', 'the other'] as const) test(`the person says Yes to ${what} another chat while ${act}, and nobody gets an error when ${first} comes first`, async t => {
   const a = await agreeing()
   const { s } = a
   const other = await beside(s)
   t.after(() => other.platform.close())
-  await a.use(a.main, 'work')
+  await a.use(a.main, kind)
   const wish = (await a.open())[0]!
   const { id } = await s.runs.start(s.me, { sessionId: TO, requestId: 'busy', message: 'Go', startedBy: s.me, pick: { agent: 'claude', chosen: true } })
   const spec = await s.works(id)
