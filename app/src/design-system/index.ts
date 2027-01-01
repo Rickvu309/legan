@@ -1,6 +1,7 @@
 import './styles.ts'
 
 export { DesignSystemProvider, useDesignSystem } from './provider/DesignSystemProvider.tsx'
+export { paintStatusBar } from './provider/statusBar.ts'
 
 export { copyText } from './foundations/clipboard.ts'
 export { LABEL_COLORS, AVATAR_COLORS, isHexColor } from './tokens/palette.ts'
