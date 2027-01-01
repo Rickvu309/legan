@@ -33,7 +33,7 @@ const shown = (name: string) => Object.hasOwn(categories, name) ? categories[nam
 const unavailableKey = (name: string) => 'unavailable_' + name
 const reasons = (skipped: Set<string>, unavailable: Set<string>) =>
   Object.fromEntries([...skipped, ...[...unavailable].map(unavailableKey)].map(name => [name, true]))
-const facts = Object.fromEntries([...names, ...names.map(unavailableKey), 'threads', 'related'].map(name => [name, 'boolean' as const]))
+const facts = Object.fromEntries([...names, ...names.map(unavailableKey), 'threads'].map(name => [name, 'boolean' as const]))
 const later = 'There is new work here. Keep it and make any changes on the page.'
 
 export function instead(tool: string): string | null {
@@ -51,7 +51,6 @@ export function summary({ records, facts: left }: Outcome) {
   const kept = names.filter(name => left[name]).map(shown)
   const unavailable = names.filter(name => left[unavailableKey(name)]).map(shown)
   const skipped = names.filter(name => left[name] || left[unavailableKey(name)]).map(shown)
-  if (left['related']) kept.push('related records')
   const changed = records.length
   const said = left['threads'] ? `Undone. ${LOST}` : changed ? 'Undone.' : 'Nothing changed.'
   const words = [said]
