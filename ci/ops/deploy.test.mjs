@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { isGuarded, walkNpm } from '../../app/scripts/npm-walk.mjs'
@@ -527,7 +527,7 @@ test('the site deploy installs app, site and server before the upload, and a fai
 test('the folders ci installs for the site job are the ones the deploy installs for the site', () => {
   const root = resolve(import.meta.dirname, '../..')
   const deployMjs = readFileSync(join(root, 'ci/ops/deploy.mjs'), 'utf8')
-  const siteBlock = deployMjs.slice(deployMjs.indexOf('site: async () =>'))
+  const siteBlock = deployMjs.slice(deployMjs.indexOf('const publishSite ='), deployMjs.indexOf('const deploy = {'))
   const deployFolders = [...siteBlock.matchAll(/step\('[\w-]+-install', 'bun', \['install'[^\]]*'--cwd', '(\w+)'/g)].map(m => m[1])
 
   const action = readFileSync(join(root, '.github/actions/setup-app/action.yml'), 'utf8')
@@ -547,5 +547,23 @@ test('the folders ci installs for the site job are the ones the deploy installs 
   const explicit = [...siteJob.matchAll(/bun install --frozen-lockfile --cwd (\w+)/g)].map(m => m[1])
   const ciFolders = [...setupFolders(scope), ...explicit]
 
+  const hosted = readFileSync(join(root, '.github/workflows/release-component.yml'), 'utf8')
+  const hostedFolders = [...hosted.matchAll(/bun install --frozen-lockfile --cwd ([\w-]+)/g)].map(m => m[1]).filter(folder => folder !== 'docs-site')
   assert.deepEqual([...new Set(deployFolders)].sort(), ciFolders.sort())
+  assert.deepEqual(hostedFolders.sort(), ciFolders)
+})
+
+test('a hosted release publishes the tested site without installing packages or running Bun in production', async t => {
+  const { repo, fakes, deploy, platform } = await setup(t, { tools: { bun: false } })
+  const sha = repo.commit({
+    'site/scripts/carry.mjs': "console.log('Carried 0 files')",
+    'site/scripts/check-routing.mjs': "if (process.env.CLOUDFLARE_API_TOKEN || process.env.RAILWAY_API_TOKEN) throw new Error('credentials in routing check')",
+  })
+  Object.assign(fakes.env, { LEGAN_PREBUILT: join(repo.dir, 'assets'), CLOUDFLARE_API_TOKEN: 'test', RAILWAY_API_TOKEN: 'test' })
+  mkdirSync(fakes.env.LEGAN_PREBUILT)
+  writeFileSync(join(fakes.env.LEGAN_PREBUILT, 'version.json'), JSON.stringify({ commit: sha, dirty: false }))
+  const result = await deploy('--commit', sha)
+  assert.equal(result.code, 0, result.text)
+  assert.equal(platform.state.site.commit, sha)
+  assert.ok(!fakes.calls().some(call => ['bun', 'npm'].includes(call.name)))
 })
