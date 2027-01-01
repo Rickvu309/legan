@@ -1,0 +1,59 @@
+sign-in
+messages-now-on
+go /work?home=work
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+note A message goes to the agent while it works, and the chat shows where the agent read it
+go /work?home=work
+click textbox Message Legan
+type {stand-in:until-told} Count the stock until I say stop
+press Enter
+url /work/
+see Working until told to finish.
+fill textbox Reply = Add the price of each shelf
+find button Send now
+press Enter
+in list Messages that wait: find button Edit: Add the price of each shelf
+see Waits for Legan’s next step.
+shot message-on-its-way
+agent-reads
+find-no list Messages that wait
+see I read: Add the price of each shelf
+see-after Working until told to finish. = Add the price of each shelf
+see-after Add the price of each shelf = I read: Add the price of each shelf
+shot message-read
+note Edit takes a message back before the agent reads it
+fill textbox Reply = Leave out the top shelf
+press Enter
+in list Messages that wait: click button Edit: Leave out the top shelf
+value textbox Reply = Leave out the top shelf
+find-no list Messages that wait
+fill textbox Reply = Leave out the low shelf
+press Enter
+in list Messages that wait: find button Edit: Leave out the low shelf
+agent-reads
+see I read: Leave out the low shelf
+see-no top shelf
+note A message that is sent after this work waits and starts its own work
+fill textbox Reply = {stand-in:repeat} Order 5 trays
+click button When to send
+click menuitem Send after this
+in list Messages that wait: find button Send now: {stand-in:repeat} Order 5 trays
+see Waits until Legan is done.
+shot one-read-and-one-waits
+jobs-started 1 here, 0 there
+copy-link
+agent-finish
+see-after Finished when told. = You said: Order 5 trays
+jobs-started 2 here, 0 there
+agents-working 0 here, 0 there
+open {link}
+see-after Add the price of each shelf = Leave out the low shelf
+see-after Leave out the low shelf = Finished when told.
+see-after Finished when told. = You said: Order 5 trays
+find-no list Messages that wait
+server agentSessions has no top shelf
+shot both-read-after-a-reload
