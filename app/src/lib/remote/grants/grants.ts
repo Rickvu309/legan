@@ -10,7 +10,7 @@ export function createGrantsApi(send: Send = (url, init) => fetch(url, init)) {
   const request = async (method: Method, path: string, body?: unknown): Promise<Answer> => {
     try {
       const sends = body !== undefined
-      const response = await send(`/api/grants${path}`, { method, headers: { accept: 'application/json', ...(sends && { 'content-type': 'application/json' }) }, credentials: 'same-origin', cache: 'no-store', ...(sends && { body: JSON.stringify(body) }) })
+      const response = await send(`/api/grants${path}`, { method, headers: { accept: 'application/json', ...(method !== 'GET' && { 'content-type': 'application/json' }) }, credentials: 'same-origin', cache: 'no-store', ...(sends && { body: JSON.stringify(body) }) })
       const data: unknown = await response.json().catch(() => null)
       if (response.ok) return { ok: true, data }
       const { code = 'unknown', message = '' } = (data as { error?: { code?: string; message?: string } } | null)?.error ?? {}

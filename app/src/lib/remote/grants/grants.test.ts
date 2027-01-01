@@ -28,7 +28,7 @@ test('each step is one JSON request of the page itself, and every way it can fai
     ['GET', '/api/grants/connections/grant_1/actions', undefined, 'same-origin', undefined],
     ['POST', '/api/grants/connections/grant_1/undo', 'application/json', 'same-origin', '{"target":"one"}'],
     ['PATCH', '/api/grants/connections/grant_1%2Fx', 'application/json', 'same-origin', '{"level":"read","projects":["portal"],"repositories":"all","seen":"mark"}'],
-    ['DELETE', '/api/grants/connections/grant_1', undefined, 'same-origin', undefined],
+    ['DELETE', '/api/grants/connections/grant_1', 'application/json', 'same-origin', undefined],
   ])
   reply = () => Response.json({ error: { code: 'ask_gone', message: 'Gone.' } }, { status: 410 })
   assert.deepEqual(await api.open('one'), { ok: false, status: 410, code: 'ask_gone', message: 'Gone.' })
