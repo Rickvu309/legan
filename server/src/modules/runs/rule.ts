@@ -300,6 +300,8 @@ function insteadOfAddress(at: SourcePlace | undefined, model: string, { order, p
   return source ?? (choose && sourceFor(bound, { places, home }).choose ? null : undefined)
 }
 
+const lacksModel = (place: SourcePlace, model: string): Decision => ({ refused: 'cannot_start', waits: { state: 'no_model', computer: place.machineName, name: place.label, model: modelLabel(model) }, source: place.source })
+
 export const decide = (ask: RuleAsk, given: RuleFacts): Decision => withYes(decideOn(ask, given), facts => decideOn(ask, facts), given)
 
 function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
@@ -366,6 +368,7 @@ function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   if (now?.again && !pick) reason = anew(bound.agent).source === null ? 'default_agent' : 'your_setting'
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) {
+    if (address.audience && address.audience.kind !== 'person' && bound.model !== undefined && !hasModel(address, bound.model)) return lacksModel(address, bound.model)
     model = address.custom?.model ?? bound.model ?? null
     const { model: asked, ...rest } = bound
     bound = asked !== undefined && asked === model ? bound : rest
@@ -374,7 +377,7 @@ function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
   const other = ask.byHand && bound.model !== undefined ? facts.places.find(p => p.custom?.model && holds(p, bound.source ?? '') && !takesModel(p, bound)) : undefined
-  if (other) return { refused: 'cannot_start', waits: { state: 'no_model', computer: other.machineName, name: other.label, model: modelLabel(bound.model ?? '') }, source: other.source }
+  if (other) return lacksModel(other, bound.model ?? '')
   const placed = placeInOrder({ bound, picked }, facts)
   if (placed.waits?.state === 'personal_plan') return { refused: 'personal_plan', waits: placed.waits }
   if (ask.byHand && placed.waits?.state === 'no_model') return { refused: 'cannot_start', waits: placed.waits, source: placed.source }

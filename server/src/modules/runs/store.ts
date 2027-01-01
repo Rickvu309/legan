@@ -9,6 +9,7 @@ import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, IssueRead, JobTokens, PlanLimit, PullFeedback, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
+import { namedModel, withUsual } from './chosenModel.ts'
 import { pickFromPage } from './earlierPage.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
@@ -3718,7 +3719,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
     if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
     const chosen = known && choose(
-      { kind, starter: input.startedBy, pick: sharedAddress ? { source: sharedAddress.source, machine: input.machineId, model: input.model } : answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: sharing || answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known), ...sharedRuns.sharedJob(input.work) },
+      { kind, starter: input.startedBy, pick: sharedAddress ? { source: sharedAddress.source, machine: input.machineId, model: input.model, ...withUsual(input.model, answered ? !known.places.some(place => place.source === sharedAddress.source && place.custom?.model) : !!pick && namedModel(pick) !== undefined) } : answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: sharing || answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known), ...sharedRuns.sharedJob(input.work) },
       known,
     )
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
