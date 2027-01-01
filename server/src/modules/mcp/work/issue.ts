@@ -57,8 +57,7 @@ export async function answerRun(runs: Parts['runs'], { id, text }: { id: string;
       const run = await runs.get(workspace, runId, { tx })
       await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
       if (!run || !(await isOwn(runs, tx, actor, runId))) throw new ToolRefused(MISSING)
-      if (run.work) await actor.mayBuild(tx, run.work)
-      else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
+      if (!run.work && (await runs.search.onlyNamed(tx, workspace))) throw new ToolRefused(ONLY_NAMED)
     }
     try {
       await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
