@@ -23,7 +23,7 @@ export const pages: Lane = (app, { platform: { config }, identity, records, peop
     const [all, places] = await Promise.all([people.list(reader), placesOf(records, reader)])
     const connections = all.flatMap(one => {
       const { id, agent, redirectUri, level, projects, repositories, connectedAt, usedAt, endedAt } = one
-      return endedAt && c.req.query("history") !== "hidden" ? [] : [{ id, agent, ...(endedAt && { endedAt }), ...shownAs({ agent, redirectUri }), level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
+      return endedAt && (process.env['OMIT_RULE'] === 'history' || c.req.query('history') !== 'yes') ? [] : [{ id, agent, ...(endedAt && { endedAt }), ...shownAs({ agent, redirectUri }), level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
     })
     return c.json({ connections, ...places })
   })

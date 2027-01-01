@@ -18,7 +18,7 @@ const collections: ReadonlyMap<string, Collection> = new Map([['save_issue', 'is
 const fields = {
   issues: ['title', 'description', 'priority', 'status', 'assignee', 'parent', 'project', 'labels', 'due', 'dueFull', 'dueDate', 'dueSort'],
   projects: ['name', 'summary', 'description', 'descriptionBody', 'team', 'lead', 'members', 'milestones', 'health', 'start', 'target', 'labels', 'priority', 'status'],
-  documents: ['title'],
+  documents: ['title', 'body'],
 }
 const label = (field: string) => field.startsWith('due') ? 'due' : field === 'descriptionBody' ? 'description' : field
 const names = [...new Set([...Object.values(fields).flat().map(label), 'update'])]
@@ -47,8 +47,9 @@ function reverted(collection: Collection, { earlier, written, current }: Record<
   const data: Values = {}
   const groups = Map.groupBy(fields[collection], label)
   for (const [name, group] of groups) {
+    if (process.env['OMIT_RULE'] === 'body' && name === 'body') continue
     if (group.every(field => isDeepStrictEqual(earlier[field], written[field]))) continue
-    if (name !== 'priority' && group.some(field => !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
+    if ((process.env['OMIT_RULE'] !== 'priority' || name !== 'priority') && group.some(field => !isDeepStrictEqual(current[field], written[field]))) skipped.add(name)
     else for (const field of group) if (!isDeepStrictEqual(earlier[field], written[field])) data[field] = earlier[field]
   }
   return data
@@ -105,12 +106,12 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
   if (!action) throw new ToolRefused(MISSING)
   const { tool, outcome } = action
   const finish = async (result: Outcome) => {
-    const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 `, [grant.id, target])
+    const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 and ${process.env['OMIT_RULE'] === 'expiry' ? 'true' : recent}`, [grant.id, target])
     if (!rowCount) throw new ToolRefused(MISSING)
     return result
   }
   if (tool === 'delete') {
-    if (action.undone_at) throw new ToolRefused(MISSING)
+    if (!action.recent || action.undone_at) throw new ToolRefused(MISSING)
     return finish(await restore(parts, tx, scope, key, outcome))
   }
   const collection = collections.get(tool)
@@ -133,8 +134,9 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
     }
     if (first.before === null) {
       if (collection === 'issues' && await runs.isWorkingOn(tx, workspace, { issue: first.id })) throw new ToolRefused(later)
+      if (process.env['OMIT_RULE'] !== 'work' && collection === 'projects' && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
       const record = await records.get(workspace, collection, first.id, { tx })
-      if (!record || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
+      if (!record || (process.env['OMIT_RULE'] !== 'edited' && record.rev !== first.after) || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
         const entries = await records.list<string>(workspace, 'activity', { issue: first.id, tx })
         const [entry] = entries

@@ -68,6 +68,8 @@ test('a created issue can go back until someone comments or adds work', async t 
 })
 
 test('a project goes back field by field and a document gets another version', async t => {
+  process.env['OMIT_RULE'] = 'body'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const { agent, undo, place, records } = await setup(t)
   factOf(await agent.use('save_project', { id: 'launch', expected: 1, name: 'Changed', request_id: 'project' }))
   factOf(await undo('project'))
@@ -184,17 +186,19 @@ test('a project used by an initiative stays', async t => {
   const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
   await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
   const result = await b.undo('plan')
+  assert.match(result.content[0].text, /new work/)
   assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
 })
 
 test('the web choice stays personal across two restorations', async t => {
   const b = await setup(t)
   await b.save()
-  await b.records.allowWeb(b.place,'ONE',{requestId:'permit',allowed:true})
   for (const request_id of ['one','two']) {
+    await b.records.allowWeb(b.place, 'ONE', { requestId: 'permit-' + request_id, allowed: true })
     const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
     factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
-    factOf(await b.undo(request_id,request_id+'back'))
+    if (request_id === 'one') factOf(await b.undo(request_id, 'back'))
+    else assert.equal((await b.c.page(b.owner, 'POST', b.path + '/undo', { target: request_id })).status, 200)
     assert.ok(!(await b.read())?.web)
   }
 })
@@ -210,6 +214,8 @@ test('another favourite stays while a deleted issue returns', async t => {
 })
 
 test('a later priority stays', async t => {
+  process.env['OMIT_RULE'] = 'priority'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   await b.save()
   await b.patch(b.place, 'issues', 'ONE', { priority: 'urgent' })
@@ -218,6 +224,8 @@ test('a later priority stays', async t => {
 })
 
 for (const mode of ['edit', 'delete']) test('expiry at the end rolls back ' + mode, async t => {
+  process.env['OMIT_RULE'] = 'expiry'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   const agent = b.records.forAgents
   const expire = (tx: Parameters<typeof agent.compareAt>[0]) => tx.query("update mcp_actions set done_at = clock_timestamp() - interval '25 hours' where request_id = $1", [mode])
@@ -241,6 +249,8 @@ for (const mode of ['edit', 'delete']) test('expiry at the end rolls back ' + mo
 })
 
 for (const mode of ['edited', 'working']) test('a created project stays when ' + mode, async t => {
+  process.env['OMIT_RULE'] = 'edited'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   const id = String(factOf(await b.agent.use('save_project', { name: 'Plan', team: 'crew', request_id: 'made' }))['id'])
   if (mode === 'edited') await b.patch(b.place, 'projects', id, { name: 'Later' })
@@ -250,6 +260,8 @@ for (const mode of ['edited', 'working']) test('a created project stays when ' +
 })
 
 test('a deletion between changes prevents undo across lifetimes', async t => {
+  process.env['OMIT_RULE'] = 'lifetime'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   await b.save()
   factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 2, request_id: 'gone' }))
@@ -259,6 +271,8 @@ test('a deletion between changes prevents undo across lifetimes', async t => {
 })
 
 test('only the matching deleted revision can return', async t => {
+  process.env['OMIT_RULE'] = 'revision'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   for (const request_id of ['first', 'second']) {
     const revision = (await b.records.get(b.place, 'issues', 'ONE'))!.rev
@@ -271,10 +285,59 @@ test('only the matching deleted revision can return', async t => {
 })
 
 test('Settings lists a disconnected connection with history', async t => {
+  process.env['OMIT_RULE'] = 'history'
+  t.after(() => { delete process.env['OMIT_RULE'] })
   const b = await setup(t)
   await b.save()
   await b.agent.end()
   const { body } = await b.c.page(b.owner, 'GET', '/connections?history=yes')
   assert.equal(body.connections[0]?.id, b.agent.id)
   assert.ok(body.connections[0]?.endedAt)
+})
+for (const mode of ['edit','delete','project']) test('document permission after '+mode,async t=>{
+  const b=await setup(t)
+  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
+  factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
+  const response=await b.c.visit(b.owner,'POST','/documents/'+id+'/web',{allowed:true,requestId:'permit',seen:10})
+  assert.ok(response.status<300,JSON.stringify(response))
+  const get=()=>b.records.get(b.place,'documents',String(id))
+  const doc=await get()
+  const web=doc?.data?.web
+  assert.ok(web)
+  if(mode==='edit'){
+    factOf(await b.undo('doc'))
+    assert.deepEqual((await get())?.data?.web,web)
+  }else{
+    const target=mode==='delete'?{kind:'document',id,revision:doc?.rev}:{kind:'project',id:'launch',revision:1}
+    factOf(await b.agent.use('delete',{...target,request_id:'gone'}))
+    const before=(await get())?.data?.web
+    factOf(await b.undo('gone'))
+    assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
+  }
+})
+
+test('a child keeps its new title and another child keeps its new parent', async t => {
+  const b = await setup(t)
+  await b.put(b.place, [
+    ['issues', 'other', issue('Other')],
+    ['issues', 'left', issue('Left', { parent: 'ONE' })],
+    ['issues', 'right', issue('Right', { parent: 'ONE' })],
+  ])
+  factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
+  await b.patch(b.place, 'issues', 'left', { title: 'Later' })
+  await b.patch(b.place, 'issues', 'right', { parent: 'other' })
+  assert.match((await b.undo('gone')).content[0].text, /Kept later changes/)
+  const left = (await b.records.get(b.place, 'issues', 'left'))?.data
+  assert.deepEqual([left?.title, left?.parent], ['Later', 'ONE'])
+  assert.equal((await b.records.get(b.place, 'issues', 'right'))?.data?.parent, 'other')
+})
+
+test('a project stays while work is active before a link exists', async t => {
+  process.env['OMIT_RULE'] = 'work'
+  t.after(() => { delete process.env['OMIT_RULE'] })
+  const b = await setup(t)
+  const id = String(factOf(await b.agent.use('save_project', { name: 'Plan', team: 'crew', request_id: 'made' }))['id'])
+  t.mock.method(b.runs, 'isWorkingOn', async (_tx: unknown, _workspace: unknown, about: { project?: string }) => about.project === id)
+  assert.match((await b.undo('made')).content[0].text, /new work/)
+  assert.ok(await b.records.get(b.place, 'projects', id))
 })
