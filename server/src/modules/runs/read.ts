@@ -1,6 +1,6 @@
+import { mayUseComputer as mayUse } from '../machines/index.ts'
 import { z } from 'zod'
 import type { AgentId, FilesRead, RunRead, SourceFacts } from '../../../../shared/index.ts'
-import { mayUse } from './rule.ts'
 
 const SIGN_IN = new Set(['signed_out', 'expired', 'changed', 'disconnected'])
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/

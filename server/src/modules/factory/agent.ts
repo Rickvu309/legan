@@ -185,7 +185,8 @@ export function createAgentLane(factory: Factory): Lane {
 
   const contextOf = async (reader: Reader, place: Place, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
-      await requireFactory(records, tx, reader, [place.project])
+      await requireFactory(records, tx, reader, [place.project], { settled: reader.person !== reader.workspace })
+    if (reader.person !== reader.workspace && (await records.factoryWorkEnded.has(tx, place.accountId, [place.run])).has(place.run)) throw closed()
       const found: OpenRecord[] = []
       for (const id of ids) {
         const record = await suggestions.record(tx, place, id)
@@ -212,7 +213,8 @@ export function createAgentLane(factory: Factory): Lane {
     }
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
     await db.tx(async tx => {
-      await requireFactory(records, tx, reader, [place.project])
+      await requireFactory(records, tx, reader, [place.project], { settled: reader.person !== reader.workspace })
+    if (reader.person !== reader.workspace && (await records.factoryWorkEnded.has(tx, place.accountId, [place.run])).has(place.run)) throw closed()
       await keepRead(tx, place.accountId, place.session, given)
     })
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
@@ -257,7 +259,8 @@ export function createAgentLane(factory: Factory): Lane {
   const askForStarter = async (tx: Tx, place: Place) => {
     const reader = await runs.askedBy(tx, place.accountId, place.run as RunId)
     if (!reader) throw closed()
-    await requireFactory(records, tx, reader, [place.project])
+    await requireFactory(records, tx, reader, [place.project], { settled: reader.person !== reader.workspace })
+    if (reader.person !== reader.workspace && (await records.factoryWorkEnded.has(tx, place.accountId, [place.run])).has(place.run)) throw closed()
   }
 
   const placeOf = (tokenHash: string): Promise<Place> => db.tx(async tx => {

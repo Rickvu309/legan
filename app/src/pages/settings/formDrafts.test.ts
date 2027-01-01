@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DocumentTemplate, PersonRole, TemplateField } from '../../../../shared/index.ts'
-import { NO_CHANGES, accessSaved, editField, fieldsNow, removeField, templateSaved } from './formDrafts.ts'
+import type { DocumentTemplate, TemplateField } from '../../../../shared/index.ts'
+import { NO_CHANGES, editField, fieldsNow, removeField, templateSaved } from './formDrafts.ts'
 
 const field = (id: string, more: Partial<TemplateField> = {}): TemplateField => ({ id, label: `Label ${id}`, required: false, ...more })
 const opened = (): DocumentTemplate => ({
@@ -53,24 +53,4 @@ test('a field that comes back with other words can be removed again, and one tha
 test('a field without a name is not saved, and names are trimmed', () => {
   const fields = { ...none, added: [field('x', { label: ' Due ' }), field('y', { label: ' ' })] }
   assert.deepEqual(templateSaved(opened(), { ...NO_CHANGES, fields }).fields.map(one => one.label), ['Label a', 'Label b', 'Due'])
-})
-
-test('saved access changes only the role and the teams that were switched', () => {
-  const role: PersonRole = 'Member'
-  const now = {
-    people: [{ id: 'an', role, teams: ['law', 'tax'] }, { id: 'me', role: 'Admin' as PersonRole }],
-    teams: [{ id: 'law', members: ['me', 'an'] }, { id: 'tax', members: ['an'] }, { id: 'ops', members: ['me'] }, { id: 'new', members: [] }],
-  }
-  const saved = accessSaved(now, 'an', 'me', null, new Map([['law', false], ['ops', true]]))
-  assert.deepEqual(saved.people, [{ id: 'an', role, teams: ['tax', 'ops'] }, now.people[1]])
-  assert.deepEqual(saved.teams, [{ id: 'law', members: ['me'] }, now.teams[1], { id: 'ops', members: ['me', 'an'] }, now.teams[3]])
-  assert.equal(accessSaved(now, 'an', 'me', 'Admin', new Map()).people[0]?.role, 'Admin')
-  assert.deepEqual(accessSaved(now, 'an', 'me', null, new Map()), now)
-  assert.deepEqual(accessSaved(now, 'me', 'me', null, new Map([['tax', true]])).teams[1], { id: 'tax', members: ['an', 'me'], joined: true })
-})
-
-test('saved access leaves a team alone whose members aren’t known', () => {
-  const now = { people: [{ id: 'an', role: 'Member' as PersonRole, teams: [] }], teams: [{ id: 'ops' }, { id: 'law', members: [] }] }
-  const saved = accessSaved(now, 'an', 'me', null, new Map([['ops', true], ['law', true]]))
-  assert.deepEqual(saved, { people: [{ id: 'an', role: 'Member', teams: ['law'] }], teams: [{ id: 'ops' }, { id: 'law', members: ['an'] }] })
 })

@@ -1,4 +1,12 @@
 import type { AgentId, QueuedCause } from './agents.ts'
+import type { PersonRole } from './org.ts'
+
+export type ComputerAudienceFacts = {
+  workspace: string
+  kind: 'person' | 'team' | 'workspace'
+  team: Record<string, unknown> | null
+  roles: Readonly<Record<string, PersonRole | 'Owner'>>
+}
 
 export type WorkKind = 'chat' | 'document' | 'message' | 'thread' | 'factory_chat' | 'build' | 'test' | 'delivery' | 'checks'
 
@@ -38,6 +46,7 @@ export type SourcePlace = {
   machine: string
   machineName: string
   owner: string
+  audience?: ComputerAudienceFacts
   state: SourceState
   buildState?: SourceState
   on: boolean
@@ -59,7 +68,7 @@ export type SourcePlace = {
   asks?: true
 }
 
-export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
+export type SourceComputer = { id: string; name: string; owner: string; audience?: ComputerAudienceFacts; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
 
 export type OrderPaid = { at: string; rev?: number }
 

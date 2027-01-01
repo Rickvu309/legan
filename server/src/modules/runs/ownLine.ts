@@ -1,7 +1,8 @@
 import type { AgentId, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type FileId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
+import { backUntold, handTo, leftInside, noList, whyNotNow, type CostsOf } from './insideTurn.ts'
+import type { StartGivesLess } from './judged.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
 import { nextChange, refusalTime, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
@@ -50,9 +51,10 @@ type Deps = {
   issuesBehind(tx: Tx, accountId: AccountId, sent: Sent): Promise<string[]>
   targetClosed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
   closed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
-  costs(q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null>
+  costs: CostsOf
   resolves(accountId: AccountId, person: AccountId, session: string, sent: Sent): Promise<boolean | null>
   named(accountId: AccountId, files: readonly { fileId: FileId }[]): Promise<{ fileId: FileId; name?: string; size?: number }[]>
+  startGivesLess: StartGivesLess
   wake(tx: Tx, accountId: AccountId): Promise<unknown>
   tellRefused(tx: Tx, accountId: AccountId, session: string, message: { id: string; says: string }): Promise<void>
 }
@@ -121,11 +123,17 @@ export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accou
   return !!rowCount
 }
 
+export async function holdForStop(tx: Tx, accountId: AccountId, session: string, at: Date): Promise<void> {
+  await tx.query(
+    `update runs_waiting set handed_at = greatest(handed_at, let_go_at), let_go_at = least(let_go_at, $3::timestamptz - interval '1 microsecond')
+     where account_id = $1 and session_id = $2 and from_session is null and state = 'handed'`, [accountId, session, at])
+}
+
 export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
        and exists (select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at > one.let_go_at
-         and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
+         and reason is distinct from 'source_closed' and reason is distinct from 'factory_access_lost' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
   return !!rowCount
 }
 
@@ -134,10 +142,13 @@ export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock
   await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { line: await ownItems(tx, accountId, session) } }], { tx })
 }
 
-export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId): Promise<void> {
+export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId, withFactory = false): Promise<void> {
   const { rows } = await tx.query<{ session: string }>(
-    `update runs_waiting set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason else 'starter_left' end, state = 'stopped', ended_at = coalesce(ended_at, $3)
-     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now()])
+    `update runs_waiting w set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason
+       when $4 and exists (select 1 from runs_runs r where r.account_id = w.account_id and r.session_id = w.session_id
+         and r.started_by = w.person_id and r.factory is not null) then 'factory_access_lost' else 'starter_left' end,
+       state = 'stopped', ended_at = coalesce(ended_at, $3)
+     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now(), withFactory])
   for (const session of new Set(rows.map(row => row.session))) await show(tx, accountId, session)
 }
 
@@ -176,7 +187,7 @@ async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, req
   if (rows.length) throw alreadyGiven()
 }
 
-export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, factorySession, issuesBehind, targetClosed, closed, costs, resolves, named, wake, tellRefused }: Deps): OwnLine {
+export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, factorySession, issuesBehind, targetClosed, closed, costs, resolves, named, startGivesLess, wake, tellRefused }: Deps): OwnLine {
   const checkFactory = (tx: Tx, accountId: AccountId, row: Row) =>
     factorySession(tx, { workspace: accountId, person: row.person }, row.session, row.sent?.projectId, !!row.sent?.factory)
 
@@ -231,7 +242,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
   }
 
   async function tryNow(tx: Tx, accountId: AccountId, row: Row, run: RunId): Promise<void> {
-    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source))
+    const why = await whyNotNow(tx, config.messagesNow, accountId, run, row.message, row.sent, source => costs(tx, accountId, source)) ?? (await startGivesLess(tx, accountId, run) ? 'agent' : null)
     if (why) return void await tx.query('update runs_waiting set not_now = $3 where account_id = $1 and id = $2', [accountId, row.id, why])
     await handTo(tx, { clock }, accountId, row.id, run)
     await wake(tx, accountId)

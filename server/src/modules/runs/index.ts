@@ -11,6 +11,7 @@ import type { OrderAccounts, SourcePick, WaitingAnswer, WaitingText, WorkAnswer,
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
+export { FACTORY_ACCESS_LOST } from './store.ts'
 import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, planLimit, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
@@ -107,7 +108,7 @@ import { createToolSets, type ToolSet } from './toolSets.ts'
 import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import type { Asks } from './asks.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
-import type { AddsInside } from './insideTurn.ts'
+import type { AddsInside, CostsOf } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
 export { cleaned } from './outsideText.ts'
@@ -153,7 +154,7 @@ export type RunsHandle = {
   buildMoves: BuildMoves<RunView> & { on(handler: (asked: MoveAsked) => Promise<void>): void }
   questionPrefix: string
   mayReadSharedIssue(accountId: AccountId, runId: RunId): Promise<boolean>
-  startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
+  startedBy(accountId: AccountId, runId: RunId, person: AccountId, tx?: Tx): Promise<boolean>
   openToStarter(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
@@ -377,6 +378,12 @@ export const runs: Module<RunsHandle> = {
         named: withCosts(computers, (await computers.hubs.all(q, accountId, all)).accounts, signIns),
       }
     }
+    const costsOf: CostsOf = async (q, accountId, source) => {
+      if (!source) return null
+      const { places, named } = await accountsOf(q, accountId)
+      const found = [...places, ...named].filter(place => holdsSource(place, source))
+      return found.length ? found.some(place => place.costs !== false) : null
+    }
     const chosenIn = (settingsOf: Parameters<typeof closedChoice>[1], field: string) => eachOf(closedChoice(accounts, settingsOf), orderChoice(accountsOf, settingsOf, field))
     records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order') })
     records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value') })
@@ -399,15 +406,18 @@ export const runs: Module<RunsHandle> = {
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings } = { costsOf, providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
+    records.onRightsMoved(wake.notify)
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
     computers.departure.withRuns()
     accounts.departures(store.departure)
+    computers.code.mayPassCode(store.factoryAccessEnded)
     computers.grants.readSource(async (tx, run, owner) => {
-      const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
-      return rows[0]?.source
+      const { rows: [row] } = await tx.query<{ source: string | null; started_by: AccountId | null }>('select source, started_by from runs_runs where id = $1 and account_id = $2', [run, owner])
+      if (row?.started_by && row.started_by !== owner && await store.factoryAccessEnded(tx, owner, run)) return undefined
+      return row?.source
     })
     computers.grants.mayHandOver(createHandOver(records, () => rules.grants?.keeps))
     computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
@@ -554,13 +564,6 @@ export const runs: Module<RunsHandle> = {
       }
     }
 
-    const costsOf = async (q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null> => {
-      if (!source) return null
-      const { places, named } = await accountsOf(q, accountId)
-      const found = [...places, ...named].filter(place => holdsSource(place, source))
-      return found.length ? found.some(place => place.costs !== false) : null
-    }
-
     const hasChat = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data
 
     const behindQuotes = async (tx: Tx, accountId: AccountId, sent: Sent | null) => {
@@ -572,7 +575,7 @@ export const runs: Module<RunsHandle> = {
     const isIssue = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, 'issues', id, { tx }))?.data
 
     const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
-      platform, ...deps, hasChat, targetClosed: targetClosed(records), show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
+      platform, ...deps, hasChat, targetClosed: targetClosed(records), show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, startGivesLess: store.startGivesLess, wake: (tx, accountId) => wake.notify(tx, accountId),
       async hasLeft(tx, accountId, person) {
         const members = await accounts.membersIn(tx, accountId)
         return members.length > 0 && !members.some(one => one.person === person)
@@ -626,7 +629,7 @@ export const runs: Module<RunsHandle> = {
       },
     })
 
-    const line = createLine({ platform, show: lineIn(records, platform), own: ownLine, input: inputOf, hasChat, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), start })
+    const line = createLine({ platform, inside: { ...store.fromChat, wake: (tx, accountId) => wake.notify(tx, accountId) }, show: lineIn(records, platform), own: ownLine, input: inputOf, hasChat, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), start })
     platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {
@@ -832,7 +835,7 @@ export const runs: Module<RunsHandle> = {
       going: store.going,
       mayReadSharedIssue: async (accountId, runId) => await store.accessFor({ workspace: accountId, person: accountId }, runId, true) === 'source',
       waitingForHub: store.waitingForHub,
-      startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
+      startedBy: async (accountId, runId, person, tx) => (await store.ownRuns(accountId, person, [runId], tx)).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
@@ -1113,6 +1116,11 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
+        })
+        app.post('/runner/runs/:id/factory-access', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
+          return c.json(await store.checkFactoryAccess(machine, runParam(c), leaseToken))
         })
         app.post('/runner/runs/:id/code', async c => {
           const machine = await computers.requireMachine(c)

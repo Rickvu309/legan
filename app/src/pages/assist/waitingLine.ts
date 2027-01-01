@@ -73,7 +73,7 @@ export function lineOf(chat: Chat, { waitingTexts = {}, takenBack = [] }: Pick<A
 }
 
 const startsAfter = ({ interrupted, moving, reason }: AgentSession['runs'][number]): boolean =>
-  reason === 'withdrawn' || (!interrupted && moving?.state !== 'refused' && reason !== 'source_closed')
+  reason === 'withdrawn' || (!interrupted && moving?.state !== 'refused' && reason !== 'source_closed' && reason !== 'factory_access_lost')
 
 export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly Shown[]): { text: string; canSend: boolean } {
   if (item.isSending) return { text: 'Sending…', canSend: false }

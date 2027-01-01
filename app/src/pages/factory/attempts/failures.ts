@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Computer, PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, can, knowsAgent } from '../../../lib/agent/computer.ts'
@@ -130,6 +131,7 @@ export function reasonOf(attempt: Attempt): string {
 
 export function stoppedLine({ state, reason, unfinished }: Pick<WorkAttempt, 'state' | 'reason' | 'unfinished'>, { began, byYou }: { began: boolean; byYou: boolean }): string | null {
   if (state !== 'stopped') return null
+  if (reason === 'factory_access_lost') return FACTORY_ACCESS_WORDS
   if (reason === 'factory_off') return 'This build stopped because the software factory was turned off. Build again when you’re ready.'
   if (reason === 'build_not_open') return `This build stopped before it started. ${NOT_OPEN}`
   if (!byYou || stoppedByServer({ reason })) return 'This build stopped before it finished. Build again when you’re ready.'

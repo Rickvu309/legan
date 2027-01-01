@@ -3,9 +3,9 @@ import type { Computer, MachinesHandle } from '../machines/index.ts'
 
 type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
 
-export function ownOnly(computers: readonly Computer[], places: readonly SourcePlace[], signIns: SignIns): { places: SourcePlace[]; signIns: SignIns } {
+export function ownOnly(starter: string, computers: readonly Computer[], places: readonly SourcePlace[], signIns: SignIns): { places: SourcePlace[]; signIns: SignIns } {
   const own = new Set<string>(computers.map(({ id }) => id))
-  return { places: places.filter(({ machine, guest }) => own.has(machine) && !guest), signIns: signIns.filter(({ machine }) => own.has(machine)) }
+  return { places: places.filter(({ machine, guest, owner }) => owner === starter && own.has(machine) && !guest), signIns: signIns.filter(({ machine }) => own.has(machine)) }
 }
 
 export const standIns = (places: readonly SourcePlace[], signIns: SignIns, named: string | null): SourcePlace[] =>

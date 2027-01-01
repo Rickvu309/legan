@@ -1,26 +1,26 @@
 import { FactoryCell, memberItems, revisionOf, roleItems, roleNotice, showsFactory } from './MemberActions.tsx'
-import { canInvite, hasMemberAddress, memberAction, memberContact } from './membership.ts'
-export { memberContact }
+import { canInvite, hasMemberAddress, memberAction, memberContact, roleWords } from './membership.ts'
 import { InvitePeople, PendingInvitations, showsInvitations, usePendingInvitations } from './Invitations.tsx'
 import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
-import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
+import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole, Team as TeamRecord } from '../../../../shared/index.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
-import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
+import { confirmDialog, copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, Toggle, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { dueFields } from '../../lib/issueFields.ts'
-import { availableTeam, personRole } from '../../lib/teamState.ts'
+import { availableTeam, personRole, teamRights, teamVisibility } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { nameFromAddress } from '../../lib/names/index.ts'
-import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
+import { getState, useStore, patch, insert, remove, uid, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
 import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
 import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
+import { accessSaved } from './teamChanges.ts'
 import './members.css'
 
 type MemberRow = {
@@ -48,13 +48,6 @@ type MenuAnchor = ComponentProps<typeof Menu>['anchor']
 
 type RoleMenu = (person: PersonRecord, anchor: MenuAnchor, onClose: () => void) => ReactNode
 
-type MemberTableOptions = {
-  linkOf?: (item: MemberRow) => string
-  rowActions?: MemberTableProps['rowActions']
-  Table?: (props: MemberTableProps) => ReactNode
-  tableProps?: { className?: string; minWidth?: number }
-}
-
 const ROLES: PersonRole[] = ['Admin', 'Member', 'Guest']
 const emailRe = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
 
@@ -76,9 +69,9 @@ const filters = (pending: boolean, shared: boolean) => [
   ...pending ? [{ value: 'Pending', label: 'Pending invitations' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
-const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
+const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
 
-export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} }: MemberTableOptions = {}) {
+function useMemberTable() {
   const allowInvites = useStore(canInvite)
   const invitations = usePendingInvitations()
   const server = useStore(s => s.workspaceInvites !== undefined)
@@ -186,13 +179,15 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   </>
   const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && showsInvitations(invitations.list, t, role) && <PendingInvitations {...invitations} search={t} role={role} />
   const actionsFor = (item: MemberRow) => [
-    ...(rowActions?.(item) ?? [{ id: 'profile', label: 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) }]),
-    ...(item.person ? memberItems(item.person) : []),
+    { id: 'profile', label: item.pending ? 'Open invitation' : 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) },
+    ...(item.email && !item.pending ? [{ id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') }] : []),
+    ...(item.person ? server ? memberItems(item.person) : localRoles && me.role === 'Admin' && item.id !== me.id ? [{ id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, onSelect: () => removeHere(item.person!) }] : [] : []),
+    ...(item.pending && !server ? [{ id: 'revoke', label: 'Revoke invitation', icon: 'trash', danger: true, onSelect: () => { remove('invites', item.id); toast('Invitation revoked') } }] : []),
   ]
   const active = sections.some(s => s.rows.length) ? (
-    <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
+    <DataTable stackOnNarrow label="Members" minWidth={740} className="mem-table org-table org-people" columns={columns}
       rowKey={item => shared && item.person ? `${item.id}:${revisionOf(item.person)}` : item.id}
-      groups={sections} sort={sort} onSort={setSort} showActions={shared} rowActions={shared ? actionsFor : rowActions} onRowClick={item => navigate(linkOf(item))} />
+      groups={sections} sort={sort} onSort={setSort} showActions={shared} rowActions={actionsFor} onRowClick={item => navigate(linkOf(item))} />
   ) : pendingList ? null : role === 'Pending' && !t ? (
     <EmptyState title="No pending invitations" />
   ) : (
@@ -206,15 +201,31 @@ export function Members({ query = {} }: { query?: { invite?: string } }) {
   useEffect(() => {
     if (query.invite) { navigate('/members', { replace: true }); openInvite() }
   }, [query.invite])
-  const { tools, buttons, table } = useMemberTable({ tableProps: { className: 'org-table org-people', minWidth: 740 } })
+  const { tools, buttons, table } = useMemberTable()
+  const count = useStore(s => s.people.length)
+  const plan = useStore(s => s.settings.billing.plan)
   return (
     <Panel title="Members">
       <div className="omembers">
         <div className="otools">{tools}<div className="spacer" />{buttons}</div>
         {table}
+        {available('billing') && <div className="mem-muted mem-seats">{count} of {plan === 'Free' ? 3 : plan === 'Business' ? 25 : 5} seats used</div>}
       </div>
     </Panel>
   )
+}
+
+function removeHere(p: PersonRecord) {
+  const { people } = getState()
+  if (p.role === 'Admin' && people.filter(x => x.role === 'Admin').length <= 1) return toast('Keep at least one admin')
+  return confirmDialog({
+    title: `Remove ${p.name}?`, confirm: 'Remove', tone: 'danger',
+    body: `${p.name} loses access to the workspace and its teams. Their issues stay in place.`,
+    onConfirm: () => {
+      update(s => ({ people: s.people.filter(x => x.id !== p.id), teams: s.teams.map(t => t.members ? { ...t, members: t.members.filter(m => m !== p.id), lead: t.lead === p.id ? s.session.me : t.lead } : t) }))
+      toast(`${p.name} was removed`)
+    },
+  })
 }
 
 function MemberRole({ person, editable, renderMenu }: { person: PersonRecord; editable: boolean; renderMenu: RoleMenu }) {
@@ -240,7 +251,6 @@ export function Person({ params }: { params: { id: string } }) {
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const p = useStore(s => s.people.find(x => x.id === params.id))
   const people = useStore(s => s.people)
-  const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const activity = useStore(s => s.activity)
   const automations = useStore(s => s.automations)
@@ -267,13 +277,13 @@ export function Person({ params }: { params: { id: string } }) {
     )
   }
   const { joined, reportsTo } = personFacts(p, meta?.[p.id], people)
-  const mine = teams.filter(t => availableTeam(t) && t.members?.includes(p.id))
   const list = tab === 'created' ? issues.filter(i => i.creator === p.id) : issues.filter(i => i.assignee === p.id)
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))
   const reviews = automations.filter(a => a.reviewer === p.id)
   const contact = memberContact(p)
   const copy = () => copyWithToast(contact.email, 'Email copied')
+  const words = roleWords(personRole(p, shared))
 
   return (
     <Panel
@@ -354,26 +364,55 @@ export function Person({ params }: { params: { id: string } }) {
               } }))} />}
             </span>
           </div>
+          {words && <p className="ofact-words">{words}</p>}
           {joined && <div className="ofact"><span className="k">Joined</span><span>{joined}</span></div>}
           {reportsTo && <div className="ofact"><span className="k">Reports to</span><span>{reportsTo === 'None' ? reportsTo : <a href={hrefTo('/person/' + reportsTo.id)}>{reportsTo.name}</a>}</span></div>}
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 27, marginBottom: 9 }}>Teams</div>
-          {mine.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>}
-          {mine.map(t => (
-            <a key={t.id} href={hrefTo('/team/' + t.id)} style={{ display: 'grid', gridTemplateColumns: '26px minmax(0, 214px) minmax(max-content, 1fr)', alignItems: 'center', height: 34, fontSize: 13, fontWeight: 500 }}>
-              <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 3 }}><Icon name={t.icon} style={{ color: 'var(--muted)' }} /></span>
-              <span>{t.name}</span><span style={{ fontSize: 12, color: 'var(--muted)' }}>{t.lead === p.id ? 'Lead' : 'Member'}</span>
-            </a>
-          ))}
+          <PersonTeams person={p} />
         </aside>
       </div>
     </Panel>
   )
 }
 
+function switchTeam(person: PersonRecord, team: TeamRecord, on: boolean) {
+  const isIn = () => !!getState().teams.find(t => t.id === team.id)?.members?.includes(person.id)
+  const before = isIn()
+  update(s => {
+    const current = s.teams.find(t => t.id === team.id)
+    if (!current?.members || !teamRights(current, s.session.me, s.workspace.role).membership(person.id)) return {}
+    const saved = accessSaved(s, person.id, s.session.me, new Map([[team.id, on]]))
+    return s.workspaceInvites === undefined ? saved : { teams: saved.teams }
+  })
+  if (isIn() !== before) toast(on ? `${firstName(person)} joined ${team.name}` : `${firstName(person)} left ${team.name}`)
+}
+
+function PersonTeams({ person }: { person: PersonRecord }) {
+  const teams = useStore(s => s.teams)
+  const me = useStore(s => s.session.me)
+  const role = useStore(s => s.workspace.role)
+  const shown = teams.filter(t => !t.archived && t.members && teamRights(t, me, role).visible && (t.members.includes(person.id) || teamRights(t, me, role).membership(person.id)))
+  if (!shown.length) return <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>
+  return shown.map(t => {
+    const on = !!t.members?.includes(person.id)
+    const rights = teamRights(t, me, role)
+    return (
+      <div key={t.id} className="operson-team">
+        <a href={hrefTo('/team/' + t.id)}>
+          <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 3 }}><Icon name={t.icon} style={{ color: 'var(--muted)' }} /></span>
+          <span>{t.name}</span>
+        </a>
+        <span style={{ fontSize: 12, color: 'var(--muted)' }} title={person.id === me && on ? rights.leaveReason ?? undefined : undefined}>{t.lead === person.id ? 'Lead' : on ? 'Member' : teamVisibility(t) === 'Private' ? 'Private' : 'Open'}</span>
+        {rights.membership(person.id) && <Toggle size="sm" checked={on} label={`Member of ${t.name}`} onChange={next => switchTeam(person, t, next)} />}
+      </div>
+    )
+  })
+}
+
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">what’s private</a>.
+            {invitationWarning} <a href={hrefTo('/teams')} target="_blank" rel="noreferrer">what’s private</a>.
           </p>
   )
 }
@@ -448,7 +487,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
           const off = r === 'Admin'
           return (
             <button key={r} type="button" className="orole" aria-pressed={role === r} disabled={off} onClick={() => { if (r !== 'Admin') setRole(r) }}>
-              <b>{r}</b><span>{off ? 'Grant admin later in Settings › Members.' : ROLE_TEXT[r]}</span>
+              <b>{r}</b><span>{off ? 'Make them an Admin later in Members.' : ROLE_TEXT[r]}</span>
               {role === r && <Icon name="checkSel" />}
             </button>
           )

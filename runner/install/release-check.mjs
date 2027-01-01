@@ -8,6 +8,8 @@ const runner = join(import.meta.dirname, '..')
 const root = join(runner, '..')
 const INPUTS = ['install/install.sh', 'install/node.json', 'install/build.mjs', 'install/build-v1.mjs']
 
+export const releaseInput = name => (!name.includes('/') && shipped(name)) || INPUTS.includes(name)
+
 const withoutVersion = text => {
   const { version: _version, ...rest } = JSON.parse(text)
   return JSON.stringify(rest)
@@ -32,7 +34,7 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 export function snapshotAt(cwd, base) {
   const options = { cwd, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }
   const list = execFileSync('git', ['ls-tree', '-r', '--name-only', `${base}:runner`], options).toString()
-  const names = list.split('\n').filter(name => (!name.includes('/') && shipped(name)) || INPUTS.includes(name))
+  const names = list.split('\n').filter(releaseInput)
   const input = names.map(name => `${base}:runner/${name}\n`).join('')
   const data = execFileSync('git', ['cat-file', '--batch'], { ...options, input })
   const files = new Map()

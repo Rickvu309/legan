@@ -31,6 +31,7 @@ if (state.trouble.all) fail(...state.trouble.all)
 if (trouble && trouble.when !== 'after') fail(...trouble.fail)
 if (verb === 'view' && args[0] === 'repo') console.log(JSON.stringify({ nameWithOwner: state.name, defaultBranchRef: { name: state.base } }))
 else if (verb === 'list') console.log(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head')).map(show)))
+else if (verb === 'view' && flag('--json') === 'reviewRequests,reviews') console.log(JSON.stringify(state.reviewers ?? { reviewRequests: [], reviews: [] }))
 else if (verb === 'view') {
   const pr = state.prs.find(p => p.number === Number(args[2]))
   if (!pr) fail(1, 'GraphQL: Could not resolve to a PullRequest with the number of ' + args[2])
@@ -40,12 +41,17 @@ else if (verb === 'create') {
   const head = flag('--head')
   if (state.prs.some(pr => pr.headRefName === head && pr.state === 'OPEN' && !pr.isCrossRepository)) fail(1, 'a pull request for branch "' + head + '" already exists')
   const number = state.prs.length + 1
-  const pr = { number, url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
+  const pr = { number, baseRefName: flag('--base'), isDraft: args.includes('--draft'), url: 'https://github.com/Acme/app/pull/' + number, title: args.find(a => a.startsWith('--title=')).slice(8), state: 'OPEN', headRefName: head, headRefOid: git('rev-parse', 'refs/heads/' + head), isCrossRepository: false }
   state.prs.push(show(pr))
+  if (state.moveTarget) git('update-ref', 'refs/heads/' + pr.baseRefName, state.moveTarget)
   state.created.push({ base: flag('--base'), body: fs.readFileSync(0, 'utf8') })
   save()
   if (trouble) fail(...trouble.fail)
   console.log(pr.url)
+}
+else if (args[0] === 'api' && verb.endsWith('/requested_reviewers')) {
+  if (state.refuse?.includes(flag('-f').split('=')[1])) fail(1, 'Unknown reviewer')
+  console.log('{}')
 }
 else if (args[0] === 'api' && verb === 'graphql') {
   const fields = {}

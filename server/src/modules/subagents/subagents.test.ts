@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { newId, startModules, type Module } from '../../platform/index.ts'
@@ -44,10 +45,19 @@ for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], fals
     t.after(() => Promise.all([platform.close(), own.close()]))
     const kept = startModules(modules, own)
     assert.ok(handles)
+    await membersFor(platform.db, me).allowSeveral()
+    await fixtureMember(platform.db, me, person)
     const { code } = await handles.machines.createPairingCode(me, person)
     assert.equal((await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })).status, 200)
+    const count = async () => (await countAccount(own, kept, person)).rows
+    const before = await count()
     await handles.runs.start(me, { sessionId: 'ses-1', message: 'Prices of March', startedBy: person })
-    const look = async () => [Object.values((await countAccount(own, kept, person)).rows), (await handles!.runs.search.look({ workspace: me, person }, 'prices', null, 10)).length]
+    const look = async () => {
+      const current = await count()
+      const tables = new Set([...Object.keys(before), ...Object.keys(current)])
+      const changed = [...tables].map(table => (current[table] ?? 0) - (before[table] ?? 0)).filter(Boolean)
+      return [changed, (await handles!.runs.search.look({ workspace: me, person }, 'prices', null, 10)).length]
+    }
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])
     await Promise.all(jobs.map(job => job()))
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])

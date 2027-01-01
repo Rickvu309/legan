@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { closeResponse } from './close-response.mjs'
 import { NotSent, partsWithFiles } from './files-first.mjs'
 import { START_MS } from './tools.mjs'
 
@@ -45,7 +46,7 @@ async function bodyOf(req) {
   if (Number(req.headers['content-length']) > MOST_ASKED) return null
   const parts = []
   let size = 0
-  for await (const part of req) {
+  for await (const part of req.iterator({ destroyOnReturn: false })) {
     if ((size += part.length) > MOST_ASKED) return null
     parts.push(part)
   }
@@ -169,7 +170,7 @@ export function toolsDoor({ ask, files = null, folder: all, againMs = AGAIN_MS, 
   async function answer(req, res) {
     const say = (status, value) => res.writeHead(status, value && { 'content-type': 'application/json' }).end(value && JSON.stringify(value))
     const body = await bodyOf(req)
-    if (body === null) return res.writeHead(413, { connection: 'close' }).end()
+    if (body === null) return closeResponse(res, 413)
     const asked = parsed(body)
     if (!asked || typeof asked !== 'object') return say(400)
     const { id, method, params } = asked
@@ -187,7 +188,7 @@ export function toolsDoor({ ask, files = null, folder: all, againMs = AGAIN_MS, 
   const isAllowed = ({ url, headers }) => timingSafeEqual(digest(headers.authorization ?? ''), wanted) && url === PATH && headers.host === host && headers.origin === undefined
 
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 30_000, keepAliveTimeout: 0 }, async (req, res) => {
-    const refuse = status => res.writeHead(status, { connection: 'close' }).end()
+    const refuse = status => closeResponse(res, status)
     if (over.signal.aborted || !isAllowed(req)) return refuse(403)
     if (isOnce) forget()
     if (req.method !== 'POST') return refuse(405)

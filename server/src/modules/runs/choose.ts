@@ -2,11 +2,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
-import { isHubKey, type MachinesHandle } from '../machines/index.ts'
+import { isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
-import { accountNow, decide, mayUse, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
+import { accountNow, decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
 import { knowsModel, modelLabel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -85,7 +85,13 @@ type Visible = Known & { ownComputers: Known['computers'] }
 function visibleTo(kind: WorkKind, starter: string, given: Known): Visible {
   const visible = visibleFor(kind, starter, given)
   const own = visible.computers.filter(c => mayUse(c, starter))
-  return { ...visible, ownComputers: own, ...given.forComputers(new Set(own.map(c => c.id))) }
+  const shared = own.some(c => c.owner !== starter)
+  const owned = shared ? own.filter(c => c.owner === starter) : own
+  const personal = given.forComputers(new Set(owned.map(c => c.id)))
+  const places = shared ? visible.places.map(place => place.owner === starter || place.hub !== undefined ? place : {
+    ...place, label: nameOf(place.agent), shares: false,
+  }) : visible.places
+  return { ...visible, places, ownComputers: own, ...personal }
 }
 
 const leftAt = ({ left }: Known, source: string | null | undefined) => (source ? left.get(source) : undefined)

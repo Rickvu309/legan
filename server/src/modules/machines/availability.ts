@@ -2,7 +2,7 @@ import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, Targe
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
-import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FOLLOWS_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FOLLOWS_FROM, PULL_OPTIONS_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
@@ -44,6 +44,7 @@ const followMinimum = (carry: boolean) => carry ? CARRIES_ONTO_FROM : FOLLOWS_FR
 export function holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean {
   const version = computer.runnerVersion ?? null
   if (work.action === 'build' || work.action === 'deliver') {
+    if ((work.onto?.target || (work.action === 'deliver' && (work.options || work.needsTarget))) && isBehind(version, PULL_OPTIONS_FROM)) return true
     if (work.onto && isBehind(version, followMinimum(work.action === 'build' && !!(work.from || work.code)))) return true
     return work.action === 'build' && holdsBuild(computer, work.repository)
   }
@@ -250,4 +251,14 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
     }),
     accounts: Object.fromEntries([...known.map(({ account, home }) => [account.id, accountAlone(account, home)] as const), ...hubs.map(source => [source, hubAlone(places, computers, source)] as const)]),
   }
+}
+
+export function sharedWorkTargets(computers: readonly Computer[], repository: string | null): TargetComputer[] {
+  return computers.map(computer => {
+    const unavailable = computerBlock(computer, 'computer')
+    const repositoryProblem = unavailable ? null : buildBlock(computer, repository)
+    const reason = unavailable?.reason ?? repositoryProblem?.reason
+    const block = reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
+    return { id: computer.id, accounts: {}, block, warning: null }
+  })
 }

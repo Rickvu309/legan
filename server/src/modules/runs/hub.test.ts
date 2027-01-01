@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
@@ -492,6 +493,8 @@ for (const router of [true, false]) {
   const withColleague = async () => {
     const s = await hubBench({ router })
     const colleague = newAccount()
+    await membersFor(s.platform.db, s.person.accountId).allowSeveral()
+    await fixtureMember(s.platform.db, s.person.accountId, colleague)
     const theirs = await s.pair(s.person.accountId, 'Theirs', undefined, colleague)
     await s.beat(theirs)
     return { ...s, colleague, theirs }
@@ -1357,6 +1360,10 @@ for (const who of ['the account owner', 'a colleague']) {
     const accountId = s.person.accountId
     const colleague = newAccount()
     const [starter, other] = who === 'a colleague' ? [colleague, accountId] : [accountId, colleague]
+    if (starter !== accountId) {
+      await membersFor(s.platform.db, accountId).allowSeveral()
+      await fixtureMember(s.platform.db, accountId, starter)
+    }
     await ownedBy(s.platform.db, s.laptop.machineId, starter)
     const desk = await s.computer('Desk', SIGNED_IN.accounts, undefined, other)
     const uses = { mark: 'guest_anna', name: 'Nina', state, forms: [{ form: 'anthropic', kind: 'key' }] }

@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Hub, WorkHold } from '../../../../../shared/index.ts'
@@ -626,6 +627,15 @@ export const FailedForAnUnknownReason: Story = {
 }
 
 export const Stopped: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { reason: 'factory_access_lost', error: FACTORY_ACCESS_WORDS })] }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(FACTORY_ACCESS_WORDS)).toBeVisible()
+    await expect(one.queryByText('You stopped this build.')).toBeNull()
+  },
+}
+
+export const StoppedByYou: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped')] }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)

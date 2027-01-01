@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Need } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
-import { machines } from '../machines/index.ts'
+import { machines, mayUseComputer } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace, type Reader } from '../workspace/index.ts'
 import { createAgentLane } from './agent.ts'
@@ -12,6 +12,7 @@ import { createAgentTests } from './agentTests.ts'
 import { attemptFields, createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
+import { visibleFits } from './fits.ts'
 import { createCompares } from './compares.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
@@ -55,8 +56,9 @@ export const factory: Module<FactoryHandle> = {
       owner: 'factory', reads: 'place',
       serverCreated: true,
       openWhile: factoryOn,
+      whenRead: visibleFits(records),
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })
@@ -79,7 +81,7 @@ export const factory: Module<FactoryHandle> = {
     records.policy('checkTries', {
       owner: 'factory', reads: 'place', serverOwned: true,
       async whenRead(tx, reader, rows) {
-        const own = new Map<string, boolean>()
+        const known = new Map<string, { owner: string; usable: boolean }>()
         const found = new Map()
         for (const row of rows) {
           const data = row.data
@@ -89,8 +91,14 @@ export const factory: Module<FactoryHandle> = {
             continue
           }
           const machine = data['machine']
-          if (!own.has(machine)) own.set(machine, !!await computers.ownComputer(tx, reader.workspace, reader.person, machine))
-          if (own.get(machine)) found.set(row, data)
+          if (!known.has(machine)) {
+            const entry = await computers.get(reader.workspace, machine as MachineId, tx)
+            const usable = !!entry && mayUseComputer(entry, reader.person)
+            known.set(machine, { owner: entry?.owner ?? '', usable })
+          }
+          const entry = known.get(machine)
+          if (entry?.owner === reader.person || (entry?.usable && typeof data['run'] === 'string'
+            && await work.startedBy(reader.workspace, data['run'] as RunId, reader.person, tx))) found.set(row, data)
         }
         return found
       },

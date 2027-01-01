@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { closeResponse } from './close-response.mjs'
 import { CODE_PATH, createCodeHost } from './code-host.mjs'
 import { markOf } from './connection.mjs'
 import { endLeft } from './family.mjs'
@@ -114,8 +115,8 @@ export function createProxyHost({
 
   async function vouch(req, res) {
     const say = (status, body) => {
-      const text = body ? JSON.stringify(body) : ''
-      res.writeHead(status, { connection: 'close', 'content-length': Buffer.byteLength(text), ...(body && { 'content-type': 'application/json' }) }).end(text)
+      if (body) res.setHeader('content-type', 'application/json')
+      closeResponse(res, status, body ? JSON.stringify(body) : '')
     }
     const from = plainAddress(req.socket.remoteAddress)
     if (req.method !== 'GET' || req.url !== '/check' || req.headers.origin !== undefined) return say(404)

@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { closeResponse } from './close-response.mjs'
 import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokProgram, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
@@ -77,8 +78,8 @@ async function listen() {
   const server = createServer((req, res) => {
     req.on('error', () => {})
     res.on('error', () => {})
-    const answer = status => res.writeHead(status, { 'content-type': 'application/x-protobuf', ...(status !== 200 && { connection: 'close' }) }).end()
-    if (req.method !== 'POST' || req.url !== '/v1/logs' || !knows(req.headers[SECRET])) { req.resume(); return answer(404) }
+    res.setHeader('content-type', 'application/x-protobuf')
+    if (req.method !== 'POST' || req.url !== '/v1/logs' || !knows(req.headers[SECRET])) return closeResponse(res, 404)
     const parts = []
     let bytes = 0
     req.on('data', part => {
@@ -88,7 +89,7 @@ async function listen() {
     }).on('end', () => {
       try { heard.push(...namedIn(Buffer.concat(parts))) } catch { heard.push(null) }
       parts.length = 0
-      answer(200)
+      res.writeHead(200).end()
       if (heard.length) waiting.abort()
     })
   })
@@ -221,7 +222,8 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
   let since = null
   let holds = false
   const passed = () => performance.now() - since
-  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
+  const late = () => passed() >= (holds ? heldMs.at(-1) : giveUpMs)
+  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : late() ? 0 : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
   const watch = async () => {
     while (!signal.aborted) {
       await sleep(since === null ? lookMs : next(), null, { signal, ref: false }).catch(() => {})
@@ -236,7 +238,7 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
       clearTimeout(timer)
       if (signal.aborted) return
       if (now.mark === kept.mark) { look = now.look; since = null; continue }
-      if (!now.mark && (cut.signal.aborted || (holds && passed() >= heldMs.at(-1)))) return onChanged({ state: 'unanswered' })
+      if (!now.mark && (cut.signal.aborted || late())) return onChanged({ state: 'unanswered' })
       if (now.mark || [first, now].every(({ state }) => grokAnswered(state))) return onChanged(now)
     }
   }

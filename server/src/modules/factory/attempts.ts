@@ -18,7 +18,7 @@ import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
-import { followOnto, followsPull, reading, stillReading } from './follow.ts'
+import { followOnto, followsPull, reading, startsOn, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn, notFound } from './store.ts'
@@ -112,14 +112,14 @@ export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>,
   resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person, background }),
   owns: async asked => {
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
-    return !!await machines.ownComputer(tx, accountId, person, machine)
+    return !!await machines.usableComputer(tx, accountId, person, machine)
   },
   target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx, background }),
 })
 
 export type Starts = {
-  place(own: BuildSession, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
+  place(own: BuildSession, projectId: string, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
@@ -200,9 +200,9 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const place: Starts['place'] = async (own, repository, asked, builds) => {
+  const place: Starts['place'] = async (own, projectId, repository, asked, builds) => {
     const pick = runs.readPick(asked.pick)
-    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick, starts: true })
+    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, projectId, repository, pick, starts: true })
     refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
@@ -222,7 +222,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const { pick, target, model } = await place(own, repository, asked, builds)
+    const { pick, target, model } = await place(own, order.project, repository, asked, builds)
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const lastDelivery = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data ?? null : null
@@ -236,12 +236,13 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
     const fresh = asked.from === 'default_branch'
     const goesOn = asked.from === 'unfinished' || asked.moveCode?.unfinished ? await unfinishedFor({ records, platform, machines, runs }, tx, accountId, person, order, target.machine, asked.moveCode) : null
-    if (goesOn && !isDeepStrictEqual(goesOn.attempt.onto ?? null, onto)) throw new HttpError(409, 'unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
+    const sameStart = (held: WorkAttempt['onto'] | null) => onto && knownPull ? !!held && startsOn(held, knownPull) : !held
+    if (goesOn && !sameStart(goesOn.attempt.onto)) throw new HttpError(409, 'unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
     const old = onto && machines.tooOldToFollow(target.machineName, computer?.data, !!goesOn)
     if (old) throw new HttpError(409, 'runner_outdated', old)
     const landed = !!found && lastDelivery?.state === 'delivered' && lastDelivery.attempt === attemptId(id, found.earlier.attempt)
     const previous = onto && !fresh && !landed && found?.onto?.number === onto.number ? found.earlier.attempt : null
-    const carry = !!previous && asked.moveCode !== null && !!found?.commit && !found.gone && found.onto?.head === onto?.head && !machines.tooOldToFollow(target.machineName, computer?.data, true)
+    const carry = !!previous && asked.moveCode !== null && !!found?.commit && !found.gone && sameStart(found.onto) && !machines.tooOldToFollow(target.machineName, computer?.data, true)
     const following = !!onto && !carry && !goesOn
     const before = found && (fresh || asked.moveCode === null) ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
     const earlier = before && (goesOn || following ? { ...before.earlier, head: null } : before.earlier)

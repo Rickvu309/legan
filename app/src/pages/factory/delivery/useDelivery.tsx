@@ -13,6 +13,7 @@ import { factoryApi } from '../api.ts'
 import { lastFinished } from '../review/lastFinished.ts'
 import { reviewPath } from '../review/paths.ts'
 import { useBuildAnswer } from '../target/mayBuild.ts'
+import { usePullOptions } from './PullOptions.tsx'
 import { createAskIds, deliveryState } from './askIds.ts'
 import { useReviewOf } from '../attempts/useAttempt.ts'
 import { NOT_ADDED, ONLY_STARTER, REVIEW_FIRST, branchPlace, changesFirst, failureWords, notAdded, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
@@ -84,6 +85,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const found = order.stage === 'delivered' ? shown : delivering
   const review = useReviewOf(found?.attempt)
   const { busy, ask } = useAsk('deliver', deliveryState(order))
+  const { options, panel, invalid } = usePullOptions(found?.attempt, found?.delivery, busy)
   const stopping = useAsk('stop', deliveryState(order))
   if (!found || order.stage === 'closed') return null
   const { attempt, delivery, run } = found
@@ -98,20 +100,20 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     if (order.stage === 'delivery_failed') return null
   }
   const deliver = (words: string) => (
-    <Button kind="primary" loading={busy} onClick={() => void ask(input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
+    <Button kind="primary" loading={busy} disabled={invalid} onClick={() => void ask(input => saved().then(() => factoryApi().deliverAttempt(attempt.id, options ? { ...input, options } : input)))}>{words}</Button>
   )
   if (order.stage === 'accepted') {
     const onto = attempt.onto
     return {
       primary: deliver(onto ? 'Update pull request' : 'Deliver'),
-      note: onto ? `Adds one commit to pull request #${onto.number}. Legan doesn’t merge it.` : `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.`,
+      note: onto ? `Adds one commit to pull request #${onto.number}. Legan doesn’t merge it.` : <><p>{`Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.`}</p>{panel}</>,
     }
   }
   if (order.stage === 'delivery_failed') {
     if (delivery?.pullRequest && delivery.pullRequest.state !== 'open') return null
     const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
     if (act === 'build') return null
-    return { primary: act === 'none' ? null : deliver('Deliver again'), note: null }
+    return { primary: act === 'none' ? null : deliver('Deliver again'), note: act === 'none' ? null : panel }
   }
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}

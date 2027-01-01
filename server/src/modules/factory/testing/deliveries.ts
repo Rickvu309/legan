@@ -28,7 +28,7 @@ export async function setupDeliveries({ decision = 'accepted', built = {}, unpro
   }
   await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review }))
   const saved = async (collection: string, id: string) => (await s.record(s.person, collection, id))?.data
-  const deliver = (requestId: string) => s.call<{ delivery: WorkDelivery }>(s.person, 'POST', `/factory/attempts/${attemptId}/deliver`, { requestId })
+  const deliver = (requestId: string, options?: unknown) => s.call<{ delivery: WorkDelivery }>(s.person, 'POST', `/factory/attempts/${attemptId}/deliver`, { requestId, options })
   const delivery = async () => (await saved('workDeliveries', (await s.order()).latestDelivery ?? '')) as WorkDelivery | undefined
   const preview = async () => (await s.call<{ pullRequest: { title: string; body: string; branch: string; redacted: boolean } }>(s.person, 'GET', `/factory/attempts/${attemptId}/pull-request`)).body.pullRequest
   const refresh = (id: string, requestId: string) => s.call<{ run: string }>(s.person, 'POST', `/factory/deliveries/${id}/refresh`, { requestId })

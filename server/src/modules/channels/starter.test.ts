@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, type AccountId } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
-import { membersFor } from '../identity/testing/members.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { account, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 import type { Steps } from './steps.ts'
@@ -26,6 +26,10 @@ async function asking(t: TestContext, router: boolean, door: Door, own = false) 
   const mine = await runner(s, accountId)
   await mine.claim()
   const starter: StepPerson<Parameters<Steps['startWith']>> = own ? accountId : account()
+  if (!own) {
+    await membersFor(s.platform.db, accountId).allowSeveral()
+    await fixtureMember(s.platform.db, accountId, starter)
+  }
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = id => pair(id, starter)
   const on = own ? mine : await runner(s, accountId)

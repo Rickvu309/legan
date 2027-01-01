@@ -1,7 +1,7 @@
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
-import { projectFiles, readsFor, type WhenRead } from './policy.ts'
+import { completesDeletion, completesRead, projectFiles, readsFor, type WhenRead } from './policy.ts'
 import { documentRolesIn, readingIn, soleOwner } from './reading.ts'
 import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 import { personIn, PLACE_FIELDS, PLACED_BY_DATA, withOwnWeb } from './recordAccess.ts'
@@ -115,14 +115,14 @@ async function closedNow(tx: Tx, reader: Reader, rows: readonly WorkspaceRecord[
 
 type Positioned = { ordinal: number; record: WorkspaceRecord }
 
-async function readNow(tx: Tx, reader: Reader, items: Positioned[], whenRead: ReadonlyMap<string, WhenRead>): Promise<Positioned[]> {
+async function readNow(tx: Tx, reader: Reader, items: Positioned[], whenRead: ReadonlyMap<string, WhenRead>, reading: Parameters<WhenRead>[3]): Promise<Positioned[]> {
   const told = new Map<WorkspaceRecord, Readonly<Record<string, unknown>>>()
   for (const [collection, read] of whenRead) {
-    const living = items.flatMap(({ record }) => (record.collection === collection && !record.deleted ? [record] : []))
-    if (living.length) for (const [record, data] of await read(tx, reader, living)) told.set(record, data)
+    const living = items.flatMap(({ record }) => (record.collection === collection && completesRead(record, whenRead) && (!record.deleted || completesDeletion(record)) ? [record] : []))
+    if (living.length) for (const [record, data] of await read(tx, reader, living, reading)) told.set(record, data)
   }
   return items.flatMap(({ ordinal, record }) => {
-    if (record.deleted || !whenRead.has(record.collection)) return [{ ordinal, record }]
+    if (!completesRead(record, whenRead) || (record.deleted && !completesDeletion(record))) return [{ ordinal, record }]
     const data = told.get(record)
     return data ? [{ ordinal, record: { ...record, data } }] : []
   })
@@ -176,7 +176,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
         if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: record.collection === 'documents' && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
       }
     }
-    return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible
+    return whenRead.size ? readNow(tx, reader, visible, whenRead, { alone, projectOpen: reading.projectOpen }) : visible
   }
   return { membership, filter, filterCurrent: (rows: readonly WorkspaceRecord[]) => filter(rows, NONE, true), whenRead, numbers: reading.numbersFor }
 }

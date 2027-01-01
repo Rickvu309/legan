@@ -1,6 +1,6 @@
 import type { AgentAbility, AgentId, ByOrder, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { can, isAgent } from '../../platform/agents/agentList.ts'
-import { isHubKey } from '../machines/index.ts'
+import { isHubKey, mayUseComputer as mayUse } from '../machines/index.ts'
 import type { Gap } from '../../platform/holders/holders.ts'
 import type { AnyOf } from './line.ts'
 import { hasModel, modelLabel, namedModel, takesModel } from './chosenModel.ts'
@@ -48,14 +48,12 @@ export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread
 export const OWN_ACCOUNT_ONLY: ReadonlySet<WorkKind> = new Set(['test'])
 export const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
-export const mayUse = ({ owner }: { owner: string }, starter: string): boolean => owner === starter
-
 export const visibleFor = <T extends Pick<RuleFacts, 'computers' | 'places'>>(kind: WorkKind, starter: string, facts: T): T =>
   NEVER_WAITS.has(kind) ? { ...facts, computers: facts.computers.filter(c => mayUse(c, starter)).map(c => ({ ...c, checking: [] })), places: facts.places.filter(p => mayUse(p, starter)) } : facts
 
 const mine = (facts: RuleFacts): RuleFacts => ({ ...facts, places: facts.places.filter(place => mayUse(place, facts.starter)), ...(facts.named && { named: facts.named.filter(place => mayUse(place, facts.starter)) }) })
 
-export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { places, computers, starter }: Pick<RuleFacts, 'places' | 'starter'> & { computers: readonly { id: string; owner: string }[] }): boolean {
+export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { places, computers, starter }: Pick<RuleFacts, 'places' | 'starter'> & { computers: readonly Pick<SourceComputer, 'id' | 'owner' | 'audience'>[] }): boolean {
   if (!computers.length) return false
   const asked = computers.find(c => c.id === only)
   if (asked ? !mayUse(asked, starter) : !computers.some(c => mayUse(c, starter))) return true
@@ -92,7 +90,7 @@ const first = <T extends { machine: string }>(list: readonly T[], order: readonl
 
 function lentPlace(bound: Bound, facts: RuleFacts, source: string, all: readonly SourcePlace[]): Placed {
   const target = facts.computers.find(c => c.id === bound.only)
-  const lenders = first(all, [facts.home])
+  const lenders = target?.owner === facts.starter ? first(all.filter(place => place.owner === facts.starter), [facts.home]) : []
   const lender = lenders.find(place => place.state === 'ready' && place.shares)
   const waits: WaitsFor | null = !target ? { state: 'no_place', computer: null }
     : target.state !== 'ready' ? { state: target.state, computer: target.name }

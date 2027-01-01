@@ -7,7 +7,7 @@ import { fingerprint } from './fingerprint.ts'
 import { writtenBy } from './forPage.ts'
 import { checkBatch, refused } from './grammar.ts'
 import { ownId, ownSettings, plainId, sharedSettings } from './own.ts'
-import { personCollections } from './policy.ts'
+import { canSharePersonRow, personCollections } from './policy.ts'
 import { withIssueTimes } from './issueTimes.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
@@ -417,10 +417,11 @@ export async function applyBatch(
     const prior = fromDb ?? (fromBatch?.kind === 'applied' ? fromBatch.pending : null)
     const personal = personCollections.includes(m.collection)
     const heldRecord = personal && recordMap.get(recordKey(m.collection, m.id))
-    const owner = heldRecord ? heldRecord.person ?? accountId : null
+    const sharing = canSharePersonRow(m.collection)
+    const owner = heldRecord ? heldRecord.person ?? (sharing ? null : accountId) : null
     const person = personal ? (m.op === 'delete' ? owner : m.person ?? null) : own.has(m) ? by!.own!.person : null
     const different = prior && (prior.collection !== m.collection || prior.id !== m.id)
-    if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person) || (owner && m.person && owner !== m.person))) {
+    if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person && !(sharing && m.person === null)) || (owner && m.person && owner !== m.person))) {
       results.push({ mutationId: m.mutationId, ...refused('server_owned') })
       continue
     }
@@ -556,7 +557,7 @@ export async function applyBatch(
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)
-    noteRights(accountId, touched, key, m.collection, current, data)
+    noteRights(accountId, touched, key, m.collection, m.id, current, data)
     recordMap.set(key, { person, data, rev: String(rev), deleted })
     dirtyRecords.set(key, { person, collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {

@@ -12,7 +12,7 @@ type Answer = { status: number; body: object }
 
 export const somebodyElse = (): AccountId => newId('acct')
 
-export async function factoryMember(s: Awaited<ReturnType<typeof setupBuilds>>, existing?: AccountId) {
+export async function factoryMember(s: Pick<Awaited<ReturnType<typeof setupBuilds>>, 'platform' | 'person' | 'someone' | 'call' | 'sync'>, existing?: AccountId) {
   const workspace = s.person.accountId
   const person = existing ?? (await s.someone('member@example.com', 'their-project')).accountId
   s.platform.config.invitesOpenFor = new Set([workspace])

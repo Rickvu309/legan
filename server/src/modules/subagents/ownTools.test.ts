@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
@@ -82,6 +83,8 @@ for (const off of ['switch', 'setting'] as const) test(`with the ${off} off a ch
 test('a chat of another person in the workspace gets no tool', async () => {
   const s = await bench()
   const [person, sent] = [newId('acct'), { sessionId: 'theirs', requestId: 'theirs', message: 'Compare them' }]
+  await membersFor(s.platform.db, s.me).allowSeveral()
+  await fixtureMember(s.platform.db, s.me, person)
   const theirs = await s.pair('Theirs', person)
   await s.poll(theirs)
   await s.runs.start(s.me, { ...sent, startedBy: person, pick: { agent: 'claude', chosen: true } })
