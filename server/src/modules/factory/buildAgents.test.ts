@@ -19,7 +19,7 @@ const SIGN_INS = [
 const both = (problem: string) => ({ agents: [{ ...CLAUDE, problem }, { ...CODEX, problem }] })
 
 const TARGETS = ['claude', 'codex'] as const
-const PROMPT = 'eb2d97c0f9272bb3bf79146443b56e0ebe5de8c93cbeb50e3e43f433ecf4ff45'
+const PROMPT = '32571ba61bfb554fa9e5096b686e4c5fc2026e97abd5c709b7e4e7fbbccc5509'
 
 type Said = { status: number; body: { error?: { code: string; message: string }; attempt?: WorkAttempt } }
 

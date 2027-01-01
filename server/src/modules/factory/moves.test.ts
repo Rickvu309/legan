@@ -673,7 +673,7 @@ test('a move naming only the computer, account and model starts there', async ()
 for (const running of [false, true]) test(`Stop on a question stops its ${running ? 'running' : 'queued'} answer on the same computer`, async () => {
   const s = await bench()
   const question = await s.working()
-  await s.desk.report(question, [{ seq: 2, type: 'question', text: 'Which file?' }])
+  await s.desk.asks(question, 'Which file?', {}, 2)
   const answer = await s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${question.id}/answer`, { requestId: 'answer', text: 'One.' })
   assert.equal(answer.status, 200)
   if (running) {

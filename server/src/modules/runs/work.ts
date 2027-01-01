@@ -277,5 +277,14 @@ export const UNREADABLE = {
 
 const quoted = (text: string) => text.trim().split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map(said => `> ${said}`).join('\n')
 
-export const answeredPrompt = (prompt: string, question: string, answer: string): string =>
-  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`
+export type FolderHolds = 'all' | 'some' | 'nothing' | 'lost'
+
+const HOLDS: Record<FolderHolds, string> = {
+  all: 'This folder already holds what you had changed by then. Nobody checked it, so read it before you build on it.',
+  some: 'This folder holds what you had changed before an earlier question. What you changed after that was not kept, so make those changes again.',
+  nothing: 'You had changed no file by then.',
+  lost: 'Nothing you changed then was kept, so start again from the files as they are.',
+}
+
+export const answeredPrompt = (prompt: string, talk: readonly { question: string; answer: string }[], holds: FolderHolds): string =>
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. ${HOLDS[holds]}${talk.map(({ question, answer }) => `\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`).join('')}`

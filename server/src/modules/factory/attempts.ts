@@ -55,7 +55,7 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished' | 'moving'>
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished' | 'resumed' | 'moving'>
 
 function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null {
   if (!said) return null
@@ -68,8 +68,13 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
   return Object.values(lists).some(lines => lines.length) ? list : null
 }
 
+const missingIn = ({ work }: RunView): Pick<WorkAttempt, 'resumed'> => {
+  const { why, some } = (work?.action === 'build' && work.resumed) || {}
+  return why ? { resumed: { why, ...(some && { some }) } } : {}
+}
+
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
+  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...missingIn(run), ...(run.moving && { moving: run.moving }),
 })
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'> & { moves?: true; moveCode?: MoveCode | null }
@@ -265,7 +270,7 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
   const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
   const run = await runs.buildOf(tx, accountId, { order, attempt: n })
   if (!attempt || !run) return null
-  const { said: _earlier, unfinished: _before, moving: _moving, hold, ...facts } = attempt
+  const { said: _earlier, unfinished: _before, resumed: _resumed, moving: _moving, hold, ...facts } = attempt
   const builtOn = builtOnNow(attempt.builtOn, run)
   await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
   return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null

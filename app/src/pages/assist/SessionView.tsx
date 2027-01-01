@@ -16,7 +16,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { sandboxRepair } from '../../lib/agent/fixes.ts'
 import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
-import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork } from './sessions.ts'
+import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork, tryAgain } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
@@ -38,7 +38,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFinal, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, sentAgainWith, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFinal, keyOf, needsEdit, replyDraftKey, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -65,7 +65,9 @@ import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
 import { insideAloud, piecesOf } from './messagesNow.ts'
-import { lineAloud, takesLine } from './waitingLine.ts'
+import { lineAloud } from './waitingLine.ts'
+import { EditedAnswer } from './EditedAnswer.tsx'
+import { TOGETHER } from './joinChoices.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
@@ -250,16 +252,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const reply = unsentReply(stored.id, requestId)
     if (!reply) return
     if (needsEdit(current.current, reply)) {
-      editReply(stored.id, requestId)
+      if (editReply(stored.id, requestId)) toast(TOGETHER)
       if (replyBox) replyBox.current?.focus()
       else focusReply(stored.id)
       return
     }
-    const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
-    const waits = busy && takesLine(current.current)
-    if (busy && !waits && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
-    if (!waits && retryReply(stored.id, requestId)) return
-    followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
+    if (!tryAgain(stored.id, reply)) toast('Legan is still working. Send this once it’s done.')
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => {
     const undo = discardReply(stored.id, requestId)
@@ -988,6 +986,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
     <div ref={box} className="ses-reply-box">
       {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
+      <EditedAnswer session={session} />
       <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live && !goesOnByItself(session)}

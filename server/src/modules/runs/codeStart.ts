@@ -35,6 +35,8 @@ export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
 
 export const usesEarlier = (work: WorkSpec | null): boolean => work?.action === 'build' && !!(work.from || work.code)
 
+export const takesUnfinished = (version: string | null): boolean => atLeast(version, UNFINISHED_FROM)
+
 export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null => {
   const code = codeOf(work)
   return code && !takes(code, version) ? { how: 'summary', why: 'runner_outdated_here' } : null

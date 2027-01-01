@@ -173,7 +173,9 @@ export function createMoves(factory: Factory): Lane {
     if (!input.pick) requireDestination(input, target)
     if (attempt.onto) {
       const computer = await records.get(accountId, 'computers', target.machine, { tx })
-      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn)
+      const work = (await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }))?.work
+      const answered = work?.action === 'build' && !!work.resumed
+      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered)
       if (old) throw new HttpError(409, 'runner_outdated', old)
     }
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
