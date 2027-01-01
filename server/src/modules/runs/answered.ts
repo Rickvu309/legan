@@ -80,7 +80,7 @@ const givenPrompt = ({ work, prompt, other_prompt: other, code_start: start }: P
   return !from && code && start?.how === 'commit' ? other ?? prompt : prompt
 }
 
-export function resumeFrom(runs: readonly Past[], answer: string, { computer, now, without }: { computer: string; now: Date; without: string | null }): Resume {
+export function resumeFrom(runs: readonly Past[], answer: string, { computer, now, without, carriesPull }: { computer: string; now: Date; without: string | null; carriesPull: boolean }): Resume {
   const [first] = runs
   const asked = runs.findLast(run => run.state === 'waiting_input')
   if (!first || !asked) throw new Error('This build asked nothing.')
@@ -91,8 +91,11 @@ export function resumeFrom(runs: readonly Past[], answer: string, { computer, no
     prompt: answeredPrompt(first.prompt, talk, holds),
     otherPrompt: first.other_prompt && answeredPrompt(first.other_prompt, talk, holds),
   })
-  if (!without && mayStillCome(asked, now)) return scratch('lost', { run: asked.id, waits: { since: null, seen: null } })
-  const { kept, lost: missed } = without === 'runner_outdated' ? { kept: null, lost: without } : look(runs, now)
+  const cannot = without === 'runner_outdated' ? without : start.onto && !carriesPull ? 'runner_outdated_pull' : null
+  if (!without && !cannot && mayStillCome(asked, now)) return scratch('lost', { run: asked.id, waits: { since: null, seen: null } })
+  const seen = look(runs, now)
+  const kept = cannot ? null : seen.kept
+  const missed = cannot && (seen.kept || seen.lost === 'no_word') ? cannot : seen.lost
   const lost = missed === 'no_word' ? without ?? (asked.unfinished ? missed : 'expired') : missed
   if (!kept) return scratch(lost ? 'lost' : 'nothing', { run: asked.id, ...(lost && { why: lost }) })
   return {

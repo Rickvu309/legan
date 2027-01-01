@@ -6,6 +6,7 @@ const WHY: Record<string, (computer: string) => string> = {
   commit_gone: computer => `${computer} no longer has it`,
   commit_missing: computer => `${computer} no longer has it`,
   runner_outdated: computer => `Legan on ${computer} is too old to save it`,
+  runner_outdated_pull: computer => `Legan on ${computer} is too old to take it along to a pull request`,
   change_holds_key: computer => `a change holds a key that is saved on ${computer}`,
   patch_refused: () => 'the agent left another Git repository inside the work',
   tree_too_large: () => 'the agent changed too much',

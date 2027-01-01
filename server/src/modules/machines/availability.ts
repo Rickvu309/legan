@@ -2,7 +2,7 @@ import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, Targe
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
-import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FOLLOWS_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
@@ -39,11 +39,23 @@ export function repositoryBlock(computer: Computer, repository: string | null): 
 const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
   !!repos?.find(repo => repo.key === repository)?.checks.some(check => check.online) && isBehind(runnerVersion ?? '0.0.0', CHECKS_BUILDS_FROM)
 
-export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
-  ? holdsBuild(computer, work.repository)
-  : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+const followMinimum = (carry: boolean) => carry ? CARRIES_ONTO_FROM : FOLLOWS_FROM
+
+export function holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean {
+  const version = computer.runnerVersion ?? null
+  if (work.action === 'build' || work.action === 'deliver') {
+    if (work.onto && isBehind(version, followMinimum(work.action === 'build' && !!(work.from || work.code)))) return true
+    return work.action === 'build' && holdsBuild(computer, work.repository)
+  }
+  return isBehind(version, work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+}
 
 export const neverLends = (agent: AgentId): boolean => !can(agent, 'lending')
+
+export function tooOldToFollow(name: string, computer: Partial<Pick<Computer, 'runnerVersion' | 'notTaken' | 'updateCommand'>> | null | undefined, carry = false): string | null {
+  if (!isBehind(computer?.runnerVersion ?? null, followMinimum(carry))) return null
+  return `Legan on ${name} is too old to update this pull request. ${howItUpdates('idle_retry', needsCommand(computer ?? {}))}`
+}
 
 export function tooOldToLend(agent: AgentId, version: string | null): boolean {
   if (neverLends(agent)) return true

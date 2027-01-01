@@ -1,0 +1,186 @@
+name: Release component
+on:
+  workflow_call:
+    inputs:
+      component:
+        type: string
+        required: true
+      operation:
+        type: string
+        required: true
+      commit:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  COMPONENT: ${{ inputs.component }}
+  OPERATION: ${{ inputs.operation }}
+  REQUESTED: ${{ inputs.commit }}
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'Rickvu309/legan' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.workflow_ref == 'Rickvu309/legan/.github/workflows/deploy.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+      assets: ${{ steps.plan.outputs.assets }}
+      due: ${{ steps.plan.outputs.due }}
+    steps:
+      - &first
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &changes-options
+          fetch-depth: &changes-fetch-depth 0
+          persist-credentials: false
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - &again
+        id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *changes-options
+      - &fallback
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          DEPTH: *changes-fetch-depth
+        run: |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
+      - name: Select a tested main commit
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push"
+          if [[ $OPERATION == approve ]]; then
+            [[ $REQUESTED =~ ^[0-9a-f]{40}$ ]]
+            sha="$REQUESTED"
+          else
+            gh api "$endpoint&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' > "$RUNNER_TEMP/green"
+            sha="$(git rev-list --first-parent origin/main | awk 'FILENAME==ARGV[1]{green[$1]=1;next} !found && green[$1]{print;found=1}' "$RUNNER_TEMP/green" -)"
+          fi
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$sha" origin/main
+          test "$(gh api "$endpoint&head_sha=$sha" --jq '.workflow_runs[0].conclusion')" = success
+          if [[ $OPERATION == rollback ]]; then
+            [[ $REQUESTED =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$REQUESTED" origin/main
+            test "$(gh api "$endpoint&head_sha=$REQUESTED" --jq '.workflow_runs[0].conclusion')" = success
+          fi
+          git switch --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected $sha for $COMPONENT ($OPERATION)" >> "$GITHUB_STEP_SUMMARY"
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - id: plan
+        if: inputs.operation != 'pause'
+        run: node ci/production.mjs --prepare
+      - if: steps.plan.outputs.assets == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - if: steps.plan.outputs.assets == 'true'
+        name: Build and test without production access
+        run: |
+          if [[ $OPERATION == rollback ]]; then git switch --detach "$REQUESTED"; fi
+          npx --yes playwright@1.65.0 install --only-shell chromium
+          bun install --frozen-lockfile --cwd app
+          if [[ $COMPONENT == docs ]]; then
+            bun install --frozen-lockfile --cwd docs-site
+            bun run --cwd docs-site check
+          else
+            bun install --frozen-lockfile --cwd site
+            bun install --frozen-lockfile --cwd server
+            bun run --cwd site check:release
+          fi
+      - if: steps.plan.outputs.assets == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: assets-${{ inputs.component }}
+          path: ${{ inputs.component == 'docs' && 'docs-site/dist' || 'site/dist' }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  release:
+    needs: build
+    if: inputs.operation != 'plan' && (inputs.operation != 'auto' || needs.build.outputs.due == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    environment: ${{ inputs.operation == 'rehearse' && 'release-rehearsal' || 'production' }}
+    env:
+      SELECTED: ${{ needs.build.outputs.sha }}
+      BUILT_ASSETS: ${{ needs.build.outputs.assets }}
+    steps:
+      - *first
+      - *clean-checkout
+      - *again
+      - *fallback
+      - name: Verify the release before granting production access
+        env:
+          REVIEWED: ${{ vars.LEGAN_RELEASE_BASE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $SELECTED =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SELECTED" origin/main
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push"
+          test "$(gh api "$endpoint&head_sha=$SELECTED" --jq '.workflow_runs[0].conclusion')" = success
+          git switch --detach "$SELECTED"
+          if [[ $OPERATION != rehearse ]]; then
+            [[ $REVIEWED =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$REVIEWED" "$SELECTED"
+            git diff --exit-code --name-only "$REVIEWED" "$SELECTED" -- .github/workflows/deploy.yml .github/workflows/release-component.yml .github/CODEOWNERS ci/production.mjs ci/ops.mjs ci/ops ci/smoke.mjs ci/products.mjs ci/checks/destructive.mjs .railway server/Dockerfile site/wrangler.jsonc docs-site/wrangler.jsonc site/scripts/carry.mjs docs-site/scripts/carry.mjs site/scripts/check-routing.mjs docs-site/scripts/check-routing.mjs docs-site/scripts/ask-wrangler.mjs docs-site/scripts/routing.mjs site/package.json docs-site/package.json
+          fi
+      - *node
+      - if: needs.build.outputs.assets == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: assets-${{ inputs.component }}
+          path: ${{ runner.temp }}/assets
+      - if: inputs.operation == 'rehearse'
+        env:
+          LEGAN_PREBUILT: ${{ runner.temp }}/assets
+        run: node ci/production.mjs
+      - if: inputs.component == 'product' && inputs.operation != 'pause' && inputs.operation != 'rehearse'
+        run: npm install --global @railway/cli@5.91.2
+      - name: Run the release
+        if: inputs.operation != 'rehearse'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          RAILWAY_API_TOKEN: ${{ inputs.component == 'product' && secrets.RAILWAY_API_TOKEN || '' }}
+          LEGAN_PREBUILT: ${{ runner.temp }}/assets
+          LEGAN_RELEASES: ${{ runner.temp }}/releases
+        run: node ci/production.mjs

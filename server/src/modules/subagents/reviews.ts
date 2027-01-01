@@ -4,7 +4,7 @@ import { roundText } from './askText.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
 import type { StillGoes } from './stillGoes.ts'
-import type { AskRow, Store } from './store.ts'
+import { filesOf, type AskRow, type Store } from './store.ts'
 import { closedTo } from './titles.ts'
 import { toldOf } from './told.ts'
 
@@ -16,15 +16,18 @@ type Reads = { runs: Pick<RunsHandle, 'asks' | 'closedRuns' | 'chats'> }
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
 const NO_POINTS = { isAgreed: false, points: [] }
 
+const knows = (row: AskRow, before: AskRow): boolean => filesOf(before).every(file => filesOf(row).some(({ id, document }) => id === file.id && document === file.document))
+
 export async function roundsOf(q: Queryable, { runs }: Reads, accountId: AccountId, rows: readonly AskRow[], tx?: Tx): Promise<Round[]> {
   const ids = rows.map(({ run }) => run)
   if (!ids.length) return []
   const ends = await runs.asks.read(q, accountId, ids)
   const closed = new Set<string>()
   for (const person of new Set(rows.map(({ startedBy }) => startedBy))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, rows.flatMap(row => (row.startedBy === person ? [row.run] : [])), tx ? { tx } : {})) closed.add(run)
-  return ids.map(run => {
+  return rows.map((row, i) => {
+    const { run } = row
     const end = ends.get(run)
-    return { run, verdict: end?.state !== 'done' ? null : closed.has(run) ? NO_POINTS : verdictIn(end.text ?? '') }
+    return { run, verdict: end?.state !== 'done' ? null : closed.has(run) ? NO_POINTS : verdictIn(end.text ?? ''), forgets: new Set(rows.slice(0, i).flatMap(before => (knows(row, before) ? [] : [before.run]))) }
   })
 }
 

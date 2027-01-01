@@ -48,7 +48,7 @@ export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPa
 export function asItWasText(paths: readonly string[]): string {
   const names = paths.slice(0, CHOICES).map(path => quoted(path, STEP)).join(', ')
   const more = paths.length > CHOICES ? ` and ${paths.length - CHOICES} more` : ''
-  return `${names}${more} went along as ${paths.length === 1 ? 'it was' : 'they were'} when this turn began. What you changed since then is not in ${paths.length === 1 ? 'it' : 'them'}.`
+  return `${names}${more} went along as Legan last had ${paths.length === 1 ? 'it' : 'them'}. If you changed ${paths.length === 1 ? 'it' : 'one of them'} a moment ago, that change may be missing.`
 }
 
 const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`)

@@ -62,8 +62,9 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {!finished && attempt.builtOn?.why && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && (attempt.builtOn?.why || (attempt.onto && attempt.builtOn?.how === 'summary')) && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
         {!finished && attempt.resumed && <p className="fac-at-quiet">{resumedLine(attempt)}</p>}
+        {attempt.onto && <p className="fac-at-quiet">Builds on pull request #{attempt.onto.number}. Changes other people made stay.</p>}
         {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>

@@ -1,4 +1,5 @@
 import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
+import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
@@ -7,6 +8,7 @@ import { createAi } from './ai.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import { createAskFiles } from './askFiles.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type Call, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
@@ -52,7 +54,8 @@ export const subagents: Module<SubagentsHandle> = {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
     }
-    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater })
+    const askFiles = createAskFiles({ platform, files: use(files), records, runs: work })
+    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
     work.brings(wakeUp.brings)
     wakeUp.listen()
@@ -102,7 +105,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ moves, platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
     const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,

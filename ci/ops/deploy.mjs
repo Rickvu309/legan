@@ -1,3 +1,4 @@
+import { installAssets } from './release/assets.mjs'
 import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
 import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, readFileSync } from 'node:fs'
@@ -155,7 +156,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     const problem = backupProblem(values['backup-taken'], now(), 'the backend release adds a migration')
     if (problem) refusals.push(problem)
   }
-  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site')]]) {
+  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && !env.LEGAN_PREBUILT]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
     if (problem) setup.push(problem)
@@ -206,7 +207,9 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
       `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}, then check that the backend accepts changes from ${[siteUrl, ...places.map(place => place.origin)].map(hostOf).join(' and ')}`,
     ],
     site: [
-      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun install --frozen-lockfile --cwd server', 'bun run --cwd site deploy',
+      ...(env.LEGAN_PREBUILT ? ['verify and publish the tested site artifact'] : [
+        'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun install --frozen-lockfile --cwd server', 'bun run --cwd site deploy',
+      ]),
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and new hashed files answer 200, in turn with it, ${settle.answers} answers in a row, ${settle.gapMs / 1000}s apart at first and longer each time`,
       ...places.map(app => `at the same time wait the same way for ${app.origin}/version.json, ${app.pages}, for at most ${waitMs / 1000}s${app.needed ? '' : '; nobody is sent there yet, so the deploy goes on without it'}`),
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
@@ -240,6 +243,19 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     return main.ok && others.every((other, i) => other.ok || !places[i].needed)
   }
   const back = part => `Next, unless you can fix the cause at once: node ci/ops.mjs rollback --previous${part ? ` --${part}` : ''}`
+  const publishSite = async () => {
+    if (!env.LEGAN_PREBUILT) return (
+      (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
+      (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
+      (await step('server-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'server'], { timeout: 15 * MINUTE })) &&
+      carried(join(logs, 'site-deploy.log'), await step('site-deploy', 'bun', ['run', '--cwd', 'site', 'deploy'], { timeout: 30 * MINUTE }))
+    )
+    const cwd = join(root, 'site')
+    installAssets(env.LEGAN_PREBUILT, cwd, sha)
+    return carried(join(logs, 'site-carry.log'), await step('site-carry', 'node', ['scripts/carry.mjs'], { cwd, timeout: 15 * MINUTE })) &&
+      await step('site-routing', 'node', ['scripts/check-routing.mjs'], { cwd, timeout: 15 * MINUTE }) &&
+      await step('site-deploy', 'npx', ['--yes', config.wrangler, 'deploy'], { cwd, timeout: 15 * MINUTE })
+  }
   const deploy = {
     backend: async () =>
       (await step('backend-version', 'railway', ['variable', 'set', `LEGAN_VERSION=${sha}`, ...RAILWAY_TARGET, '--skip-deploys'], { timeout: 2 * MINUTE })) &&
@@ -247,10 +263,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
       (await waitFor(`the backend answers ${sha.slice(0, 7)}`, backendAnswers({ siteUrl, backend: config.backend, sha }), { steady: true })) &&
       (await backendSaves({ io, root, siteUrl, at: order[0] === 'site' ? { ...state.seen, known: true, apps } : state.seen })),
     site: async () =>
-      (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
-      (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
-      (await step('server-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'server'], { timeout: 15 * MINUTE })) &&
-      carried(join(logs, 'site-deploy.log'), await step('site-deploy', 'bun', ['run', '--cwd', 'site', 'deploy'], { timeout: 30 * MINUTE })) &&
+      (await publishSite()) &&
       (await settleAll()) &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),
   }

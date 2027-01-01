@@ -23,7 +23,7 @@ import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noLi
 import { compactEvents } from './compact.ts'
 import { KEPT_MS, keptCodeOf, type Told } from './unfinished.ts'
 import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
-import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
+import { afterEnd, beginMove, cancelMove, closed as closeMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
 import { BUILD_MOVE_TOPIC, createBuildMoves, currentBuild, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, takesUnfinished, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
@@ -496,7 +496,7 @@ const choiceColumns = (chosen: Choice | null, { without }: { without: PickedAcco
   [chosen?.source ?? null, chosen?.label ?? null, chosen?.reason ?? null, chosen?.because ?? null, chosen?.bound ? JSON.stringify(chosen.bound) : null, chosen ? pickedColumn(chosen.picked) : pickedColumn(without)] as const
 
 const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'build', checks: 'run these checks', test: 'test', compare: 'compare' }
-const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
+const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : work && 'onto' in work && work.onto ? 'update this pull request' : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
 type Brought = KindRow & Pick<RunRow, 'agent' | 'source' | 'bound' | 'started_by' | 'picked_account'>
 
@@ -2311,6 +2311,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     oldHubs.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
     if (!row.work && await noList(tx, platform, [row.id])) await showLine(tx, row)
+    if (row.reason === NOT_HERE.reason && row.work?.action === 'build') {
+      const previous = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and moving->>'state' = 'moved' and moving->>'next' = $3 for update`, [row.account_id, row.session_id, row.id])
+      if (previous?.moving) {
+        previous.moving = closeMove(previous.moving, 'refused', { text: NOT_HERE.error })
+        delete previous.moving.next
+        await show(tx, previous, true)
+      }
+    }
     if (!announce) stopsMove(row)
     if (row.moving && afterEnd(row, row.work ? '' : writtenIn([], await turnTextBefore(tx, row.id, row.last_seq)))) {
       if (row.work) await rules.grants?.end(tx, row.id)
@@ -3493,7 +3501,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const at = hasAgent(last.work) && source ? { account: source } : {}
     const talk = [{ question: last.question ?? '', answer: answer.text }]
     const next = last.work.action === 'build' && (last.state === 'waiting_input' || startsAgain(last))
-      ? resumeFrom(await attemptRuns(tx, last), answer.text, { computer: await nameOfComputer(tx, accountId, machine), now: clock.now(), without: null })
+      ? resumeFrom(await attemptRuns(tx, last), answer.text, { ...await codeOn(tx, accountId, machine), now: clock.now(), without: null })
       : { work: last.work, prompt: answeredPrompt(last.prompt, talk, 'lost'), otherPrompt: last.other_prompt && answeredPrompt(last.other_prompt, talk, 'lost') }
     return queueWork(tx, accountId, {
       sessionId: last.session_id, requestId: answer.requestId, projectId: last.project_id, title: null, message: answer.text,
@@ -3501,7 +3509,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }, from)
   }
 
-  const nameOfComputer = async (tx: Tx, accountId: AccountId, machine: string): Promise<string> => (await records.get(accountId, 'computers', machine, { tx }))?.data?.name ?? 'The computer'
+  async function codeOn(tx: Tx, accountId: AccountId, machine: string): Promise<{ computer: string; carriesPull: boolean }> {
+    const found = (await records.get(accountId, 'computers', machine, { tx }))?.data
+    const computer = found?.name ?? 'The computer'
+    return { computer, carriesPull: !machines.tooOldToFollow(computer, found, true) }
+  }
 
   async function answerAgain({ accountId, runId }: AnswerAgain): Promise<void> {
     try {
@@ -3525,7 +3537,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row.work?.action !== 'build' || !row.machine_id) return
     const { account, byOrder } = row.work
     const runs = (await attemptRuns(tx, row)).filter(run => run.id !== row.id)
-    const next = resumeFrom(runs, row.message, { computer: await nameOfComputer(tx, row.account_id, row.machine_id), now: clock.now(), without })
+    const next = resumeFrom(runs, row.message, { ...await codeOn(tx, row.account_id, row.machine_id), now: clock.now(), without })
     const { byOrder: _byOrder, ...start } = next.work
     Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
     await tx.query('update runs_runs set work = $2, prompt = $3, other_prompt = $4 where id = $1', [row.id, JSON.stringify(row.work), row.prompt, row.other_prompt])
@@ -4821,7 +4833,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       body.resume()
       return { fileId: NOT_KEPT, sha256: '' }
     }
-    const saved = async (content: string) => (await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])).rows[0]?.file_id
+    const gotAt = `greatest($4::timestamptz, (select max(created_at) + interval '1 microsecond' from runs_artifacts where run_id = $1))`
+    const saved = async (content: string) => (await db.query<{ file_id: FileId }>(`update runs_artifacts set created_at = ${gotAt} where run_id = $1 and path = $2 and sha256 = $3 returning file_id`, [runId, path, content, clock.now()])).rows[0]?.file_id
     const first = hint && SHA256.test(hint) ? await saved(hint) : undefined
     const remember = async (fileId: FileId) => {
       if (!draft || late) return
@@ -5671,7 +5684,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     keptCode,
     async stillSaves(q, accountId, { order, attempt }) {
       const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and (work->>'attempt')::int = $3 and work->>'action' = 'build' order by n desc limit 1`, [accountId, order, attempt])
-      return !!row && stillSaves(row, clock.now())
+      return !!row && !!resumedIn(row.work) && stillSaves(row, clock.now())
     },
     answerAgain,
     accessFor,

@@ -306,3 +306,43 @@ test('a follow-up that names a bad pull request is refused before GitHub is aske
   assert.deepEqual(c.hub.read().calls, [['auth', 'token', '--hostname', 'github.com']])
   assert.equal(c.hub.remote(`refs/heads/${c.hub.branch}`), '')
 })
+
+test('a carried follow-up uses the earlier files even when the pull request is also named', UNIX, async t => {
+  const { b, head } = await pulled(t)
+  const onto = { number: 1, head }
+  const first = await b.last(b.order(ADD, { onto }), SLOW_BUILD)
+  const { head: from, branch } = first.evidence
+  const code = { attempt: 1, commit: from, branch, prompt: 'throw Error("missing")' }
+  const done = await b.last(b.order("if (!fs.existsSync('agent.txt')) throw Error('earlier'); fs.writeFileSync('later.txt','more'); done('More.')", { attempt: 2, from, code, onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(run(b.folder, 'show', `${done.evidence.head}:team.txt`), 'from the team')
+})
+
+for (const here of [true, false]) test(`a missing ${here ? 'local' : 'remote'} commit keeps the teammate file through delivery`, UNIX, async t => {
+  const { b, head, base } = await pulled(t)
+  const onto = { number: 1, head }
+  const missing = 'e'.repeat(40)
+  const wrong = 'throw Error("wrong start")'
+  const code = { attempt: 1, commit: missing, branch: 'legan/wo-1-attempt-1', prompt: here ? ADD : wrong }
+  const done = await b.last(b.order(here ? wrong : ADD, { attempt: 2, from: here ? missing : null, code, onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  saw(done.evidence, b)
+  const hub = fakeGitHub(t)
+  const branch = done.evidence.branch
+  hub.git('fetch', b.folder, head, `+${branch}:refs/heads/${branch}`)
+  opened(hub, { branch: 'legan/wo-1-attempt-0', head })
+  const result = await send(hub, { branch, base, head: done.evidence.head, onto })
+  assert.equal(result.type, 'done', JSON.stringify(result))
+  assert.equal(hub.git('show', `${result.pullRequest.pushed}:team.txt`), 'from the team')
+  assert.equal(hub.git('show', `${result.pullRequest.pushed}:agent.txt`), 'new')
+  run(b.bare, 'update-ref', 'refs/pull/1/head', base)
+  const retry = await b.last(b.order(wrong, { attempt: 3, code, onto }), SLOW_BUILD)
+  assert.equal(retry.reason, 'pull_request_moved')
+})
+
+test('when unfinished files cannot arrive, a follow-up never starts the agent', UNIX, async t => {
+  const { b, head } = await pulled(t)
+  const code = { attempt: 1, commit: 'e'.repeat(40), branch: 'legan/wo-1-attempt-1', prompt: ADD, unfinished: true }
+  const done = await b.last(b.order(ADD, { attempt: 2, code, onto: { number: 1, head } }), SLOW_BUILD)
+  assert.equal(done.reason, 'unfinished_not_here')
+})

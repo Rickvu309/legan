@@ -1,6 +1,16 @@
 import { spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 
+export function toolEnv(env, command) {
+  if (!env?.LEGAN_PREBUILT) return env
+  const clean = { ...env }
+  if (command !== 'gh') delete clean.GH_TOKEN
+  delete clean.GITHUB_TOKEN
+  if (command !== 'railway') delete clean.RAILWAY_API_TOKEN
+  if (command !== 'npx') delete clean.CLOUDFLARE_API_TOKEN
+  return clean
+}
+
 export const programFor = new WeakMap()
 
 export function runProgram(command, args, { cwd, env, timeout, log, input }) {
@@ -11,7 +21,7 @@ export function runProgram(command, args, { cwd, env, timeout, log, input }) {
   return new Promise(resolve => {
     const fd = log ? openSync(log, 'a', 0o600) : 'ignore'
     let stdout = ''
-    const child = spawn(command, args, { cwd, env, stdio: [input === undefined ? 'ignore' : 'pipe', log ? fd : 'pipe', log ? fd : 'pipe'] })
+    const child = spawn(command, args, { cwd, env: toolEnv(env, command), stdio: [input === undefined ? 'ignore' : 'pipe', log ? fd : 'pipe', log ? fd : 'pipe'] })
     if (input !== undefined) {
       child.stdin.on('error', () => {})
       child.stdin.end(input)

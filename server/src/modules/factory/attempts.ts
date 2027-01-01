@@ -17,6 +17,8 @@ import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
+import { followOnto, followsPull, reading, stillReading } from './follow.ts'
+import { pullOf } from './pulls.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
 import { checkCode, type MoveCode } from './moveCode.ts'
@@ -124,7 +126,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return null
   }
 
-  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>, code?: MoveCode | null): Promise<{ earlier: Earlier; gone: boolean; here: boolean; machine: string; computer: string; commit: string | null } | null> => {
+  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>, code?: MoveCode | null): Promise<{ earlier: Earlier; gone: boolean; here: boolean; machine: string; computer: string; commit: string | null; onto: NonNullable<WorkAttempt['onto']> | null } | null> => {
     const last = await lastReviewed(tx, accountId, order)
     if (!last) return null
     const { attempt, review, gone } = last
@@ -132,7 +134,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const here = attempt.target.machine === target.machine || (await machines.followed(tx, accountId, person, attempt.target)).machine === target.machine
     const accepted = review.decision === 'accepted'
     const earlier = { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: here && !gone ? commit : null }
-    return { earlier, gone, here, machine: attempt.target.machine, computer: attempt.target.machineName, commit }
+    return { earlier, gone, here, machine: attempt.target.machine, computer: attempt.target.machineName, commit, onto: attempt.onto ?? null }
   }
 
   const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, own: BuildSession, unsent: string | undefined) => {
@@ -202,34 +204,57 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const { pick, target, model } = await place(own, repository, asked, builds)
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
+    const lastDelivery = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data ?? null : null
+    const latestAttempt = order.latestAttempt ? await factIn(records, tx, accountId, 'workAttempts', order.latestAttempt) : null
+    const knownPull = lastDelivery?.pullRequest ?? null
+    if (followsPull(knownPull, lastDelivery, latestAttempt) && knownPull?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${knownPull.number} was merged. Make a new work order for more changes.`)
+    const onto = followOnto(knownPull, lastDelivery, latestAttempt)
+    if (onto && stillReading(latestAttempt, lastDelivery, knownPull, await pullOf(tx, accountId, id))) throw new HttpError(409, 'pull_request_moved', reading(onto.number))
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
-    const before = found && (asked.from === 'default_branch' || asked.moveCode === null) ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
+    const fresh = asked.from === 'default_branch'
     const goesOn = asked.from === 'unfinished' || asked.moveCode?.unfinished ? await unfinishedFor({ records, platform, machines, runs }, tx, accountId, person, order, target.machine, asked.moveCode) : null
-    const earlier = before && (goesOn ? { ...before.earlier, head: null } : before.earlier)
+    if (goesOn && !isDeepStrictEqual(goesOn.attempt.onto ?? null, onto)) throw new HttpError(409, 'unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
+    const old = onto && machines.tooOldToFollow(target.machineName, computer?.data, !!goesOn)
+    if (old) throw new HttpError(409, 'runner_outdated', old)
+    const landed = !!found && lastDelivery?.state === 'delivered' && lastDelivery.attempt === attemptId(id, found.earlier.attempt)
+    const previous = onto && !fresh && !landed && found?.onto?.number === onto.number ? found.earlier.attempt : null
+    const carry = !!previous && asked.moveCode !== null && !!found?.commit && !found.gone && found.onto?.head === onto?.head && !machines.tooOldToFollow(target.machineName, computer?.data, true)
+    const following = !!onto && !carry && !goesOn
+    const before = found && (fresh || asked.moveCode === null) ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
+    const earlier = before && (goesOn || following ? { ...before.earlier, head: null } : before.earlier)
     const from = earlier?.head ?? null
     const written = prepared?.written
     if (written instanceof HttpError) throw written
     if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
     const told = { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
-    const prompt = buildPrompt({ ...told, earlier }, written.texts)
-    const reviewed = before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
-    const code = goesOn ? { attempt: goesOn.attempt.n, commit: goesOn.kept.commit, branch: branchFor(order.key, goesOn.attempt.n, id), machine: goesOn.machine, computer: goesOn.computer, unfinished: true as const, ...(!goesOn.here && { other: true as const }) } : reviewed
-    const other = goesOn
-      ? { prompt: buildPrompt({ ...told, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
-      : earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
+    const leftBehind = goesOn?.attempt.n ?? previous
+    const fallback = onto ? { onto, ...(leftBehind && { leftBehind }) } : {}
+    const kept = onto ? { keeps: onto.number } : {}
+    const prompt = buildPrompt({ ...told, earlier, ...(from ? kept : fallback) }, written.texts)
+    const reviewed = !following && before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
+    const code = following ? null : goesOn ? { attempt: goesOn.attempt.n, commit: goesOn.kept.commit, branch: branchFor(order.key, goesOn.attempt.n, id), machine: goesOn.machine, computer: goesOn.computer, unfinished: true as const, ...(!goesOn.here && { other: true as const }) } : reviewed
+    const other = following ? null : goesOn
+      ? { prompt: buildPrompt({ ...told, ...kept, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
+      : earlier && code && promptIfFits({ ...told, ...(from ? fallback : kept), earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
     const otherPrompt = other?.prompt ?? null
+    const missing = previous ? { attempt: previous, how: 'summary' as const } : null
+    const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }), account: target.account, proxy: null },
+      work: {
+        action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), account: target.account, proxy: null,
+        ...(onto && { onto }), ...(!following && { from }), ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }),
+      },
     })
     if (asked.moveCode !== undefined) checkCode(asked.moveCode, run.work)
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      ...(onto && { onto }),
+      builtOn, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])

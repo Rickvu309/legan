@@ -397,7 +397,7 @@ test('when the code doesn’t arrive after all, the next attempt ends before its
   await s.stops(spec)
   await s.tell(spec, { commit: LEFT })
   await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'summary', why: 'commit_missing' }])
-  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['failed', null]])
+  assert.deepEqual(await s.states(), [['stopped', 'refused'], ['failed', null]])
   const { reason, builtOn } = await s.attempt(2)
   assert.deepEqual([reason, builtOn], ['unfinished_not_here', { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing', unfinished: true }])
   assert.equal((await s.press('go', { from: 'unfinished', machine: s.laptop.machineId, account: s.laptop.account })).status, 200)
