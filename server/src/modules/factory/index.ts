@@ -16,6 +16,7 @@ import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
 import { createHolds } from './holds.ts'
 import { lineOfText } from './line.ts'
+import { createMoves } from './moves.ts'
 import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
 import { createOrderPresses, endPresses } from './presses.ts'
@@ -83,7 +84,7 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
-    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
     lanes.push(context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)

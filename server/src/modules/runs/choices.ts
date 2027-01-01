@@ -37,7 +37,7 @@ export function choicesOf({ known, computers, costs, full, person, outside, left
     const closed = unasked.get(agent)
     if (closed) return closed
     if (refusesOutside({ ...run, agent }, known.holds)) return 'outside_text'
-    const { waits } = placeAgain('chat', { agent, source, only: machine, prefer: null, repository: null, lent: false }, person, known, { modes: needsModes(run), outside })
+    const { waits } = placeAgain('chat', { bound: { agent, source, only: machine, prefer: null, repository: null, lent: false }, picked_account: source === null ? null : { source } }, person, known, { modes: needsModes(run), outside })
     return waits?.state ?? 'ready'
   }
 

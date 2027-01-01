@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { AccountId, Db, Queryable, RunId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
 
@@ -16,10 +16,10 @@ export async function heldWeb(q: Queryable, runId: RunId): Promise<{ web: boolea
   return (await q.query<{ web: boolean | null; note: string | null }>('select web, note from runs_runs where id = $1', [runId])).rows[0]
 }
 
-export type Turn = { id: RunId; state: string; request: string; message: string; prompt: string; reason: string | null; mode: string; web: boolean; note: string | null; chosen: string[]; only: string | null }
+export type Turn = { id: RunId; state: string; request: string; message: string; prompt: string; reason: string | null; mode: string; web: boolean; note: string | null; chosen: string[]; only: string | null; source: string | null; account: string | null; picked: { source: string; account?: string } | null }
 
 export const turnsIn = async (db: Queryable, account: AccountId, session: string): Promise<Turn[]> =>
-  (await db.query<Turn>("select id, state, request_id as request, message, prompt, reason, mode, web, note, chosen, bound->>'only' as only from runs_runs where account_id = $1 and session_id = $2 order by n", [account, session])).rows
+  (await db.query<Turn>("select id, state, request_id as request, message, prompt, reason, mode, web, note, chosen, bound->>'only' as only, source, bound->>'account' as account, picked_account as picked from runs_runs where account_id = $1 and session_id = $2 order by n", [account, session])).rows
 
 export async function markWaiting(db: Db, run: RunId, cause: string, reason: string): Promise<void> {
   await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])
@@ -27,6 +27,10 @@ export async function markWaiting(db: Db, run: RunId, cause: string, reason: str
 
 export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
+}
+
+export async function forgetComputer(db: Db, run: RunId): Promise<void> {
+  await db.query('update runs_runs set claimed_by = null where id = $1', [run])
 }
 
 export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done'): Promise<void> {
@@ -46,3 +50,95 @@ export async function change(db: Db, run: RunId, to: keyof typeof CHANGES): Prom
 export async function changeError(db: Db, run: RunId, error: string): Promise<void> {
   await db.query('update runs_runs set error = $2 where id = $1', [run, error])
 }
+
+export type AskRow = { state: string; reason: string | null; prompt: string; message: string; mode: string; used: boolean | null; saw: boolean | null; read: string[] | null; all: string }
+
+export const askRowOf = async (q: Queryable, run: RunId): Promise<AskRow> =>
+  (await q.query<AskRow>('select state, reason, prompt, message, mode, used_web as used, saw_chats as saw, read_runs as read, row_to_json(r)::text as all from runs_runs r where id = $1', [run])).rows[0]!
+
+export async function markUsedWeb(db: Db, run: RunId): Promise<void> {
+  await db.query('update runs_runs set used_web = true where id = $1', [run])
+}
+
+export function startSays(db: Db, code: string, text = ''): () => void {
+  const { tx } = db
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = ((sql: string, values?: unknown[]) => {
+      if (String(sql).includes('insert into runs_runs') && values?.some(value => typeof value === 'string' && value.includes(text))) throw new HttpError(409, code, 'No.')
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => { db.tx = tx }
+}
+
+export async function deleteTurn(db: Db, run: RunId): Promise<void> {
+  await db.query('delete from runs_runs where id = $1', [run])
+}
+
+export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
+  await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
+}
+
+export const CHANGES_TURN = /update runs_runs set/
+export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
+export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
+export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
+
+export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
+
+export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.stringify((await q.query('select message, sent, said from runs_waiting where from_session is null order by n')).rows)
+
+export async function waitsStill(q: Queryable, message: string): Promise<void> {
+  await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
+}
+
+export async function givenToAnother(db: Db, session: string, person: string): Promise<void> {
+  await db.query('update runs_runs set started_by = $2 where session_id = $1', [session, person])
+}
+
+export async function repeatAsk(db: Db, count: number, messageOf: (i: number) => string): Promise<string[]> {
+  const messages = Array.from({ length: count }, (_, i) => messageOf(i + 1))
+  const { rows } = await db.query<{ id: string }>(
+    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', r.id || '-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
+     from runs_runs r, unnest($1::text[]) with ordinality again(message, i) where r.ask is not null order by i returning id`, [messages])
+  return rows.map(({ id }) => id)
+}
+
+export const seenByEarlierServer = async (q: Queryable, session: string): Promise<string[]> =>
+  (await q.query<{ id: string }>("select id from runs_waiting where session_id = $1 and state = 'waiting' order by n", [session])).rows.map(({ id }) => id)
+
+export async function stopByEarlierServer(q: Queryable, run: string, state: 'stopping' | 'stopped', at: Date): Promise<void> {
+  await q.query("update runs_runs set state = $2::text, stop_requested_at = $3::timestamptz, ended_at = case when $2::text = 'stopped' then $3::timestamptz end, lease_hash = case when $2::text = 'stopping' then lease_hash end where id = $1", [run, state, at])
+}
+
+export async function leftByEarlierServer(q: Queryable, id: string, message: string, after: RunId): Promise<void> {
+  await q.query("update runs_waiting set state = 'own_waiting', message = $2, sent = '{}', reason = null, ended_at = null, starts_after = $3 where id = $1", [id, message, after])
+}
+
+export async function endedByEarlierServer(q: Queryable, session: string): Promise<void> {
+  await q.query('update runs_waiting set starts_after = null where session_id = $1', [session])
+}
+
+export type Inside = { sent?: object; state?: string; from?: string | null; person?: AccountId; at?: Date }
+
+export async function writeInside(q: Queryable, run: RunId | string, message: string, { sent, state = 'read', from = null, person, at }: Inside = {}): Promise<string> {
+  const { rows: [row] } = await q.query<{ id: string }>(
+    `insert into runs_waiting (id, account_id, session_id, person_id, from_session, request_key, message, sent, sent_at, state, run_id, handed_at, ended_at)
+     select 'wait_' || gen_random_uuid(), account_id, session_id, coalesce($3, started_by, account_id), $4, 'key_' || gen_random_uuid(), $2, coalesce($7, case when $5 = 'read' then null else '{}'::jsonb end), created_at, $5, id, created_at, case when $5 = 'read' then coalesce($6, ended_at, created_at) end
+     from runs_runs where id = $1 returning id`, [run, message, person ?? null, from, state, at ?? null, sent ? JSON.stringify(sent) : null])
+  return row!.id
+}
+
+export const insideOf = async (q: Queryable): Promise<{ message: string; state: string; reason: string | null; sent: unknown; leaves: boolean }[]> =>
+  (await q.query<{ message: string; state: string; reason: string | null; sent: unknown; leaves: boolean }>('select message, state, reason, sent, leaves_at is not null as leaves from runs_waiting order by n')).rows
+
+export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Date): Promise<void> {
+  await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])
+}
+
+export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Promise<T> => db.tx(async tx => {
+  await tx.query('select id from runs_runs where id = $1 for update', [run])
+  return act()
+})

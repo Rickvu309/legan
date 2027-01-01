@@ -13,7 +13,7 @@ import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { grokSignIn } from '../reach.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
-import { alive, eventually, hasPid, pidIn, sleep, withEnv } from './harness.mjs'
+import { alive, eventually, hasPid, pidIn, sleep, wholeLines, withEnv } from './harness.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 import { stands } from './open-wall.mjs'
@@ -28,7 +28,7 @@ function place(t, planned) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-grok-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const grok = fakeGrok(dir, planned)
-  const calls = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(grok.calls).map(line => JSON.parse(line))
   const scratch = join(dir, 'scratch')
   return { dir, ...grok, asked: () => calls().filter(({ ended }) => !ended).map(({ args }) => args.join(' ')), calls, scratch, state: (more = {}) => grokState({ command: grok.command, scratch, ...more }), tasks: join(dir, 'probed', 'tasks'), probe: async () => (await probeAgents({ grok: grok.command }, join(dir, 'probed', 'tasks')))[0] ?? null }
 }

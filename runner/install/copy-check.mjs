@@ -7,7 +7,8 @@ import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
-import { madeSince } from '../copies.mjs'
+import { codexAsker } from '../codex-app.mjs'
+import { codexChanged, madeSince } from '../copies.mjs'
 import { openGrokHome } from '../grok-home.mjs'
 import { noWayOut } from '../grok-cases.mjs'
 import { resolveCommand } from '../launch.mjs'
@@ -98,7 +99,7 @@ const SAY = {
   },
 }
 
-async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
+export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
   const kind = KINDS[agent]
   const state = { bodies: [], answers: {}, other: new Set() }
   let at = 0
@@ -132,7 +133,7 @@ async function modelFor(agent, { name, steps = [], text = `The answer of ${name}
       const call = kind.call(step, `${name}-${step.id}`, body)
       if (!call) { state.answers[step.id] = 'not offered'; continue }
       waiting = step.id
-      onStep?.(step.id)
+      await onStep?.(step.id)
       return SAY[agent](res, body, { call })
     }
     return SAY[agent](res, body, { text, hold })
@@ -281,6 +282,28 @@ async function chain(job) {
   const third = await turn({ ...original, name: 'third', prompt: 'THIRD-REQUEST And now?', from: first.id })
   row('the next turn of the original knows its own turns and no question', third.code === 0 && ['FIRST-REQUEST', 'SECOND-REQUEST', 'The end of second.', 'THIRD-REQUEST'].every(words => third.first.includes(words)) && !third.first.includes('QUESTION-'), third.wrong)
   row('the next turn has no tool call without its answer', !third.dangling.length)
+  if (agent === 'codex') {
+    const before = await codexChanged(q1.id)
+    const more = await turn({ name: 'more', prompt: 'QUESTION-MORE And that?', from: q1.id })
+    row('going on in a copy changes its file, so the runner sees it', before !== null && more.code === 0 && await codexChanged(q1.id) > before, { before, after: await codexChanged(q1.id), wrong: more.wrong })
+    const ended = [await codexChanged(q1.id), Date.now()]
+    await sleep(3000)
+    row('nothing writes the file of a copy after its program has ended', await codexChanged(q1.id) === ended[0] && ended[0] <= ended[1] + 2000, ended)
+    const holding = id => filesIn(own.at('.codex')).filter(file => file.includes(id))
+    const listed = await codexAsker({ answerMs: 20000 })(job.program, talk, ['thread/list', { limit: 100 }])
+    const seen = JSON.stringify(listed)
+    console.log(`the person's own list shows the original: ${seen.includes(first.id)}, a copy: ${seen.includes(q1.id)}`)
+    const [whole, others] = [shot(store), holding(wrote.id).length]
+    row('the copy that will be deleted lies in a file of its own', holding(q1.id).length > 0 && others > 0)
+    const deleted = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
+    row('Codex deletes an old copy', !deleted.failed && !holding(q1.id).length, { ...deleted, left: holding(q1.id).map(file => relative(own.at('.codex'), file)) })
+    const now = shot(store)
+    row('every other conversation is the same byte for byte', Object.keys(whole).every(name => name.includes(q1.id) || now[name] === whole[name]) && holding(wrote.id).length === others)
+    const fourth = await turn({ ...original, name: 'fourth', prompt: 'FOURTH-REQUEST And now?', from: first.id })
+    row('the original goes on after its copy was deleted', fourth.code === 0 && fourth.id === first.id && fourth.first.includes('THIRD-REQUEST') && fourth.first.includes(WORD), fourth.wrong)
+    const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
+    console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
+  }
   console.log(`${rows.filter(Boolean).length} of ${rows.length} pass`)
   if (rows.includes(false) || rows.length < 20) process.exitCode = 1
 }

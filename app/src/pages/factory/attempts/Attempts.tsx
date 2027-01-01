@@ -6,6 +6,7 @@ import { StageMark } from '../kit/marks.tsx'
 import type { AttemptProps, SlotProps } from '../work-orders/slots.ts'
 import { AttemptCard } from './AttemptCard.tsx'
 import { useReviewOf } from './useAttempt.ts'
+import { moveEnd } from './move.ts'
 import { gist, stateOf } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
@@ -29,6 +30,7 @@ export function AttemptLine({ order, attempts, attempt }: AttemptProps) {
     if (pressed.current) button.current?.focus({ preventScroll: true })
     pressed.current = false
   }, [open])
+  const said = state === 'stopped' ? moveEnd(attempts, attempt) ?? gist(attempt) : gist(attempt)
   const toggle = (
     <Button ref={button} size="sm" kind="ghost" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} attempt ${n}`} onClick={() => {
       pressed.current = true
@@ -36,5 +38,5 @@ export function AttemptLine({ order, attempts, attempt }: AttemptProps) {
     }}>{open ? 'Hide' : 'Show'}</Button>
   )
   if (open) return <AttemptCard order={order} attempts={attempts} attempt={attempt} seek={linked} actions={toggle} />
-  return <ActivityItem className="fac-at-line" icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<>{[`${words}.`, gist(attempt)].filter(Boolean).join(' ')} <time>{time(whenText(startedAt))}</time> {toggle}</>} />
+  return <ActivityItem className="fac-at-line" icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<>{[`${words}.`, said].filter(Boolean).join(' ')} <time>{time(whenText(startedAt))}</time> {toggle}</>} />
 }

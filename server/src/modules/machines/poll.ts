@@ -7,6 +7,7 @@ import type { ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { readableNetwork } from './network.ts'
+import { readableStaysOn } from './stays-on.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -31,7 +32,8 @@ const agentSchema = z.object({
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
   forks: z.boolean().optional().catch(undefined),
-}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }) }))
+  takesMessages: z.boolean().optional().catch(undefined),
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -77,12 +79,15 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
+const silenceSchema = z.object({ why: z.enum(['asleep', 'restarted', 'not_running', 'no_internet']), agoMs: z.number().min(0) })
+
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
   agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
+  silence: silenceSchema.optional().catch(undefined),
   looking: z.boolean().optional().catch(undefined),
   version: z.string().regex(VERSION).optional(),
   notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started', 'needs_command']) }).optional().catch(undefined),
@@ -97,6 +102,7 @@ export const pollBody = (loopback: boolean) => z.object({
   hub: z.unknown().optional(),
   checking: z.array(z.string().max(64)).max(200).optional().catch(undefined).transform(value => value ?? []),
   network: z.unknown().optional().transform(readableNetwork),
+  staysOn: z.unknown().optional().transform(readableStaysOn),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

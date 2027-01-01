@@ -13,7 +13,7 @@ import { fieldPick } from './computers.tsx'
 import { ModelChoice } from './modelChoice.tsx'
 import { settingOf, withRoute } from './savedRoutes.ts'
 import { SubagentsRow } from './subagentsRow.tsx'
-import { DEFAULT, WORK_ROWS, accountOf, defaultChoices, inUse, lineOf, optionsFor, routeOf, valueOf, type WorkRow } from './workRoutes.ts'
+import { DEFAULT, WORK_ROWS, accountOf, computerFor, defaultChoices, inUse, lineOf, optionsFor, routeOf, setToLine, valueOf, type WorkRow } from './workRoutes.ts'
 
 const NO_COMPUTERS: Computer[] = []
 
@@ -21,14 +21,19 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
   const time = useTime()
   const route = inUse(routeOf(row, computer.routes), accounts)
   const account = accountOf(route, accounts)
-  const line = lineOf(row, route, accounts)
+  const known = useStore(s => s.computers) ?? NO_COMPUTERS
+  const signIns = useStore(s => s.agentAccounts)
+  const addresses = useStore(s => s.aiSources)
+  const on = (next: Account | null) => route && next && computerFor(route, next, { computers: known, agentAccounts: signIns, aiSources: addresses })
+  const at = on(account)
+  const line = [lineOf(row, route, accounts), at && setToLine(at, namesApart(known).get(at.id) ?? at.name)].filter(Boolean).join(' ')
   const save = (setting: SourceSetting | null) => {
     setComputer({ routes: withRoute(computer.routes, row.kind, setting) })
     toast('Saved for new work')
   }
   const choose = (value: string) => {
     const next = accounts.find(one => one.source === value)
-    beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null), next)
+    beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent], on(next)?.id) : null), next)
   }
   return (
     <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={line && time(line)}>
@@ -58,6 +63,7 @@ export function WhatGoesWhere() {
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
   const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address' || (one.hub?.guest && one.offered)) || kinds.some(row => routeOf(row, computer.routes)) || !!defaultOf(computer))
+  const { OrderRows } = actions
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (
@@ -65,6 +71,7 @@ export function WhatGoesWhere() {
       <SettingsCard flush>
         {several && kinds.map(row => <KindRow key={row.kind} row={row} computer={computer} accounts={accounts} />)}
         {several && <SubagentsRow accounts={accounts} />}
+        {OrderRows && <OrderRows />}
         {defaults && <DefaultComputerRow {...defaults} />}
       </SettingsCard>
     </SettingsSection>

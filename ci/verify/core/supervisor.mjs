@@ -4,14 +4,17 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
+import { letSandboxStart } from '../../../runner/install/let-sandbox-start.mjs'
+import { WALL_PATH } from '../../../runner/grok-wall.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
 import { logsWith, standInModel } from '../factory/hub.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
+import { grokCalls, grokProcess } from '../factory/grok.mjs'
 import { teamTimes } from '../factory/team.mjs'
 import { legan } from '../../../runner/home.mjs'
 import { hubStore } from '../../../runner/hub-store.mjs'
@@ -118,10 +121,7 @@ const signalled = (pid, signal) => {
     return false
   }
 }
-const working = file => {
-  const all = agentCalls(file)
-  return all.filter(call => !call.ended && !all.some(other => other.ended && other.pid === call.pid)).map(call => call.pid)
-}
+const working = all => all.filter(call => !call.ended && !all.some(other => other.ended && other.pid === call.pid))
 
 const alive = child => child.exitCode === null && child.signalCode === null
 
@@ -163,7 +163,7 @@ async function main() {
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
   const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), ...startOptions(options), say })
   const mail = mailbox(server.mailLog)
-  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents') })
+  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents'), grok: !!options.switches?.includes('grok') })
   const computer = bench.computers.build
   const calls = join(work, 'agent-calls.jsonl')
   const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
@@ -203,8 +203,9 @@ async function main() {
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
   }
   const secondId = () => JSON.parse(readFileSync(join(bench.computers.account.env.LEGAN_HOME, 'runner.json'), 'utf8')).machineId
-  const stillWorking = file => [...new Set(working(file).filter(pid => signalled(pid, 0)))]
-  const secondWorking = () => stillWorking(bench.computers.account.calls)
+  const secondCalls = () => [...agentCalls(bench.computers.account.calls), ...grokCalls(bench.computers.account.env.LEGAN_HOME)]
+  const stillWorking = all => [...new Set(working(all).map(call => call.agent === 'grok' ? grokProcess(call.session) : call.pid))].filter(pid => pid && signalled(pid, 0))
+  const secondWorking = () => stillWorking(secondCalls())
   const secondDelivered = async () => {
     for (let tries = 0; tries < 100; tries++) {
       const [{ n }] = await read("select count(*)::int as n from runs_runs where state in ('running', 'stopping') and claimed_by = $1", [secondId()])
@@ -217,10 +218,13 @@ async function main() {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
     'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
     'GET /subagents': async () => (options.switches?.includes('subagents') ? { on: true } : { error: 'no chat may start sub-agents on this stack; start it with node ci/verify.mjs stack up --on subagents' }),
-    'GET /team-times': async () => teamTimes([calls, bench.computers.account.calls].flatMap(agentCalls)) ?? { error: 'no chat started sub-agents yet' },
+    'POST /grok': async () => {
+      if (!options.switches?.includes('grok')) return { error: 'Grok Build is closed on this stack; start it with node ci/verify.mjs stack up --on grok' }
+      return letSandboxStart({ path: WALL_PATH }).then(() => ({ on: true }), ({ message }) => ({ error: message }))
+    },
+    'GET /team-times': async () => teamTimes([...agentCalls(calls), ...secondCalls()]) ?? { error: 'no chat started sub-agents yet' },
     'GET /agents-working': async () => {
-      const count = file => stillWorking(file).length
-      return { here: count(calls), there: count(bench.computers.account.calls) }
+      return { here: stillWorking(agentCalls(calls)).length, there: secondWorking().length }
     },
     'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
@@ -297,11 +301,14 @@ async function main() {
       return { server: address, machineId, pids: runners.filter(alive).map(child => child.pid) }
     },
     'POST /agent/finish': async () => {
-      const working = () => agentCalls(calls).filter(call => call.marker === 'until-told' && !agentCalls(calls).some(other => other.ended && other.pid === call.pid))
+      const working = () => [calls, bench.computers.account.calls].flatMap(file => {
+        const all = agentCalls(file)
+        return all.filter(call => call.marker === 'until-told' && !all.some(other => other.ended && other.pid === call.pid)).map(() => dirname(file))
+      })
       for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
       const waiting = working()
       if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
-      writeFileSync(join(work, 'agent-finish'), '')
+      for (const folder of new Set(waiting)) writeFileSync(join(folder, 'agent-finish'), '')
       return { told: waiting.length }
     },
     'POST /server/restart': async ({ downMs = 3000 }) => {
@@ -392,8 +399,7 @@ async function main() {
       return { stopped: true }
     },
     'GET /agents-ran': async () => {
-      const count = (file, counts) => agentCalls(file).filter(counts).length
-      const both = counts => ({ here: count(calls, counts), there: count(bench.computers.account.calls, counts) })
+      const both = counts => ({ here: agentCalls(calls).filter(counts).length, there: secondCalls().filter(counts).length })
       return { ...both(call => call.work), jobs: both(call => call.marker && !call.ended) }
     },
     'GET /hub': async () => {

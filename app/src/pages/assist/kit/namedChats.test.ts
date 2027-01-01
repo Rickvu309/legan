@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chatName } from './chatName.ts'
-import { chatNamed, splitChats } from './namedChats.ts'
+import { chatNamed, splitChats, withTitles } from './namedChats.ts'
 
 const CHATS = [{ id: 'ses_4c1e7f3k2a9b', title: 'Giá cho gói năm' }, { id: 'ses_4c1e2b6t8w4n', title: ' ' }, { id: 'one_4c1e9d8m1x5q', title: 'One' }, { id: 'two_4c1e9d8m1x5q', title: 'Two' }, { id: 's1', title: 'Short' }]
 
@@ -30,4 +30,9 @@ test('a chat that the page does not have, or that two chats could be, is another
 
 test('words that only look like a name stay as they were written', () => {
   for (const name of ['chat-support', 'chat-platform', 'chat-bot', 'chat-24', 'chat-helpdesk']) assert.equal(chatNamed(CHATS, name), null, name)
+})
+
+test('a line without links has the title instead of the short name', () => {
+  assert.equal(withTitles('Xem @chat-7f3k2a9b, @chat-1m2n3p4q và @chat-support.', CHATS), 'Xem Giá cho gói năm, another chat và @chat-support.')
+  assert.equal(withTitles('No name here', CHATS), 'No name here')
 })

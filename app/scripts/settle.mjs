@@ -68,6 +68,13 @@ export async function iconsDrawn(ceiling = 5000) {
   while (empty() && performance.now() - start < ceiling) await new Promise(ok => requestAnimationFrame(() => ok()))
 }
 
+export const MISSING_ICON = 'missing icon'
+
+export async function readAgainForIcons(read) {
+  const first = await read()
+  return first.integrity.some(said => said.startsWith(MISSING_ICON)) ? read() : first
+}
+
 export function watchChanges() {
   const describe = node => {
     if (!node) return 'the document'

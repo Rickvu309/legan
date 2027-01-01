@@ -1,0 +1,8 @@
+.ses-wish { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-5); padding: var(--space-3) var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); }
+.ses-wish-title { font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--heading); overflow-wrap: anywhere; }
+.ses-wish-title a { text-decoration: underline; text-underline-offset: 2px; }
+.ses-wish-text { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--control-off); font: var(--type-reading); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ses-wish-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ses-wish-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
+.ses-wish-refused:empty { position: absolute; }
+.ses-wish-hidden { padding: 0 2px; border-radius: var(--r-xs); color: var(--error-text); background: color-mix(in srgb, var(--error) 14%, transparent); font-weight: var(--weight-semibold); }

@@ -418,8 +418,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   )
 
   const beforeSending = (
-    <BeforeSending outside={outside} listed={listed} uses={remote || code ? uses : null} reason={reason} busy={busy} files={uploads.files} standsIn={standsIn}
-      selected={selected} onOutside={settle} onAgent={chooseAgent} />
+    <BeforeSending outside={outside} listed={listed} uses={remote || code ? uses : null} waiting={waits} reason={reason} busy={busy} files={uploads.files} standsIn={standsIn}
+      agent={selected?.agent ?? runsWith} selected={selected} onOutside={settle} onAccount={chooseThis} onAgent={chooseAgent} />
   )
 
   const route = useRoute()

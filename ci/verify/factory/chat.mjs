@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { toolsAt } from './tools.mjs'
 
 const CHAT_TAG = /\[stand-in:chat:([a-z]+)\\?\]/
 const FIND = 'each morning'
@@ -16,42 +17,10 @@ export const chatHelp = () => Object.entries(CHAT).map(([name, what]) => `  ${na
 
 export const chatStep = prompt => CHAT_TAG.exec(prompt)?.[1] ?? null
 
-const filled = value => value.replace(/\$\{(\w+)\}/g, (_, name) => process.env[name] ?? '')
-
 function toolsOf(args) {
-  const { url, headers } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.legan
-  const allowed = args[args.indexOf('--allowedTools') + 1].split(' ')
-  let id = 0
-  const post = async message => {
-    const res = await fetch(filled(url), {
-      method: 'POST', signal: AbortSignal.timeout(20_000), body: JSON.stringify({ jsonrpc: '2.0', ...message }),
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, filled(value)])) },
-    })
-    if (!res.ok) throw new Error(`the tools answered ${res.status}`)
-    return res.status === 202 ? null : res.json()
-  }
-  const ask = async (method, params) => {
-    const { result, error } = await post({ id: ++id, method, params })
-    if (error) throw new Error(`${method}: ${error.message}`)
-    return result
-  }
-  return {
-    async open() {
-      await ask('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'stand-in', version: '1' } })
-      await post({ method: 'notifications/initialized' })
-      return (await ask('tools/list', {})).tools.map(tool => tool.name)
-    },
-    async refuses(name, input) {
-      const { isError } = await ask('tools/call', { name, arguments: input })
-      return isError === true
-    },
-    async call(name, input) {
-      if (!allowed.includes(`mcp__legan__${name}`)) throw new Error(`the run may not use ${name}`)
-      const { content, isError } = await ask('tools/call', { name, arguments: input })
-      if (isError) throw new Error(`${name}: ${content[0].text}`)
-      return content[0].text
-    },
-  }
+  const { url, headers } = JSON.parse(readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.legan
+  const allowed = args[args.indexOf('--allowedTools') + 1].split(' ').map(name => name.replace(/^mcp__legan__/, ''))
+  return toolsAt({ url, headers, allowed })
 }
 
 const CHATS = {

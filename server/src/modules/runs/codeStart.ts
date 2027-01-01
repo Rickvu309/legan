@@ -6,6 +6,8 @@ import type { AgentSpec } from './work.ts'
 const FROM = [0, 2, 220]
 const UNFINISHED_FROM = [0, 2, 227]
 
+export const NOT_HERE = { reason: 'unfinished_not_here', error: 'The unfinished code didn’t come, so this build didn’t start.' }
+
 export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 
 type Permit = { grant: string } | { reason: string; error: string }
@@ -25,12 +27,8 @@ const atLeast = (version: string | null, from: readonly number[]): boolean => {
 const takes = ({ other, unfinished }: WorkCode, version: string | null): boolean =>
   unfinished ? atLeast(version, UNFINISHED_FROM) : !other || atLeast(version, FROM)
 
-export function withCode(work: AgentSpec, prompt: string | null, version: string | null): AgentSpec {
+export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
   if (work.action !== 'build' || !work.code) return work
-  if (work.code.unfinished && !takes(work.code, version)) {
-    const { code: _code, ...rest } = work
-    return rest
-  }
   const { machine: _machine, ...code } = work.code
   return { ...work, code: { ...code, ...(prompt && { prompt }) } }
 }
@@ -48,6 +46,8 @@ export function startedFrom(work: WorkSpec | null, event: Record<string, unknown
   const { how, from, why } = found.data
   return how === 'commit' ? { how, from: from ?? 'here' } : { how, why: why ?? 'unknown' }
 }
+
+export const lacksUnfinished = ({ work, code_start }: { work: WorkSpec | null; code_start: WorkCodeStart | null }): boolean => !!codeOf(work)?.unfinished && code_start?.how === 'summary'
 
 export const countedCode = ({ from, why }: WorkCodeStart) => ({ from: from ?? 'none', ...(why && { reason: why }) })
 

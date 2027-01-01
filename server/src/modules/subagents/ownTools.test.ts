@@ -42,7 +42,7 @@ test('a sub-agent is started, seen, written to and stopped through the address, 
   const sub = async () => (await s.subagents.list(s.me, main.id as RunId))[0]!
   await s.done(await s.works((await sub()).run))
   assert.match((await use(s, main, 'check_subagents')).text, /^A1 .*: done\./)
-  assert.deepEqual((await use(s, main, 'message_chat', { chat: 'A1', message: 'And \udc00 this' })).isError, false)
+  assert.deepEqual((await use(s, main, 'message_chat', { messages: [{ chat: 'A1', message: 'And \udc00 this' }] })).isError, false)
   assert.ok((await s.run((await sub()).run)).message.isWellFormed())
   assert.match((await use(s, main, 'stop_subagent', { chat: 'A1' })).text, /is stopped/)
   assert.match((await use(s, main, 'list_computers')).text, /“Desk”: online/)
@@ -159,7 +159,7 @@ for (const agent of AGENT_IDS.filter(id => can(id, 'runsSubagents'))) for (const
     assert.match((await use(s, main, 'start_subagent', part())).text, /^Started 1 of 1/)
     await setHeld(s.platform.db, main.id as RunId, { outside, web })
     assert.deepEqual(await names(main), all)
-    for (const [name, args] of [['list_computers', {}], ['check_subagents', {}], ['start_subagent', part({ key: 'two' })], ['message_chat', { chat: 'A1', message: 'Go on' }], ['stop_subagent', { chat: 'A1' }], ['find_chats', {}], ['read_chat', { chat: 'A1' }]] as const) {
+    for (const [name, args] of [['list_computers', {}], ['check_subagents', {}], ['start_subagent', part({ key: 'two' })], ['message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }], ['stop_subagent', { chat: 'A1' }], ['find_chats', {}], ['read_chat', { chat: 'A1' }]] as const) {
       const { text } = await use(s, main, name, args)
       assert.equal(text === 'There is no such tool.', !all.length, `${name}: ${text}`)
       if (!all.length) assert.doesNotMatch(text, /Desk|Codex/)

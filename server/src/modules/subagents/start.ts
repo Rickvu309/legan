@@ -2,16 +2,22 @@ import { HttpError, whole, type AccountId, type Platform, type RunId, type Tx } 
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { createAi, type AskedAi } from './ai.ts'
+import { createAi, type AskedAi, type Known } from './ai.ts'
 import { CANT_START_MS } from './decide.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
+import { firstRequest } from './mayWrite.ts'
+import { requestAt } from './request.ts'
 import { NotStarted, refused, type RefusedStart } from './refused.ts'
-import { settingOf } from './setting.ts'
-import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
+import { settingOf, type Setting } from './setting.ts'
+import { startIds, type KeptStart, type Store } from './store.ts'
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string; each?: boolean }
 export type Subagent = { session: string; run: RunId; title: string; number: number }
 export type StartAnswer = { ok: true; subagent: Subagent; isNew: boolean; note?: string } | RefusedStart
+export type Call = { seen?: Seen; started?: number }
+type Main = NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>
+type Look = { main: Main; chat: Record<string, unknown>; requestRun: RunId; first: RunId; usual: Setting; going: number; sent: number }
+type Seen = Look & { run: RunId; message: string; facts: Known }
 type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
 
 class Before extends Error {
@@ -48,7 +54,7 @@ function inputsOf(files: readonly RunFile[]): RunFile[] {
 export function createStart({ platform, store, records, machines, runs, lookLater }: Deps) {
   const ai = createAi({ platform, machines, runs })
 
-  async function allowed(tx: Tx, accountId: AccountId, { run, key, to }: StartAsk) {
+  async function allowed(tx: Tx, accountId: AccountId, { run, key, to }: StartAsk): Promise<Look> {
     const main = await runs.chats.asker(tx, accountId, run)
     if (!main || main.person !== accountId) throw refused('not_here', 'Only a chat of the person themselves can start a sub-agent.')
     await store.hold(tx, accountId, main.sessionId)
@@ -56,7 +62,8 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     if (before && (before.isNext !== (to !== undefined) || (to !== undefined && before.session !== to))) throw refused('key_used', 'This chat used that key before for something else. Give a new key for each new sub-agent and for each next message.')
     const session = to ?? startIds(main.sessionId, key).session
     const rows = await store.latest(tx, accountId, main.sessionId)
-    const isKnown = to === undefined ? (await runs.chats.newest(tx, accountId, [session])).size > 0 : rows.some(row => row.session === to)
+    const newest = await runs.chats.newest(tx, accountId, [...new Set([session, ...rows.map(row => row.session)])])
+    const isKnown = to === undefined ? newest.has(session) : rows.some(row => row.session === to)
     if (isKnown && !(await records.get(accountId, 'agentSessions', session, { tx }))) throw refused('deleted', 'The person deleted the chat of this sub-agent. If this work is still needed, start a new sub-agent with a new key.')
     if (before) throw new Before(before)
     if (to === undefined && isKnown) throw refused('deleted', 'The sub-agent with that key no longer belongs to this chat, because one of the two chats was deleted before. If this work is still needed, start a new sub-agent with a new key.')
@@ -68,7 +75,6 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     if (!store.on(accountId) || !setting) throw refused('off', 'Sub-agents are turned off. The person can turn them on in Settings. Do this work yourself.')
     const chat = await records.get(accountId, 'agentSessions', main.sessionId, { tx })
     if (!chat?.data) throw refused('not_here', 'This chat was deleted, so it starts nothing more.')
-    const newest = await runs.chats.newest(tx, accountId, rows.map(row => row.session))
     if (to !== undefined) {
       if (!isKnown) throw refused('unknown', 'This chat has no sub-agent with that id. Look at the list of its sub-agents.')
       const its = newest.get(to)
@@ -76,11 +82,28 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     }
     const going = rows.filter(row => row.session !== to && newest.get(row.session)?.goesOn).length
     if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
-    const requestRun = requestOf({ runId: run, requestId: now.requestId })
-    const sent = await store.ofRequest(tx, accountId, requestRun, to !== undefined)
+    const chats: Pick<RunsHandle['chats'], 'asker'> = { asker: async (q, owner, one) => (one === run ? now : runs.chats.asker(q, owner, one)) }
+    const requestRun = await requestAt(tx, chats, accountId, run)
+    const { run: first } = await firstRequest(tx, chats, accountId, run)
+    const sent = await store.ofRequest(tx, accountId, first, to !== undefined)
     if (to !== undefined && sent >= MESSAGES_PER_REQUEST) throw refused('too_many_messages', `This request of the person already sent ${MESSAGES_PER_REQUEST} next messages to its sub-agents, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if (to === undefined && sent >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} sub-agents, and that is the most for one request. Do the rest yourself, or ask the person to go on with a new message.`)
-    return { main: now, chat: chat.data as Record<string, unknown>, requestRun, usual: setting }
+    return { main: now, chat: chat.data as Record<string, unknown>, requestRun, first, usual: setting, going, sent }
+  }
+
+  async function look(accountId: AccountId, ask: StartAsk): Promise<Seen> {
+    const seen = await platform.db.tx(tx => allowed(tx, accountId, ask))
+    const { main, requestRun } = seen
+    const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
+    const message = asked?.sessionId === main.sessionId ? (await runs.chats.ownWords(platform.db, accountId, main.person, { run: requestRun })).join('\n') : ''
+    return { ...seen, run: ask.run, message, facts: await ai.known(platform.db, accountId) }
+  }
+
+  async function covers({ seen, started = 0 }: Call, accountId: AccountId, { run, key, to }: StartAsk): Promise<Seen | null> {
+    if (!seen || seen.run !== run || to !== undefined || seen.going + started >= AT_ONCE || seen.sent + started >= PER_REQUEST) return null
+    const { sessionId } = seen.main
+    if (await store.byKey(platform.db, accountId, sessionId, key)) return null
+    return (await runs.chats.newest(platform.db, accountId, [startIds(sessionId, key).session])).size ? null : seen
   }
 
   async function openFiles(accountId: AccountId, files: readonly RunFile[], options: { tx?: Tx } = {}): Promise<RunFile[]> {
@@ -92,7 +115,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
 
   async function given(accountId: AccountId, { run, documents = [], files = [] }: StartAsk, chat: Record<string, unknown>) {
     const made = chat['documents']
-    const has = new Set<unknown>([...await runs.givenTo(accountId, run), ...(Array.isArray(made) ? made : [])])
+    const has = new Set<unknown>([...(documents.length ? await runs.givenTo(accountId, run) : []), ...(Array.isArray(made) ? made : [])])
     if (documents.some(id => !has.has(id))) throw refused('not_given', 'This chat doesn’t have one of those documents, so it can’t give it to a sub-agent. Name only documents that this chat was given.')
     const own = new Map((files.length ? await runs.chats.files(platform.db, accountId, run) : []).map(file => [file.fileId as string, file]))
     const inputs = [...new Set(files)].map(id => own.get(id))
@@ -110,16 +133,16 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     return { ok: true, subagent: subagentOf(subagent), isNew, ...(said && { note: said }) }
   }
 
-  return async function start(accountId: AccountId, sent: StartAsk): Promise<StartAnswer> {
+  return async function start(accountId: AccountId, sent: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>, call: Call = {}): Promise<StartAnswer> {
     try {
       checkAsk(sent, runs.chats.messageLimit)
       const ask = whole(sent)
-      const { main, chat, requestRun, usual } = await platform.db.tx(tx => allowed(tx, accountId, ask))
+      const seen = await covers(call, accountId, ask) ?? await look(accountId, ask)
+      if (seen !== call.seen) Object.assign(call, { seen, started: 0 })
+      const { main, chat, first, usual, message, facts } = seen
       const { sources, inputs } = await given(accountId, ask, chat)
-      const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
-      const message = asked?.sessionId === main.sessionId ? (await runs.chats.ownWords(platform.db, accountId, main.person, { run: requestRun })).join('\n') : ''
-      const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, message, person: main.person }
-      const chosen = await ai.choose(accountId, ask.pick ?? null, { ...about, usual })
+      const about = { carries: [ask.run], main, session: ask.to ?? null, message, person: main.person }
+      const chosen = await ai.choose(accountId, ask.pick ?? null, { ...about, usual }, facts)
       const ids = startIds(main.sessionId, ask.key)
       const session = ask.to ?? ids.session
       const title = ask.title.trim()
@@ -129,22 +152,28 @@ export function createStart({ platform, store, records, machines, runs, lookLate
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
         sources, inputs, chosen: main.chosen,
-        pick: { source: chosen.source, model: chosen.model, ...(chosen.machine && { machine: chosen.machine }) },
+        pick: { source: chosen.source, model: chosen.model, ...(chosen.account && { account: chosen.account }), ...(chosen.machine && { machine: chosen.machine }) },
+        mark: chosen.mark,
+        spread: true,
       }, {
+        hasChecked: true,
         still: async tx => {
           const now = await allowed(tx, accountId, ask)
           if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
-          await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual, message })
+          await ai.check(tx, accountId, chosen, { main: now.main, usual: now.usual, message })
         },
         also: async (tx, run) => {
-          number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })
+          number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun: first, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })
           await lookLater(tx, accountId, main.sessionId, new Date(platform.clock.now().getTime() + CANT_START_MS))
+          await done?.(tx, chosen.note)
         },
       })
+      call.started = (call.started ?? 0) + 1
       return await answered(accountId, named, { session, run: view.id, title, number }, true, chosen.note)
     } catch (error) {
       if (error instanceof Before) return answered(accountId, error.row.asked, error.row, false)
+      delete call.seen
       if (error instanceof NotStarted) return error.answer
       if (error instanceof HttpError && error.status < 500) return { ok: false, reason: error.code, text: error.message }
       throw error

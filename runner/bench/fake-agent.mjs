@@ -31,9 +31,15 @@ function set(name) {
 }
 
 function toolsGiven() {
-  if (args.includes('--mcp-config')) return { url: process.env.LEGAN_TOOLS_URL, key: process.env.LEGAN_TOOLS_TOKEN, waits: Number(process.env.MCP_TIMEOUT ?? 30000) }
-  const url = set('mcp_servers.legan_work.url')
-  return url && { url: JSON.parse(url), key: process.env[JSON.parse(set('mcp_servers.legan_work.bearer_token_env_var'))], waits: Number(set('mcp_optional_startup_grace_ms') ?? 0) }
+  const read = file => JSON.parse(readFileSync(file, 'utf8'))
+  if (args.includes('--mcp-config')) {
+    const { url, headers } = read(args[args.indexOf('--mcp-config') + 1]).mcpServers.legan
+    return { url, authorization: headers.Authorization, waits: Number(process.env.MCP_TIMEOUT ?? 30000) }
+  }
+  const bridge = set('mcp_servers.legan_work.args')
+  if (!bridge) return null
+  const { url, secret } = read(JSON.parse(bridge)[1])
+  return { url, authorization: `Bearer ${secret}`, waits: Number(set('mcp_optional_startup_grace_ms') ?? 0) }
 }
 
 async function takeTools() {
@@ -41,7 +47,7 @@ async function takeTools() {
   if (!tools) return
   const signal = AbortSignal.timeout(tools.waits)
   try {
-    for (const method of ['initialize', 'tools/list']) await (await fetch(tools.url, { method: 'POST', headers: { authorization: `Bearer ${tools.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }), signal })).text()
+    for (const method of ['initialize', 'tools/list']) await (await fetch(tools.url, { method: 'POST', headers: { authorization: tools.authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }), signal })).text()
   } catch {}
 }
 

@@ -7,6 +7,8 @@ import { agentDocument, canAssign } from './access.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
+import { goesOnByItself } from './waitingReplies.ts'
+import { takesLine } from './waitingLine.ts'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { deleteChat } from './deleteChat.ts'
@@ -33,6 +35,8 @@ import { beforeBuild } from './beforeBuild.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
+import { OrderWays, useWaitsForYes } from './OrderWays.tsx'
+import { startPick, type Touched } from './pick.ts'
 import { lower, standInWords, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { beside, useChatMentions } from './otherChats.ts'
@@ -401,14 +405,18 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
   const pick = useWorkPick(kind)
   const own = session || issue?.build || issueSession || (needs && !can(pick?.agent, needs)) ? null : pick
-  const found = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
+  const [account, setAccount] = useState<Touched | null>(null)
+  const taken = session ? null : account
+  const found = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : taken ? startPick(taken) : pickFor({ issue, issueSession, pick: own }) })
   const { target, agentIds: known, uses } = found
   const agentIds = needs ? known.filter(id => can(id, needs)) : known
   const choice = runModel({ target: needs && !can(target.agent, needs) ? { ...target, agent: firstAble(needs) } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
   const usual = useStandIn(kind, choice.agent, found.chosen?.id)
   const standsIn = found.known && (own || !found.chooses) && !session && !issue?.build && !issueSession && ready ? standInWords(choice.agent, usual, found) : null
+  const asks = useWaitsForYes(!session && found.waiting ? { cause: found.waiting.cause, agent: choice.agent } : null)
   const choose = (value: string, agent = choice.agent) => {
+    setAccount(null)
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent, model: value, at: new Date().toISOString() } })
     const runWith = pickWorkModel(agent, value, own?.machine)
@@ -426,7 +434,9 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     options: modelRows(target, choice.agent, choice.agent, chosenModel(target, choice.agent, choice.model)).map(m => ({ value: m.value, label: m.short ?? m.label, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: (value: string) => choose(value),
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, standsIn, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
+  const yes = asks && { agent: asks, text: found.waiting!.text, choose: (pick: Touched, then: () => void) => { setAccount(pick); then() } }
+  const unready = session || yes || taken ? null : unreadyAgent(choice.agent, found, needs)
+  return { ...choice, ...(taken && { agent: taken.agent, model: null }), touched: taken ?? touched(choice, own), ready: ready || !!taken, pill, uses, chooseAgent, standsIn: yes || taken ? null : standsIn, yes, unready, unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -568,8 +578,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
   const [pageQuote, setPageQuote] = useState<Quote | null>(null)
   const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
+  const runsAs = place ? 'factory_chat' : st.document && !dropped ? 'document' : 'chat'
   const runChoice = useRunChoice(session, context.issue, {
-    kind: place ? 'factory_chat' : st.document && !dropped ? 'document' : 'chat', documentId: dropped ? null : st.document, projectId: context.project, ...quotedFrom(quote, sessionId ? kept.quoted : undefined),
+    kind: runsAs, documentId: dropped ? null : st.document, projectId: context.project, ...quotedFrom(quote, sessionId ? kept.quoted : undefined),
     ...(session ? { sources: attach.pill.sources, files: attach.pill.uploads?.ready } : { sources, files: (context.files as { fileId?: string }[] | undefined)?.flatMap(({ fileId }) => (fileId ? [{ fileId }] : [])) }),
   })
   const live = !!session && isLive(latestRun(session))
@@ -577,6 +588,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   useEffect(() => { if (sessionId && lastAt) markSeen(sessionId) }, [sessionId, lastAt])
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
+  const lines = useStore(s => takesLine(session, s))
   const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
@@ -765,6 +777,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           ))}
         </Inline>
       )}
+      {runChoice.yes && !runChoice.unable.length && (
+        <Inline wrap padding={2}>
+          <span role="status">{runChoice.yes.text}</span>
+          <OrderWays agent={runChoice.yes.agent} kind={runsAs} onChoose={pick => runChoice.yes!.choose(pick, () => input.current?.focus({ preventScroll: true }))} />
+        </Inline>
+      )}
       {session && factory && <factory.Suggestions session={session.id} />}
       {(!started || place) && item && (
         <div className="as-sources" role="group" aria-label="Context">
@@ -779,7 +797,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       )}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
+        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
         mentions={findMentions}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}

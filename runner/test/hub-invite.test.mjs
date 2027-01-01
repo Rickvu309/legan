@@ -19,13 +19,14 @@ import { isHeard, moment } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { Busy, withLists } from '../hub-lock.mjs'
 import { openNear } from '../hub-near.mjs'
+import { createHubRequests } from '../hub-requests.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { createTelling } from '../hub-used-send.mjs'
 import { redact } from '../redact.mjs'
 import { within } from './clock.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, hubPort, standInProvider, startOnFreePort } from './hub-provider.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
@@ -73,22 +74,16 @@ async function world(t, { answer, wrong, start = true } = {}) {
   }
   const desk = computer('desk', HUB)
   let port
-  const choosePort = () => {
-    port = 24_000 + Math.floor(Math.random() * 8000)
+  const choosePort = free => {
+    port = free
     desk.store.saveSettings({ on: true, port, owner: 'Mira' })
   }
-  choosePort()
+  choosePort(hubPort())
   desk.store.mark([])
   desk.store.saveHeard(moment())
   desk.store.saveAccounts([account(provider.address)])
   const hub = createHub({ home: desk.home, network: desk.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, wrong, fresh: { askMs: 0, keepMs: 0 } })
-  if (start && (await hub.start()).waiting) {
-    for (let tries = 0; !hub.address() && tries < 50; tries++) {
-      if (tries % 10 === 0) choosePort()
-      await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
-  }
+  if (start) await startOnFreePort(hub, choosePort)
   t.after(async () => {
     await hub.close({ waitMs: 0 })
     rmSync(dir, { recursive: true, force: true })
@@ -339,6 +334,31 @@ test('the chat form goes to accounts that answer it, and its stream passes as it
     assert.deepEqual([path, headers.authorization, headers['x-api-key']], ['/v1/chat/completions', `Bearer ${PROVIDER_KEY}`, undefined])
     assert.equal((await call(w.port, { method: 'GET', path: '/v1/models', key })).status, more.form === 'anthropic' && !more.also ? 403 : 200)
   }
+})
+
+test('a new code for a teammate and a device let in drop an earlier "turn off" that Legan kept; what is refused, a limit and a removal don’t', LINUX, async t => {
+  const w = await world(t)
+  await w.guest({ name: 'Bo' })
+  let kept = w.desk.store.settings().turn
+  const takes = async () => {
+    const said = []
+    const api = { hub: { requests: { start: async () => ({ action: 'hub_off', turn: kept }), answer: async body => { said.push(body) } } } }
+    const actions = () => ({ off: async () => ({ ok: true, state: 'off', reason: null, lines: [] }) })
+    await createHubRequests({ home: w.desk.home, network: null, api, log: () => {}, platform: 'linux', actions }).take({ request: 'hrq_1' })
+    return said[0]
+  }
+  assert.equal((await w.desk.run(['invite', 'Bo'])).code, 1)
+  assert.equal((await w.desk.run(['allow', 'nobody'])).code, 1)
+  assert.equal((await w.desk.run(['limit', 'Bo', '--requests', '5'])).code, 0)
+  assert.equal((await w.desk.run(['forget', 'Bo'])).code, 0)
+  assert.deepEqual(await takes(), { request: 'hrq_1', done: true })
+  for (const lets of [() => w.desk.run(['invite', 'An']), () => w.desk.run(['allow', 'nown']), () => w.desk.run(['allow', 'nbo', '--for', 'Bo'])]) {
+    kept = w.desk.store.settings().turn
+    assert.equal((await lets()).code, 0)
+    assert.deepEqual(await takes(), { request: 'hrq_1', failed: 'turned_on_since' })
+  }
+  const { on, port, owner } = w.desk.store.settings()
+  assert.deepEqual([on, port, owner], [true, w.port, 'Mira'])
 })
 
 test('invite says what a code opens, takes a name once, keeps at most 20 open and stores no code', LINUX, async t => {
@@ -1124,7 +1144,7 @@ test('while another process holds the lists, a command fails and says that nothi
   assert.equal((await w.message(an.key)).status, 401)
 })
 
-test('removing a hub that teammates used leaves nothing of it, also what a process that ended left behind', LINUX, async t => {
+test('removing a hub that teammates used leaves nothing of it, also the lists file of a process killed while it waited after the write was renamed', LINUX, async t => {
   const w = await world(t)
   const an = await w.guest()
   assert.equal((await w.message(an.key)).status, 200)
@@ -1135,7 +1155,7 @@ test('removing a hub that teammates used leaves nothing of it, also what a proce
   const slow = await holding(t, folder, 60_000)
   const next = spawn(process.execPath, ['--input-type=module', '-e', `import { withLists } from ${JSON.stringify(LOCK)}; withLists(${JSON.stringify(folder)}, () => {}, { waitMs: 60_000 })`], { stdio: 'ignore' })
   t.after(() => next.kill('SIGKILL'))
-  const waits = () => readdirSync(folder).filter(name => /^lists\..*\.tmp$/.test(name)).length === 1
+  const waits = () => readdirSync(folder).filter(name => /^lists\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(name)).length === 1
   await eventually(waits, 'the next one to wait')
   const ended = new Promise(ok => next.once('exit', ok))
   next.kill('SIGKILL')

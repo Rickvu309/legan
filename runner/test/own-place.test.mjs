@@ -67,8 +67,8 @@ ${lentCodex()}fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.a
   }
   const same = { agent: 'codex', model: 'gpt-6.3-astra', prompt: 'Build', signal }
   await localAgent({ commands: { codex }, sandboxed: true, killGraceMs: 200, onKept() {} })({ ...same, cwd, onLine() {}, onStderr() {} })
-  const { only: none, limits: local } = started()
-  assert.deepEqual(none, [])
+  const { only: own, limits: local } = started()
+  assert.deepEqual(own, ['skills.config=[]'])
   const lent = await startAgent({ ...same, work: cwd, home, commands: { codex }, stallMs: 1000, graceMs: 200, onKept() {} })
   await lent.exited
   const { only, limits } = started()

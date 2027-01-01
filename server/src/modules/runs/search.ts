@@ -2,6 +2,7 @@ import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { CLEAN, type Writer } from './carried.ts'
+import { laterIn } from './laterMessages.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { aboveQuestion, withoutMarker } from './question.ts'
 import { agentsOwn } from './store.ts'
@@ -11,7 +12,7 @@ export type Found = { sessionId: string; runId: RunId | null; kind: 'title' | 'm
 
 export type Search = {
   openFor(accounts: 'all' | ReadonlySet<string>): void
-  look(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Found[]>
+  look(reader: Reader, text: string, among: readonly string[] | null, most: number, options?: { inTitles?: boolean }): Promise<Found[]>
   put(tx: Tx, run: { id: RunId; account_id: AccountId; session_id: string }): Promise<void>
   changed: NonNullable<Policy['written']>
   removed: NonNullable<Policy['removed']>
@@ -124,7 +125,7 @@ export const SAID_IN = `select r.id, ${SAID} from runs_runs r where r.account_id
 const NEXT = `select id from runs_runs where not searched and id = any(array(
   select id from (
     select id, bytes, sum(bytes) over (order by n desc) as so_far from (
-      select id, n, octet_length(message) + coalesce(octet_length(result_text), 0) + coalesce(pg_column_size(late), 0) as bytes
+      select id, n, octet_length(message) + coalesce(octet_length(result_text), 0) + coalesce(pg_column_size(late), 0) + coalesce((select sum(octet_length(message)) from runs_waiting where run_id = runs_runs.id and state = 'read'), 0) as bytes
       from runs_runs where account_id = $1 and session_id = $2 and not searched and turn is null order by n desc limit ${RUNS_AT_ONCE}
     ) newest
   ) counted where so_far <= ${BYTES_AT_ONCE} or so_far = bytes
@@ -179,10 +180,12 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     const person = rows[0]?.person
     const owner = person ? { workspace, person } : rows.length ? await enter(tx, workspace, session) : null
     if (!owner) return false
+    const later = Map.groupBy(await laterIn(tx, workspace, { runs: rows.map(row => row.id) }), one => one.run)
     const texts = rows.flatMap(row => {
       const answer = answerOf(row)
+      const asked = row.writer?.by === 'legan' ? '' : row.message ?? ''
       return [
-        { id: row.id, kind: 'message', at: row.asked_at, words: stored(owner, row.writer?.by === 'legan' ? '' : row.message ?? '') },
+        { id: row.id, kind: 'message', at: row.asked_at, words: stored(owner, [asked, ...(later.get(row.id) ?? []).map(one => one.message)].join('\n')) },
         ...(answer ? [{ id: row.id, kind: 'answer', at: row.answered_at, words: stored(owner, answer) }] : []),
       ]
     })
@@ -291,11 +294,12 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     return [...exact, ...rows]
   }
 
-  async function hitsFor(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Hit[]> {
+  async function hitsFor(reader: Reader, text: string, among: readonly string[] | null, most: number, inTitles: boolean): Promise<Hit[]> {
     const { workspace, person } = reader
     const words = wordsOf(text).slice(0, MOST_WORDS)
     if (!isOpen(workspace) || (text.trim() && !words.length)) return []
     if (among) return among.length ? (await db.query<Hit>(AMONG, [workspace, person, among, words.map(word => `'${word}'`), most])).rows : []
+    if (inTitles && words.length) return (await db.query<Hit>(ALL_WORDS, [workspace, person, askedFor(reader, [...words, TITLE_WORD]), most])).rows
     return words.length ? search(reader, words, most) : (await db.query<Hit>(NEWEST_CHATS, [workspace, person, most])).rows
   }
 
@@ -326,8 +330,8 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
         filling = false
       })
     },
-    async look(reader, text, among, most) {
-      return (await hitsFor(reader, text, among, most)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
+    async look(reader, text, among, most, { inTitles = false } = {}) {
+      return (await hitsFor(reader, text, among, most, inTitles)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
     },
   }
 }

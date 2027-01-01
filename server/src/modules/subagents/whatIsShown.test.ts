@@ -177,7 +177,7 @@ test('a long chat that comes with its name says that it is cut, and names the to
 
 test('a part never begins or ends with half a character', async () => {
   const { wordsIn } = (await desk()).runs.search
-  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
+  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', later: [], writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
   for (let shift = 0; shift < 8; shift++) {
     const answer = `${'a'.repeat(shift)} ${'😀👩‍👩‍👧'.repeat(700)} zebra ${'👩‍👩‍👧😀'.repeat(2000)}`
     isWhole(around(answer, hitsIn(answer, 'zebra', wordsIn), 500 + shift))
@@ -207,7 +207,7 @@ test('nothing is given when the work ended while the text was read', async () =>
   await s.chat('ses-aaaaaaaa', [['Zebra', 'First.']])
   const spec = await s.begin('ses-cccccccc', 'Read it')
   const holding = { runId: spec.id as never, workspace: s.me, person: s.me, session: spec.sessionId, outside: false, web: true, starts: false }
-  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none')
+  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none', async () => null)
   for (const [name, input] of [['find_chats', { words: 'zebra' }], ['read_chat', { chat: 'chat-aaaaaaaa' }], ['read_chat', { chat: 'chat-neverwas' }]] as const) {
     const { use } = tools.find(one => one.listed.name === name)!
     await assert.rejects(async () => use(input as never), { status: 401 }, name)

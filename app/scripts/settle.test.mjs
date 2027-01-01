@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { iconsDrawn, settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
+import { MISSING_ICON, iconsDrawn, readAgainForIcons, settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 
 let animations, observers
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
@@ -252,4 +252,17 @@ test('an empty icon that nobody sees is not waited for', async () => {
   const start = Date.now()
   await iconsDrawn()
   assert.equal(Date.now(), start)
+})
+
+test('a page that comes after the wait is read once more when an icon was empty, and an icon that stays empty is still named', async () => {
+  const empty = { integrity: [`${MISSING_ICON} in button`] }
+  const drawn = { integrity: [] }
+  const other = { integrity: ['text is cut off'] }
+  const reading = async (...results) => {
+    const left = [...results]
+    return { result: await readAgainForIcons(async () => left.shift()), reads: results.length - left.length }
+  }
+  assert.deepEqual(await reading(empty, drawn), { result: drawn, reads: 2 })
+  assert.deepEqual(await reading(empty, empty, drawn), { result: empty, reads: 2 })
+  assert.deepEqual(await reading(other, drawn), { result: other, reads: 1 })
 })

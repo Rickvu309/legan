@@ -171,7 +171,7 @@ for (const how of ['document', 'issue'] as const) test(`the title of a sub-agent
   const asked = [['check_subagents', {}], ['read_chat', { chat: 'A7' }], ['stop_subagent', { chat: 'A7' }], ['stop_subagent', { chat: 'A1' }]] as const
   for (const [name, args] of asked) assert.match(await said(name, args), /A1 “PRICE 5000”/, name)
   await HOW[how].close(s)
-  for (const [name, args] of [...asked, ['read_chat', { chat: 'A1' }], ['message_chat', { chat: 'A1', message: 'Go on' }]] as const) {
+  for (const [name, args] of [...asked, ['read_chat', { chat: 'A1' }], ['message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }]] as const) {
     const text = await said(name, args)
     assert.match(text, /A1|chat-/, name)
     assert.doesNotMatch(text, /PRICE/, name)

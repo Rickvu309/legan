@@ -8,7 +8,7 @@ import { saysGap } from './gaps.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; picked?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; picked?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean; refused?: boolean }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -64,7 +64,7 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 
 export const LOGIN = '~/.legan/bin/legan account login'
 
-const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),
@@ -88,16 +88,20 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' |
 
 const starting = (name: string): string => (name === 'another person' ? 'Another person' : name)
 
-export function saysLine({ ahead }: { ahead: number }, computer: string | null): Said {
-  if (computer === null) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
-  return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
+const ANY_COMPUTER = 'a free place on one of your computers'
+
+export function saysLine({ ahead, any, kept }: { ahead: number; any?: true; kept?: true }, computer: string | null): Said {
+  if (computer === null && !any) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
+  return { cause: 'computer_full', text: `Waiting for ${any ? ANY_COMPUTER : `“${computer}”`}. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}${kept ? ' A free place is kept for a job that needs two computers.' : ''}` }
 }
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
+  const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
+  const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -107,11 +111,38 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. ${starting(hub)}’s hub is used only when you choose it. Sign in to ${nameOf(agent)} and the work begins, or send this again with ${hub}’s hub.`,
   }
+  if (state === 'only_by_choice' && asks && builds) return {
+    cause: 'agent_not_ready',
+    text: `No ${nameOf(agent)} account is ready on your computers, and “${name}” can cost money for each use. Choose “${name}” or another account, then ${kind === 'test' ? 'run the agent again' : 'build again'}.${hubOff ? ' That hub doesn’t answer now, so check that its computer is awake and the hub is on.' : ''}`,
+  }
+  if (state === 'only_by_choice' && asks) return {
+    cause: 'agent_not_ready',
+    text: `No ${nameOf(agent)} account is ready on your computers, and “${name}” can cost money for each use. Answer the question about that in ${page}, or connect your own ${nameOf(agent)} account there, and the work begins. You can also send this again with “${name}”.${hubOff ? ' That hub doesn’t answer now, so with it the work also waits until its computer is awake and the hub is on.' : ''}`,
+  }
   if (state === 'only_by_choice') return {
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
+  if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
+  if (state === 'not_in_order' && hub) return {
+    cause: 'agent_not_ready',
+    text: `Your order of accounts for ${nameOf(agent)} decides which accounts of “${hub}” may cost money. This work names none of them. To start it, ${kind === 'test' ? 'choose an account, then run the agent again' : ownChoice}.`,
+  }
+  if (state === 'not_in_order' && !name && computer) return {
+    cause: 'agent_not_ready',
+    text: `The account for ${nameOf(agent)} on “${computer}” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order${thenBegins}.`,
+  }
+  if (state === 'not_in_order' && !name) return {
+    cause: 'agent_not_ready',
+    text: `No account in your order for ${nameOf(agent)} can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order${thenBegins}.`,
+  }
+  if (state === 'not_in_order') return {
+    cause: 'source_gone',
+    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there${kind === 'build' && !refused ? ', and the work begins, or stop this build, then build again' : thenBegins}.`,
+  }
+  if (hub && state === 'source_off') return { cause: 'sign_in', text: `“${name}” is off in the hub on “${hub}”. Turn it on there with ~/.legan/bin/legan hub switch, and the work begins.` }
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '', false)
+  if (hub && state === 'runner_outdated') return { cause: 'chosen_not_ready', text: `Legan on ${computer ? `“${computer}”` : 'your computer'} is too old to use a hub with ${nameOf(agent)}. ${howItUpdates('idle_begins', !!needsCommand)}` }
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '', false)
   if (state === 'agent_not_ready' && unnamed && !(unchecked && unnamed === 'account')) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)

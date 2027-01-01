@@ -72,7 +72,9 @@ const EXAMPLES = {
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
   'server-refuses {link}': ['server-refuses {link}', { verb: 'server-refuses' }],
   'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
+  'grok-on': ['grok-on', { verb: 'grok-on' }],
   woken: ['woken', { verb: 'woken' }],
+  'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
   'silence-over': ['silence-over', { verb: 'silence-over' }],
   'agents-working <n> here, <n> there': ['agents-working 1 here, 2 there', { verb: 'agents-working', here: 1, there: 2 }],
   'invitations-open': ['invitations-open', { verb: 'invitations-open' }],
@@ -246,6 +248,7 @@ test('the steps say which stack they need', () => {
   assert.deepEqual(needs('sign-in', 'go /members'), { twoAddresses: false, invitations: false })
   assert.deepEqual(needs('invitations-open', 'sign-in'), { twoAddresses: false, invitations: true })
   assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
+  assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
   assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
   assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)

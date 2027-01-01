@@ -50,8 +50,8 @@ test('a shared hub keeps its agreement and its exact source for new work and fol
   const target = action.account!
   assert.ok(target.hub?.guest)
   const touched = { agent: target.agent, source: target.source, model: null }
-  assert.deepEqual(startPick(touched), { source: target.source })
-  assert.deepEqual(followUpPick({ agent: target.agent, asked: null, source: account.source! }, 'opus', touched), { source: target.source })
+  assert.deepEqual(startPick(touched), { source: target.source, pickedAccount: true })
+  assert.deepEqual(followUpPick({ agent: target.agent, asked: null, source: account.source! }, 'opus', touched), { source: target.source, pickedAccount: true })
 })
 
 const key: AgentAccount = { ...account, id: 'key', source: 'claude/mark/key', method: 'api_key' }
@@ -94,7 +94,7 @@ test('the usual plain sign-in takes the button unless another plan can replace t
 })
 
 test('choosing a source keeps an explicit choice of agent', () => {
-  assert.deepEqual(startPick({ agent: 'grok', source: 'grok/mark/one', model: null, chosen: true }), { source: 'grok/mark/one', chosen: true })
+  assert.deepEqual(startPick({ agent: 'grok', source: 'grok/mark/one', model: null, chosen: true }), { source: 'grok/mark/one', pickedAccount: true, chosen: true })
 })
 
 test('another plan takes the next try before the last account, but a key stays in the menu', () => {
@@ -132,7 +132,7 @@ test('a computer move keeps the chosen account for starts and follow-ups where i
   const pick = { agent: chosen.agent, source: chosen.source, model: null }
   const other = { ...account, id: 'other', machine: 'other' }
   const moved = moveAccount(pick, other.machine, ['claude', 'grok'], accounts, [account, other])
-  const expected = { source: chosen.source, machine: other.machine }
+  const expected = { source: chosen.source, pickedAccount: true, machine: other.machine }
   assert.deepEqual(startPick(moved.selected), expected)
   assert.deepEqual(followUpPick({ agent: chosen.agent, asked: null, source: null }, null, moved.selected), expected)
   assert.deepEqual(moved.runWith, { agent: 'claude', model: null, machine: other.machine, pickedAgent: true })

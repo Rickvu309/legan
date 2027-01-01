@@ -1,0 +1,215 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, AgentRun, AgentSession, Computer, RunMove } from '../../../../shared/index.ts'
+import { update } from '../../lib/store.ts'
+import { page, pageParameters } from '../StoryPage.tsx'
+import { scriptRuns } from './replies.ts'
+
+export default {
+  title: 'Pages/Move to another computer',
+  id: 'pages-move',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+type HostedRuns = NonNullable<Parameters<typeof scriptRuns>[0]>
+
+const ID = 'ses-move'
+const RUN = 'run-move'
+const NEXT = 'run-next'
+const SEEN = '2026-12-18T09:00:00.000Z'
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
+const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }]
+const computer = (id: string, name: string, os: string, status: 'online' | 'offline' = 'online') => ({ id, name, os, status, lastSeenAt: SEEN, runnerVersion: '0.2.42', agents }) as unknown as Computer
+const OFFICE = computer('mach_office', 'Office desktop', 'Ubuntu 24.04')
+const account = (id: string, machine: string, label: string, more: Partial<AgentAccount> = {}) => ({ id, machine, agent: 'claude', method: 'claude.ai', plan: null, label, source: 'claude/mark/one', state: 'ready', connectedAt: SEEN, checkedAt: SEEN, expiresAt: null, ...more }) as AgentAccount
+const ACCOUNTS = [
+  account('one', 'mach_studio', 'm…v@kestrel.example'),
+  account('two', OFFICE.id, 'm…v@kestrel.example'),
+  account('three', OFFICE.id, 'm…v@kestrel.example', { agent: 'codex', method: 'chatgpt', source: 'codex/mark/four' }),
+]
+const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: OFFICE.id, computer: OFFICE.name, agent: 'claude', ...more })
+
+type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string; subagents?: number }
+
+function scene({ state = 'running', moving, next = false, tool = 'Read', subagents = 0 }: Scene) {
+  const over = state === 'stopped' || state === 'done'
+  const run = { id: RUN, state, startedAt: ago(9), claimedAt: ago(9), agent: 'claude', model: 'sonnet', ...(over && { endedAt: ago(4) }), ...(state === 'lost' && { lostAt: ago(4) }), ...(moving && { moving }) }
+  const later = { id: NEXT, state: 'running', startedAt: ago(4), claimedAt: ago(3), agent: 'claude', model: 'sonnet' }
+  const record = { id: RUN, session: ID, state, agent: 'claude', machine: 'mach_studio', choice: { kind: 'chat', source: 'claude/mark/one', label: 'm…v@kestrel.example', reason: 'default_agent', computer: 'your_default' }, ...(moving && { moving }) }
+  update(s => ({
+    computers: [computer('mach_studio', 'Studio Mac', 'macOS 16.2', state === 'lost' ? 'offline' : 'online'), OFFICE], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: 'mach_studio' },
+    agentRuns: [record, ...(next ? [{ ...record, id: NEXT, state: 'running', machine: OFFICE.id, moving: undefined }] : [])] as unknown as AgentRun[],
+    agentSessions: [...Array.from({ length: subagents }, (_, i) => ({
+      id: `${ID}-sub-${i}`, issue: null, document: null, project: null, title: `Read lease draft ${i + 1}`, creator: s.session.me, createdAt: ago(7), seenAt: ago(1), agent: 'claude', sessionId: `${ID}-sub-${i}`, plan: null, folder: `work-sub-${i}`, parent: ID,
+      runs: [{ id: `run-sub-${i}`, state: 'running', startedAt: ago(7), claimedAt: ago(7), agent: 'claude', model: 'sonnet' }],
+      activities: [{ id: `run-sub-${i}-ask`, runId: `run-sub-${i}`, at: ago(7), type: 'prompt', body: 'List the clauses.', by: { by: 'agent', chat: ID } }],
+    }) as unknown as AgentSession), {
+      id: ID, issue: null, document: null, project: null, title: 'Compare the two lease drafts', creator: s.session.me, createdAt: ago(9), seenAt: ago(1), agent: 'claude', sessionId: ID, plan: null, folder: 'work-move', runs: [run, ...(next ? [later] : [])],
+      activities: [
+        { id: RUN + '-ask', runId: RUN, at: ago(9), type: 'prompt', body: 'Compare the two lease drafts and list every clause that changed.' },
+        { id: RUN + '-one', runId: RUN, at: ago(8), type: 'action', action: { tool, label: tool === 'Read' ? 'Read lease-draft-2.pdf' : 'Ran a command', detail: '', state: state === 'running' ? 'active' : 'done' } },
+        ...(state === 'stopped' ? [{ id: RUN + '-end', runId: RUN, at: ago(4), type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []),
+        ...(state === 'done' ? [{ id: RUN + '-end', runId: RUN, at: ago(4), type: 'response', body: 'Three clauses changed.' }] : []),
+      ],
+    } as unknown as AgentSession, ...s.agentSessions.filter(({ id }) => !id.startsWith(ID))],
+  }))
+  return '/work/' + ID
+}
+
+let sent: unknown[] = []
+const taking = (answer: () => Promise<unknown>) => () => {
+  sent = []
+  scriptRuns({ move: (id: string, pick: unknown) => { sent.push([id, pick]); return answer() }, cancelMove: (id: string) => { sent.push(id); return answer() } } as unknown as HostedRuns)
+  return () => scriptRuns(null)
+}
+const never = () => new Promise(() => {})
+const refusing = () => Promise.reject(Object.assign(new Error('“Office desktop” is paused.'), { code: 'paused' }))
+const unreached = () => Promise.reject(Object.assign(new Error('Legan can’t be reached right now. Check your connection, then try again.'), { code: 'offline' }))
+const threadOf = async (canvasElement: HTMLElement) => within(await waitFor(() => { const el = canvasElement.querySelector<HTMLElement>('.ses-thread')!; expect(el).not.toBeNull(); return el }))
+const on = (about: Scene, answer = never) => page('/work', { setup: () => scene(about), beforeEach: taking(answer) })
+const MOVE = 'Move to another computer'
+
+async function open(canvasElement: HTMLElement) {
+  const t = await threadOf(canvasElement)
+  await userEvent.click(await t.findByRole('button', { name: MOVE }))
+  return within(await screen.findByRole('dialog', { name: MOVE }))
+}
+
+export const MoveOffered: Story = {
+  ...on({}),
+  name: 'Work that runs can move to another computer',
+  play: async ({ canvasElement }) => { await expect(await (await threadOf(canvasElement)).findByRole('button', { name: MOVE })).toBeVisible() },
+}
+
+export const MoveAsked: Story = {
+  ...on({}),
+  name: 'Before the move the page says where the work goes, what goes along and what stays',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.getByText('Legan stops this on Studio Mac. Then Claude Code goes on with it at Office desktop.')).toBeVisible()
+    await expect(dialog.getByText('Stays on Studio Mac')).toBeVisible()
+    await expect(dialog.queryByText('Check what it already did')).toBeNull()
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, expect.objectContaining({ source: 'claude/mark/one', machine: OFFICE.id })]]))
+  },
+}
+
+export const MoveAskedAfterCommands: Story = {
+  ...on({ tool: 'Bash' }),
+  name: 'Work that ran commands warns before it moves',
+  play: async ({ canvasElement }) => { await expect((await open(canvasElement)).getByText('Check what it already did')).toBeVisible() },
+}
+
+export const MoveRefused: Story = {
+  ...on({}, refusing),
+  name: 'A move that is refused says why, and the work goes on where it is',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('“Office desktop” is paused.')
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+  },
+}
+
+export const MoveNotSent: Story = {
+  ...on({}, unreached),
+  name: 'A move that did not reach Legan says so and can be sent again',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan can’t be reached right now.')
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+  },
+}
+
+export const MoveWithSubagents: Story = {
+  ...on({ subagents: 2 }),
+  name: 'Before the move the page says that sub-agents go on where they are',
+  play: async ({ canvasElement }) => { await expect((await open(canvasElement)).getByText('2 sub-agents of this chat still work. They go on where they are, and this chat gets their answers at Office desktop.')).toBeVisible() },
+}
+
+export const MoveAfterTheEnd: Story = {
+  ...on({}),
+  name: 'Work that ends while the dialog is open has nothing to move',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.queryByText(/still work/)).toBeNull()
+    scene({ state: 'done' })
+    await expect(await dialog.findByText('This is done, so there is nothing to move.')).toBeVisible()
+    await expect(dialog.queryByRole('button', { name: /^Move/ })).toBeNull()
+    await expect(dialog.getByText('Close')).toBeVisible()
+  },
+}
+
+export const MoveCanceled: Story = {
+  ...on({ moving: move('canceled') }),
+  name: 'After a canceled move the work goes on, and can move again',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByRole('button', { name: MOVE })).toBeVisible()
+    await expect(t.queryByText(/^Moving to/)).toBeNull()
+  },
+}
+
+export const Moving: Story = {
+  ...on({ state: 'stopping', moving: move('stopping') }),
+  name: 'Work that moves says where it goes, and can still be canceled',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText('Moving to Office desktop…')).toBeVisible()
+    await userEvent.click(t.getByRole('button', { name: 'Cancel the move' }))
+    await waitFor(() => expect(sent).toEqual([RUN]))
+  },
+}
+
+export const MovingStopped: Story = {
+  ...on({ state: 'stopping', moving: move('starting') }),
+  name: 'After the stop, before the start: still moving, and too late to cancel',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText('Moving to Office desktop…')).toBeVisible()
+    await expect(t.queryByRole('button', { name: 'Cancel the move' })).toBeNull()
+  },
+}
+
+export const Moved: Story = {
+  ...on({ state: 'stopped', moving: move('moved', { next: NEXT }), next: true }),
+  name: 'Work that moved says from where and to where',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText(/^Moved from Studio Mac to Office desktop at /)).toBeVisible()
+    await expect(t.queryByText('You stopped Legan.')).toBeNull()
+  },
+}
+
+export const MoveNotStarted: Story = {
+  ...on({ state: 'stopped', moving: move('refused', { text: 'That computer isn’t one of your computers now. Choose another one.' }) }),
+  name: 'Work that could not start at the new computer says why, and can go on',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText('This didn’t move to Office desktop, and the work has stopped. That computer isn’t one of your computers now. Choose another one. To go on, send a message, or choose another computer.')).toBeVisible()
+    await expect(t.getByRole('button', { name: 'Continue' })).toBeVisible()
+  },
+}
+
+export const MoveTooLate: Story = {
+  ...on({ state: 'stopped', moving: move('refused', { text: 'More than an hour had passed, so Legan didn’t start it there by itself. What it had written is kept.' }) }),
+  name: 'Work whose move came more than an hour late says so, and waits for the person',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText('This didn’t move to Office desktop, and the work has stopped. More than an hour had passed, so Legan didn’t start it there by itself. What it had written is kept. To go on, send a message, or choose another computer.')).toBeVisible()
+    await expect(t.getByRole('button', { name: 'Continue' })).toBeVisible()
+  },
+}
+
+export const MoveFromLost: Story = {
+  ...on({ state: 'lost' }),
+  name: 'Work whose computer is out of reach can move at once',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.getByText(/If the agent on Studio Mac is still working, Legan doesn’t use what it does/)).toBeVisible()
+    await expect(dialog.getByText(/Legan can’t see what it did after contact was lost\./)).toBeVisible()
+  },
+}

@@ -1,33 +1,32 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { connect, createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Revoked, Unreachable, createApi } from './api.mjs'
+import { Revoked, createApi } from './api.mjs'
 import { leganHere, usage } from './command.mjs'
 import { alive } from './home.mjs'
 import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, readNamedModels, readPerson, readYes, switched, without, wordsOf } from './hub-accounts.mjs'
+import { FINISH_MS, createHubActions } from './hub-actions.mjs'
 import { createHubCheck, newKey } from './hub-callers.mjs'
 import { askHub, byCode, hubOf, leaveHub, starting, useCode } from './hub-guest.mjs'
-import { MOST_OPEN, cancelUnused, newInvitation, openInvitations } from './hub-invite.mjs'
+import { MOST_OPEN, newInvitation, openInvitations } from './hub-invite.mjs'
 import { hubUse } from './hub-join.mjs'
 import { HEARD_WORDS, MOST_COUNTED, isMoment, limitWords, moment, readLimit, usedWords } from './hub-limits.mjs'
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
 import { LIMITS } from './hub.mjs'
-import { endLeft, foundAgain, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
+import { HEAR_WORDS, createWait } from './hub-wait.mjs'
+import { endLeft, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
 import { hubStore, stillHere } from './hub-store.mjs'
 import { usedOf } from './hub-usage.mjs'
+import { createKeepAwake } from './keep-awake.mjs'
 import { real } from './reach.mjs'
-import { splitAddress, tailnetOf, withPort } from './tailscale.mjs'
+import { tailnetOf } from './tailscale.mjs'
 import { UPDATE_EXIT } from './update.mjs'
 
 export const GUIDE = 'https://docs.legan.app/your-computer/hub'
-const FINISH_MS = 30_000
-const START_MS = 15_000
-const AGAIN_MS = 5000
 const LOOK_MS = 500
 const PATIENCE_MS = 6 * 60 * 60 * 1000
 const USAGE = `Usage:
@@ -58,6 +57,7 @@ const REFUSED = {
   forwarded: 'the request came through another program',
   browser: 'the request came from a web page',
   busy: 'it had too many requests open at once',
+  waits: 'this hub waited to hear from Legan',
   not_heard: `this hub had not heard from Legan for ${HEARD_WORDS}`,
 }
 
@@ -119,45 +119,15 @@ export function createAsk(input = process.stdin, output = process.stdout) {
   }
 }
 
-const reaches = address => new Promise(ok => {
-  const at = splitAddress(address)
-  if (!at) return ok(false)
-  const socket = connect(at)
-  const say = answer => { socket.destroy(); ok(answer) }
-  socket.setTimeout(2000, () => say(false))
-  socket.once('connect', () => say(true))
-  socket.once('error', () => say(false))
-})
-
-const living = store => foundAgain(store.live() ?? undefined)
-
-async function running(store) {
-  const live = await living(store)
-  return live?.address && await reaches(live.address) ? live : null
-}
-
-async function freePort(host) {
-  for (let tries = 0; tries < 20; tries++) {
-    const port = randomInt(20_000, 32_000)
-    const free = await new Promise(ok => {
-      const probe = createServer()
-      probe.once('error', () => ok(false))
-      probe.listen({ host, port }, () => probe.close(() => ok(true)))
-    })
-    if (free) return port
-  }
-  throw new Error('This computer has no free port for the hub.')
-}
-
 function newVersion(home, own) {
   const current = real(join(home.home, 'runner', 'current'))
   return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid) }) {
+export async function hubService({ home, store, network, log, wait, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid), awake = createKeepAwake({ log }) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
-  const hub = createHub({ home, network, log })
+  const hub = createHub({ home, network, log, wait: createWait({ store, log, ...wait }) })
   const ending = new AbortController()
   const end = () => ending.abort()
   process.on('SIGTERM', end)
@@ -205,11 +175,18 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
       log(`An earlier hub can’t be ended (process ${stuck.pid}), so this one doesn’t start.`)
       return 1
     }
-    if (!ending.signal.aborted && wanted() && !await another()) await hub.start()
-    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    if (!ending.signal.aborted && wanted() && !await another()) {
+      awake.keep()
+      await hub.start()
+    }
+    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) {
+      awake.keep()
+      await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    }
     log('The hub takes no new requests and finishes the open ones.')
   } finally {
     await hub.close({ waitMs: finishMs })
+    awake.end()
     process.off('SIGTERM', end)
     process.off('SIGINT', end)
     process.off('uncaughtException', fail)
@@ -219,7 +196,7 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
-  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, againMs = AGAIN_MS, myRecord = () => recordOf(process.pid), now: clock = () => new Date() } = options
+  const { platform = process.platform, input, output, log = print, startMs, finishMs = FINISH_MS, againMs, myRecord, now: clock = () => new Date() } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
   const config = home.readConfig()
@@ -243,116 +220,29 @@ export async function hubCommand(home, argv, print, options = {}) {
   const guests = () => stillHere(store.guests(), store.forgotten())
   const everyone = () => [...store.callers(), ...joined(), ...guests()]
   const use = hubUse(home)
+  const actions = createHubActions({ home, config, store, service, network, api: options.api, command, tell: print, startMs, finishMs, againMs, myRecord })
 
-  async function listens() {
-    for (const limit = performance.now() + startMs; performance.now() < limit; await sleep(100)) {
-      const live = await running(store)
-      if (live) return live
-    }
-    print(await waits())
-    return null
-  }
-
-  async function waits() {
-    const live = await living(store)
-    const earlier = (await Promise.all([live?.stuck && live, ...(live?.before ?? [])].map(one => one && foundAgain(one)))).filter(Boolean)
-    const stuck = earlier.find(one => one.stuck)
-    if (stuck) return `The hub is turned on, but it can’t start, because an earlier one can’t be ended (process ${stuck.pid}). Restart this computer, then run: ${command('on')}`
-    if (earlier.length) return `The hub is turned on, and starts by itself when the one before it has ended (process ${earlier[0].pid}). That one may still finish its open answers.`
-    const own = await network.address()
-    if (!own) return 'The hub is turned on, and waits for Tailscale, which isn’t running or signed in on this computer. Start Tailscale, and the hub goes on by itself.'
-    const { port } = store.settings()
-    if (port && !await running(store) && await reaches(withPort(own, port))) return `The hub is turned on, and waits for port ${port}, which another program uses on this computer. When that program ends, the hub goes on by itself.`
-    return `The hub is turned on, but it isn’t listening yet. The reason is in ${join(home.home, 'hub.log')}. Check it again with: ${command('status')}`
-  }
-
-  async function look() {
-    const { on: wanted, port } = store.settings()
-    if (!wanted || !port) return { runs: false }
-    for (const end = performance.now() + againMs; ; await sleep(againMs / 20)) {
-      const live = await living(store)
-      if (!live) return { runs: false, why: 'The hub is turned on, but it isn’t running. Legan starts it again.' }
-      if (!live.address || await reaches(live.address)) return { runs: true }
-      if (performance.now() >= end) return { runs: false, why: 'The hub is running, but it doesn’t answer. Legan starts it again.' }
-    }
-  }
-
-  async function serves() {
-    if (await service.current()) return true
-    await sleep(againMs / 5)
-    return service.current()
+  function said({ ok, lines }) {
+    for (const line of lines) print(line)
+    return ok ? 0 : 1
   }
 
   async function on() {
-    const { runs, why } = await look()
-    if (runs) {
-      if (!await serves()) {
-        print('The background service of the hub has stopped or changed. Legan starts it again.')
-        await service.start()
-      }
-      if (!await network.address()) return no(await waits())
-      const live = await listens()
-      if (!live) return 1
-      print(`The hub is already on, at http://${live.address}. ${await service.lasts()}`)
-      return 0
-    }
-    if (!config?.token) return no('This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Router) and run it, then turn on the hub.')
-    let answer
-    try {
-      answer = await (options.api ?? createApi(config)).me()
-    } catch (error) {
-      if (error instanceof Revoked) return no('Legan no longer accepts this computer, so the hub stays off. Copy a fresh command from Legan (Router) and run it, then turn on the hub.')
-      if (error instanceof Unreachable) return no('Couldn’t reach Legan to check that this workspace may have a hub, so the hub stays off. Check the internet connection, then try again.')
-      return no(`Legan refused to turn on the hub: ${error.message}`)
-    }
-    if (answer?.hub !== true) return no('A hub is not open for this workspace yet.')
-    const own = await network.address()
-    if (!own) return no('A hub needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then turn on the hub.')
-    if (!await myRecord().catch(() => null)) return no(`This computer doesn’t say when a program on it started, so Legan couldn’t tell this hub from a later one. Nothing was changed. Restart this computer, then run: ${command('on')}`)
-    await service.canTurnOn()
-    const free = store.settings().port ?? await freePort(own)
-    store.saveSettings({ ...store.settings(), on: true, port: store.settings().port ?? free })
-    if (why) print(why)
-    await service.start()
-    const live = await listens()
-    if (!live) return 1
-    print(`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`)
-    print(await service.lasts())
+    const result = await actions.on()
+    const code = said(result)
+    if (!result.began) return code
     if (!store.accounts().length) print(`It has no accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
     if (!everyone().length) print(`Let a computer use it with: ${command('allow <computer>')}`)
-    return 0
+    return code
   }
 
-  function endCodes() {
-    try {
-      return { ended: cancelUnused(store) }
-    } catch (error) {
-      return { problem: error.message }
-    }
-  }
-
-  async function off() {
-    await service.canTurnOff()
-    const live = await living(store)
-    store.saveSettings({ ...store.settings(), on: false })
-    const codes = endCodes()
-    const gone = async () => !await isStill(live)
-    if (live) {
-      const from = performance.now()
-      for (let told = false; !await gone() && performance.now() - from < finishMs + 5000; await sleep(100)) {
-        if (told || performance.now() - from < 2000) continue
-        print(`Open answers have up to ${finishMs / 1000} seconds to finish.`)
-        told = true
-      }
-    }
-    await service.remove()
-    if (live && !await gone()) {
-      return no(`The hub takes no new requests, but it has not stopped yet. Check it with: ${command('status')}`)
-    }
-    print('The hub is off. No computer can use the accounts on it until you turn it on again.')
-    if (codes.problem) return no(`Codes that nobody has used yet may work again when you turn it on, because Legan couldn’t cancel them. ${codes.problem}`)
-    if (codes.ended) print('Codes that nobody had used yet no longer work.')
-    return 0
+  async function status() {
+    await guestStatus()
+    const result = await actions.status()
+    const code = said(result)
+    if (result.state === 'on' && store.waiting()) print(`It has just started or its computer slept, so it waits up to ${HEAR_WORDS} to hear from Legan before it answers.`)
+    if (result.state === 'on' && hasGuests()) sayUnheard()
+    return code
   }
 
   async function guestStatus() {
@@ -374,26 +264,6 @@ export async function hubCommand(home, argv, print, options = {}) {
     } catch {
       return false
     }
-  }
-
-  async function status() {
-    await guestStatus()
-    const held = await living(store)
-    const { on: wanted } = store.settings()
-    if (!wanted) {
-      print(held ? 'The hub is turning off.' : `The hub is off. Turn it on with: ${command('on')}`)
-      return 0
-    }
-    const live = await running(store)
-    if (live) {
-      print(`The hub is on, at http://${live.address}. ${await service.lasts()}`)
-      if (hasGuests()) sayUnheard()
-      return 0
-    }
-    if (held) return no(await waits())
-    return no(await network.address()
-      ? `The hub is turned on, but it isn’t running. Start it with: ${command('on')}`
-      : 'The hub is turned on, but Tailscale isn’t running or signed in on this computer. Start Tailscale first.')
   }
 
   async function add(kind) {
@@ -481,15 +351,17 @@ export async function hubCommand(home, argv, print, options = {}) {
   }
 
   async function reachable() {
-    const live = await running(store)
+    const live = await actions.running()
     if (live) return live
-    print(await living(store) ? await waits() : `The hub isn’t running. Turn it on with ${command('on')}, then try again.`)
+    print(await actions.living() ? (await actions.waits()).lines[0] : `The hub isn’t running. Turn it on with ${command('on')}, then try again.`)
     return null
   }
 
   const takenNames = () => [...everyone(), ...openInvitations(store)].flatMap(({ name, computer }) => [name, computer ?? name])
 
   const costs = name => `You can read every prompt they send through it, and you pay for what they use. Tell ${name} so.`
+
+  const saveWanted = () => store.saveSettings({ ...store.settings(), turn: store.settings().turn + 1 })
 
   async function invite(text) {
     const name = readPerson(text, takenNames())
@@ -507,6 +379,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     }
     const { code, invitation } = newInvitation({ name, address: live.address })
     readPerson(name, takenNames())
+    saveWanted()
     store.addInvitation(invitation)
     print(`Whoever has this code can use every key and local model of this hub that is on, until you remove them. ${costs(name)} Give the code only to ${name}.`)
     print('The code works once, for 24 hours, and is shown only once:')
@@ -592,6 +465,7 @@ export async function hubCommand(home, argv, print, options = {}) {
       check()
       return [...list, one]
     }
+    saveWanted()
     if (person) store.changeGuests(add({ ...caller, computer: device.name, by: 'command' }))
     else store.changeCallers(add(caller))
     if (person) print(`Whoever uses ${device.name} can use every key and local model of this hub that is on, until you remove them. ${costs(person)}`)
@@ -675,7 +549,7 @@ export async function hubCommand(home, argv, print, options = {}) {
   try {
     const name = rest.join(' ').trim()
     if (action === 'on' && !name) return await on()
-    if (action === 'off' && !name) return await off()
+    if (action === 'off' && !name) return said(await actions.off())
     if (action === 'status' && !name) return await status()
     if (action === 'list' && !name) return await list()
     if (action === 'service' && !name) return await hubService({ home, store, network, log, finishMs })

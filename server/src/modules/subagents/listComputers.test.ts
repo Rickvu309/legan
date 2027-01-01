@@ -103,9 +103,12 @@ test('free computers come first, then full ones, then those that can’t take th
     computer('Off', [choice('claude')], { state: 'paused' }),
     computer('Empty', [choice('claude', { state: 'expired' })]),
     computer('Full', [choice('claude')], { load: { taken: 2, waiting: 3 } }),
+    computer('Kept', [choice('claude')], { places: 1, load: { taken: 0, waiting: 0, kept: 1 } }),
     computer('Free', [choice('claude')]),
   ])
-  assert.deepEqual([...said.matchAll(/^“(\w+)”/gm)].map(found => found[1]), ['Free', 'Full', 'Empty'])
+  const names = [...said.matchAll(/^“(\w+)”/gm)].map(found => found[1])
+  assert.deepEqual([names[0], names.at(-1), names.length], ['Free', 'Empty', 4])
+  assert.match(said, /“Kept”: online, 1 of 1 place free, but 1 kept for a job that needs two computers/)
   assert.match(said, /“Full”: online, 0 of 2 places free, 3 waiting/)
   assert.match(said, /Other computers: “Off” \(paused\)/)
 })

@@ -56,6 +56,22 @@ test('a delivered order whose accepted commit is gone asks for a check, until th
   assert.deepEqual(step('merged', true), [])
 })
 
+test('an open pull request asks for the first problem, and a quiet state asks for nothing', () => {
+  const delivered: WorkOrder = { ...order, stage: 'delivered', latestDelivery: 'd1' }
+  const step = (pull: Record<string, unknown>) => needsYou(facts({ orders: [delivered], blueprints: [], deliveries: [{ id: 'd1', order: order.id, pullRequest: { state: 'open', ...pull } } as WorkDelivery] })).map(one => one.step)
+  assert.deepEqual(step({ lost: true, merge: 'conflicts', review: 'changes_requested' }), ['Check the accepted commit'])
+  assert.deepEqual(step({ merge: 'conflicts', checks: { state: 'failed', passed: 0, failed: 1, waiting: 0, failing: [] }, review: 'changes_requested' }), ['Resolve the conflicts'])
+  assert.deepEqual(step({ checks: { state: 'failed', passed: 1, failed: 1, waiting: 0, failing: [] }, review: 'changes_requested' }), ['See the failed checks'])
+  assert.deepEqual(step({ review: 'changes_requested' }), ['See the requested changes'])
+  assert.deepEqual(step({ state: 'closed', lost: true }), ['Check the accepted commit'])
+  assert.deepEqual(step({ state: 'merged', lost: true }), [])
+  for (const pull of [
+    {}, { draft: true }, { merge: 'clean' }, { merge: 'unknown' }, { review: 'approved' }, { review: 'required' }, { review: 'none' },
+    { checks: { state: 'none' } }, { checks: { state: 'unreadable' } }, { checks: { state: 'waiting', passed: 0, failed: 0, waiting: 1, failing: [] } },
+    { checks: { state: 'passed', passed: 4, failed: 0, waiting: 0, failing: [] } }, { state: 'closed', merge: 'conflicts' },
+  ]) assert.deepEqual(step(pull), [], JSON.stringify(pull))
+})
+
 test('accepted work outside GitHub leads to its branch and not to a delivery', () => {
   const step = (repository: string, stage: WorkOrder['stage'] = 'accepted') => needsYou(facts({ orders: [{ ...order, stage, repository }], blueprints: [] })).map(one => one.step)
   assert.deepEqual(step('git.example/k/p'), ['See the branch'])
@@ -80,6 +96,8 @@ test('a build that waits for the plan says so, and one that waits for a computer
 test('an order in a stage this page doesn’t know is not said to be building', () => {
   const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'running' }
   const rows = (stage: string, attempts: WorkAttempt[]) => buildingNow(facts({ orders: [{ ...demo.workOrders[0]!, stage: stage as WorkOrder['stage'], latestAttempt: attempt.id }], attempts }))
+  const moving = { ...attempt, state: 'stopping' as const, moving: { state: 'starting' as const, machine: 'studio', computer: 'Studio Mac', agent: 'claude' as const, waits: { why: 'no_word' as const, text: 'Not yet.' } } }
+  assert.deepEqual(rows('running', [moving]).map(one => one.step), ['Waiting to move to Studio Mac'])
   const steps = (stage: string) => [[attempt], [{ ...attempt, state: 'stopping' as const }], []].map(attempts => rows(stage, attempts).map(one => one.step))
   assert.deepEqual(steps('newer_stage'), [['Other'], ['Other'], ['Other']])
   assert.deepEqual(steps('running'), [[`Building on ${attempt.target.machineName}`], ['Stopping'], ['Building']])

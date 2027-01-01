@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { createSearch } from './search.ts'
 import { setup } from './testing/setup.ts'
+import { writeInside } from './testing/turns.ts'
 
 async function chatOf(turns: number) {
   const s = await setup()
@@ -78,6 +79,22 @@ test('a message says who wrote it, also on a new try and in a list, and what Leg
   assert.deepEqual([glance?.hit?.writer, glance?.last?.message, glance?.last?.writer], [agent, 'Question 2', agent])
   const runs = async (words: string) => (await s.runs.search.look(reader, words, null, 10)).map(found => [found.runId, found.kind])
   assert.deepEqual([await runs('question 1'), await runs('question 2'), await runs('zebra')], [[[first, 'message']], [[second, 'message']], []])
+})
+
+const words = (told: { later: { message: string }[] } | null | undefined) => told?.later.map(one => one.message)
+
+test('a list tells the messages from inside every attempt up to the one it shows, and long ones use up the room', async () => {
+  const s = await chatOf(3)
+  const [first, second, third] = s.ids
+  const reader = { workspace: s.me, person: s.me }
+  await s.db.query('update runs_runs set repeats = $1 where id = any($2)', [first, [second, third]])
+  for (const [i, id] of s.ids.entries()) await writeInside(s.db, id, `Inside ${i + 1}`)
+  const [glance] = await s.db.tx(tx => s.runs.search.glance(tx, reader, [{ sessionId: 'ses-1', runId: second as never }]))
+  assert.deepEqual([words(glance?.hit), words(glance?.last)], [['Inside 1', 'Inside 2'], ['Inside 1', 'Inside 2', 'Inside 3']])
+  const turns = async () => (await s.db.tx(tx => s.runs.search.read(tx, reader, 'ses-1', { turn: 1 }, 1000)))?.turns.map(turn => turn.later.length)
+  assert.deepEqual(await turns(), [1, 1, 1])
+  await writeInside(s.db, second!, 'long '.repeat(200))
+  assert.deepEqual(await turns(), [1])
 })
 
 const HOLDS: readonly { name: string; set: string; outside: boolean }[] = [

@@ -1,0 +1,6 @@
+metadata:
+  purpose: Writes out the characters of a text that nobody can see or that turn it around, for text a person has to judge.
+layer: platform
+public: [hiddenCharacters.ts]
+dependencies: []
+max_public_names: 2

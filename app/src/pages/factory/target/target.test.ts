@@ -13,7 +13,7 @@ const computer = (id: string, name: string, changes: Partial<Computer> = {}): Co
   id, name, os: 'macOS 26.1', status: 'online', lastSeenAt: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }], repos: [], proxy: null, runnerVersion: '0.3.0', updateAvailable: false, ...changes,
 })
 const account = (id: string, machine: string): AgentAccount => ({
-  id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null,
+  id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'a…n@example.com', state: 'ready', connectedAt: '2026-01-01T00:00:00.000Z', checkedAt: null, expiresAt: null,
 })
 const studio = computer('studio', 'Studio Mac')
 const desk = computer('desk', 'Workstation')
@@ -256,10 +256,24 @@ test('an address chosen for builds, or saved on the work order, is found by its 
   const from = withAddress(FINE, { machine: 'studio', account: 'asrc_one', model: 'big-model' }, { computers: [signedOut] })
   const choice = usualChoice(from, REPO, null)
   assert.deepEqual(choice, choose('studio', 'asrc_one'))
-  const { account, blocked } = readTarget(from, REPO, choice)
+  const { account, blocked, price } = readTarget(from, REPO, choice)
+  assert.equal(price, 'Claude Code, Team gateway costs money for each use.')
   assert.deepEqual([blocked, account?.address], [null, { name: 'Claude Code, Team gateway', pays: 'Charged per use', model: 'big-model' }])
   assert.deepEqual(modelOptions(account), [{ value: null, name: 'big-model' }])
   assert.deepEqual(usualTarget(from, REPO, null), choose('studio', 'asrc_one'))
+})
+
+test('before a build the page names an account that costs money and says so, also when the earlier build used it and nobody chose it now', () => {
+  const says = (method: string, more: Partial<AgentAccount> = {}) => {
+    const from = facts({ usual: choose('studio', 'a-studio') } as Partial<WorkTargets>, { accounts: [{ ...account('a-studio', 'studio'), method, plan: null, label: 'API key', ...more }] })
+    return readTarget(from, REPO, usualChoice(from, REPO, choose('desk', 'a-desk'))).price
+  }
+  const costs = 'Claude Code, API key costs money for each use.'
+  assert.deepEqual(['api_key', 'api_key_helper', 'third_party', 'unread'].map(method => says(method)), [costs, costs, costs, costs])
+  assert.deepEqual([says('claude.ai'), says('oauth_token')], [null, null])
+  assert.equal(says('claude.ai', { label: 'm•••@e•••.com', address: { host: 'ai.example.net', custom: true } }), 'Claude Code, m•••@e•••.com costs money for each use.')
+  const local = { ...GATEWAY, kind: 'local' as const }
+  assert.equal(readTarget(withAddress(FINE, null, { addresses: [local] }), REPO, choose('studio', 'asrc_one')).price, null)
 })
 
 test('the server’s answer decides whether an address can build, and the way on never asks for a sign-in', () => {
@@ -345,6 +359,21 @@ test('a hub that exists moves nobody’s builds, and one that the rule or the pe
   ruled.answer!.usual = choose('studio', HUB)
   assert.deepEqual(usualTarget(ruled, REPO, null), choose('studio', HUB))
   assert.deepEqual(usualChoice(withHub(FINE), REPO, choose('studio', HUB)), choose('studio', HUB))
+})
+
+const [ANTHROPIC, OPENAI] = (['anthropic', 'responses'] as const).map((form): Hub['accounts'][number] => ({ id: form, label: form, kind: 'key', form, on: true }))
+const hubChoices = (accounts: Hub['accounts'], saved: string | null = null) => accountOptions(withHub(null, [], FINE, hub({ accounts })), 'studio', saved).map(one => accountName(one.account))
+
+test('a hub is a choice for each agent that it has an account for, and once for one that has none', () => {
+  assert.deepEqual(hubChoices([OPENAI!]), ['Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([ANTHROPIC!]), ['Claude Code, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([ANTHROPIC!, OPENAI!]), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([]), ['Claude Code, through the hub on Workstation'])
+})
+
+test('a hub that a work order already has stays a choice, also when it no longer has an account for that agent', () => {
+  assert.deepEqual(hubChoices([ANTHROPIC!], 'codex/hub/desk').toSorted(), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([OPENAI!], HUB).toSorted(), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
 })
 
 test('a model never goes along to a hub or away from one, and a hub builds with the program’s default', () => {

@@ -25,6 +25,7 @@ export type SubRun = {
   isReported: boolean
   isHeld: boolean
   told: readonly Told[]
+  dueAt?: Date | null
 }
 export type MainRun = { isOpen: boolean; state: RunState; goesOn: boolean; stopAsked: boolean; isWake: boolean; limitedWakes: readonly Date[]; withdrawnAt: Date | null; waits: boolean; isAtLimit: boolean; until: Date | null; endedAt: Date | null; isReported: boolean; isWaitTold: boolean }
 export type Ready = { run: RunId; session: string; what: What; isNew: boolean }
@@ -44,8 +45,8 @@ const OVER: ReadonlySet<What> = new Set(['done', 'failed', 'stopped', 'lost', 'c
 
 const after = (at: Date, ms: number): Date => new Date(at.getTime() + ms)
 const isFree = (cause: QueuedCause | null): boolean => cause === null || cause === 'computer_full'
-const dueOf = ({ state, cause, createdAt, lostAt, waitsSince }: SubRun): Date | null =>
-  state === 'queued' ? isFree(cause) ? after(createdAt, FULL_MS) : after(waitsSince ?? createdAt, CANT_START_MS) : state === 'lost' ? after(lostAt ?? createdAt, LOST_MS) : null
+const dueOf = ({ state, cause, createdAt, lostAt, waitsSince, dueAt }: SubRun): Date | null =>
+  dueAt !== undefined ? dueAt : state === 'queued' ? isFree(cause) ? after(createdAt, FULL_MS) : after(waitsSince ?? createdAt, CANT_START_MS) : state === 'lost' ? after(lostAt ?? createdAt, LOST_MS) : null
 
 const momentOf = (sub: SubRun): number => (sub.endedAt ?? dueOf(sub) ?? sub.createdAt).getTime()
 

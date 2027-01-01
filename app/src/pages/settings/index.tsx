@@ -22,6 +22,7 @@ import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } f
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
 import { OneComputer } from './oneComputer.tsx'
+import { HubReachOf } from './otherComputers.tsx'
 import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Readable } from './readable.tsx'
@@ -44,6 +45,7 @@ actions.addComputer = openAddComputer
 actions.editLabel = openLabel
 const PARTS = { computers: ComputerRows, ai: MySources, work: WhatGoesWhere, models: ModelsAndPermissions }
 actions.Computers = ({ at, id }) => {
+  if (at.part === 'hub') return id && <ComputersPlace value={at}><HubReachOf id={id} /></ComputersPlace>
   const Part = at.part ? PARTS[at.part] : ComputerSettings
   return <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <Part />}</ComputersPlace>
 }

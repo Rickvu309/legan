@@ -8,7 +8,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
-import { iconsDrawn, settleVisuals } from './settle.mjs'
+import { MISSING_ICON, iconsDrawn, readAgainForIcons, settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 
@@ -311,7 +311,7 @@ const parity = `(story => {
   if (${!!process.env.VERBOSE}) out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, accent) || near(cs.color, accent) || near(cs.fill, accent) }).length
 
   // visual integrity
-  for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('missing icon in ' + name(ic.closest('button, a, [role=button], div') || ic))
+  for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('${MISSING_ICON} in ' + name(ic.closest('button, a, [role=button], div') || ic))
   for (const img of document.querySelectorAll('img')) if (visible(img) && img.complete && img.naturalWidth === 0) out.integrity.push('broken image ' + (img.getAttribute('src') || '').slice(0, 80))
   for (const c of document.querySelectorAll('button, a, [role=button]')) {
     if (!visible(c)) continue
@@ -358,10 +358,13 @@ async function probeStory(tab, s) {
   if (res.error || res.play || res.timeout) return { ...r, owned: true }
   if (r.section === 'Pages') {
     try {
-      await tab.evaluate(`(${iconsDrawn})()`)
-      const unsettled = await tab.evaluate(`(${settleVisuals})()`)
-      if (unsettled) throw new Error(unsettled)
-      const p = await tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)
+      const read = async () => {
+        await tab.evaluate(`(${iconsDrawn})()`)
+        const unsettled = await tab.evaluate(`(${settleVisuals})()`)
+        if (unsettled) throw new Error(unsettled)
+        return tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)
+      }
+      const p = await readAgainForIcons(read)
       if (s.id === 'pages--marketing-board') {
         const measured = { board: spec.measured.board, overlays: spec.measured.overlays }
         const issues = await tab.evaluate(`(${boardAndMenus})(${JSON.stringify(measured)})`)

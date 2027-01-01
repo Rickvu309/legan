@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
-import { createHmac, randomBytes } from 'node:crypto'
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
+import { SHARED_KEY, isKey, ownKey } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
@@ -78,31 +78,6 @@ const planOf = value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,23}$/i.
 const dateOf = value => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null)
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 
-const usable = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
-
-function keyOf(home) {
-  const file = join(home.home, OWN_KEY)
-  const read = () => {
-    try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
-  }
-  const saved = read()
-  if (usable(saved)) return saved
-  home.ensure()
-  const temp = `${file}.${process.pid}.tmp`
-  try {
-    writeFileSync(temp, randomBytes(32).toString('hex'), { mode: 0o600 })
-    if (saved === null) linkSync(temp, file)
-    else renameSync(temp, file)
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error
-  } finally {
-    rmSync(temp, { force: true })
-  }
-  const key = read()
-  if (!usable(key)) throw new Error(`${file} could not be written.`)
-  return key
-}
-
 const hmac = (key, value) => createHmac('sha256', key).update(value).digest('hex')
 
 const ON_THIS_COMPUTER = /^(?:localhost|.+\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])\.?$/
@@ -145,7 +120,7 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
     state: 'in',
     account: {
       agent, method: known, plan: person ? planOf(plan) : null, label: custom ? 'Custom address' : masked ?? label,
-      fingerprint: who ? hmac(keyOf(home), who) : fingerprint,
+      fingerprint: who ? hmac(ownKey(home), who) : fingerprint,
       mark: key && shared ? hmac(key, shared) : null,
       ...(place !== undefined && { address: place }),
       expiresAt: dateOf(expiresAt),
@@ -161,7 +136,7 @@ async function readClaude(command, home, key, { build, times }) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
-const namedGrok = (command, home, { signal, ...times }) => grokNamed({ command, scratch: home.grok, seal: value => hmac(keyOf(home), value), signal, ...times })
+const namedGrok = (command, home, { signal, ...times }) => grokNamed({ command, scratch: home.grok, seal: value => hmac(ownKey(home), value), signal, ...times })
 
 async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
   if (!grokThere(command)) return OUT
@@ -264,7 +239,7 @@ function writePrivate(home, file, value) {
 export function savedSharedKey(home) {
   try {
     const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
-    return usable(key) && machineId === home.readConfig()?.machineId ? key : null
+    return isKey(key) && machineId === home.readConfig()?.machineId ? key : null
   } catch {
     return null
   }
@@ -397,7 +372,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
 }
 
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, shut = async () => null, clock = Date.now, ticks = () => performance.now(), grokMs = {} }) {
-  try { keyOf(home) } catch {}
+  try { ownKey(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
@@ -451,9 +426,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (!fingerprint || !METHODS[method]?.person || address?.custom) return
     const now = clock()
     const before = left[agent]?.fingerprint === fingerprint ? left[agent].windows : {}
-    const news = windowsUsed(reading).filter(({ window, ...said }) => {
+    const news = windowsUsed(reading).map(said => ({ ...said, ...(said.used === 100 && { reached: !!said.reached }) })).filter(({ window, ...said }) => {
       const { at, ...was } = before[window] ?? {}
-      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt
+      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt || was.reached !== said.reached
     })
     if (!news.length) return
     left[agent] = { fingerprint, windows: { ...before, ...Object.fromEntries(news.map(({ window, ...said }) => [window, { ...said, at: now }])) } }
@@ -469,7 +444,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (key) return
     askedKey = ticks()
     const answer = await me({ timeout: KEY_MS }).catch(() => null)
-    if (!usable(answer?.accountsKey)) {
+    if (!isKey(answer?.accountsKey)) {
       if (answer) askedKey = Infinity
       return
     }

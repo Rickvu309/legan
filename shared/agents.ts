@@ -1,5 +1,6 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
-import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
+import type { AccountOrder, RunChoice, SourcePick, SourceRoutes, WorkKind } from './router.ts'
+import type { SubagentsTalkSign } from './subagents.ts'
 import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex' | 'grok'
@@ -111,6 +112,8 @@ export type SessionActivity = {
   reason?: string
   files?: string[]
   about?: 'result'
+  inside?: true
+  wroteAt?: string
   attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink
@@ -156,7 +159,9 @@ export type SessionRun = {
   startedIn?: string
   read?: RunRead
   chats?: string[]
+  toolsOff?: string
   tokens?: unknown
+  moving?: RunMove
 }
 
 export type AgentSession = {
@@ -177,12 +182,41 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  wishes?: string[]
+  talks?: SubagentsTalkSign[]
+  line?: WaitingItem[]
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
   pinned?: boolean
   markedUnread?: boolean
   archivedAt?: string | null
+}
+
+export type NotNow = 'agent' | 'file' | 'quote' | 'document' | 'other_ai' | 'costs' | 'stopping' | 'full'
+
+export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused' | 'handed' | 'unclear'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
+
+export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'read' | 'started' | 'removed' | 'question'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
+
+export type WaitingText = WaitingAnswer & {
+  text: string
+  withoutQuotes?: true
+  sent: {
+    issueId?: string | null
+    documentId?: string | null
+    projectId?: string | null
+    sources?: string[]
+    addedByHand?: string[]
+    files?: { fileId: string; name?: string; size?: number }[]
+    quote?: { run: string | null; document: string | null }[]
+    pick?: SourcePick | null
+    agent?: AgentId
+    model?: string | null
+    machineId?: string | null
+    factory?: { record: string | null } | null
+    tool?: { id: string; template?: string } | null
+  }
 }
 
 export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 'computer_not_ready' | 'elsewhere'
@@ -218,6 +252,8 @@ export type AgentRun = {
   queuedCause: QueuedCause | null
   stopRequested: boolean
   interrupted: boolean
+  moving?: RunMove
+  takesMessages?: true
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]
@@ -246,6 +282,17 @@ export type AgentRun = {
   late?: LateAnswer
 }
 
+export type RunMove = {
+  waits?: { why: 'no_word' | 'out_of_reach' | 'not_kept' | 'not_yet'; text: string }
+  sent?: true
+  state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
+  machine: string
+  computer: string
+  agent: AgentId
+  next?: string
+  text?: string
+}
+
 export type LocalAgentCheck = {
   version: string | null
   state: string
@@ -256,7 +303,7 @@ export type LocalAgentCheck = {
 
 export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
 
-export type OtherChats = 'named'
+export type OtherChats = 'named' | 'ask'
 
 export type ThisComputer = {
   status: 'online' | 'not_connected'
@@ -271,6 +318,7 @@ export type ThisComputer = {
   routes?: SourceRoutes
   subagents?: SubagentSettings
   otherChats?: OtherChats | undefined
+  order?: AccountOrder
 }
 
 export type ComputerSettings = {
@@ -280,6 +328,7 @@ export type ComputerSettings = {
   routes?: SourceRoutes
   subagents?: SubagentSettings
   otherChats?: OtherChats | undefined
+  order?: AccountOrder
 }
 
 export type ComputerAgent = {

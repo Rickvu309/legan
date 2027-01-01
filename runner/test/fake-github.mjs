@@ -20,7 +20,7 @@ const flag = name => args[args.indexOf(name) + 1]
 const git = (...a) => execFileSync('git', ['--git-dir', bare, ...a], { encoding: 'utf8' }).trim()
 const fail = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code) }
 const show = pr => {
-  if (pr.state === 'OPEN') try { pr.headRefOid = git('rev-parse', 'refs/heads/' + pr.headRefName); git('update-ref', 'refs/pull/' + pr.number + '/head', pr.headRefOid) } catch {}
+  if (pr.state === 'OPEN' && !state.stale) try { pr.headRefOid = git('rev-parse', 'refs/heads/' + pr.headRefName); git('update-ref', 'refs/pull/' + pr.number + '/head', pr.headRefOid) } catch {}
   return pr
 }
 state.calls.push(args)
@@ -46,6 +46,22 @@ else if (verb === 'create') {
   save()
   if (trouble) fail(...trouble.fail)
   console.log(pr.url)
+}
+else if (args[0] === 'api' && verb === 'graphql') {
+  const fields = {}
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== '-f' && args[i] !== '-F') continue
+    const raw = String(args[i + 1] ?? '')
+    const cut = raw.indexOf('=')
+    if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
+  }
+  const kept = state.graphql && state.graphql[fields.number]
+  const answer = Array.isArray(kept) ? kept.shift() : kept
+  if (Array.isArray(kept)) save()
+  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (!answer) return
+  process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
+  if (answer.exit) process.exitCode = answer.exit
 }
 `
 

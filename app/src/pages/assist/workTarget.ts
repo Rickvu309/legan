@@ -4,6 +4,7 @@ import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
 import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
+import { useOrder } from '../../lib/order/useOrder.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, standsInFor, workPick, type RunRecord } from './runModel.ts'
 
@@ -46,7 +47,8 @@ export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = 
 
 function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
   const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), quote, pick })
-  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote }))
+  const { order } = useOrder(false)
+  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote })) + JSON.stringify(order)
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -70,12 +72,13 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
 }
 
 export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [], hubs, hubUses, computers }: Partial<Pick<Watched, 'agentAccounts' | 'aiSources' | 'hubs' | 'hubUses' | 'computers'>>, agent: AgentId): boolean =>
-  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size + (can(agent, 'hub') ? usedBy(hubPlaces(hubs, hubUses, computers)).length : 0) > 1
+  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size + usedBy(hubPlaces(hubs, hubUses, computers), { agent }).length > 1
 
-const usedBy = (places: readonly HubPlace[], machine: string | null = null): readonly HubPlace[] => places.filter(({ users }) => machine ? users.includes(machine) : users.length)
+const usedBy = (places: readonly HubPlace[], { machine = null, agent }: { machine?: string | null; agent?: AgentId }): readonly HubPlace[] =>
+  places.filter(place => place.serves && (!agent || place.agent === agent) && (machine ? place.users.includes(machine) : place.users.length))
 
 export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
-  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model ? chosen?.agent ?? null : null })
+  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model && chosen?.agent ? [chosen.agent] : [] })
 
 export type WillUse = { label: string; several: boolean; why: string | null }
 
@@ -140,7 +143,7 @@ export function useStandIn(kind: PickKind, agent: AgentId, machine: string | nul
   const uses = useStore(s => s.hubUses)
   const usual = useUsual(kind).agent
   const elsewhere = route?.agent === usual && (isAddress(route.source) || isHubSource(route.source))
-  const throughHub = can(usual, 'hub') && usedBy(hubPlaces(hubs, uses, listed), machine).length > 0
+  const throughHub = usedBy(hubPlaces(hubs, uses, listed), { machine, agent: usual }).length > 0
   return elsewhere || throughHub ? null : standsInFor(saved, usual, agent)
 }
 
@@ -158,12 +161,12 @@ export function useWorkTarget(ask: RunsAsk) {
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
-  const { answer: { chosen, waiting, refused }, known } = useWillRun(ask)
+  const { answer: { chosen, waiting, refused, next }, known } = useWillRun(ask)
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const { machine = null, agent = null } = ask.pick ?? {}
   const found = useMemo(() => {
     const answer = toAnswer(chosen, machine)
-    const target = workTarget(computer, listed, !known && !chosen && usedBy(places, machine).length ? { ...answer, hubPicks: firstAble('hub') } : answer)
+    const target = workTarget(computer, listed, !known && !chosen ? { ...answer, hubPicks: usedBy(places, { machine }).map(place => place.agent) } : answer)
     const through = known && isHubSource(chosen?.source) && target.chosen?.id === chosen.machine ? chosen.agent : null
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, ready: agentIds, agentIds: agentsWith({ ...target, agentIds }, agent, known ? chosen?.agent : null) }
@@ -172,7 +175,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

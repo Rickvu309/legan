@@ -9,6 +9,8 @@ import { toolsOf } from './testing/tools.ts'
 const subs = (s: Bench, main: string) => s.subagents.list(s.me, main as RunId)
 const part = (more: object = {}) => ({ subagents: [{ key: 'one', title: 'Part', task: 'Read it', ...more }] })
 
+const called = (name: string, one: object) => (name === 'message_chat' ? { messages: [one] } : one)
+
 test('one call starts three sub-agents, each with its own AI, without a look at the computers first', async () => {
   const s = await bench()
   await s.done(await s.main({ pick: { agent: 'grok', chosen: true } }))
@@ -73,7 +75,7 @@ test('a name stays with its sub-agent after another one is deleted, and the name
   const [first, second] = await subs(s, main.id)
   await s.write('agentSessions', first!.session, null)
   await s.drain()
-  for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.match(await refuses(name, { chat: 'A1', ...more }), /no sub-agent named "A1"\. It has A2 “Two”\..*start a new sub-agent with a new key/)
+  for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.match(await refuses(name, called(name, { chat: 'A1', ...more })), /no sub-agent named "A1"\. It has A2 “Two”\..*start a new sub-agent with a new key/)
   assert.match(await begin({ key: 'three', title: 'Three' }), /A3 “Three”/)
   assert.match(await says('stop_subagent', { chat: 'A2' }), /^A2 “Two” is stopped/)
   assert.deepEqual((await subs(s, main.id)).map(({ session, goesOn }) => [session === second!.session, goesOn]), [[true, false], [false, true]])
@@ -87,7 +89,7 @@ test('half a character in a task, a title, a key or a message is made whole and 
   const [one] = await subs(s, main.id)
   assert.ok((await s.run(one!.run)).message.isWellFormed())
   await s.done(await s.works(one!.run))
-  assert.match(await says('message_chat', { chat: 'A1', message: 'And \udc00 this' }), /has its next task/)
+  assert.match(await says('message_chat', { messages: [{ chat: 'A1', message: 'And \udc00 this' }] }), /has its next task/)
   assert.ok((await s.run((await subs(s, main.id))[0]!.run)).message.isWellFormed())
 })
 
@@ -99,6 +101,18 @@ test('files go along by their name in the folder, and an unknown one gives the n
   assert.match(await refuses('start_subagent', part({ files: ['secret.md'] })), /no file named "secret\.md".*"inputs\/plan\.md", "inputs\/offer\.md"/)
   await begin({ files: ['plan.md', './inputs/offer.md'] })
   assert.deepEqual((await s.run((await subs(s, main.id))[0]!.run)).inputs.map(({ fileId }) => fileId), inputs.map(({ fileId }) => fileId))
+})
+
+test('a file by its name is told as it was when the turn began, unless the computer looked at it first or the call has its id', async () => {
+  const s = await bench()
+  const inputs = [await s.file('plan.md'), await s.file('offer.md')]
+  const main = await s.main({ inputs })
+  const [older, newer] = [await toolsOf(s, main.id), await toolsOf(s, main.id, undefined, { filesSent: true })]
+  const said = await older.begin({ key: 'one', files: ['plan.md', inputs[1]!.fileId] })
+  assert.match(said, /“inputs\/plan\.md” went along as it was when this turn began\. What you changed since then is not in it\./)
+  assert.doesNotMatch(said, /offer/)
+  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along as/)
+  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along as/)
 })
 
 test('the person’s own hub is offered and used without a paid key, and with one only as the default for sub-agents', async () => {
@@ -184,7 +198,7 @@ test('a sub-agent of another chat is not seen, stopped or written to', async () 
   const { says, refuses } = await toolsOf(s, main.id)
   assert.equal(await says('check_subagents'), 'This chat has no sub-agent.')
   const [theirs] = await subs(s, other.id)
-  for (const chat of ['A1', theirs!.session]) for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.equal(await refuses(name, { chat, ...more }), 'This chat has no sub-agent.')
+  for (const chat of ['A1', theirs!.session]) for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.equal(await refuses(name, called(name, { chat, ...more })), 'This chat has no sub-agent.')
   assert.equal((await subs(s, other.id))[0]?.goesOn, true)
 })
 
@@ -205,13 +219,14 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   const main = await s.main()
   const { begin, says, refuses, use } = await toolsOf(s, main.id)
   await begin({ title: 'One' })
-  const next = { chat: 'A1', message: 'Now the second offer' }
+  const next = { messages: [{ chat: 'A1', message: 'Now the second offer' }] }
   assert.match(await refuses('message_chat', next), /^A1 “One” still works, so it can’t take a message now\./)
   const [first] = await subs(s, main.id)
   await s.done(await s.works(first!.run))
   const both = await Promise.all([use('message_chat', next), use('message_chat', next)])
   assert.ok(both.some(({ isError }) => !isError), JSON.stringify(both))
-  assert.match(await refuses('message_chat', next), /still works/)
+  assert.match(await says('message_chat', next), /^A1 “One” has this message already, so nothing was sent twice\./)
+  assert.match(await refuses('message_chat', { messages: [{ chat: 'A1', message: 'Now the third offer' }] }), /still works/)
   const [now] = await subs(s, main.id)
   assert.equal(now?.session, first?.session)
   assert.notEqual(now?.run, first?.run)
@@ -221,7 +236,10 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   assert.notEqual((await subs(s, main.id))[0]?.run, now?.run)
   const { rows: [count] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from subagents_starts')
   assert.equal(count?.n, 3)
-  assert.match(await refuses('message_chat', { chat: 'chat-7f3k2a9b', message: 'Hello' }), /only to sub-agents of this chat/)
+  assert.equal(await says('message_chat', { messages: [{ chat: '@Chat-7f3k2a9b', message: 'Hello', kind: 'ask' }] }), 'asked chat-7f3k2a9b')
+  assert.equal(await says('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Do it', kind: 'work' }] }), 'gave chat-7f3k2a9b')
+  assert.equal(await says('stop_subagent', { chat: 'chat-7f3k2a9b' }), 'took back chat-7f3k2a9b')
+  assert.match(await refuses('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Hello' }] }), /“ask” for a question .*, or “work” for a task .*This message was not sent/)
 })
 
 test('two different messages at once: one is sent, and the other is refused', async () => {
@@ -230,7 +248,7 @@ test('two different messages at once: one is sent, and the other is refused', as
   const { begin, use } = await toolsOf(s, main.id)
   await begin({})
   await s.done(await s.works((await subs(s, main.id))[0]!.run))
-  const both = await Promise.all(['First', 'Second'].map(message => use('message_chat', { chat: 'A1', message })))
+  const both = await Promise.all(['First', 'Second'].map(message => use('message_chat', { messages: [{ chat: 'A1', message }] })))
   assert.deepEqual(both.map(({ isError }) => isError).toSorted(), [false, true], JSON.stringify(both))
   const sent = both.findIndex(({ isError }) => !isError)
   assert.equal((await s.run((await subs(s, main.id))[0]!.run)).message, ['First', 'Second'][sent])
@@ -247,7 +265,7 @@ test('a question for the main chat can be answered, and one for the person can�
     const said = await says('check_subagents')
     assert.equal(/It asks: “Which offer\?”\. Answer with message_chat/.test(said), hears === 'main', said)
     assert.equal(/only the person can answer/.test(said), hears === 'person')
-    const answer = await use('message_chat', { chat: 'A1', message: 'The first' })
+    const answer = await use('message_chat', { messages: [{ chat: 'A1', message: 'The first' }] })
     assert.equal(answer.isError, hears === 'person', answer.text)
     assert.equal((await s.run((await subs(s, main.id))[0]!.run)).state, hears === 'main' ? 'queued' : 'waiting_input')
   }
@@ -296,7 +314,7 @@ test('a chat with text from someone else and no web sees the words of its sub-ag
   assert.match(await says('check_subagents'), /^A1: works .*Newest step: “Reading letter\.md” Title: “Letter”\n\nWords in quotes after/)
 })
 
-for (const [name, args] of [['list_computers', {}], ['check_subagents', {}], ['start_subagent', part({ key: 'late' })], ['message_chat', { chat: 'A1', message: 'Go on' }]] as const) test(`${name} gives nothing when its run ends while it works`, async () => {
+for (const [name, args] of [['list_computers', {}], ['check_subagents', {}], ['start_subagent', part({ key: 'late' })], ['message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }]] as const) test(`${name} gives nothing when its run ends while it works`, async () => {
   const s = await bench()
   const main = await s.main()
   const { begin, use } = await toolsOf(s, main.id)
@@ -318,7 +336,7 @@ test('no tool answers once its run has ended', async () => {
   const { begin, use } = await toolsOf(s, main.id)
   await begin({ title: 'One' })
   await s.done(await s.works((await subs(s, main.id))[0]!.run))
-  const all = [['start_subagent', part({ key: 'late' })], ['check_subagents', {}], ['stop_subagent', { chat: 'A1' }], ['message_chat', { chat: 'A1', message: 'Go on' }], ['list_computers', {}]] as const
+  const all = [['start_subagent', part({ key: 'late' })], ['check_subagents', {}], ['stop_subagent', { chat: 'A1' }], ['message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }], ['list_computers', {}]] as const
   await s.runs.stop(s.me, main.id as RunId)
   const before = await s.chats()
   for (const [name, args] of all) await assert.rejects(use(name, args), { code: 'tools_closed' }, name)
@@ -434,4 +452,50 @@ test('a model that a computer never named starts, and the answer says who decide
   const { begin } = await toolsOf(s, main.id)
   assert.match(await begin({ agent: 'Codex', model: 'gpt-nope' }), /^Started 1 of 1\.[^]*“Desk” didn’t tell Legan its models, so Codex decides whether it has “gpt-nope”\./)
   assert.equal((await s.run((await subs(s, main.id))[0]!.run)).requestedModel, 'gpt-nope')
+})
+
+test('parts of one call fill what is left at once, and each other one says why it did not start', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  await s.started(main.id)
+  const said = await begin({}, {}, {})
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 2”: This chat already has 3 sub-agents at work/)
+  assert.equal((await subs(s, main.id)).length, 3)
+})
+
+test('what changes between two parts of one call counts for the later part, and a part that is refused changes nothing for the next', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.settings({ not: [sourceOf('codex')] })
+    return run
+  }
+  const said = await begin({ agent: 'claude' }, { agent: 'codex' }, { agent: 'claude' })
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 1”: .*turned off for sub-agents/)
+})
+
+test('Stop between two parts of one call: the later parts start nothing, and the first is stopped with its chat', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { use } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.runs.stop(s.me, main.id as RunId)
+    return run
+  }
+  const parts = ['one', 'two', 'three'].map(key => ({ key, title: key, task: 'Read it' }))
+  await assert.rejects(use('start_subagent', { subagents: parts }), /the run that used them has ended/)
+  await s.drain()
+  const all = await subs(s, main.id)
+  assert.deepEqual(all.map(({ title }) => title), ['one'])
+  assert.equal((await s.run(all[0]!.run)).state, 'stopped')
 })

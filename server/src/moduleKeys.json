@@ -98,6 +98,10 @@
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"]
   },
+  "factory/moves.ts": {
+    "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
+    "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]
+  },
   "factory/presses.ts": {
     "`line:${pressId}:${id}`": [],
     "`order-press:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
@@ -148,6 +152,9 @@
   "machines/accounts.ts": {
     "`machines:account:${row.id}:${randomUUID()}`": []
   },
+  "machines/hub-plan.ts": {
+    "`machines:hub-plan:${id}:${randomUUID()}`": []
+  },
   "machines/hub-uses.ts": {
     "`machines:hub-use:${machineId}:${randomUUID()}`": []
   },
@@ -163,8 +170,18 @@
   "mcp/call.ts": {
     "`mcp:${grant.id}:${request_id}`": ["request_id"]
   },
+  "runs/hubMove.ts": {
+    "`runs:hub-move:${to}:${settings.rev}`": []
+  },
   "runs/index.ts": {
-    "`runs:document:${key}`": ["key"]
+    "`move:${runId}`": ["runId"],
+    "`runs:${id}:refused:${platform.clock.now().getTime()}`": [],
+    "`runs:document:${key}`": ["key"],
+    "`runs:talks:${newId('req')}`": [],
+    "`runs:wishes:${key}`": []
+  },
+  "runs/ownLine.ts": {
+    "`runs:line:${newId('line', clock.now().getTime())}`": []
   },
   "runs/prompt.ts": {
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []

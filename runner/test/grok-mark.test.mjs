@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { Socket, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +13,7 @@ import { grokAgain } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { pollReport } from '../report.mjs'
-import { alive, eventually, withEnv } from './harness.mjs'
+import { alive, eventually, wholeLines, withEnv } from './harness.mjs'
 import { EMAIL, IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 import { logsOf } from './otel-record.mjs'
 import { withGrok } from './with-grok.mjs'
@@ -30,7 +30,7 @@ function place(t, planned, times = {}) {
   const replace = (text = '{}') => { writeFileSync(`${signIn}.new`, text); renameSync(`${signIn}.new`, signIn) }
   replace()
   withEnv(t, { GROK_AUTH_PATH: signIn })
-  const calls = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(grok.calls).map(line => JSON.parse(line))
   const home = legan(join(dir, 'home'))
   home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const logged = []

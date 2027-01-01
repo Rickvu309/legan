@@ -24,7 +24,7 @@ type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' 
 type Choice = 'on' | 'off' | 'asks'
 
 export type Unnamed = NonNullable<SignInFacts['unnamed']>
-export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; lostName?: true; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
+export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; lostName?: true; expiresAt: string | null; plan: boolean | null } & Pick<SignIn, 'method' | 'fingerprint'>
 export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn']; elsewhere: string | null }
 
 export const UNREAD = 'unread'
@@ -203,7 +203,7 @@ const stopsOnlyBuilds = (state: AgentAccountState | 'unnamed', detected: Pick<De
 const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 async function lockMachine(tx: Tx, accountId: AccountId, machineId: MachineId) {
-  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for update', [accountId, machineId])
+  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, machineId])
   return rows[0] ?? null
 }
 
@@ -438,7 +438,7 @@ export function createAccounts({ platform, records, requireReader, requireMachin
       if (!row || !facts) return null
       const [state, unnamed] = [stateOf(row), unclear(row)]
       const changed = source && !holds({ id, version: row.version, mark: facts.mark, agent: row.agent }, source)
-      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state: changed ? 'changed' : state, refusal: changed ? 'account_changed' : buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, plan: facts.method === UNREAD ? null : PLAN_SIGN_INS.has(facts.method), fingerprint: facts.fingerprint, state: changed ? 'changed' : state, refusal: changed ? 'account_changed' : buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
     },
   }
 }

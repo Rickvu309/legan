@@ -1,4 +1,16 @@
-import type { AccountId, Queryable, RunId } from '../../../platform/index.ts'
+import type { AccountId, Platform, Queryable, RunId } from '../../../platform/index.ts'
+import { untilWaiting } from '../../../platform/testing/index.ts'
+
+export async function whileWaiting<T>(platform: Pick<Platform, 'db'>, run: string, start: () => Promise<T>, meanwhile: () => Promise<unknown>): Promise<T> {
+  const { started } = await platform.db.tx(async tx => {
+    await tx.query('select 1 from runs_runs where id = $1 for update', [run])
+    const work = start()
+    await untilWaiting(platform, 1)
+    await meanwhile()
+    return { started: work }
+  })
+  return started
+}
 
 export const forgetEnds = async (db: Queryable): Promise<void> => {
   await db.query("delete from runs_events where type = 'done'")
@@ -34,4 +46,8 @@ export const setHeld = async (db: Queryable, run: RunId, { outside, web }: { out
 
 export const setReason = async (db: Queryable, run: RunId, reason: string): Promise<void> => {
   await db.query('update runs_runs set reason = $2 where id = $1', [run, reason])
+}
+
+export const setKind = async (db: Queryable, run: RunId, kind: string): Promise<void> => {
+  await db.query('update runs_runs set kind = $2 where id = $1', [run, kind])
 }

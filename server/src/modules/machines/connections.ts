@@ -170,7 +170,7 @@ export function createConnecting({ platform, requireReader, requireMachine }: Pa
             if (!line.connection?.mayCheck) throw new HttpError(409, 'not_checkable', line.connection?.text ?? line.text)
             const now = clock.now()
             const { rowCount } = await tx.query(
-              `insert into machines_connection_checks as k (account_id, caller_id, holder_id, way, id, asked_at, join_id) values ($1, $2, $3, $4, $5, $6, (select id from machines_hub_joins where caller_id = $2 and hub_id = $3 and $4 = 'hub'))
+              `insert into machines_connection_checks as k (account_id, caller_id, holder_id, way, id, asked_at, join_id) values ($1, $2, $3, $4, $5, $6, (select id from machines_hub_joins where caller_id = $2 and hub_id = $3 and place = 'current' and $4 = 'hub'))
                on conflict (caller_id, holder_id, way) do update set id = excluded.id, join_id = excluded.join_id, asked_at = excluded.asked_at, started_at = null, ticket_hash = null, redeemed_at = null, word_hash = null, caller_mark = null, result = null, checked_at = null, told = null
                  where k.result is not null or k.asked_at <= $7`,
               [accountId, callerId, holderId, way, newCheckId('con'), now, ago(now, ANSWER_WITHIN_MS)],

@@ -465,7 +465,7 @@ async function until(check: () => boolean, ms = 5000) {
   }
 }
 
-for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses']) {
+for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses', 'hubPlans']) {
   ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
   test(`a repeated browser change to ${collection} gets the same server_owned refusal as a new change`, async () => {
     const a = account()

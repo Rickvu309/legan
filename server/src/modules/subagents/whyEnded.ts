@@ -33,10 +33,11 @@ const BECAUSE: Readonly<Record<string, string>> = {
   hub_account_refused: HUB,
   machine_revoked: 'its computer is no longer connected to Legan',
   machine_paused: 'its computer is paused in Router',
-  runner_restarted: 'Legan restarted on its computer. Start the work again',
+  runner_restarted: 'Legan restarted on its computer',
   not_held: 'its AI can’t take text from someone else yet. Give the work to another AI',
   agent_not_open: NOT_FOR_IT,
   agent_not_chosen: NOT_FOR_IT,
+  work_refused: 'Legan couldn’t start it',
   issue_gone: DELETED,
   issue_private: DELETED,
   earlier_issue_gone: DELETED,
@@ -48,9 +49,24 @@ const BECAUSE: Readonly<Record<string, string>> = {
 
 export const isKnownEnd = ({ reason }: Pick<Ended, 'reason'>): boolean => reason === 'plan_limit' || (reason !== null && Object.hasOwn(BECAUSE, reason))
 
+export const because = (reason: string | null): string | null => (reason !== null && Object.hasOwn(BECAUSE, reason) ? BECAUSE[reason]! : null)
+
 export function whyEnded({ reason, resetsAt }: Ended): string {
   if (reason === 'plan_limit') return `ended, because its AI reached its plan limit${resetsAt ? `. It can go on at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC` : ''}`
   return reason !== null && Object.hasOwn(BECAUSE, reason) ? `failed, because ${BECAUSE[reason]}` : 'failed'
 }
 
 export const endLine = (ended: Ended): string => `${whyEnded(ended)}.${ended.reason === 'plan_limit' ? ' You can give the work to another AI.' : ''}`
+
+export const GO_ON = 'Its conversation is kept, so ask it with message_chat to go on, and to check first whether its last step was done.'
+export const PERSON_GOES_ON = 'Its conversation is kept, and the person can go on in it.'
+
+const GOES_ON: Readonly<Record<string, string>> = {
+  runner_restarted: GO_ON,
+  plan_limit: 'This one keeps its conversation, so after the limit it can go on where it stopped.',
+}
+
+export function endInChat(ended: Ended, mayWrite = true): string {
+  const goesOn = ended.reason !== null && Object.hasOwn(GOES_ON, ended.reason) && GOES_ON[ended.reason]
+  return [endLine(ended), goesOn === GO_ON && !mayWrite ? PERSON_GOES_ON : goesOn].filter(Boolean).join(' ')
+}

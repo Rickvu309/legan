@@ -12,7 +12,16 @@ Legan ships small changes every day. This page groups the ones you can see or fe
 
 - In the Factory, a project's **Settings** has a new page, **Modules**. Choose the order of the parts in the sidebar and hide the ones you don't use, for everyone on the project.
 - If building is open for you in the Factory, a build that you sent back goes on at another of your computers from the files you reviewed. While `legan proxy on` holds on the first computer, your other computers can get the code of its builds, finished or not, besides using its accounts. To stop that, run `legan proxy off` there. See [Try again](/software-factory/build-a-work-order#try-again).
-- A build that was stopped or failed keeps what the agent had written for seven days. Select **Go on from the unfinished code** to start the next build from it, also on another of your computers, or **Start fresh** to leave it out.
+- A build that was stopped or failed keeps what the agent had written for seven days. Select **Go on from the unfinished code** to start the next build from it, also on another of your computers, or **Start fresh** to leave it out. It never starts without that code: if the code can't come, the page says why. That also holds for a build that uses an account on another computer: when you stop it, its files come back first.
+- Work that runs can move. In a chat or a document, select **Move to another computer** and Legan goes on there from what it has written, also with another agent or model. See [Move work that already runs](/product/agent#move-work-that-already-runs). A build in the Factory moves too, with the code it has written so far. See [Move it to another computer](/software-factory/build-a-work-order#move-it-to-another-computer).
+- Write your next message while Legan still works in a chat. It waits there and starts when that work is done, also if you close the page. Until then you can edit it or remove it. See [Send a follow-up](/product/agent#send-a-follow-up).
+
+<When open="subagents">
+
+- You choose how agents use your other chats: any of them, only the ones you name with `@`, or **Ask me first**. With **Ask me first**, you see which chat an agent wants and its message, and nothing is read or sent before you say yes. See [Your other chats](/product/agent#your-other-chats).
+- Two chats of yours can review a text together, in up to five rounds until they agree. Both show the talk under **Talks with other chats**, and you can read and stop it there. If they don't agree, you see the open points and decide.
+
+</When>
 
 ## v0.1.3, December 26 and 27, 2026
 
