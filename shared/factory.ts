@@ -298,7 +298,7 @@ export type PullRequest = {
   pushed?: string
 }
 
-export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
+export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true; agent?: AgentSignature }
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
