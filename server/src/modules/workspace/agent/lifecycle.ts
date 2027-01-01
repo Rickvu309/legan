@@ -43,7 +43,7 @@ const isPending = ({ creator, status, reviewers }: Partial<Review>): boolean =>
 
 async function linked(tx: Tx, workspace: AccountId, collection: string, field: string, id: string): Promise<Row[]> {
   const { rows } = await tx.query<{ id: string; rev: string }>(
-    `select id, rev from workspace_records where account_id = $1 and collection = $2 and not deleted and (data ->> $3::text = $4 or ($2 = 'activity' and id = $4)) order by id`,
+    `select id, rev from workspace_records where account_id = $1 and collection = $2 and not deleted and (data ->> $3::text = $4 or ($2 = 'activity' and id = $4 and data ->> 'issue' is null and jsonb_typeof(data -> 'value') = 'array')) order by id`,
     [workspace, collection, field, id],
   )
   return rows.map(row => ({ collection, id: row.id, rev: Number(row.rev) }))
