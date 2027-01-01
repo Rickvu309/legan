@@ -137,7 +137,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
         const place = placeOf(actor, project)
         const record = { ...openRecord(kind, id, key, { ...data }), kind }
         const working = withOpen(record, (await suggestions.mine(tx, place)).find(item => item.of === id && item.state === 'open') ?? null)
-        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason, working)
+        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason, record)
         const suggestion = await suggestions.suggestText(tx, place, record, { title: written.title ?? working.title, body: written.body ?? working.body, criteria: written.criteria ?? null }, reason)
         return { suggestion: suggestion?.id ?? null }
       }, { about: { [COLLECTION[kind]]: [id] } })

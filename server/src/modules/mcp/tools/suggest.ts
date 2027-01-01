@@ -181,7 +181,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
         ...Object.fromEntries(Object.entries(named).map(([place, all]) => [place, all.filter(one => !isSuggested(one))])),
         factorySuggestions: [...Object.values(named).flat().filter(isSuggested), ...(replaces === undefined ? [] : [replaces])],
       }
-      const common = { project, title: oneLine(asked.title, Infinity), body, replaces, why: asked.why }
+      const common = { project, title: asked.title, body, replaces, why: asked.why }
       await call.act(({ actorFor, key: requestId }) => {
         const actor = actorFor(before, factsOf(dropped))
         if (kind === 'requirement') return inWords(suggest.record(actor, { requestId, ...common, kind, criteria: asked.criteria, parent: ids.parent, ...sectionIn(SECTIONS.requirement, asked.section) }))
