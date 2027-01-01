@@ -1,11 +1,11 @@
 import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
-import type { PlanLimit } from '../../../../shared/index.ts'
+import type { AgentId, PlanLimit, SubagentsTalkSign } from '../../../../shared/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
 import { endsOf, progress, withdrawnAfter } from './progress.ts'
 import type { OutsideNow } from './judged.ts'
-import type { ClosedFor } from './reader.ts'
+import type { ClosedFor, OpenChats } from './reader.ts'
 import type { Mark } from './accountOrder.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { isMovingIn, stateIn } from './moves.ts'
@@ -39,11 +39,14 @@ export type Chats = {
   withdrawnAfter: typeof withdrawnAfter
   outsideNow: OutsideNow
   closedFor: ClosedFor
+  openChats: OpenChats
   used: typeof usedBy
+  agentsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, AgentId>>
+  showTalks(tx: Tx, accountId: AccountId, sessionId: string, talks: readonly SubagentsTalkSign[]): Promise<void>
   showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 
-export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'showWishes'> = {
+export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'openChats' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
@@ -104,4 +107,9 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'showWishes'> = {
   endsOf,
   withdrawnAfter,
   used: usedBy,
+  async agentsOf(q, accountId, runIds) {
+    if (!runIds.length) return new Map()
+    const { rows } = await q.query<{ id: RunId; agent: AgentId }>('select id, agent from runs_runs where account_id = $1 and id = any($2)', [accountId, runIds])
+    return new Map(rows.map(({ id, agent }) => [id, agent]))
+  },
 }

@@ -4,8 +4,8 @@ import type { AgentSession } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
-import { setup } from './testing/setup.ts'
-import { writeInside, type Inside } from './testing/turns.ts'
+import { CLAUDE, setup } from './testing/setup.ts'
+import { insideOf, writeInside, type Inside } from './testing/turns.ts'
 
 const CHAT = 'ses-1'
 const AGENT = { from: 'ses-2' }
@@ -20,9 +20,10 @@ async function desk() {
     return null
   })
   const now = () => s.platform.clock.now()
+  const asks = async (): Promise<RunSpec[]> => (await s.poll(token, [], [CLAUDE, { ...CLAUDE, id: 'codex', name: 'Codex' }])).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const next = async (): Promise<RunSpec> => {
     s.platform.clock.advance(1000)
-    const [spec] = await s.claim(token)
+    const [spec] = await asks()
     assert.ok(spec)
     return spec
   }
@@ -48,7 +49,7 @@ async function desk() {
   const shown = async () => ((await s.records.get(me, 'agentSessions', CHAT))!.data as unknown as AgentSession).activities.map(({ type, body, inside: isInside, by }) => [type, body, ...(isInside ? ['inside'] : []), ...(by ? [by] : [])])
   const write = (collection: string, id: string, data: Record<string, unknown> | null) =>
     s.records.mutate(me, 'browser', [{ mutationId: `${id}-${now().getTime()}`, collection, id, op: data ? 'put' : 'delete', ...(data && { data }) }])
-  return { ...s, me, token, ruled, begin, tells, inside, fails, again, next, shown, write }
+  return { ...s, me, token, asks, ruled, begin, tells, inside, fails, again, next, shown, write }
 }
 
 const request = (prompt: string): string => prompt.slice(prompt.indexOf('\n\n---\n\n') + 7)
@@ -173,4 +174,24 @@ test('only words get into a turn: a message with a file or with a quote that has
     await s.inside(spec, 'In euros', { state, sent: { ...TYPED, files: [], sources: [] } })
   }
   for (const sent of brings) await s.inside(spec, 'In euros', { state: 'own_waiting', sent })
+})
+
+test('a turn that is refused when a computer asks for it takes no message with it, read or waiting, and the next attempt has them', async () => {
+  const s = await desk()
+  const spec = await s.begin('Write the offer', { agent: 'codex' })
+  await s.inside(spec, 'In euros')
+  await s.fails(spec)
+  const { id } = await s.runs.rerun(s.me, spec.id as never, { requestId: 'again', startedBy: s.me })
+  await s.inside(spec, 'And in Vietnamese', { state: 'own_waiting' })
+  const before = await insideOf(s.platform.db)
+  await s.platform.db.query("update runs_runs set mode = 'outside', web = false where id = $1", [id])
+  assert.deepEqual(await s.asks(), [])
+  const refused = await s.runs.get(s.me, id)
+  assert.deepEqual([refused?.state, refused?.claimedAt ?? null], ['failed', null])
+  assert.deepEqual((await insideOf(s.platform.db)).map(({ message, state }) => [message, state]), [['In euros', 'read'], ['And in Vietnamese', 'own_waiting']])
+  assert.deepEqual(await insideOf(s.platform.db), before)
+  await s.platform.db.query("update runs_runs set mode = 'work' where id = $1", [id])
+  const next = await s.again({ ...spec, id })
+  assert.match(next.prompt, /In euros/)
+  assert.doesNotMatch(next.prompt, /And in Vietnamese/)
 })

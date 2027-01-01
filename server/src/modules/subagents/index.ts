@@ -17,6 +17,8 @@ import { createConsent, createSend } from './consent.ts'
 import { createTalkStop } from './reviews.ts'
 import { createStillGoes } from './stillGoes.ts'
 import { createWishes } from './wishes.ts'
+import { createTalks } from './talks.ts'
+import { createTalkText } from './talkText.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
@@ -38,14 +40,25 @@ export const subagents: Module<SubagentsHandle> = {
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
     const records = use(workspace)
-    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat), endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
-    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
-    const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
+    const talks = createTalks({ platform, store, records, runs: work, stillGoes: (...asked) => stillGoes(...asked) })
+    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: async chat => {
+      await asking.again(chat)
+      await talks.refresh(chat.accountId, chat.main)
+    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
+    const lookLater: typeof wakeUp.later.add = async (tx, accountId, main, at) => {
+      await wakeUp.later.add(tx, accountId, main, at)
+      await talks.changed(tx, accountId, main)
+    }
+    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater })
+    const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
     work.brings(wakeUp.brings)
     wakeUp.listen()
+    talks.listen()
+    records.onRightsMoved(talks.rightsMoved)
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
-    const stopTalks = createTalkStop({ platform, store, runs: work, stillGoes: createStillGoes({ read: wakeUp.read, runs: work }), lookLater: wakeUp.later.add })
+    const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
+    const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)
@@ -55,13 +68,14 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', async ({ payload }) => {
       await afterMain(payload)
       await wishes.stopped(payload.accountId, payload.sessionId, payload.runId)
-      await stopTalks(payload)
+      await afterAsked(payload)
     })
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
       await asking.removed(payload.accountId, payload.sessionId)
       await afterDeletion(payload)
       await wishes.removed(payload.accountId, payload.sessionId)
+      await talks.removed(payload.accountId, payload.sessionId)
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
     const handle: SubagentsHandle = {
@@ -84,14 +98,14 @@ export const subagents: Module<SubagentsHandle> = {
       waits: wakeUp.waits,
     }
     const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
-    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
+    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,
       routes(app) {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
     }
   },
 }
