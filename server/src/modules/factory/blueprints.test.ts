@@ -101,16 +101,15 @@ test('an archived requirement or blueprint can’t be linked or approved, and an
   assert.deepEqual((await now()).approved, approved)
 })
 
-test('a deleted project closes approval and revision reads', async () => {
+test('nothing is approved in a deleted project, and what was approved before still reads', async () => {
   const { t, an, blueprint, requirement, edit, now } = await written()
   await t.approve(an, blueprint.id)
   const { approved } = await now()
-  assert.equal((await t.call(an, 'GET', `/factory/revisions/${requirement.id}/1`)).status, 200)
   await t.sync(an, { mutationId: 'gone', collection: 'projects', id: 'portal', op: 'delete' })
   await edit('blueprints', blueprint.id, { title: 'Later' })
-  assert.equal((await t.approve(an, blueprint.id, 'a2')).body.error?.code, 'not_found')
+  assert.equal((await t.approve(an, blueprint.id, 'a2')).body.error?.code, 'project_not_found')
   assert.deepEqual((await now()).approved, approved)
-  assert.equal((await t.call(an, 'GET', `/factory/revisions/${requirement.id}/1`)).status, 404)
+  assert.equal((await t.call(an, 'GET', `/factory/revisions/${requirement.id}/1`)).status, 200)
 })
 
 test('links the browser saved are checked before they count', async () => {
