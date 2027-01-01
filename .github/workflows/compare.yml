@@ -24,23 +24,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: a3f7feafd537ad4e0013b7df7d109405f55c4b90
+          ref: d96675df61aa19346473417bd4c4b618195ff8aa
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
       - run: node --test runner/test/codex-sign-in.test.mjs runner/test/files-first.test.mjs runner/test/accounts.test.mjs runner/test/codex-app.test.mjs runner/test/sign-in.test.mjs runner/test/codex-address.test.mjs
-  check:
-    name: the check of ${{ matrix.version }} ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  names:
+    name: what ${{ matrix.version }} needs to name an account
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
-      fail-fast: false
       matrix:
-        version: [0.139.0, 0.177.3, 0.180.0]
-        os: [ubuntu-24.04]
-        name: [before, after]
-        include:
-          - { version: 0.180.0, os: macos-latest, name: after }
+        version: [0.177.3, 0.180.0]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -50,8 +45,7 @@ jobs:
           cache-scope: app-server
       - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
       - run: |
-          git fetch --quiet --depth 1 origin ${{ matrix.name == 'before' && 'a7947d929a2a75309e57ac46909515ab68bfc78f' || 'a3f7feafd537ad4e0013b7df7d109405f55c4b90' }}
+          git fetch --quiet --depth 1 origin d96675df61aa19346473417bd4c4b618195ff8aa
           git worktree add --detach "$RUNNER_TEMP/one" FETCH_HEAD
           cp -r ci/compare "$RUNNER_TEMP/one/ci/compare"
-          ${{ matrix.name == 'after' && 'node ci/compare/marks-now.mjs "$RUNNER_TEMP/one" only-rule' || 'true' }}
-      - run: node "$RUNNER_TEMP/one/ci/compare/codex-check.mjs" "$RUNNER_TEMP/codex/node_modules/.bin/codex" "${{ matrix.name }}"
+      - run: node "$RUNNER_TEMP/one/ci/compare/codex-names.mjs" "$RUNNER_TEMP/codex/node_modules/.bin/codex"
