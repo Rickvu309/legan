@@ -4,6 +4,7 @@ import { testPlatform, type TestPlatform, type TestPlatformOptions } from '../..
 import type { TestSignIn } from '../../identity/index.ts'
 import type { RunSpec } from '../../machines/index.ts'
 import type { WorkspaceHandle } from '../../workspace/index.ts'
+import { evidence } from './builds.ts'
 import { pullRequest } from './deliveries.ts'
 import { setupPresses } from './presses.ts'
 
@@ -30,7 +31,7 @@ export type Built = {
 }
 
 export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp'>): Promise<Built> {
-  const { person, records, blueprint, desk, pick, add, done, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses()
+  const { person, records, blueprint, desk, pick, add, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses()
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
@@ -42,7 +43,10 @@ export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp'>): Prom
       if (status !== 200 || !made || !('id' in made)) throw new Error(`${path} made nothing.`)
       return made.id
     },
-    built: done,
+    async built(run) {
+      const patch = await desk.upload(run, 'change.patch', '+one\n')
+      return desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ patch, ...(run.work?.action === 'build' && run.work.branch && { branch: run.work.branch }) }) }])
+    },
     opened: (run, state) => desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ state, seenAt: first.clock.now().toISOString(), ...(run.work?.action === 'deliver' && { branch: run.work.branch }) }) }]),
     decided: (id, suggestion) => platform.db.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [person.accountId, id, JSON.stringify({ texts: [], made: [], settled: [{ id: suggestion, changes: null }] }), platform.clock.now()]),
     decisions: async () => (await platform.db.query<{ id: string }>('select id from factory_decisions where account_id = $1', [person.accountId])).rows.map(row => row.id),
