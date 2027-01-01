@@ -8,7 +8,7 @@ import { DURATION, EASE, reduced } from '../../foundations/motion.ts'
 import { composing } from '../../hooks/composing.ts'
 import { Icon, registerIcons } from '../../icons/Icon.tsx'
 import { isViaKey, isViaTouch } from '../modality.ts'
-import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
+import { Popover, safeInsets, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { filterIcons } from './filter-icons.ts'
 import './FilterPanel.css'
 
@@ -124,10 +124,11 @@ function useRoom(anchor: PopoverAnchor | null | undefined): Room | null {
     if (!anchor) return
     const measure = () => {
       const rect = 'getBoundingClientRect' in anchor ? anchor.getBoundingClientRect() : anchor
-      const below = innerHeight - rect.bottom - GAP - EDGE, above = rect.top - GAP - EDGE
+      const safe = safeInsets()
+      const below = innerHeight - safe.bottom - rect.bottom - GAP - EDGE, above = rect.top - safe.top - GAP - EDGE
       const side = below >= LEAST_ROOM || below >= above ? 'bottom' : 'top'
       const best = side === 'bottom' ? below : above
-      setRoom({ side, height: Math.floor(best < LEAST_ROOM ? innerHeight - 2 * EDGE : best), left: innerWidth <= 480 ? 16 : undefined })
+      setRoom({ side, height: Math.floor(best < LEAST_ROOM ? innerHeight - safe.top - safe.bottom - 2 * EDGE : best), left: innerWidth <= 480 ? 16 : undefined })
     }
     measure()
     window.addEventListener('resize', measure)

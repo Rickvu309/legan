@@ -6,7 +6,7 @@ import { pageResolver } from './lib/routeMatch.ts'
 import { productOf } from './lib/places/places.ts'
 import { useDisplayPeople } from './lib/presentation.ts'
 import { useStore } from './lib/store.ts'
-import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, toast, useDelayedPending } from './design-system/index.ts'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, toast, useDelayedPending, paintStatusBar } from './design-system/index.ts'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
 import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
@@ -102,6 +102,7 @@ function useLook(look: string | undefined) {
     else delete root.dataset['look']
     return () => { delete root.dataset['look'] }
   }, [look])
+  useLayoutEffect(paintStatusBar, [look])
 }
 
 export const App = () => <WholeApp><Shown /></WholeApp>

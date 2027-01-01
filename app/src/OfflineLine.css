@@ -1,5 +1,5 @@
 :root { --offline-line-height: 28px; }
-.offline-line { position: fixed; inset: 0 0 auto; z-index: var(--z-sticky); height: var(--offline-line-height); display: flex; align-items: center; justify-content: center; padding: 0 var(--space-3); background: var(--shell); color: var(--muted); pointer-events: none; visibility: hidden; transform: translateY(-100%); transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base); }
+.offline-line { position: fixed; inset: 0 0 auto; z-index: var(--z-sticky); height: calc(var(--offline-line-height) + env(safe-area-inset-top)); display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top) var(--space-3) 0; background: var(--shell); color: var(--muted); pointer-events: none; visibility: hidden; transform: translateY(-100%); transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base); }
 :root[data-offline] .offline-line { visibility: visible; transform: none; transition: transform var(--duration-medium) var(--ease-out); }
 .offline-line-text { min-width: 0; overflow: var(--shorten); white-space: nowrap; text-overflow: ellipsis; }
 .offline-status { inset: 0 auto auto 0; }
