@@ -10,12 +10,13 @@ import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { createFreshPulls } from './freshPulls.ts'
 import { checksOf, gapsOf } from './gaps.ts'
+import { publicTitle } from './githubText.ts'
 import { holdsKey } from './keyShapes.ts'
 import { revisionId } from './revisions.ts'
-import { pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
+import { gapWords, pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
 
-export type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string; redacted: boolean }
+export type Prepared = ReturnType<typeof publication> & { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; redacted: boolean }
 
 type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; workDeliveries: WorkDelivery }
 
@@ -90,12 +91,18 @@ export async function prepareText({ records, revisions }: Factory, accountId: Ac
 }
 
 export function publication(title: string, facts: PullRequestFacts) {
-  return { title: pullRequestTitle({ key: facts.order.key, title }), body: pullRequestBody(facts) }
+  const flagged = holdsKey(title) || holdsKey(publicTitle(title)) || holdsKey(facts.order.outOfScope)
+    || holdsKey(facts.blueprint.title) || facts.requirements.some(one => holdsKey(one.title))
+    || facts.criteria.some(one => holdsKey(one.text)) || facts.checks.some(one => holdsKey(one.name))
+    || facts.files.some(file => holdsKey(file.path) || (file.from && holdsKey(file.from)))
+    || facts.feedback.some(one => holdsKey(one.note) || one.unmet.some(holdsKey))
+    || facts.unproved.some(gap => holdsKey(gapWords(gap)))
+  return { flagged, title: pullRequestTitle({ key: facts.order.key, title }), body: pullRequestBody(facts) }
 }
 
-export function requireSafeText({ title, body }: Pick<Prepared, 'title' | 'body'>, review: Judgement, redacted: boolean) {
+export function requireSafeText({ flagged, title, body }: ReturnType<typeof publication>, review: Judgement, redacted: boolean) {
   const plain = body.replace(/\\([\\`*_{}[\]<>|~!#+.=-])/g, '$1').replaceAll('\u2060', '')
-  if (redacted || holdsKey(title) || holdsKey(body) || holdsKey(plain) || review.criteria.some(one => one.note && holdsKey(one.note))) {
+  if (redacted || flagged || holdsKey(title) || holdsKey(body) || holdsKey(plain) || review.criteria.some(one => one.note && holdsKey(one.note))) {
     throw new HttpError(422, 'redacted', 'This change holds what looks like a key. Ask for changes.')
   }
 }
