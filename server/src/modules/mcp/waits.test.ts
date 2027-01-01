@@ -162,3 +162,15 @@ test('the stream of a wait says something every 15 seconds', { timeout: 60_000 }
   }
   await listeners(d, 0)
 })
+
+test('a wait may last longer than any other call', { timeout: 60_000 }, async t => {
+  const d = await doorway(t)
+  const { id, token } = await queued(d)
+  const cursor = await cursorOf(d, token, id)
+  const later = globalThis.setTimeout
+  const shorter: Record<number, number> = { 30_000: 300, 30_250: 400, 45_000: 1_500, 55_000: 4_000, 55_250: 4_100 }
+  t.mock.method(globalThis, 'setTimeout', (work: () => void, ms = 0) => later(work, shorter[ms] ?? ms))
+  const told = await says(d, token, 'wait', { id, cursor })
+  assert.deepEqual([told.isError, told.structuredContent?.['changed'], told.structuredContent?.['status']], [undefined, false, 'queued'])
+  await listeners(d, 0)
+})
