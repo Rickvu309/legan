@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
+import { workingTime } from '../attempts/times.ts'
+import { useRuns } from '../attempts/useAttempt.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -21,7 +23,7 @@ import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
 import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { builtBy, tookText } from './words.ts'
+import { builtBy } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
@@ -31,7 +33,7 @@ const ABOVE = 16
 
 function Intro({ review }: { review: ReviewState }) {
   const { order, attempt, before, judging } = review
-  const took = tookText(attempt.startedAt, attempt.endedAt)?.replace(' ', NO_BREAK)
+  const took = workingTime(attempt, useRuns(attempt))?.replace(' ', NO_BREAK)
   return (
     <header className="fac-rv-intro">
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>

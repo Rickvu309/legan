@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
-import { clock, span, timeLine, workedMs } from './times.ts'
+import { clock, span, timeLine, workedMs, workingTime } from './times.ts'
 
 const at = (minute: number, second = 0) => new Date(2027, 0, 13, 2, minute, second).toISOString()
 const run = (state: WorkAttempt['state'], from: number | null, to: number | null, lost: number | null = null) => ({ state, claimedAt: from === null ? null : at(from), endedAt: to === null ? null : at(to), lostAt: lost === null ? null : at(lost) })
@@ -18,6 +18,9 @@ test('the line says where it runs, and how long it took once it ended', () => {
   const now = new Date(2027, 0, 13, 9)
   const attempt = { state: 'done' as const, startedAt: at(10), endedAt: at(24), target }
   assert.equal(timeLine(attempt, [run('done', 10, 24)], now), 'Today, 2:10 AM, 14 minutes, Studio Mac, Claude Code on Workstation')
+  const resumed = [run('waiting_input', 10, 11), run('done', 22, 24)]
+  assert.equal(workingTime(attempt, resumed, now), '3 minutes')
+  assert.equal(timeLine(attempt, resumed, now), 'Today, 2:10 AM, 3 minutes, Studio Mac, Claude Code on Workstation')
   assert.equal(timeLine(attempt, [], now), 'Today, 2:10 AM, 14 minutes, Studio Mac, Claude Code on Workstation')
   assert.equal(timeLine({ ...attempt, state: 'running' }, [run('running', 10, null)], now), 'Studio Mac, Claude Code on Workstation')
   assert.equal(timeLine({ ...attempt, state: 'stopped', target: { ...target, accountMachine: 'm1' } }, [run('stopped', null, 11)], now), 'Today, 2:10 AM, Studio Mac, Claude Code')

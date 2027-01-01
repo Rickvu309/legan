@@ -43,9 +43,14 @@ const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 's
 
 export const isLive = (state: WorkAttempt['state']): boolean => LIVE.has(state)
 
+export function workingTime(attempt: Attempt, runs: readonly Run[], now: Date = clockNow()): string | null {
+  const worked = workedMs(runs, now.getTime()) ?? (attempt.endedAt && !runs.length ? Date.parse(attempt.endedAt) - Date.parse(attempt.startedAt) : null)
+  return worked !== null && worked >= 0 ? span(worked) : null
+}
+
 export function timeLine(attempt: Attempt, runs: readonly Run[], now: Date = clockNow()): string {
   const place = placeOf(attempt.target)
   if (isLive(attempt.state)) return place
-  const worked = workedMs(runs, now.getTime()) ?? (attempt.endedAt && !runs.length ? Date.parse(attempt.endedAt) - Date.parse(attempt.startedAt) : null)
-  return [whenText(attempt.startedAt, { now }), ...(worked === null ? [] : [span(worked)]), place].join(', ')
+  const worked = workingTime(attempt, runs, now)
+  return [whenText(attempt.startedAt, { now }), ...(worked === null ? [] : [worked]), place].join(', ')
 }
