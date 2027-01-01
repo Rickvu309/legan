@@ -1,5 +1,5 @@
 import type { SourcePlace } from '../../../../shared/index.ts'
-import { allLack, costs, follow, unpaidWith } from './accountOrder.ts'
+import { allLack, costs, follow } from './accountOrder.ts'
 import { listsModel, modelLabel, takesModel } from './chosenModel.ts'
 import type { Held, Placed, RuleFacts, WaitsFor } from './rule.ts'
 
@@ -15,11 +15,8 @@ function withoutModel({ bound, picked }: Held, facts: RuleFacts): Held {
 
 const YES_FIRST: ReadonlySet<WaitsFor['state']> = new Set(['not_in_order', 'no_place'])
 
-function costing({ bound }: Held, model: string, facts: RuleFacts): Pick<WaitsFor, 'paid' | 'unpaid'> {
-  if (facts.order?.[bound.agent]?.length) {
-    const unpaid = bound.free && bound.only === null ? unpaidWith(bound.agent, facts, bound) : null
-    return unpaid === null ? {} : { unpaid }
-  }
+function costing({ bound }: Held, model: string, facts: RuleFacts): Pick<WaitsFor, 'paid'> {
+  if (facts.order?.[bound.agent]?.length) return {}
   const paid = facts.places.find(place => place.agent === bound.agent && place.owner === facts.starter && place.hub === undefined && !place.guest && place.on && place.state === 'ready' && costs(place) && listsModel(place, model))
   return paid ? { paid: paid.label } : {}
 }

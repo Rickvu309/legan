@@ -7,6 +7,7 @@ import { follow, nextAfter } from './accountOrder.ts'
 import { modelLabel, namedModel } from './chosenModel.ts'
 import { decide, type RuleAsk, type RuleFacts } from './rule.ts'
 import { ASTRA, LUNA, modelBench, ONE, PICK, THREE, TWO } from './testing/models.ts'
+import { DEEPSEEK } from './testing/order.ts'
 import { REPO } from './testing/router.ts'
 
 const UNTIL = '2027-01-01T12:00:00.000Z'
@@ -157,6 +158,19 @@ test('a move by hand to an account without the model is refused, and nothing cha
   assert.deepEqual(await s.run(before.id), before)
   const named = await s.post(`/api/runs/${before.id}/rerun`, { pick: { source: TWO, pickedAccount: true, model: ASTRA }, ifWaiting: true })
   assert.deepEqual([named.status, named.body.run.choice?.source, named.body.run.requestedModel], [200, TWO, ASTRA])
+})
+
+test('after a limit the page does not hear that no other account has the model when one in the order only lacks a yes', async () => {
+  const sources = [{ ...DEEPSEEK, agent: 'codex', model: LUNA }]
+  const s = await modelBench({ laptop: [LUNA], desktop: [ASTRA] }, { sources })
+  const source = (await s.candidates()).find(({ label }) => label === DEEPSEEK.name)?.source ?? ''
+  const paid = { at: '2026-12-01T00:00:00.000Z', rev: DEEPSEEK.rev }
+  assert.equal(await s.save({ codex: [{ source: ONE }, { source: TWO }, { source, paid }] }), 'applied')
+  sources[0]!.rev = DEEPSEEK.rev + 1
+  await s.limited(s.laptop)
+  await s.write(PICK)
+  const answer = await s.runs.resolve(s.person.accountId, { kind: 'chat', sessionId: 'talk', pick: null }, { person: s.person.accountId })
+  assert.deepEqual([answer.next, answer.noneWith], [undefined, undefined])
 })
 
 test('after a limit the page is offered no account without the model, and hears which model that is, and the message moves once the model is there', async () => {

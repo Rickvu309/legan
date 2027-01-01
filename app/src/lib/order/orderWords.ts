@@ -122,8 +122,10 @@ export function skippedLine({ skipped }: ByOrder, next: string | null, names: Re
   return `${list.format(said)}, and ${next} ${rests ? 'is' : 'was'} next in your order.`
 }
 
-export const allRestLine = (agent: string, until: string, now: Date, model?: string, several = false, unpaid?: string): string => model && unpaid
+export const allRestLine = (agent: string, until: string, now: Date, model?: string, { several = false, unpaid, others = false }: { several?: boolean; unpaid?: string | undefined; others?: boolean | undefined } = {}): string => model && unpaid
   ? `“${unpaid}” in your order has ${model}, but you haven’t said yes to its cost. The work begins when you say yes to it, or when ${several ? 'the first account with this model' : 'this account'} is back from its limit, ${atText(until, now)}. Edit the message to choose another model.`
+  : model && others
+  ? `${several ? 'These accounts have reached their limits. The work begins when the first one is back' : 'This account has reached its limit. The work begins when it is back'}, ${atText(until, now)}. Edit the message to choose another model.`
   : model
   ? `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back` : `No other account has ${model}. The work begins when this account is back from its limit`}, ${atText(until, now)}. Edit the message to choose another model.`
   : `Every account in your order for ${agent} has reached its limit. The work begins when the first one is back, ${atText(until, now)}.`

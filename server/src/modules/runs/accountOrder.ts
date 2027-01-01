@@ -29,7 +29,7 @@ const BEST: Partial<Record<SourcePlace['state'], number>> = { ready: 0, offline:
 const rank = ({ state }: SourcePlace): number => BEST[state] ?? 1
 
 export type Start = { source: string | null; account?: string | undefined }
-export type Followed = { place: SourcePlace; skipped: SkippedAccount[]; until: string | null; without?: true; unpaid?: string }
+export type Followed = { place: SourcePlace; skipped: SkippedAccount[]; until: string | null; without?: true; others?: true }
 
 const sameAccount = (place: SourcePlace, source: string, account: string | undefined): boolean => holds(place, source) && place.account === account
 
@@ -43,10 +43,11 @@ const listedIn = (agent: AgentId, facts: Accounts & OrderFacts, wanted: Wanted =
     return found[0] ? [{ place: found[0], may: !unpaidIn(entry, found), lacks: !found.some(place => takesModel(place, wanted)) }] : []
   })
 
-export function unpaidWith(agent: AgentId, facts: Accounts & OrderFacts, wanted: Wanted): string | null {
-  const { model } = wanted
-  return model === undefined ? null : listedIn(agent, facts, wanted).find(({ place, may }) => !may && place.state === 'ready' && listsModel(place, model))?.place.label ?? null
-}
+export const unpaidHas = (agent: AgentId, facts: Accounts & OrderFacts, { model }: Wanted): boolean =>
+  model !== undefined && (facts.order?.[agent] ?? []).some(entry => {
+    const found = placesOf(entry, agent, facts)
+    return !!unpaidIn(entry, found) && found.some(place => listsModel(place, model))
+  })
 
 export function allLack(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, wanted: Wanted): SourcePlace | null {
   const entries = source === null ? facts.order?.[agent] ?? [] : [{ source, ...(account !== undefined && { account }) }]
@@ -95,8 +96,8 @@ export function follow(agent: AgentId, { source, account }: Start, facts: Accoun
     return lacking ? { place: lacking.place, skipped: [], until: null } : null
   }
   const without = at < 0 && listed.some(one => one.may && one.lacks)
-  const unpaid = at < 0 && wanted ? unpaidWith(agent, facts, wanted) : null
-  return { place, skipped, ...(without && { without }), ...(unpaid !== null && { unpaid }), until: at < 0 ? skipped.map(({ until }) => until).toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null : null }
+  const others = at < 0 && !!wanted && unpaidHas(agent, facts, wanted)
+  return { place, skipped, ...(without && { without }), ...(others && { others }), until: at < 0 ? skipped.map(({ until }) => until).toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null : null }
 }
 
 export function accountsToOrder({ places, named = [], starter }: Accounts, rests: ReadonlyMap<string, string>): OrderAccount[] {

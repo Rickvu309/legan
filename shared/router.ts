@@ -79,7 +79,7 @@ export type AccountOrder = Partial<Record<AgentId, OrderEntry[]>>
 
 export type SkippedAccount = { source: string; account?: string; until: string }
 
-export type ByOrder = { skipped: SkippedAccount[]; until?: string; anew?: true; without?: string; unpaid?: string }
+export type ByOrder = { skipped: SkippedAccount[]; until?: string; anew?: true; without?: string; unpaid?: string; others?: true }
 
 export type NextAccount = { source: string; account?: string; label: string; state: SourceState; costs: boolean; model: string | null }
 

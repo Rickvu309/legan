@@ -5,8 +5,8 @@ import { HttpError } from '../../platform/index.ts'
 import { computerCredential, isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import { isPicked, mayWorkAt, nextAfter, unpaidWith, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
-import { accountNow, decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
+import { isPicked, mayWorkAt, nextAfter, unpaidHas, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
+import { decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placedAgain, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
 import { knowsModel, modelLabel, takesModel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -125,9 +125,7 @@ export function placeAgain(kind: WorkKind, { bound: before, picked_account }: { 
   const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const facts = factsFor(kind, starter, known, { modes, outside })
   const start = ended ? { bound: unpicked(before), picked: null } : { bound: before, picked: picked_account }
-  const ordered = !NEVER_WAITS.has(kind) && !ended && (before.free || MOVES.has(reason)) ? accountNow(kind, start, model, facts, { moves: true, anew: anewFrom(kind, known, outside) }) : null
-  const { bound, picked } = ordered ?? start
-  const now = placeInOrder({ bound, picked }, facts)
+  const { ordered, bound, picked, ...now } = placedAgain(kind, start, model, facts, { moves: !NEVER_WAITS.has(kind) && !ended && (!!before.free || MOVES.has(reason)), anew: anewFrom(kind, known, outside) })
   const placed = names(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
   const settled = { ...bound, source: placed.source, ...(placed.hubBecause && { hubBecause: placed.hubBecause }) }
   const moved = ordered && ![bound, settled].some(one => isDeepStrictEqual(one, before))
@@ -222,8 +220,8 @@ export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKin
 }
 
 export function orderIn(bound: Bound | null): { order?: ByOrder } {
-  const { skipped = [], until, anew, without, unpaid } = bound?.byOrder ?? {}
-  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }), ...(without !== undefined && { without }), ...(unpaid !== undefined && { unpaid }) } } : {}
+  const { skipped = [], until, anew, without, unpaid, others } = bound?.byOrder ?? {}
+  return skipped.length || anew ? { order: { skipped, ...(until !== undefined && { until }), ...(anew && { anew }), ...(without !== undefined && { without }), ...(unpaid !== undefined && { unpaid }), ...(others && { others }) } } : {}
 }
 
 export function nextFor(kind: WorkKind, starter: string, { agent, source, account, model, modelChosen }: Pick<Earlier, 'agent' | 'source' | 'account' | 'model' | 'modelChosen'>, given: Known, modes: boolean): Pick<SourceAnswer, 'next' | 'noneWith'> {
@@ -232,7 +230,7 @@ export function nextFor(kind: WorkKind, starter: string, { agent, source, accoun
   const asked = modelChosen ? model ?? undefined : undefined
   const next = nextAfter(agent, { source, account }, facts, { model: asked })
   if (next) return { next }
-  return asked !== undefined && unpaidWith(agent, facts, { model: asked }) === null && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
+  return asked !== undefined && !unpaidHas(agent, facts, { model: asked }) && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
 }
 
 export function answerFor(asked: Asked, given: Known): SourceAnswer {

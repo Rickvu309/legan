@@ -26,7 +26,16 @@ for (const agent of AGENT_IDS.filter(id => AGENTS[id].models === 'reported')) {
     assert.deepEqual(at([plan, { ...key, state: 'offline' }], { home: 'plan' }), { ...waits, paid: undefined })
     assert.deepEqual(at([plan, place('dear', ['other'], { costs: true }), key], { home: 'plan' }), waits)
     assert.deepEqual(at([plan, key, place('second', ['asked'])], { home: 'plan' }), { source: 'second', waits: null, paid: undefined })
+    assert.deepEqual(at([plan, place('second', ['other']), key]), { ...waits, source: 'plan' })
     if (can(agent, 'builds')) assert.deepEqual(at([plan, key], { home: 'plan', kind: 'build' }), { refused: 'cannot_start', waits: 'no_model', paid: 'key' })
+  })
+
+  const named = (over: Partial<SourcePlace>) => at([plan, { ...key, ...over }], { home: 'plan', pick: { source: 'plan', model: 'asked' } }).paid
+
+  test(`${AGENTS[agent].name}: only an own account that is ready, costs money and lists the model is named as the one that can cost`, () => {
+    assert.equal(named({}), 'key')
+    const shared: NonNullable<SourcePlace['audience']> = { kind: 'workspace', workspace: 'mira', team: null, roles: { mira: 'Owner', me: 'Member' } }
+    for (const over of [{ owner: 'mira', audience: shared, credential: 'key' }, { hub: 'Mine', custom: { kind: 'key', model: 'asked' } }, { guest: true }, { on: false }, { state: 'expired' }, { costs: false }, { models: [] }] as Partial<SourcePlace>[]) assert.equal(named(over), undefined, JSON.stringify(over))
   })
 
   test(`${AGENTS[agent].name}: nothing changes when the account that costs is the usual one, or is picked by hand`, () => {
@@ -34,6 +43,8 @@ for (const agent of AGENT_IDS.filter(id => AGENTS[id].models === 'reported')) {
     assert.deepEqual(at([plan, key], { home: 'key' }), goes)
     assert.deepEqual(at([key]), goes)
     assert.deepEqual(at([place('dear', ['other'], { costs: true }), key], { home: 'dear' }), goes)
+    assert.deepEqual(at([plan, place('dear', ['other'], { costs: true }), key], { home: 'dear' }), goes)
+    assert.deepEqual(at([place('dear', ['other'], { costs: true }), key]), goes)
     assert.deepEqual(at([plan, key], { home: 'plan', pick: { source: 'key', model: 'asked', pickedAccount: true } }), goes)
     for (const pick of [null, { agent, model: 'asked', usualModel: true }]) assert.deepEqual(at([plan, key], { home: 'plan', pick }), { source: 'plan', waits: null, paid: undefined })
   })

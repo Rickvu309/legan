@@ -5,6 +5,7 @@ import type { Gap } from '../../platform/holders/holders.ts'
 import type { AnyOf } from './line.ts'
 import { hasModel, modelLabel, namedModel, takesModel, type NamedTogether } from './chosenModel.ts'
 import { becauseOfModel } from './modelWaits.ts'
+import { withYes } from './yesStarts.ts'
 import { costs, follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause; account?: string; brought?: true; picked?: PickedAccount | null; modelChosen?: true; named?: NamedTogether | undefined }
@@ -27,7 +28,7 @@ export type RuleAsk = {
   onlyAccount?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order' | 'no_model' | 'personal_plan'; model?: string; unpaid?: string; paid?: string; several?: true; instead?: string; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; asks?: true; hubOff?: true; gap?: Gap; until?: string }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order' | 'no_model' | 'personal_plan'; model?: string; unpaid?: string; paid?: string; several?: true; others?: true; instead?: string; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; asks?: true; hubOff?: true; gap?: Gap; until?: string }
 
 type Was = { source: string | null; model: string | null; prefer: string | null; account?: string; set?: true; brought?: true; again?: true }
 type Moved = ByOrder & { was: Was }
@@ -203,7 +204,7 @@ const placeHeld = (held: Held, facts: RuleFacts): Placed => withinOrder(resting(
 export const placeInOrder = (held: Held, facts: RuleFacts): Placed => becauseOfModel(placeHeld(held, facts), held, mine(facts), placeHeld)
 
 const resting = (placed: Placed, { byOrder, only }: Bound): Placed =>
-  byOrder?.until === undefined ? placed : { ...placed, machine: only, lender: null, because: null, waits: { state: 'rests', computer: null, until: byOrder.until, ...(byOrder.unpaid !== undefined && { unpaid: byOrder.unpaid }), ...(byOrder.without !== undefined && { model: byOrder.without, ...(byOrder.skipped.length > 1 && { several: true }) }) } }
+  byOrder?.until === undefined ? placed : { ...placed, machine: only, lender: null, because: null, waits: { state: 'rests', computer: null, until: byOrder.until, ...(byOrder.others && { others: true as const }), ...(byOrder.without !== undefined && { model: byOrder.without, ...(byOrder.skipped.length > 1 && { several: true }) }) } }
 
 function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: RuleFacts): { bound: Bound; model: string | null } | null {
   if (OWN_ACCOUNT_ONLY.has(kind) || before.only !== null || before.lent) return null
@@ -220,13 +221,13 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
   }
   const { place, skipped, until } = found
   const without = found.without && before.model !== undefined ? modelLabel(before.model) : undefined
-  const unpaid = without === undefined ? undefined : found.unpaid
+  const others = without !== undefined && !!found.others
   const isBrought = was.brought || was.source === null || !holds(place, was.source) || place.account !== was.account
   const stays = until !== null && NEVER_WAITS.has(kind)
   return {
     bound: {
       ...rest, source: place.source, prefer: set || was.set ? null : prefer, free: true, ...(isBrought && { brought: true as const }), ...(place.account !== undefined && { account: place.account }),
-      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without !== undefined && { without }), ...(unpaid !== undefined && { unpaid }) } }), ...(stays && without !== undefined && unpaid === undefined && { noneWith: without }),
+      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without !== undefined && { without }), ...(others && { others }) } }), ...(stays && without !== undefined && !others && { noneWith: without }),
     },
     model: place.hub !== undefined ? before.model ?? null : place.custom ? place.custom.model ?? before.model ?? null : was.model,
   }
@@ -253,6 +254,17 @@ export function accountNow(kind: WorkKind, { bound: before, picked }: Held, mode
   if (mayWorkAt(bound.agent, { ...bound, picked }, facts)) return found && { ...found, picked }
   const start = fromTheStart(before, anew(before.agent), facts)
   return { ...start, ...inOrder(kind, start.bound, start.model, facts), again: true }
+}
+
+export type Again = Placed & { bound: Bound; picked: PickedAccount | null; ordered: ReturnType<typeof accountNow> }
+
+export function placedAgain(kind: WorkKind, start: Held, model: string | null, given: RuleFacts, how: { moves: boolean; anew: (agent: AgentId) => SourceSetting }): Again {
+  const look = (facts: RuleFacts): Again => {
+    const ordered = how.moves ? accountNow(kind, start, model, facts, how) : null
+    const { bound, picked } = ordered ?? start
+    return { ...placeInOrder({ bound, picked }, facts), bound, picked, ordered }
+  }
+  return withYes(look(given), look, given)
 }
 
 export const usualFor = <T extends { agent: AgentId }>(agent: AgentId | undefined, ...ways: (T | null | undefined)[]): T | null => ways.find(one => one?.agent === agent) ?? null
@@ -288,7 +300,9 @@ function insteadOfAddress(at: SourcePlace | undefined, model: string, { order, p
   return source ?? (choose && sourceFor(bound, { places, home }).choose ? null : undefined)
 }
 
-export function decide(ask: RuleAsk, given: RuleFacts): Decision {
+export const decide = (ask: RuleAsk, given: RuleFacts): Decision => withYes(decideOn(ask, given), facts => decideOn(ask, facts), given)
+
+function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   const all = visibleFor(ask.kind, given.starter, given)
   const facts = NEVER_WAITS.has(ask.kind) ? all : mine(all)
   const { kind, pick, earlier, setting } = ask
