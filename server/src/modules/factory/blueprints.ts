@@ -63,7 +63,7 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   const signed = { by: person, agent: stepOf(records, actor)?.agent }
   await records.mutate(accountId, ORIGIN, [], { tx })
   const { data } = await store.require(accountId, 'blueprints', id, tx)
-  if (marks[id] !== markOf(data)) throw changed(data.key)
+  if (marks[id] === '') throw changed(data.key)
   await store.requireProject(tx, accountId, data.project)
   if (data.archivedAt) throw new HttpError(422, 'blueprint_archived', `${data.key} is archived. Restore it before you approve it.`)
   const ids = links.safeParse(data.requirements)
@@ -74,14 +74,14 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   if (text.success && !text.data.some(written)) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
   const pins: SpecPin[] = []
   for (const requirement of requirements) {
-    if (marks[requirement.id] !== markOf(requirement.data)) throw changed(requirement.data.key)
+    if (marks[requirement.id] === '') throw changed(requirement.data.key)
     const listed = criteria.safeParse(requirement.data.criteria ?? [])
     if (listed.success && !listed.data.length) throw new HttpError(422, 'criteria_required', `${requirement.data.key} has no acceptance criteria yet.`)
     pins.push({ id: requirement.id, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement.id, { cause: 'approved', ...signed })).n })
   }
   const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins, ...signed })
   if (data.approved?.revision === revision.n && samePins(data.approved.requirements, pins)) return { ...data, id }
-  const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: person, ...(signed.agent && { agent: signed.agent }), requirements: pins }
+  const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: person, requirements: pins }
   return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
 }
 

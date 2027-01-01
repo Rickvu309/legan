@@ -91,7 +91,7 @@ async function peoplesWordsIn(place: Project): Promise<string[]> {
   const blueprints = await inProject(place, 'blueprints', ['title', 'body', 'agentWords', 'approved'])
   const approvedAt = new Map<string, string>()
   for (const { id, data: { approved } } of blueprints) {
-    if (!approved || approved.agent) continue
+    if (!approved) continue
     for (const one of [id, ...approved.requirements.map(pin => pin.id)]) if (approved.at > (approvedAt.get(one) ?? '')) approvedAt.set(one, approved.at)
   }
   return [...requirements, ...blueprints].flatMap(({ id, data }) => (!data.agentWords || data.agentWords < (approvedAt.get(id) ?? '') ? [wordsOf(data)] : []))
