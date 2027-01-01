@@ -18,13 +18,13 @@ tab A
 open /app/invitations
 fill textbox Your name = Lan Pham
 click button Join
-url {path}
+url /workspace
 tab Binh in another browser
 sign-in binh@verify-legan.test
 open /app/invitations
 fill textbox Your name = Binh Tran
 click button Join
-url {path}
+url /workspace
 tab A
 go /router
 drawn

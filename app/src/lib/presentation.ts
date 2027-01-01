@@ -21,9 +21,15 @@ export function useTime(): TextShape {
 }
 
 export const FACTORY_ACCESS_WORDS = 'The person who started this work can’t use Factory in this project any more.'
+const COMPUTER_ACCESS_WORDS = 'The person who started this work can no longer use this computer. Choose another computer and run it again.'
+const BECAME_SHARED_WORDS = 'This computer is now shared. Run this work again to start it in shared mode.'
+const STOPPED: Readonly<Record<string, string>> = { factory_access_lost: FACTORY_ACCESS_WORDS, computer_access_lost: COMPUTER_ACCESS_WORDS, shared_work: BECAME_SHARED_WORDS }
+export const stopWords = (reason: string | null | undefined): string | null => reason && Object.hasOwn(STOPPED, reason) ? STOPPED[reason]! : null
 
 const vi: Record<string, string> = {
   [FACTORY_ACCESS_WORDS]: 'Người bắt đầu công việc này không còn quyền dùng Factory trong dự án này.',
+  [COMPUTER_ACCESS_WORDS]: 'Người bắt đầu công việc này không còn dùng được máy tính này. Hãy chọn máy tính khác và chạy lại.',
+  [BECAME_SHARED_WORDS]: 'Máy tính này giờ được dùng chung. Hãy chạy lại công việc này để bắt đầu ở chế độ dùng chung.',
   Home: 'Trang chủ', Inbox: 'Hộp thư', Work: 'Công việc', Reviews: 'Duyệt', Search: 'Tìm kiếm',
   Settings: 'Cài đặt', 'Legan agent': 'Trợ lý Legan', 'Sidebar options': 'Tùy chọn thanh bên',
   Help: 'Trợ giúp', 'Team menu': 'Menu nhóm', 'No notifications': 'Không có thông báo',
