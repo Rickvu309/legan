@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answer, asker, askRun, asksOf, leaves, office, oldChat, question, refusal, wakesOf } from './testing/asks.ts'
+import { askedBefore, answer, asker, askRun, asksOf, leaves, office, oldChat, question, refusal, wakesOf } from './testing/asks.ts'
 
 const PRICES = 'chat-prices00'
 
@@ -109,8 +109,7 @@ test('twenty messages is the most for one request, tasks and questions together'
   await oldChat(s, 'ses-prices00')
   const main = await asker(s)
   await answer(s, main, PRICES, 'First', 'Yes.')
-  await s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
-    select account_id, main_session, 'k' || i, started_by, main_run, request_run, 'ses-else', 'ask-else', 'run_' || i, created_at from subagents_asks, generate_series(1, 19) i where account_id = $1`, [s.me])
+  await askedBefore(s, 19)
   assert.match(await refusal(question(s, main, PRICES, 'One more')), /already sent 20 messages/)
 })
 

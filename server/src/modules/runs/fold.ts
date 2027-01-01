@@ -24,6 +24,7 @@ export type Activity = {
   files?: string[]
   about?: 'result'
   inside?: true
+  wroteAt?: string
   attach?: Array<{ fileId: string; name: string }>
   choices?: string[]
 }

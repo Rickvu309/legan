@@ -130,6 +130,7 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  MESSAGES_NOW: z.enum(['off', 'on']).default('off'),
   GROK_BUILD: z.enum(['off', 'list', 'on']).default('off'),
   GROK_BUILD_ACCOUNTS: workspaceIds,
   GROK_BUILD_OPENS: optionalText.pipe(z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && !/\.\d{4}/.test(value), 'must be a time with a zone and at most milliseconds').optional()),
@@ -234,6 +235,7 @@ export type Config = {
   bot: BotConfig
   decks: DecksConfig
   router: boolean
+  messagesNow: boolean
   runnerHost: { name: string; told: boolean } | null
   mcp: McpConfig
   subagents: SubagentsConfig
@@ -300,6 +302,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB, togetherMb: e.DECKS_TOGETHER_MB },
     router: e.ROUTER === 'on',
+    messagesNow: e.MESSAGES_NOW === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     mcp: { mode: e.MCP, accounts: e.MCP_ACCOUNTS, host: e.MCP_HOST ?? null },
     subagents: subagentsSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),
