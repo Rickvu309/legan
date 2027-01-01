@@ -5,6 +5,7 @@ import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { useStore } from '../../lib/store.ts'
 import { otherComputers } from './elsewhere.ts'
 import { pendingOf, runAgain } from './sessions.ts'
+import { modelAfterLeaving, withModel } from './leavesModel.ts'
 import { useOutsideChoice } from './outsideChoice.tsx'
 import { asksAgent } from './work/sendReason.ts'
 import { useWorkTarget } from './workTarget.ts'
@@ -23,11 +24,17 @@ export function useElsewhere(session: string, run: string, reason?: string | nul
   const accounts = outside?.accounts ?? listed
   const computers = useStore(s => s.computers)
   const agentAccounts = useStore(s => s.agentAccounts)
+  const aiSources = useStore(s => s.aiSources)
+  const usual = useStore(s => s.computer.models)
   const none = (!chooses && !outside) || !!record?.work
   const others = none ? [] : choicesFor(kind, accounts).filter(({ value }) => value !== chosen)
+  const named = others.map(one => {
+    const to = accounts.find(({ source }) => source === one.value)
+    return to ? { ...one, description: one.disabled ? one.description : withModel(one.description, modelAfterLeaving(record, to, { computers, agentAccounts, aiSources, usual })) } : one
+  })
   const own = none || pending ? undefined : accounts.find(one => one.source === chosen && one.offered)
   const there = own ? otherComputers(record, own.source, { computers, agentAccounts, answered }).map(({ id, name }) => ({ value: own.source, label: `${own.name} on ${name}`, description: own.cost ?? undefined, disabled: false, machine: id })) : []
-  const usable = others.some(({ disabled }) => !disabled) ? others : []
+  const usable = named.some(({ disabled }) => !disabled) ? named : []
   return { session, next, noneWith, another, accounts, outside, others: [...there, ...usable], onlyComputers: there.length > 0 && !usable.length }
 }
 

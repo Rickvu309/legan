@@ -23,7 +23,7 @@ export function moveModelLabel(run: Pick<AgentRun, 'agent' | 'choice' | 'request
   const offered = models.find(one => one.value === model)
   if (!model || model === 'default' || (AGENTS[account.agent].reports && !offered)) return 'Use the account’s default model'
   if (keep && run.model === 'default') return `Use ${offered?.label ?? model}`
-  return keep ? 'Keep the current model' : 'Your usual model'
+  return keep ? 'Keep the current model' : `Your usual model, ${offered?.label ?? modelName(model, account.agent) ?? model}`
 }
 
 const lacksModel = (run: Moves, agent: Account['agent'], computer: Computer, address: AiSource | undefined): boolean => {

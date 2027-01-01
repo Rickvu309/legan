@@ -103,7 +103,7 @@ test('the first move option describes the model the destination can use', () => 
   const offered = [{ value: 'gpt-6-luna', label: 'Luna' }]
   const run = { agent: 'codex', requestedModel: 'gpt-6-luna', model: 'gpt-6-luna' } as const
   assert.equal(moveModelLabel(run, account, offered, 'other'), 'Keep the current model')
-  assert.equal(moveModelLabel({ ...run, agent: 'claude' }, account, offered, 'gpt-6-luna'), 'Your usual model')
+  assert.equal(moveModelLabel({ ...run, agent: 'claude' }, account, offered, 'gpt-6-luna'), 'Your usual model, Luna')
   assert.equal(moveModelLabel(run, account, [{ value: 'other', label: 'Other' }], 'other'), 'Use the account’s default model')
   assert.equal(moveModelLabel({ ...run, requestedModel: null }, account, offered, 'gpt-6-luna'), 'Use the account’s default model')
   assert.equal(moveModelLabel({ ...run, model: 'default' }, account, offered, 'other'), 'Use Luna')
@@ -179,7 +179,7 @@ test('only a confirmed charge to this person permits a paid destination by defau
   const facts = { computers: [studio, office], agentAccounts: [signIn('office', { source: key, method: 'api_key' })] }
   for (const source of ['claude/hub/A', 'claude/hub/guest_abc', 'asrc_local/1']) {
     const run = { ...works, agent: 'claude', requestedModel: 'opus', choice: { source, kind: 'chat', label: 'Here', reason: 'picked', computer: 'your_default' } } as const
-    assert.equal(moveModelLabel(run, other, [], 'haiku'), 'Your usual model')
+    assert.equal(moveModelLabel(run, other, [], 'haiku'), 'Your usual model, Claude Haiku')
     const limits = { at: new Date(), accounts: [billing(source, true), billing(key, true)] }
     const options = movePlaces(run, accountsOf(facts), facts, limits)
     assert.equal(firstDestination(options, source)?.source, source.startsWith('asrc_') ? key : null)

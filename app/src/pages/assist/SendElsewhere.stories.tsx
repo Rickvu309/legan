@@ -197,6 +197,7 @@ function hubEnded() {
   const to = session('failed')
   update(s => ({
     computers: [STUDIO, OFFICE, RACK], hubs: [hubOn(STUDIO.id), hubOn(RACK.id)],
+    computer: { ...s.computer, models: { claude: 'opus' } },
     agentRuns: s.agentRuns!.map(run => run.id === RUN ? { ...run, machine: OFFICE.id, choice: HUB_JOB } : run),
   }))
   return to
@@ -213,6 +214,7 @@ export const SendHubJobElsewhere: Story = {
     await expect(t.queryByText(/start a new chat/)).toBeNull()
     const menu = await screen.findByRole('menu')
     await expect(within(menu).queryByRole('menuitem', { name: /the hub on Studio Mac/ })).toBeNull()
+    await expect(within(menu).getByRole('menuitem', { name: /o…e@kestrel/ })).toHaveTextContent(/With .*Opus/)
     await userEvent.click(within(menu).getByRole('menuitem', { name: /the hub on Rack/ }))
     await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: `claude/hub/${RACK.id}`, pickedAccount: true } }]))
   },
@@ -395,7 +397,7 @@ async function sendOn(canvasElement: HTMLElement, name: RegExp) {
 }
 
 const went = ({ message, agent, machineId, pick }: Input) => [message, agent, machineId, pick]
-const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, pickedAccount: true, model: 'opus' }]
+const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, pickedAccount: true, model: 'opus', usualModel: true }]
 
 const had = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
 const arrived = (state: 'queued' | 'running' | 'done', later: AgentSession['runs'] = []) => update(s => ({
