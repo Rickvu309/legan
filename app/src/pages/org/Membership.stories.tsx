@@ -61,6 +61,7 @@ const setup = () => update(s => ({
 }))
 
 const nameLabel = 'Your name'
+const canJoin = 'can join at office.legan.app'
 const inDialog = (screen: ReturnType<typeof within>, name: string) => within(screen.getByRole('dialog', { name: 'Invite people' })).getByRole('button', { name })
 
 function first(name: string) {
@@ -97,7 +98,7 @@ export const ChosenName: Story = {
     await waitFor(() => expect(inDialog(screen, 'Invite')).toBeEnabled())
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(inDialog(screen, 'Invite'))
-    await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(canJoin)).toBeVisible())
     await expect(names).toEqual(['Editor'])
   },
 }
@@ -110,7 +111,7 @@ export const ConfirmedName: Story = {
     await userEvent.type(field, 'New Editor')
     await userEvent.type(screen.getByLabelText('Email addresses'), 'new@example.test')
     await userEvent.click(inDialog(screen, 'Invite'))
-    await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(canJoin)).toBeVisible())
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(inDialog(screen, 'Close'))
     await waitFor(() => expect(screen.getByText('New Editor')).toBeVisible())
@@ -124,8 +125,7 @@ export const Invited: Story = {
     await userEvent.type(await screen.findByLabelText('Email addresses'), 'new@example.test')
     await userEvent.click(inDialog(screen, 'Invite'))
     await waitFor(() => expect(inDialog(screen, 'Done')).toHaveFocus())
-    await expect(screen.getByText(/^Tell them to sign in at/)).toHaveTextContent('Tell them to sign in at office.legan.app with this email.')
-    await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(canJoin)).toBeVisible())
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
     await expect(within(screen.getByRole('dialog', { name: 'Invite people' })).queryByRole('button', { name: 'Invite' })).toBeNull()
   },
@@ -136,7 +136,6 @@ export const InvitationDetail: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
     await waitFor(() => expect(screen.getByRole('heading', { name: 'design@example.test' })).toBeVisible())
-    await expect(screen.getByText(/^Tell them to sign in at/)).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled()
   },
 }
@@ -190,7 +189,7 @@ export const FirstInvitationRetry: Story = {
     await expect(field).toHaveValue('two@example.test')
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(inDialog(screen, 'Invite'))
-    await waitFor(() => expect(screen.getAllByText('Invited')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByText(canJoin)).toHaveLength(2))
     await expect(calls).toEqual(['one@example.test', 'two@example.test', 'two@example.test'])
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
     await userEvent.click(inDialog(screen, 'Close'))
@@ -307,7 +306,7 @@ export const MixedAnswers: Story = {
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(inDialog(screen, 'Invite 3 people'))
-    await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(canJoin)).toBeVisible())
     await expect(field).toHaveValue('team@example.test, wait@example.test')
   },
 }
@@ -351,7 +350,7 @@ export const MixedAnswersRetry: Story = {
     await expect(field).toHaveValue(remaining.join(', '))
     limited = false
     await userEvent.click(inDialog(screen, 'Invite 3 people'))
-    await waitFor(() => expect(screen.getAllByText('Invited')).toHaveLength(5))
+    await waitFor(() => expect(screen.getAllByText(canJoin)).toHaveLength(5))
     await expect(calls).toEqual([...sent, remaining[0], ...remaining])
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
     await expect(screen.queryByText('Try again in 2 minutes.')).toBeNull()
