@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance, safeInsets } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -270,7 +270,7 @@ function useDockRoom() {
         if (page) observer.observe(page)
         watched = page
       }
-      setRoom(page && innerWidth >= DOCKED_FROM ? Math.floor(innerWidth - page.getBoundingClientRect().left - RECORD_MIN) : null)
+      setRoom(page && innerWidth >= DOCKED_FROM ? Math.floor(innerWidth - safeInsets().right - page.getBoundingClientRect().left - RECORD_MIN) : null)
     }
     const observer = new ResizeObserver(measure)
     measure()

@@ -53,5 +53,5 @@ body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 .side-peek { --side-bg: var(--side-peek-surface, var(--panel)); max-width: 100%; position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--side-bg); border: 0; border-top: var(--side-peek-edge, .5px solid var(--key-edge)); border-right: var(--side-edge, .5px solid var(--key-edge)); border-radius: 0 var(--side-peek-radius, var(--r-panel)) 0 0; box-shadow: var(--shadow-float); transition: none; animation: peek var(--duration-slow) var(--ease-drawer); }
 @keyframes peek { from { opacity: 0; transform: translateX(-12px); } }
 .side-peek-body { height: 100%; overflow: var(--side-peek-overflow, auto); padding: 0 var(--side-gutter, var(--space-3)); display: flex; flex-direction: column; }
-.side-peek[aria-modal=true] { top: 0; bottom: 0; border-radius: 0 var(--side-peek-radius, var(--r-panel)) var(--side-peek-radius, var(--r-panel)) 0; border-top: 0; }
+.side-peek[aria-modal=true] { top: 0; bottom: 0; padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); border-radius: 0 var(--side-peek-radius, var(--r-panel)) var(--side-peek-radius, var(--r-panel)) 0; border-top: 0; }
 .side-peek[aria-modal=true] .side-peek-body { scrollbar-gutter: var(--side-scrollbar, stable); }
