@@ -93,7 +93,7 @@ function Actions({ connection }: { connection: Connection }) {
       <SettingsRow key={target} label={label} description={<>
         {link && <a href={hrefTo(link.path)}><bdi className="agent-name">{link.title}</bdi></a>}{' '}
         <span>{time(whenText(at))}</span>{' '}{note}
-      </>} control={canUndo && <Button disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
+      </>} control={canUndo && <Button aria-label={`Undo ${label}. ${link?.title ?? ''} ${time(whenText(at))}. ${at}`} disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
     ))}
   </>
 }

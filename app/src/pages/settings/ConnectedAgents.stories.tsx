@@ -435,12 +435,23 @@ const openActions = async (root: HTMLElement) => {
 export const AgentsActions = shown('Actions after disconnect', history, async ({ canvasElement }) => {
   const c = await openActions(canvasElement)
   await expect(c.getByText('Created a document')).toBeVisible()
-  await expect(c.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(c.getByRole('button', { name: /^Undo Changed an issue.*Check the launch date/ })).toBeVisible()
 })
 export const AgentsActionsPhone = phone('pages-connected-agents--agents-actions', 'Actions, phone', 'Check the launch date')
 const undone = fn<Calls['undo']>().mockResolvedValue({ message: 'Undone.' })
 export const AgentsUndo = shown('Undo after disconnect', { ...history, undo: undone }, async ({ canvasElement }) => {
   const c = await openActions(canvasElement)
-  await userEvent.click(c.getByRole('button', { name: 'Undo' }))
+  await userEvent.click(c.getByRole('button', { name: /^Undo Changed an issue.*Check the launch date/ }))
   await expect(undone).toHaveBeenCalledWith('claude', 'one')
+})
+
+export const AgentsNames = shown('Distinct actions', {
+  ...history,
+  actions: async () => [1, 2].map(n => ({ id: String(n), at: ago(n * HOUR), label: 'Changed an issue', canUndo: true, note: null })),
+}, async ({ canvasElement }) => {
+  const c = await opened(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: /^Actions by/ }))
+  const buttons = await c.findAllByRole('button', { name: /^Undo Changed an issue/ })
+  await expect(buttons).toHaveLength(2)
+  await expect(buttons[0]?.getAttribute('aria-label')).not.toEqual(buttons[1]?.getAttribute('aria-label'))
 })
