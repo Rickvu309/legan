@@ -66,7 +66,7 @@ const asksPerson = (name: string, now: string): string => `${name} ${now}asks so
 
 function earlierSays(name: string, count: number, isLast: boolean): string {
   const [turns, its] = count > 1 ? [`${count} earlier turns`, 'them'] : ['An earlier turn', 'it']
-  return `${turns} of ${name} also ended. What came of ${its} can’t be given in this turn and comes with your next turn.${isLast ? ` ${NEXT}` : ''}`
+  return `${turns} of ${name} also ended. What came of ${its} can’t be given in this turn. You get news of ${its} with your next turn.${isLast ? ` ${NEXT}` : ''}`
 }
 
 function restSays(seen: Seen, session: string, one: One | undefined, hasEarlier: boolean): string {

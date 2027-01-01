@@ -7,14 +7,15 @@ import type { SubRun } from './decide.ts'
 import { makes } from './testing/makes.ts'
 import { beside, wakeUpOf } from './testing/sideBySide.ts'
 import { count, staying, waits, type Staying } from './testing/stays.ts'
-import { wakesOf } from './testing/asks.ts'
+import { asker, office, wakesOf } from './testing/asks.ts'
+import { sayAs } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
 import { askedLast, partOf, type Seen } from './wake.ts'
 
 const ANSWER = 'It costs 900 in all.'
 const MARK = /This is from an earlier turn of it, not from its newest one\./
 const MARKED_FIRST = /A1( “price”)? is done\. This is from an earlier turn of it, not from its newest one\.[^\n]* Its answer:\n(.*\n){0,3}?First\./
-const ALSO = /An earlier turn of A1 also ended\. What came of it can’t be given in this turn and comes with your next turn\./
+const ALSO = /An earlier turn of A1 also ended\. What came of it can’t be given in this turn\. You get news of it with your next turn\./
 
 const row = (run: string, more: Partial<SubRun> = {}) => ({ run, session: 'sub-1', isAsked: true, isNewest: false, ...more }) as SubRun
 const ORDERS: Record<string, { subs: SubRun[]; last: string | undefined }> = {
@@ -78,6 +79,38 @@ for (const [what, { newest, end }] of Object.entries(HELD)) test(`an earlier ans
   assert.deepEqual([count(wakes[0]!.prompt, 'First.'), count(wakes[0]!.prompt, ANSWER)], [1, 1 - newest])
   assert.match(wakes[0]!.prompt, MARKED_FIRST)
   assert.match(await again(c, wakes[0]!.id), MARKED_FIRST)
+})
+
+for (const isClosed of [false, true]) test(`an earlier answer whose document ${isClosed ? 'this chat may no longer read is' : 'stays open is'} announced as news only, and the next turn brings ${isClosed ? 'a notice without its words and files' : 'it with its file'}`, async () => {
+  const s = await office()
+  const plan = { title: 'Plan', blocks: [{ id: 'b1', type: 'paragraph', text: 'Prices' }] }
+  await s.write('documents', 'PLAN', plan)
+  const main = await asker(s, { sources: ['PLAN'] })
+  const work = async (): Promise<RunSpec> => (await s.poll(s.desk)).find(({ sessionId }) => sessionId.startsWith('sub-'))!
+  await sayAs(s, main, 'a', 'start_subagent', { subagents: [{ key: 'price', title: 'price', task: 'Read it', documents: ['PLAN'] }] })
+  const first = await work()
+  const call = sayAs(s, main, 'b', 'message_chat', { messages: [{ chat: 'A1', message: 'And with tax?' }], wait: true })
+  await waits(call)
+  await s.done(first, { text: 'First.', files: [await makes(s, first, 'first.csv')] })
+  await calm(s)
+  const last = await work()
+  if (isClosed) {
+    await s.write('issues', 'SECRET', { title: 'Secret', importedPrivate: true, project: null })
+    await s.write('documents', 'PLAN', { ...plan, issue: 'SECRET' })
+  }
+  await s.done(last, { text: ANSWER })
+  const text = await call
+  assert.match(text, ALSO)
+  assert.doesNotMatch(text, /come(s)? with your next turn/)
+  assert.deepEqual([count(text, 'First.'), count(text, ANSWER)], [0, isClosed ? 0 : 1])
+  await s.done(main)
+  await calm(s)
+  const wakes = await wakesOf(s, main)
+  assert.equal(wakes.length, 1)
+  const [{ id, prompt }] = wakes as [typeof wakes[number]]
+  assert.equal(count(prompt, 'First.'), isClosed ? 0 : 1)
+  assert.equal(count(prompt, 'may no longer read, so they are not here'), isClosed ? 2 : 0)
+  assert.deepEqual((await s.run(id)).inputs.map(({ path }) => path), isClosed ? [] : ['A1/first.csv'])
 })
 
 test('two answers of one sub-agent in the same turn are told apart, the first one as the earlier one', async () => {
