@@ -51,11 +51,11 @@ for (const agent of AGENT_IDS) {
     }
   })
   test(`${AGENTS[agent].name}: after a limit the next account that is offered has the chosen model`, () => {
-    assert.deepEqual(NEXT.map(({ place: over }) => nextAfter(agent, { source: 'first' }, facts(over), 'asked')?.source ?? null), NEXT.map(({ runs }) => (runs(AGENTS[agent].models === 'reported') ? 'next' : null)))
+    assert.deepEqual(NEXT.map(({ place: over }) => nextAfter(agent, { source: 'first' }, facts(over), { model: 'asked' })?.source ?? null), NEXT.map(({ runs }) => (runs(AGENTS[agent].models === 'reported') ? 'next' : null)))
   })
   test(`${AGENTS[agent].name}: a place at a hub keeps the chosen model, whatever its computer lists`, () => {
     const all = { places: [], named: [place('first'), place('next', { hub: 'hub', account: 'one', models: ['other'], custom: { kind: 'key', model: null } } as Partial<SourcePlace>)], starter: 'me', order: { [agent]: [{ source: 'next', account: 'one' }] } }
-    assert.equal(follow(agent, { source: null }, all, 'asked')?.place.source, 'next')
+    assert.equal(follow(agent, { source: null }, all, { model: 'asked' })?.place.source, 'next')
   })
 }
 

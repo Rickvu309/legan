@@ -174,7 +174,7 @@ export function createAi({ platform, machines, runs }: Deps) {
       const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent
       if (usually && usually !== chosen.agent) throw new NotStarted({ ok: false, reason: 'not_held', text: `The usual AI of the person, ${nameOf(usually)}, can’t take text that came from someone else, and this chat holds such text. Choose another AI.` })
     }
-    const found = { source: chosen.source, ...(chosen.hubAccount && { account: chosen.hubAccount }), mark: markFor({ ...chosen, source: chosen.source }, about), model: chosen.model, ...(chosen.modelChosen && { modelChosen: true as const }), agent: chosen.agent, ...(machine && { machine }) }
+    const found = { source: chosen.source, ...(chosen.hubAccount && { account: chosen.hubAccount }), mark: { ...markFor({ ...chosen, source: chosen.source }, about), ...(chosen.modelChosen && chosen.model && { named: { source: chosen.source, model: chosen.model } }) }, model: chosen.model, ...(chosen.modelChosen && { modelChosen: true as const }), agent: chosen.agent, ...(machine && { machine }) }
     await check(platform.db, accountId, found, about, facts)
     return found
   }

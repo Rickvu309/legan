@@ -24,9 +24,21 @@ for (const agent of AGENT_IDS) {
     assert.deepEqual(at(facts([gateway, one])), gives('one'))
     assert.deepEqual(at(facts([gateway, one], ['gateway', 'one'])), gives('one'))
     assert.deepEqual(at(facts([gateway])), stays)
-    assert.deepEqual(at(facts([gateway, one]), { pick: { source: 'gateway', model: 'asked' } }), stays)
+    for (const order of [undefined, ['gateway', 'one']]) assert.deepEqual(at(facts([gateway, one], order), { pick: { source: 'gateway', model: 'asked' } }), gives('gateway'))
     assert.deepEqual(at(facts([place('gateway', { custom: { kind: 'key', model: null } })])), gives('gateway'))
     assert.deepEqual(at(facts([gateway]), { pick: { agent, model: 'asked', usualModel: true } }), { source: 'gateway', model: 'own', chosen: null })
+  })
+
+  test(`${AGENTS[agent].name}: an address keeps a model only while both are the ones that were picked together`, () => {
+    const one = place('one', { models: ['asked', 'new'] })
+    const second = place('second', { custom: { kind: 'key', model: 'own' } })
+    const named = { source: 'gateway', model: 'asked' }
+    const earlier = (source: string, model = 'asked') => ({ source, agent, model, machine: 'laptop', modelChosen: true as const, named })
+    for (const order of [undefined, ['gateway', 'one']]) assert.deepEqual(at(facts([gateway, one], order), { pick: null, earlier: earlier('gateway') }), gives('gateway'))
+    assert.deepEqual(at(facts([gateway, second]), { pick: null, earlier: earlier('second') }), { ...gives('second'), waits: 'no_model', at: 'second' })
+    assert.deepEqual(at(facts([gateway]), { pick: null, earlier: earlier('gateway', 'new') }), { source: 'gateway', model: 'new', chosen: 'new', waits: 'no_model', at: 'gateway' })
+    assert.deepEqual(at(facts([gateway]), { pick: { source: 'gateway', model: 'asked' }, mark: { named } }), gives('gateway'))
+    assert.deepEqual(at(facts([gateway]), { pick: { source: 'gateway', model: 'asked' }, mark: {} }), stays)
   })
 
   test(`${AGENTS[agent].name}: work that leaves an own address for its model goes only to a free account of the person, in their order`, () => {

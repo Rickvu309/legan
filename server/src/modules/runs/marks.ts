@@ -7,6 +7,6 @@ export type Marked = { bound?: Bound | null; work?: WorkSpec | null; picked_acco
 
 export const isBrought = ({ bound, work }: Pick<Marked, 'bound' | 'work'>): boolean => !!bound?.brought || (work?.action === 'build' && !!work.byOrder)
 
-export const markOf = (row: Marked): Mark => ({ ...(isBrought(row) && { brought: true }), ...(row.picked_account && { picked: row.picked_account }) })
+export const markOf = (row: Marked): Mark => ({ ...(isBrought(row) && { brought: true }), ...(row.picked_account && { picked: row.picked_account }), ...(row.bound?.named && { named: row.bound.named }) })
 
 export const accountOf = ({ source, bound }: Pick<Marked, 'bound'> & { source: string | null }): { account?: string } => (isHubKey(source) && bound?.account !== undefined ? { account: bound.account } : {})

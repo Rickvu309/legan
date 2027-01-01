@@ -7,7 +7,7 @@ import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceF
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
 import { accountNow, decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
-import { knowsModel, modelLabel, withUsual } from './chosenModel.ts'
+import { knowsModel, modelLabel, takesModel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
@@ -172,7 +172,7 @@ function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
   if (!pick || pick.model !== undefined) return pick ?? null
   const all = [...known.places, ...known.named ?? []].filter(place => place.source === pick.source || place.own === pick.source)
   const agent = all[0]?.agent
-  const knows = all.some(place => knowsModel(place, earlier?.model ?? null))
+  const knows = all.some(place => knowsModel(place, earlier?.model ?? null) || (!!place.custom && takesModel(place, { model: earlier?.model ?? undefined, named: earlier?.named })))
   if (earlier?.modelChosen && (!agent || agent === earlier.agent) && (!names(earlier.source) || knows)) return { ...pick, model: earlier.model }
   if (names(pick.source)) return { ...pick, model: null }
   const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
@@ -193,7 +193,7 @@ function decided(all: Asked, known: Known): Decision {
   const ended = NEVER_WAITS.has(all.kind) && !all.machine && known.ended(all.earlier?.source ?? null)
   const asked = ended ? { ...all, earlier: null } : all
   const setting = settingFor(asked.kind, known.settings, asked.outside ? known.holds : null, source => known.ended(source) || (ended && known.guests(source)))
-  const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), repository, setting }, { ...factsFor(asked.kind, asked.starter, known, asked), anew: anewFrom(asked.kind, known, asked.outside) })
+  const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known), onlyAccount: asked.pick?.model === undefined }), repository, setting }, { ...factsFor(asked.kind, asked.starter, known, asked), anew: anewFrom(asked.kind, known, asked.outside) })
   const there = look(asked.repository)
   if (asked.kind !== 'factory_chat' || !asked.repository) return there
   if (!('refused' in there) && !there.waits) return { ...there, bound: there.bound && { ...there.bound, repository: null, prefer: there.machine, set: there.machine === there.bound.prefer ? there.bound.set : undefined } }
@@ -230,7 +230,7 @@ export function nextFor(kind: WorkKind, starter: string, { agent, source, accoun
   if (OWN_ACCOUNT_ONLY.has(kind) || given.orderOf !== starter) return {}
   const facts = factsFor(kind, starter, visibleTo(kind, starter, given), { modes })
   const asked = modelChosen ? model ?? undefined : undefined
-  const next = nextAfter(agent, { source, account }, facts, asked)
+  const next = nextAfter(agent, { source, account }, facts, { model: asked })
   if (next) return { next }
   return asked !== undefined && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
 }

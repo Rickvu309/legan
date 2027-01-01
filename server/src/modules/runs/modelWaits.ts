@@ -1,6 +1,6 @@
 import type { SourcePlace } from '../../../../shared/index.ts'
 import { follow } from './accountOrder.ts'
-import { hasModel, modelLabel } from './chosenModel.ts'
+import { modelLabel, takesModel } from './chosenModel.ts'
 import type { Held, Placed, RuleFacts, WaitsFor } from './rule.ts'
 
 const OTHER_REASONS: ReadonlySet<WaitsFor['state']> = new Set(['rests', 'no_model', 'choose', 'only_by_choice', 'not_in_order', 'no_place', 'personal_plan'])
@@ -21,7 +21,7 @@ export function becauseOfModel(placed: Placed, held: Held, facts: RuleFacts, pla
   const other = place(withoutModel(held, facts), facts)
   const instead = other.waits ? undefined : facts.computers.find(({ id }) => id === other.machine)?.name
   if (instead === undefined) return placed
-  const has = [...facts.places, ...facts.named ?? []].filter(one => one.agent === bound.agent && hasModel(one, model))
+  const has = [...facts.places, ...facts.named ?? []].filter(one => one.agent === bound.agent && takesModel(one, bound))
   const isItself = (one: SourcePlace) => one.machineName === waits.computer && one.source === placed.source && !one.custom && one.hub === undefined
   const isOnly = has.every(isItself) && has.some(one => one.models?.includes(model))
   if (!isOnly && has.some(one => one.machine === other.machine)) return placed

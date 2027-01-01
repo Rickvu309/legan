@@ -1,7 +1,7 @@
 import { computerCredential, mayUseComputer } from '../machines/index.ts'
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
-import { hasModel } from './chosenModel.ts'
+import { takesModel, type NamedTogether, type Wanted } from './chosenModel.ts'
 
 export type OrderFacts = { order?: AccountOrder; rests?: ReadonlyMap<string, string>; named?: readonly SourcePlace[] }
 
@@ -37,10 +37,10 @@ const personalToSomeoneElse = (agent: AgentId, { source, account }: Start, { pla
   source !== null && (account === undefined ? places : named).some(place =>
     place.agent === agent && sameAccount(place, source, account) && mayUseComputer(place, starter) && !computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place)))
 
-const listedIn = (agent: AgentId, facts: Accounts & OrderFacts, model?: string): { place: SourcePlace; may: boolean; lacks: boolean }[] =>
+const listedIn = (agent: AgentId, facts: Accounts & OrderFacts, wanted: Wanted = {}): { place: SourcePlace; may: boolean; lacks: boolean }[] =>
   (facts.order?.[agent] ?? []).flatMap(entry => {
     const found = placesOf(entry, agent, facts)
-    return found[0] ? [{ place: found[0], may: !unpaidIn(entry, found), lacks: model !== undefined && !found.some(place => hasModel(place, model)) }] : []
+    return found[0] ? [{ place: found[0], may: !unpaidIn(entry, found), lacks: !found.some(place => takesModel(place, wanted)) }] : []
   })
 
 export const mayStay = (agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): boolean =>
@@ -51,7 +51,7 @@ export const mayStay = (agent: AgentId, { source, account }: Start, facts: Accou
 
 export type PickedAccount = { source: string; account?: string }
 
-export type Mark = { brought?: true | undefined; picked?: PickedAccount | null | undefined }
+export type Mark = { brought?: true | undefined; picked?: PickedAccount | null | undefined; named?: NamedTogether | undefined }
 
 export const isPicked = (picked: PickedAccount | null | undefined, { source, account }: Start, { places }: { places: readonly SourcePlace[] }): boolean =>
   !!picked && source !== null && picked.account === account && (picked.source === source || places.some(place => holds(place, picked.source) && holds(place, source)))
@@ -62,14 +62,14 @@ export function mayWorkAt(agent: AgentId, { source, account, brought, picked }: 
   return source === null || isPicked(picked, { source, account }, facts) || !facts.order?.[agent]?.length || isFree() || mayStay(agent, { source, account }, facts)
 }
 
-export function nextAfter(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, model?: string): NextAccount | null {
-  const place = listedIn(agent, facts, model).find(({ place: one, may, lacks }) => may && !lacks && !facts.rests?.has(one.source) && !(source !== null && sameAccount(one, source, account)))?.place
+export function nextAfter(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, wanted?: Wanted): NextAccount | null {
+  const place = listedIn(agent, facts, wanted).find(({ place: one, may, lacks }) => may && !lacks && !facts.rests?.has(one.source) && !(source !== null && sameAccount(one, source, account)))?.place
   return place ? { source: place.source, label: place.label, state: place.state, costs: costs(place), model: place.custom?.model ?? null, ...(place.account !== undefined && { account: place.account }) } : null
 }
 
-export function follow(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, model?: string): Followed | null {
+export function follow(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, wanted?: Wanted): Followed | null {
   const { rests = new Map<string, string>() } = facts
-  const listed = listedIn(agent, facts, model)
+  const listed = listedIn(agent, facts, wanted)
   const begins = source === null ? null : listed.find(({ place }) => sameAccount(place, source, account)) ??
     (personalToSomeoneElse(agent, { source, account }, facts) ? null : undefined)
   if (begins === undefined || (begins && !begins.lacks && !rests.has(begins.place.source))) return null

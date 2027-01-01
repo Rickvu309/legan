@@ -12,7 +12,11 @@ export const hasModel = (place: SourcePlace, model: string): boolean => {
 export const knowsModel = (place: SourcePlace | undefined, model: string | null): boolean =>
   !!place && model !== null && (isHub(place) || (place.custom ? hasModel(place, model) : (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model)))
 
-export const takesModel = (place: SourcePlace, model: string | undefined): boolean => model === undefined || hasModel(place, model)
+export type NamedTogether = { source: string; model: string }
+export type Wanted = { model?: string | undefined; named?: NamedTogether | undefined }
+
+export const takesModel = (place: SourcePlace, { model, named }: Wanted): boolean =>
+  model === undefined || hasModel(place, model) || (!!place.custom && named?.model === model && (named.source === place.source || named.source === place.own))
 
 const OWN_DEFAULT = 'default'
 
