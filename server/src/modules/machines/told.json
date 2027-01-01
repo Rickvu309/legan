@@ -648,6 +648,55 @@
       "pushed": "the commit that was pushed"
     }
   },
+  "../runs/work.ts feedbackComment": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "id": "each comment",
+      "kind": "the kind of comment",
+      "author": "who wrote it",
+      "bot": "whether they are a bot",
+      "role": "whether GitHub calls them an owner, a member or a collaborator",
+      "path": "the file and line",
+      "line": "the file and line",
+      "outdated": "the line is outdated",
+      "state": "what that reviewer decided",
+      "text": "its text",
+      "cut": "whether it was cut",
+      "url": "its address",
+      "at": "when it was written"
+    }
+  },
+  "../runs/work.ts feedbackCheck": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "its name and address",
+      "url": "its name and address",
+      "step": "the failed step",
+      "log": "the end of its log or the lines around the last error",
+      "why": "why a check has no log",
+      "cut": "whether it was cut"
+    }
+  },
+  "../runs/work.ts feedbackMore": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "comments": "how many were left out",
+      "checks": "how many were left out"
+    }
+  },
+  "../runs/work.ts pullFeedback": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "headUnverified": "whether the computer could confirm that commit again",
+      "number": "The pull request's number",
+      "head": "its newest commit",
+      "readAt": "when the computer read it",
+      "comments": "Each comment it kept",
+      "checks": "Each failed check",
+      "more": "how many were left out",
+      "unread": "If comments or checks could not be read"
+    }
+  },
   "../runs/work.ts planItem": {
     "page": "your-computer/what-runs-where",
     "says": {

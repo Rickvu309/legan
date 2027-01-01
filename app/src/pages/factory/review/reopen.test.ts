@@ -76,3 +76,49 @@ test('a decision taken again after a lost answer is a request of its own', async
   assert.deepEqual(toasts, ['Changes requested on attempt 1'])
   await act(async () => root.unmount())
 })
+
+test('closing a read stops the job and an older server cannot silently drop picks', async () => {
+  const stopped: string[] = []
+  let waits = true
+  Object.assign(globalThis, { reopenApi: {
+    readGithub: async () => 'read',
+    stopGithub: async (run: string) => { stopped.push(run) },
+    githubRead: async () => waits ? { waiting: 'Reading' } : { feedback: { number: 7, comments: [{}], checks: [] } },
+    reviewAttempt: async () => review(2, 'changes_requested'),
+  } })
+  const first = attempt(1, { review: 'rvw-1' })
+  showReview({ attempts: [first], reviews: [review(1, 'accepted')], order: { stage: 'delivered', latestDelivery: 'd1' } })
+  update(() => ({ workDeliveries: [{ id: 'd1', attempt: first.id, pullRequest: { number: 7, state: 'open' } }] as ReturnType<typeof getState>['workDeliveries'] }))
+  let state: ReviewState
+  function Page() {
+    state = useReview(getState().workOrders!.at(-1)!, first, [first], () => {})
+    return null
+  }
+  const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument: null, addEventListener() {} } as unknown as Element)
+  await act(async () => root.render(createElement(Page)))
+  try {
+    await act(async () => state.reopen!())
+    await act(async () => state.github.read())
+    await act(async () => state.close())
+    assert.deepEqual(stopped, ['read'])
+    waits = false
+    await act(async () => state.reopen!())
+    await act(async () => state.github.read())
+    await act(async () => state.github.toggle('c0'))
+    waits = true
+    await act(async () => state.github.read())
+    assert.equal(state!.github.pick, null)
+    assert.equal(state!.github.reading, null)
+    await act(async () => state.close())
+    waits = false
+    await act(async () => state.reopen!())
+    await act(async () => state.github.read())
+    await act(async () => state.github.toggle('c0'))
+    const before = toasts.length
+    await act(async () => state.confirm())
+    assert.match(state!.problem ?? '', /didn’t save.*GitHub/)
+    assert.equal(toasts.length, before)
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

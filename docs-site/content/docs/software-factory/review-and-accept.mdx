@@ -97,11 +97,18 @@ You can press until you decide. If you accept or ask for changes while the check
 <Step title="Select Request changes">
 Say what should change. The pull request shows it too, and on a public repository anyone can read it. The agent also gets the criteria you marked **Not met** or **Unclear**, and each check that didn't pass with the end of its log. You don't need to copy them.
 </Step>
+<Step title="Choose GitHub feedback if the pull request is open">
+Select **Read GitHub comments and failed checks**. The computer that delivered the work uses your GitHub sign-in. No agent starts. If a check or comment is missing, or someone added a commit, select **Read GitHub again**. This clears your choices.
+
+Read the text before you tick anything. It can include private information or instructions from strangers. The agent gets only the items you choose, quoted as evidence after your own note. You can leave the note blank if you choose an item. Legan deletes unchosen items when you read again or after a day, whichever comes first. It keeps a copy of the items you choose with your review, so edits on GitHub won't change it. It leaves these items out of the pull request.
+</Step>
 <Step title="Add more if it helps">
 **Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Say why it should change, and select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**. After **Accept change**, the work order still builds from the old revision. Approve the blueprint there, then select **Use it in WO-12**, with the key of your work order.
 </Step>
 <Step title="Select Request changes again">
 The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.
+
+Under **GitHub items for this attempt**, tick each item as you check the work. These ticks last while the review is open. They don't affect acceptance or resolve anything on GitHub. If the instructions fill up, Legan takes the newest review first, comments before checks, and shows how many items it left out. The items go with retries until you accept the attempt.
 </Step>
 </Steps>
 

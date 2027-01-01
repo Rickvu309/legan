@@ -53,7 +53,7 @@ const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria
 
 const NONE: ReadonlySet<string> = new Set()
 
-export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string | { id: string; attempts: number; latestAttempt?: string | null }): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[] }> {
+export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string | { id: string; attempts: number; latestAttempt?: string | null }): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[]; github?: string[] }> {
   if (typeof order !== 'string' && !order.attempts) return { asked: [], open: [] }
   const orderId = typeof order === 'string' ? order : order.id
   const attemptRows = typeof order === 'string'
@@ -62,17 +62,21 @@ export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId,
   const attempts = new Map(attemptRows.filter(item => item.order === orderId).map(item => [item.id, item]))
   const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === orderId).toSorted((a, b) => a.n - b.n)
   const metSince = new Set<string>()
+  const github: string[] = []
+  const accepted = new Set<string>()
   const requests: Array<{ asked: WorkFeedback; open: WorkFeedback }> = []
   for (const review of reviews.toReversed()) {
     const attempt = attempts.get(review.attempt)
+    if (attempt && review.decision === 'accepted') for (const item of attempt.github ?? []) if (item.count) accepted.add(item.review)
     if (attempt && review.decision === 'changes_requested') {
+      if (review.githubCount && !accepted.has(review.id)) github.push(review.id)
       const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
-      requests.push({ asked: said(NONE), open: said(metSince) })
+      if (!review.githubCount || review.note || review.criteria.some(one => one.verdict !== 'met')) requests.push({ asked: said(NONE), open: said(metSince) })
     }
     for (const { id, verdict } of review.criteria) if (verdict === 'met') metSince.add(id)
   }
   requests.reverse()
-  return { asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet }) => note.trim() || unmet.length) }
+  return { ...(github.length && { github }), asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet }) => note.trim() || unmet.length) }
 }
 
 export type CheckResult = Pick<WorkCheck, 'name' | 'command' | 'status' | 'exitCode' | 'reason'> & { log: string | null }

@@ -5,6 +5,7 @@ import type { GuidanceNote, PullRequest, ReviewFinding, SpecProposal, WorkAttemp
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
+import { keepPicks, picks } from './githubReviews.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
@@ -25,6 +26,7 @@ const reviewBody = z.object({
   changesShown: z.boolean(),
   note: longText.transform(text => text.trim()).default(''),
   criteria: z.array(verdict).max(100).refine(list => new Set(list.map(item => item.id)).size === list.length, 'A criterion has two verdicts.').default([]),
+  github: picks.optional(),
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
 })
@@ -48,8 +50,8 @@ const deliveredRefusal = (key: string, pull: PullRequest | null, decision: Revie
 
 const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
 
-const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
-  ...(decision === 'changes_requested' && (note || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
+const findingsOf = ({ decision, note, criteria: verdicts, github, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
+  ...(decision === 'changes_requested' && (note || github || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
   ...(proposed ? ['changed_understanding' as const] : []),
   ...(lesson ? ['lesson' as const] : []),
 ]
@@ -106,6 +108,8 @@ export function createReviews(factory: Factory): Lane {
 
     const at = now()
     const reviewId = id('rvw')
+    if (input.github && !openPull) throw new HttpError(409, 'feedback_changed', 'Choose items on an open pull request when requesting changes.')
+    const githubCount = input.github && pull && await keepPicks(factory, tx, accountId, person, attempt, pull.number, reviewId, input.github)
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
     let guidance: GuidanceNote | null = null
@@ -114,6 +118,7 @@ export function createReviews(factory: Factory): Lane {
       await store.put(tx, accountId, 'guidanceNotes', guidance.id, guidance)
     }
     const written: WorkReview = {
+      ...(githubCount && { githubCount }),
       id: reviewId, project: order.project, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
@@ -151,7 +156,7 @@ export function createReviews(factory: Factory): Lane {
         const accountId = reader.workspace
         const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())
-        const written = await store.onceFor(reader, { records: [['workAttempts', attempt], [input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
+        const written = await store.onceFor(reader, { ...(input.github && { liveAttempt: attempt }), records: [['workAttempts', attempt], [input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
         const { order, attempt: reviewed, decision } = written
         const still = async (tx: Tx) => {
           const { data } = await store.require(accountId, 'workOrders', order, tx)
