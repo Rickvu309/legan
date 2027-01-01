@@ -23,13 +23,13 @@ async function desk(t: TestContext) {
   return { ...s, ...link, home, inChat, ask }
 }
 
-test('sixty new records may wait for each connection, over all its projects, and for each chat, and none of them counts for another', async t => {
+test('sixty new records may wait for each connection in each project and for each chat, and none of them counts for another', async t => {
   const s = await desk(t)
   await s.records.mutate<string>(s.home, 'browser', [{ mutationId: 'later', collection: 'projects', id: 'later', op: 'put', data: { name: 'Later', team: null, members: [] } }])
   const made: string[] = []
-  for (let n = 0; n < 60; n++) made.push((await s.ask(s.agentOf(), n, n % 2 ? {} : { project: 'later' })).suggestion)
+  for (let n = 0; n < 60; n++) made.push((await s.ask(s.agentOf(), n)).suggestion)
   await assert.rejects(s.ask(s.agentOf(), 60), TOO_MANY)
-  await assert.rejects(s.ask(s.agentOf(), 60, { project: 'later' }), TOO_MANY)
+  await s.ask(s.agentOf(), 60, { project: 'later' })
   assert.equal((await s.ask(s.agentOf(), 60, { replaces: made[1]! })).suggestion, made[1])
   await s.ask(s.agentOf('two'), 0)
   for (let n = 0; n < 60; n++) await s.inChat('chat', n)
@@ -37,7 +37,7 @@ test('sixty new records may wait for each connection, over all its projects, and
   await s.inChat('other', 0)
   await s.ask(s.agentOf('two'), 1)
   await s.handle.suggest.takeBack(s.agentOf(), made[0]!, { requestId: 'back' })
-  await s.ask(s.agentOf(), 60)
+  await s.ask(s.agentOf(), 61)
 })
 
 test('one suggestion changes at most four hundred paragraphs, also over two calls of a connection', async t => {
@@ -51,15 +51,10 @@ test('one suggestion changes at most four hundred paragraphs, also over two call
   await ask('fits', { body: body(0, 300) })
 })
 
-test('the database keeps who made a suggestion as a chat with its run or as a connection, never both and never neither', async t => {
+test('the list of owners holds the suggestions of connections, and none of a chat', async t => {
   const s = await desk(t)
-  const [{ id: chat }, { suggestion: agent }] = [await s.inChat('chat', 0), await s.ask(s.agentOf(), 0)]
-  const { rows } = await s.platform.db.query('select suggestion, session_id, run_id, connection_id from factory_suggestion_owners where account_id = $1', [s.home])
-  assert.deepEqual(new Map(rows.map(({ suggestion, ...owner }) => [suggestion, owner])), new Map<string, object>([
-    [chat, { session_id: 'chat', run_id: 'run of chat', connection_id: null }],
-    [agent, { session_id: null, run_id: null, connection_id: 'one' }],
-  ]))
-  for (const owner of [[null, null, null], ['chat', null, null], [null, 'run', null], ['chat', 'run', 'one'], ['chat', null, 'one']]) {
-    await assert.rejects(s.platform.db.query('insert into factory_suggestion_owners (account_id, suggestion, session_id, run_id, connection_id) values ($1, $2, $3, $4, $5)', [s.home, 'sug_x', ...owner]), /check constraint/, JSON.stringify(owner))
-  }
+  await s.inChat('chat', 0)
+  const { suggestion } = await s.ask(s.agentOf(), 0)
+  const { rows } = await s.platform.db.query('select * from factory_suggestion_owners')
+  assert.deepEqual(rows, [{ account_id: s.home, suggestion, connection_id: 'one' }])
 })

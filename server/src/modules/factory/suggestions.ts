@@ -142,8 +142,8 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     return suggestion
   }
 
-  const create = async (tx: Tx, { accountId, session, run, from }: Place, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
-    await tx.query('insert into factory_suggestion_owners (account_id, suggestion, session_id, run_id, connection_id) values ($1, $2, $3, $4, $5)', [accountId, suggestion.id, session, run, from?.agent.id])
+  const create = async (tx: Tx, { accountId, from }: Place, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
+    if (from) await tx.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [accountId, suggestion.id, from.agent.id])
     return save(tx, accountId, suggestion)
   }
 
@@ -236,10 +236,10 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     },
 
     async suggestRecord(tx, place, kind, record, why, replaces, tests = null) {
-      const all = await mine(tx, place)
-      const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind && item.project === place.project) : null
+      const all = (await mine(tx, place)).filter(item => item.project === place.project)
+      const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
-      const named = open ? [] : all.filter(item => item.run === (place.run ?? null) && item.project === place.project && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
+      const named = open ? [] : all.filter(item => item.run === (place.run ?? null) && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
       const sent = named.length ? contentMark([record, tests]) : null
       const same = named.find(item => contentMark([item.record, item.tests]) === sent)
       if (same) return same
@@ -413,11 +413,11 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     return { ids: kept, waiting: null }
   }
 
-  const approvedCriteria = async (tx: Tx, accountId: AccountId, { blueprint: id, blueprintRevision: writtenFrom }: SuggestedRecord): Promise<CriterionSource[]> => {
+  const approvedCriteria = async (tx: Tx, accountId: AccountId, { blueprint: id, blueprintRevision: writtenFrom }: SuggestedRecord, writer: string): Promise<CriterionSource[]> => {
     const blueprint = id ? await store.read(accountId, 'blueprints', id, tx) : null
     const approved = blueprint?.data.approved
     if (!approved) return []
-    if (writtenFrom !== undefined && writtenFrom !== approved.revision) throw new HttpError(409, 'revision_changed', `This was written from revision ${writtenFrom} of ${blueprint.data.key}, and revision ${approved.revision} is approved now. Ask Legan to write it again.`)
+    if (writtenFrom !== undefined && writtenFrom !== approved.revision) throw new HttpError(409, 'revision_changed', `This was written from revision ${writtenFrom} of ${blueprint.data.key}, and revision ${approved.revision} is approved now. Ask ${writer} to write it again.`)
     const sources: CriterionSource[] = []
     for (const pin of approved.requirements) for (const criterion of (await revisions.one(accountId, pin.id, pin.revision, tx))?.criteria ?? []) sources.push({ requirement: pin.id, criterion })
     return sources
@@ -447,7 +447,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) }, made)
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) }, made)
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
+    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record, from?.agent.name ?? 'Legan')), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
   const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {

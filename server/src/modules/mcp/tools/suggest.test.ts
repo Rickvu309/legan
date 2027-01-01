@@ -31,6 +31,10 @@ async function desk(t: TestContext) {
   const d = await factoryDesk(t)
   const { place, records } = d
   const stored = async <T = Data>(collection: string, id: unknown) => (await records.get<string>(place, collection, String(id)))?.data as T
+  const chatCopy = async (id: unknown) => {
+    await d.save('put', 'factorySuggestions', `sug_chat_${String(id)}`, { ...await stored('factorySuggestions', id), from: undefined, session: 'chat', run: 'run' })
+    return `sug_chat_${String(id)}`
+  }
   const suggestions = async () => (await records.list(place, 'factorySuggestions')).map(({ id, data }) => ({ ...data, id }) as FactorySuggestion)
   const requirement = async (project = 'launch', body: Data[] = PARAGRAPHS): Promise<Requirement> => (await d.page('/requirements', { project, title: `Requirement of ${project}`, body, criteria: CRITERIA })).requirement
   const decide = async (decision: 'accept' | 'reject', ...items: Data[]): Promise<DecideResult[]> => (await d.page('/suggestions/decide', { decision, items })).results
@@ -40,7 +44,7 @@ async function desk(t: TestContext) {
     const { title, body, criteria } = await stored<Requirement>('requirements', id)
     return { title, body: body.map(block => ('text' in block ? block.text : '')), criteria: criteria.map(({ text }) => text) }
   }
-  return { ...d, stored, suggestions, requirement, decide, undo, edit, textOf }
+  return { ...d, stored, chatCopy, suggestions, requirement, decide, undo, edit, textOf }
 }
 
 test('a connection at Suggest suggests a change and new records, nothing changes until the person accepts, and then the text is signed and marked as text from outside', async t => {
@@ -72,7 +76,7 @@ test('a text that this connection has not read whole, or that changed since, get
   const mark = await markFor(one, id)
   const ask = (by: Joined, more: Data) => by.use('suggest_text', { id, title: 'New words', why: WHY, mark, ...more })
   refused(await ask(two, {}), UNREAD)
-  refused(await ask(one, { mark: 'a made up mark' }), UNREAD)
+  refused(await ask(one, { mark: 'a made up mark' }), CHANGED)
   refused(await ask(two, { edits: [{ find: 'nowhere', replace: 'x' }] }), UNREAD)
 
   const long = await d.requirement('launch', [{ id: 'a', type: 'p', text: 'Long words. '.repeat(4_000) }])
@@ -86,10 +90,16 @@ test('a text that this connection has not read whole, or that changed since, get
   refused(await ask(one, {}), CHANGED)
   refused(await ask(one, { edits: [{ find: 'nowhere', replace: 'x' }] }), CHANGED)
   const fresh = await markFor(one, id)
-  d.halfway.reached = async () => {
-    d.halfway.reached = async () => {}
-    await d.edit(id, { title: 'Of the person, again' })
+  const meanwhile = (data: Data) => {
+    d.halfway.reached = async () => {
+      d.halfway.reached = async () => {}
+      await d.edit(id, data)
+    }
   }
+  meanwhile({ title: 'Requirement of launch' })
+  refused(await ask(two, {}), UNREAD)
+  await d.edit(id, { title: 'Of the person' })
+  meanwhile({ title: 'Of the person, again' })
   refused(await ask(one, { mark: fresh }), CHANGED)
   assert.equal((await d.suggestions()).filter(({ of }) => of === id).length, 0)
   refused(await suggestChange(one, id, { edits: [{ find: 'nowhere', replace: 'x' }] }), /^“nowhere” is not in the text/)
@@ -101,8 +111,8 @@ test('a connection takes back only what it suggested itself, and after a disconn
   const [one, two] = [await d.connect(d.owner), await d.connect(d.owner)]
   const own = factOf(await suggestChange(one, id, { title: 'One title' }))
   const other = factOf(await suggestChange(two, id, { criteria: ['A client gets one reminder.'] }))
-  await d.save('put', 'factorySuggestions', 'sug_chat', { ...await d.stored('factorySuggestions', own['id']), from: undefined, session: 'chat', run: 'run' })
-  for (const [by, target] of [[two, own['id']], [one, 'sug_chat'], [one, 'sug_nowhere']] as const) refused(await by.use('take_back', { id: target }), MISSING)
+  const ofChat = await d.chatCopy(own['id'])
+  for (const [by, target] of [[two, own['id']], [one, ofChat], [one, 'sug_nowhere']] as const) refused(await by.use('take_back', { id: target }), MISSING)
   assert.deepEqual((await d.suggestions()).map(({ state }) => state), ['open', 'open', 'open'])
   assert.equal(factOf(await one.use('take_back', { id: own['id'] }))['state'], 'taken back')
   assert.equal((await d.stored('factorySuggestions', own['id']))['state'], 'withdrawn')
@@ -177,10 +187,12 @@ test('a project outside the connection, also one that was taken away after readi
   const marks = { near: await markFor(agent, near.id), away: await markFor(agent, away.id) }
   const own = factOf(await agent.use('suggest_record', { project: 'later', kind: 'requirement', title: 'Later', text: '', why: WHY }))
   await agent.narrow({ projects: ['launch'] })
+  const unread = await d.requirement('later')
   const held = await d.suggestions()
   const fresh = { project: 'launch', kind: 'blueprint', title: 'Job', text: 'A job.', why: WHY }
   for (const [name, given] of [
     ['suggest_text', { id: away.id, mark: marks.away, title: 'New', why: WHY }],
+    ['suggest_text', { id: unread.id, mark: (await d.readOne(unread.id))['mark'], title: 'New', why: WHY }],
     ['suggest_text', { id: 'REQ-9', mark: marks.away, title: 'New', why: WHY }],
     ['suggest_record', { ...fresh, project: 'later' }],
     ['suggest_record', { ...fresh, project: 'nowhere' }],
@@ -233,6 +245,8 @@ test('steps and results of a test case are refused in every text, and the refusa
     ['the text of a requirement', () => d.near.use('suggest_record', { ...record, kind: 'requirement', text: `Before. ${STEP}` })],
     ['the criteria of a work order', () => d.near.use('suggest_record', { ...record, kind: 'work_order', blueprint: 'BP-1', criteria: [EXPECTED] })],
     ['what is out of scope', () => d.near.use('suggest_record', { ...record, kind: 'work_order', blueprint: 'BP-1', out_of_scope: STEP })],
+    ['the reason for a new record', () => d.near.use('suggest_record', { ...record, kind: 'requirement', why: STEP })],
+    ['the reason for a change', () => suggestChange(d.near, requirement.id, { title: 'New', why: STEP })],
     ['a changed requirement', () => suggestChange(d.near, requirement.id, { criteria: [EXPECTED] })],
     ['a changed blueprint', () => suggestChange(d.near, blueprint.id, { text: `**Mark** the seventh invoice as paid, then run the job by hand.` })],
   ] as const) {
@@ -241,4 +255,131 @@ test('steps and results of a test case are refused in every text, and the refusa
     for (const held of [testCase.key, testCase.title, 'seventh', 'outbox']) assert.ok(!JSON.stringify(answer).includes(held), `${words}: ${held}`)
   }
   assert.deepEqual(await d.suggestions(), [])
+})
+
+test('the id of a suggestion by another connection or a chat, or of the wrong kind, is answered like one that is not there, in every field', async t => {
+  const d = await desk(t)
+  const { requirement, blueprint, order } = await d.plan('launch')
+  const [one, two] = [d.near, await d.connect(d.owner)]
+  const more = { requirement: {}, blueprint: {}, work_order: { blueprint: 'BP-1' } } as const
+  const mark = await markFor(one, requirement.id)
+  const made = async (by: Joined, kind: keyof typeof more) => String(factOf(await askNew(by, kind, more[kind]))['id'])
+  const change = String(factOf(await suggestChange(one, requirement.id, { title: 'New' }))['id'])
+  const idsOf = async (kind: keyof typeof more) => {
+    const other = await made(two, kind)
+    return ['sug_nowhere', other, await d.chatCopy(other)]
+  }
+  const own = { requirement: await made(one, 'requirement'), blueprint: await made(one, 'blueprint'), work_order: await made(one, 'work_order') }
+  const ids = { requirement: await idsOf('requirement'), blueprint: await idsOf('blueprint'), work_order: await idsOf('work_order') }
+  const held = await d.suggestions()
+  const fields: [field: string, ids: readonly string[], ask: (id: string) => Promise<Sent>][] = [
+    ['parent of a requirement', ids.requirement, id => askNew(one, 'requirement', { parent: id })],
+    ['parent of a blueprint', ids.blueprint, id => askNew(one, 'blueprint', { parent: id })],
+    ['requirements', ids.requirement, id => askNew(one, 'blueprint', { requirements: [id] })],
+    ['blueprint', [...ids.blueprint, own.blueprint, requirement.id, order.id], id => askNew(one, 'work_order', { blueprint: id })],
+    ['blocked_by', ids.work_order, id => askNew(one, 'work_order', { blueprint: 'BP-1', blocked_by: [id] })],
+    ['replaces of a requirement', [...ids.requirement, own.blueprint, own.work_order, change, requirement.id], id => askNew(one, 'requirement', { replaces: id })],
+    ['replaces of a blueprint', [...ids.blueprint, own.requirement, blueprint.id], id => askNew(one, 'blueprint', { replaces: id })],
+    ['replaces of a work order', [...ids.work_order, own.requirement], id => askNew(one, 'work_order', { blueprint: 'BP-1', replaces: id })],
+    ['id of take_back', [...ids.requirement, requirement.id], id => one.use('take_back', { id })],
+    ['id of suggest_text', [...ids.requirement, own.requirement], id => one.use('suggest_text', { id, mark, title: 'New', why: WHY })],
+  ]
+  const answers: string[] = []
+  for (const [field, asked, ask] of fields) for (const id of asked) answers.push(`${field}, ${id}: ${(await ask(id)).content[0].text}`)
+  assert.deepEqual(answers.filter(answer => !answer.endsWith(`: ${MISSING}`)), [])
+  assert.deepEqual(await d.suggestions(), held)
+})
+
+test('an archived record gets no suggestion, also none for a work order from it, and a blueprint takes no criteria', async t => {
+  const d = await desk(t)
+  const { requirement, blueprint } = await d.plan('launch')
+  refused(await suggestChange(d.near, blueprint.id, { criteria: ['It works.'] }), 'A blueprint has no acceptance criteria. They belong to its requirements.')
+  for (const [collection, id] of [['requirements', requirement.id], ['blueprints', blueprint.id]] as const) await d.save('patch', collection, id, { archivedAt: d.c.platform.clock.now().toISOString() })
+  refused(await suggestChange(d.near, requirement.id, { title: 'New' }), 'REQ-1 is archived, so nothing can be suggested for it.')
+  refused(await suggestChange(d.near, blueprint.id, { title: 'New' }), 'BP-1 is archived, so nothing can be suggested for it.')
+  refused(await askNew(d.near, 'work_order', { blueprint: 'BP-1' }), 'BP-1 is archived, so nothing can be suggested for it.')
+  assert.deepEqual(await d.suggestions(), [])
+})
+
+test('a new record names only records and suggestions of its own project, and the same record in two projects is two', async t => {
+  const d = await desk(t)
+  await d.plan('launch')
+  const away = await d.plan('later')
+  const { use } = d.full
+  const ask = (kind: string, more: Data = {}) => askNew(d.full, kind, more)
+  const other = (kind: string) => new RegExp(`^${kind} is not in this project\\. Choose another one\\.$`)
+  refused(await ask('requirement', { parent: away.requirement.id }), other('A requirement that this names'))
+  refused(await ask('blueprint', { requirements: [away.requirement.id] }), other('A requirement that this names'))
+  refused(await ask('blueprint', { parent: away.blueprint.id }), other('A blueprint that this names'))
+  refused(await ask('work_order', { blueprint: away.blueprint.id }), other('The blueprint'))
+  refused(await ask('work_order', { blueprint: 'BP-1', blocked_by: [away.order.id] }), other('A work order that this names'))
+
+  const there = factOf(await ask('requirement', { project: 'later' }))['id']
+  refused(await ask('requirement', { parent: there }), /is not an open suggestion of yours for a requirement in this project\.$/)
+  refused(await ask('requirement', { replaces: there }), MISSING)
+  const here = factOf(await ask('requirement'))['id']
+  assert.notEqual(here, there)
+  assert.equal(factOf(await ask('requirement'))['id'], here)
+  assert.equal(factOf(await use('take_back', { id: here }))['state'], 'taken back')
+  refused(await ask('requirement', { replaces: here }), /^That suggestion was already accepted, rejected or taken back\.$/)
+})
+
+test('sixty new records that wait in a project that is deleted or closed to the connection do not count in another project', async t => {
+  const d = await desk(t)
+  const { db } = d.c
+  const fill = async (by: Joined) => {
+    const id = factOf(await askNew(by, 'requirement', { project: 'later' }))['id']
+    const data = await d.stored('factorySuggestions', id)
+    for (let n = 1; n < 60; n++) {
+      await d.save('put', 'factorySuggestions', `${String(id)}_${n}`, data)
+      await db.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [d.place, `${String(id)}_${n}`, by.id])
+    }
+    refused(await askNew(by, 'requirement', { project: 'later', title: 'One more' }), /^There are already 60 new records waiting/)
+  }
+  const [one, two] = [await d.connect(d.owner), await d.connect(d.owner)]
+  await fill(one)
+  await fill(two)
+  await one.narrow({ projects: ['launch'] })
+  assert.equal(factOf(await askNew(one, 'requirement'))['state'], 'open')
+  await d.drop(d.place, 'projects', 'later')
+  refused(await askNew(two, 'requirement', { project: 'later', title: 'One more' }), MISSING)
+  assert.equal(factOf(await askNew(two, 'requirement'))['state'], 'open')
+})
+
+test('a suggestion can’t wait for itself, also not through others, and the refusal names the field', async t => {
+  const d = await desk(t)
+  await d.plan('launch')
+  const ask = async (kind: string, title: string, more: Data = {}) => askNew(d.near, kind, { title, ...(kind === 'work_order' && { blueprint: 'BP-1' }), ...more })
+  const made = async (...asked: Parameters<typeof ask>) => factOf(await ask(...asked))['id']
+  for (const [kind, field, named] of [['requirement', 'parent', (id: unknown) => id], ['blueprint', 'parent', (id: unknown) => id], ['work_order', 'blocked_by', (id: unknown) => [id]]] as const) {
+    const first = await made(kind, 'First')
+    const second = await made(kind, 'Second', { [field]: named(first) })
+    const third = await made(kind, 'Third', { [field]: named(second) })
+    const held = await d.suggestions()
+    for (const id of [first, second, third]) refused(await ask(kind, 'First', { replaces: first, [field]: named(id) }), `${field} leads back to ${String(first)}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
+    assert.deepEqual(await d.suggestions(), held)
+    await d.near.use('take_back', { id: second })
+    assert.equal(await made(kind, 'First', { replaces: first, [field]: named(third) }), first)
+    assert.deepEqual((await d.decide('accept', { suggestion: first }, { suggestion: third })).map(({ outcome }) => outcome), ['accepted', 'accepted'])
+  }
+})
+
+test('a work order from a revision that is no longer approved says to ask the agent that wrote it', async t => {
+  const d = await desk(t)
+  const { requirement, blueprint } = await d.plan('launch')
+  const { id } = factOf(await askNew(d.near, 'work_order', { blueprint: 'BP-1' }))
+  await d.save('patch', 'blueprints', blueprint.id, { title: 'Edited' })
+  await d.page(`/blueprints/${blueprint.id}/approve`, { marks: { [requirement.id]: await markFor(d.full, requirement.id), [blueprint.id]: await markFor(d.full, blueprint.id) } })
+  const [result] = await d.decide('accept', { suggestion: id })
+  assert.deepEqual([result?.outcome, result?.message], ['blocked', 'This was written from revision 1 of BP-1, and revision 2 is approved now. Ask Stand-in to write it again.'])
+})
+
+test('an open suggestion of another connection does not stand in the way of undoing', async t => {
+  const d = await desk(t)
+  const { id } = await d.requirement()
+  const first = factOf(await suggestChange(d.near, id, { title: 'Reminders' }))
+  const [accepted] = await d.decide('accept', { suggestion: first['id'] })
+  await suggestChange(await d.connect(d.owner), id, { title: 'Letters' })
+  await d.undo(accepted?.decision)
+  assert.equal((await d.textOf(id)).title, 'Requirement of launch')
 })

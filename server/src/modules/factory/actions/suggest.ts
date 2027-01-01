@@ -29,7 +29,7 @@ export type SuggestActions = {
   accept(actor: Actor, input: z.input<typeof decideInput>): Promise<DecideResult[]>
   reject(actor: Actor, input: z.input<typeof decideInput>): Promise<DecideResult[]>
   undo(actor: Actor, input: z.input<typeof undoInput>): Promise<void>
-  own(tx: Tx, caller: Caller, id: string): Promise<FactorySuggestion | null>
+  one(tx: Tx, caller: Caller, id: string): Promise<FactorySuggestion | null>
   text(actor: AgentActor, id: string, input: z.input<typeof textInput>): Promise<{ suggestion: string | null }>
   record(actor: AgentActor, input: z.input<typeof recordInput>): Promise<{ suggestion: string }>
   takeBack(actor: AgentActor, id: string, input: z.input<typeof takeBackInput>): Promise<{ suggestion: string }>
@@ -49,16 +49,22 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     return store.once(actor, `suggestions:${records.replayKey(actor, request)}`, tx => steps.decide(tx, actor, decision, { requestId: request, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
   }
 
+  const refuseArchived = ({ key, archivedAt }: { key: string; archivedAt?: string | null | undefined }): void => {
+    if (archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+  }
+
   const placeOf = ({ workspace, person, agent }: Caller, project: string): Place => ({ accountId: workspace, project, from: { by: person, agent: records.signatureOf(agent) } })
 
-  async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text): Promise<void> {
-    if (await copiedIn(records, tx, accountId, project, [wordsOf(text)])) throw new HttpError(422, 'test_case_copied', COPIED)
+  async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text, reason: string): Promise<void> {
+    if (await copiedIn(records, tx, accountId, project, [wordsOf(text), reason])) throw new HttpError(422, 'test_case_copied', COPIED)
   }
 
   async function approvedRevision(tx: Tx, { accountId, project }: Place, id: string): Promise<number> {
+    if (isSuggestionId(id)) throw notFound()
     const [blueprint] = await inProject(tx, accountId, 'blueprints', project, [id], 'The blueprint')
     if (!blueprint) throw notFound()
     const { data } = blueprint
+    refuseArchived(data)
     const approval = await approvalIn(factory, tx, accountId, id, data)
     if (!approval) throw new HttpError(409, 'blueprint_not_approved', unapprovedWords(data.key))
     if (approval.edited) throw new HttpError(409, 'blueprint_edited', editedWords(data.key, approval.revision, approval.edited))
@@ -68,6 +74,20 @@ export function createSuggestActions(factory: Factory): SuggestActions {
   async function recordOf(tx: Tx, place: Place, input: NewRecord): Promise<SuggestedRecord> {
     const { accountId, project } = place
     const mine = await suggestions.mine(tx, place)
+    const { replaces } = input
+    if (replaces !== undefined && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
+    const waitsFor = (ids: readonly string[]): ReadonlySet<string> => {
+      const all = new Set(ids)
+      for (const id of all) {
+        const record = mine.find(item => item.id === id && item.state === 'open')?.record
+        for (const next of [record?.parent, ...(record?.blockedBy ?? [])]) if (next) all.add(next)
+      }
+      return all
+    }
+    const unlooped = (field: 'parent' | 'blocked_by', ids: string[]): string[] => {
+      if (replaces !== undefined && waitsFor(ids).has(replaces)) throw new HttpError(422, 'suggestion_waits_for_itself', `${field} leads back to ${replaces}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
+      return ids
+    }
     const linked = async (kind: NewRecord['kind'], ids: readonly string[]): Promise<string[]> => {
       const real = ids.filter(id => !isSuggestionId(id))
       await inProject(tx, accountId, COLLECTION[kind], project, real, `A ${NOUN[kind]} that this names`)
@@ -81,8 +101,8 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     }
     const listed = input.kind === 'blueprint' ? [] : (input.criteria ?? []).map((text, at) => ({ id: `c${at + 1}`, text }))
     const common = { title: input.title, body: input.body, criteria: criteria.parse(listed) }
-    if (input.kind === 'workOrder') return { ...common, blueprint: input.blueprint, blueprintRevision: await approvedRevision(tx, place, input.blueprint), outOfScope: input.outOfScope ?? '', blockedBy: await linked('workOrder', input.blockedBy ?? []) }
-    const [under = null] = await linked(input.kind, input.parent === undefined ? [] : [input.parent])
+    if (input.kind === 'workOrder') return { ...common, blueprint: input.blueprint, blueprintRevision: await approvedRevision(tx, place, input.blueprint), outOfScope: input.outOfScope ?? '', blockedBy: unlooped('blocked_by', await linked('workOrder', input.blockedBy ?? [])) }
+    const [under = null] = unlooped('parent', await linked(input.kind, input.parent === undefined ? [] : [input.parent]))
     return { ...common, section: input.section ?? 'features', parent: under, ...(input.kind === 'blueprint' && { requirements: await linked('requirement', input.requirements ?? []) }) }
   }
 
@@ -97,9 +117,10 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       }, { about: tx => steps.aboutDecision(tx, actor.workspace, decision) })
     },
 
-    async own(tx, caller, id) {
-      await requireOn(off, tx, caller.workspace)
-      return (await suggestions.mine(tx, placeOf(caller, ''))).find(item => item.id === id) ?? null
+    async one(tx, { workspace }, id) {
+      await requireOn(off, tx, workspace)
+      const found = await records.get(workspace, 'factorySuggestions', id, { tx })
+      return found?.data && !found.deleted ? { ...found.data, id } as FactorySuggestion : null
     },
 
     async text(actor, given, input) {
@@ -109,10 +130,10 @@ export function createSuggestActions(factory: Factory): SuggestActions {
         const { data } = await store.require(actor.workspace, COLLECTION[kind], id, tx)
         const { key, project } = data
         if (markOf(data) !== mark) throw new HttpError(409, 'record_changed', `${key} changed since you read it, so nothing was suggested. Read it again, then suggest against the text it has now.`)
-        if (data.archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+        refuseArchived(data)
         if (kind === 'blueprint' && written.criteria) throw new HttpError(422, 'no_criteria', 'A blueprint has no acceptance criteria. They belong to its requirements.')
         const place = placeOf(actor, project)
-        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) })
+        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason)
         const record = { ...openRecord(kind, id, key, { ...data }), kind }
         const working = withOpen(record, (await suggestions.mine(tx, place)).find(item => item.of === id && item.state === 'open') ?? null)
         const suggestion = await suggestions.suggestText(tx, place, record, { title: written.title ?? working.title, body: written.body ?? working.body, criteria: written.criteria ?? null }, reason)
@@ -124,9 +145,8 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       const asked = recordInput.parse(input)
       return store.once(actor, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
         const place = placeOf(actor, asked.project)
-        await store.requireProject(tx, actor.workspace, asked.project)
         const record = await recordOf(tx, place, asked)
-        await refuseCopied(tx, place, record)
+        await refuseCopied(tx, place, record, asked.why)
         const { id: suggestion } = await suggestions.suggestRecord(tx, place, asked.kind, record, asked.why, asked.replaces ?? null)
         await store.tellSuggestion(tx, actor.workspace, suggestion)
         return { suggestion }

@@ -84,7 +84,7 @@ test('a review and a delivery on the page have the fields they had before', asyn
 test('accepting, asking for changes and delivering are actions of their own, and none of them merges', async t => {
   const s = await reviewing(t)
   assert.deepEqual(Object.keys(s.reviews), ['accept', 'requestChanges', 'acceptProposal', 'dismissProposal', 'keepLesson', 'dismissLesson', 'deliver', 'checkPullRequest'] satisfies (keyof FactoryHandle['reviews'])[])
-  assert.deepEqual(Object.keys(s.handle.suggest), ['accept', 'reject', 'undo', 'own', 'text', 'record', 'takeBack'] satisfies (keyof FactoryHandle['suggest'])[])
+  assert.deepEqual(Object.keys(s.handle.suggest), ['accept', 'reject', 'undo', 'one', 'text', 'record', 'takeBack'] satisfies (keyof FactoryHandle['suggest'])[])
   const input = { requestId: 'one', after: 'review-1', changesShown: true, acceptUnproved: true, note: 'Again', decision: 'accepted' }
   assert.equal((await s.reviews.requestChanges(s.agent, s.attemptId, input)).decision, 'changes_requested')
   assert.equal((await s.order()).acceptedAttempt, null)

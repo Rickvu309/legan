@@ -38,7 +38,7 @@ const recordInput = {
   section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Where it goes in the list. A requirement: overview or features. A blueprint: containers, components or features. Features when left out.'),
   parent: id.optional().describe('For a requirement or a blueprint: one of the same kind to put it under, or the id of one you suggested.'),
   requirements: z.array(id).max(50).optional().describe('For a blueprint: the requirements it answers, or the ids of ones you suggested.'),
-  blueprint: id.optional().describe('For a work order: the approved blueprint it is cut from.'),
+  blueprint: id.optional().describe('For a work order: the approved blueprint it is cut from, such as BP-1. Not the id of a suggestion.'),
   blocked_by: z.array(id).max(20).optional().describe('For a work order: the work orders that must be done first, or the ids of ones you suggested.'),
   out_of_scope: z.string().max(20_000).optional().describe('For a work order: what it leaves out.'),
   replaces: id.optional().describe('The id of an open suggestion of yours for a new record, to replace it with this.'),
@@ -86,8 +86,12 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
     return [...new Set([...ids, ...suggested])]
   }
 
-  async function requireRead(tx: Tx, { agent }: WriteCall['actor'], record: { id: string; mark: string }): Promise<void> {
-    if (!(await served.wasWholeTextWithThisMarkSentTo(tx, agent.id, record))) throw new ToolRefused(UNREAD)
+  async function asRead(tx: Tx, actor: WriteCall['actor'], { kind, id: known, mark }: { kind: SpecKind; id: string; mark: string }): Promise<{ isSame: boolean; body: Body }> {
+    const found = await reads[kind](tx, actor, known)
+    if (!found) throw new ToolRefused(MISSING)
+    const isSame = found.mark === mark
+    if (isSame && !(await served.wasWholeTextWithThisMarkSentTo(tx, actor.agent.id, { id: known, textMark: found.textMark }))) throw new ToolRefused(UNREAD)
+    return { isSame, body: (found.data.body ?? []) as Body }
   }
 
   async function specNamed(tx: Tx, call: WriteCall, name: string): Promise<{ kind: SpecKind; id: string }> {
@@ -103,10 +107,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
       const scope = await call.scopeIn(tx)
       const known = await specNamed(tx, call, name)
       await scope.require({ [PLACES[known.kind]]: [known.id] })
-      await requireRead(tx, call.actor, { id: known.id, mark })
-      const found = await reads[known.kind](tx, call.actor, known.id)
-      if (!found) throw new ToolRefused(MISSING)
-      return { ...known, isSame: found.mark === mark, body: (found.data.body ?? []) as Body }
+      return { ...known, ...await asRead(tx, call.actor, { ...known, mark }) }
     })
   }
 
@@ -114,7 +115,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
     if (!record) return { text: 'This is the same as the text the person has, so nothing is suggested.', data: { change: 'unchanged' } }
     const own = await db.tx(async tx => {
       const [open] = await (await call.scopeIn(tx)).keep([record.id], one => ({ factorySuggestions: [one] }))
-      return open === undefined ? null : suggest.own(tx, call.actor, open)
+      return open === undefined ? null : suggest.one(tx, call.actor, open)
     })
     if (!own) throw new ToolRefused(MISSING)
     const state = STATES[own.state]
@@ -148,7 +149,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
         const actor = actorFor(before, factsOf(read?.dropped ?? []))
         const still: JudgedActor['still'] = async (tx, about) => {
           await actor.still(tx, about)
-          await requireRead(tx, actor, { id: known, mark })
+          await asRead(tx, actor, { kind, id: known, mark })
         }
         return inWords(suggest.text({ ...actor, still }, known, { requestId, kind, mark, title: name, criteria: listed, why: reason, ...(read && { body: read.body }) }))
       })
@@ -168,7 +169,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
       if (kind === 'work_order' && blueprint === undefined) throw new ToolRefused('A work order is cut from an approved blueprint. Give it as blueprint.')
       const ids = await db.tx(async tx => {
         const scope = await call.scopeIn(tx)
-        await scope.require({ projects: [project], factorySuggestions: replaces === undefined ? [] : [replaces] })
+        await scope.require({ projects: [project] })
         const [parent] = await idsFor(tx, call, scope, kind, asked.parent === undefined ? [] : [asked.parent])
         const [from = ''] = await idsFor(tx, call, scope, 'blueprint', blueprint === undefined ? [] : [blueprint])
         return { parent, from, requirements: await idsFor(tx, call, scope, 'requirement', asked.requirements ?? []), blockedBy: await idsFor(tx, call, scope, 'work_order', asked.blocked_by ?? []) }
