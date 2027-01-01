@@ -84,7 +84,7 @@ const rules = (questionPrefix: string, checked: boolean, list: string, quotesAge
   `- ${checked ? JUDGED : COVERED} If you can’t run commands, don’t claim that anything was run or tested.`,
   '- Leave your changes as files in this folder. Do not commit, push, make branches, or change files outside it.',
   '- This copy has no Git history. It holds only the commit you start from, so learn how the code works from its files.',
-  `- If something you need is missing or contradictory and a wrong guess would waste the work, ask before you edit: end your turn with one line that starts with ${questionPrefix} followed by your question. Changes made before a question are not kept.`,
+  `- If something you need is missing or contradictory and a wrong guess would waste the work, ask before you edit: end your turn with one line that starts with ${questionPrefix} followed by your question.`,
   '',
   'When you finish, write a report for the person:',
   '- At most five sentences, as plain text with no headings or lists.',

@@ -69,7 +69,7 @@ for (const router of [true, false]) {
     const s = await people(router)
     const first = (await s.press('first')).body.attempt
     const run = await claim(s.desk)
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'First private question?' }])
+    await s.desk.asks(run, 'First private question?')
     await s.settle(s.runs.stop(s.accountId, run.id))
     const second = await s.build('Second private answer')
     assert.notEqual(second.session, first.session)
@@ -92,7 +92,7 @@ for (const router of [true, false]) {
     const s = await people(router)
     await s.press('first')
     const run = await claim(s.desk)
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'First private question?' }])
+    await s.desk.asks(run, 'First private question?')
     await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', sources: ['private-document'] }), { code: 'build_takes_no_sources' })
     await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', inputs: [{ fileId: newId('file'), path: 'private-file' }] }), { code: 'build_takes_no_files' })
     await s.settle(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'First private answer' }))

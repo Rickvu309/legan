@@ -181,7 +181,7 @@ test('nothing that starts or answers a work run gets around the switch from insi
   await s.press('go')
   const [run] = await s.desk.claim()
   assert.ok(run?.work)
-  await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+  await s.desk.asks(run, 'Which time zone?')
   await s.turn(s.person, false)
   const { accountId } = s.person
   await assert.rejects(s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'UTC' }), { code: 'factory_off' })

@@ -74,7 +74,7 @@ for (const router of [true, false]) {
       assert.equal(ordinary.body.error?.code, 'work_order_run')
       const [build] = await s.desk.claim()
       assert.ok(build)
-      await s.desk.report(build, [{ seq: 1, type: 'question', text: 'Which files?' }])
+      await s.desk.asks(build, 'Which files?')
       const answer = await s.call<{ run: { sessionId: string } }>(s.person, 'POST', `/runs/${build.id}/answer`, { requestId: 'answer', text: 'All' })
       assert.equal(answer.body.run.sessionId, session)
       const [again] = await s.desk.claim()
