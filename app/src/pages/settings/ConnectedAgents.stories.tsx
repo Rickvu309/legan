@@ -456,7 +456,7 @@ export const AgentsNames = shown('Distinct actions', {
   await expect(buttons[0]?.getAttribute('aria-label')).not.toEqual(buttons[1]?.getAttribute('aria-label'))
 })
 const many = Array.from({length:100},(_,n)=>({id:String(n),at:ago(n*60000),label:'Changed an issue',link:{path:'/issue/'+n,title:LONG.repeat(2)+n},canUndo:true,note:null}))
-export const AgentsNames = shown('Distinct actions',{...history,actions:async()=>many.slice(0,2)},async ({canvasElement})=>{
+export const AgentsReplayNames = shown('Replay distinct actions',{...history,actions:async()=>many.slice(0,2)},async ({canvasElement})=>{
   const c=await opened(canvasElement)
   await userEvent.click(await c.findByRole('button',{name:/^Actions by/}))
   await c.findByText(many[1]!.link.title)

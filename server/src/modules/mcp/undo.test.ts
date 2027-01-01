@@ -474,10 +474,11 @@ test('the person writing during comparison keeps the final word',async t=>{
  await b.save()
  const agent=b.records.forAgents
  const compare=agent.compareAt
- let later:Promise<void>|undefined
+ const ready=Promise.withResolvers<void>()
+ const later=ready.promise.then(()=>b.patch(b.place,'issues','ONE',{title:'Final'}))
  agent.compareAt=async(...args)=>{
    const found=await compare(...args)
-   later=b.patch(b.place,'issues','ONE',{title:'Final'})
+   ready.resolve()
    await new Promise(r=>setTimeout(r,120))
    return found
  }
@@ -527,11 +528,13 @@ for(const collection of ['teams','storeValues','documents','drafts','updates','p
  teams:{homeSections},storeValues:{value:{name:'Workspace',homeSections}},documents:{title:'Other',body:[{type:'doc',ref:id}]},drafts:{links},updates:{kind:'project',target:'launch',links},projects:{name:'More',descriptionBody:[{type:'doc',ref:id}]},agentSessions:{title:'Thread',documents:[id],activities:[],runs:[]},runs:{title:'Chat',sources:[id]},activity:{issue:'ONE',kind:'comment',document:id,text:'Note'},issues:issue('Other',{document:id}),library:{doc:id}}
  const row=data[collection]!
  if(collection==='teams') await b.patch(b.place,collection,'crew',row)
+ else if(collection==='runs') await b.put(b.place,[['runs','chat',{kind:'chat',messages:[],...row}]])
  else if(['agentSessions','runs'].includes(collection)){
    const [result]=await b.records.mutate<string>(b.place,'server:runs',[{mutationId:'runs:one',collection,id:'one',data:row,op:'put'}])
    assert.equal(result?.status,'applied')
  }else await b.put(b.place,[[collection,collection==='storeValues'?'workspace':'other',row]])
  const answer=await b.undo('made')
+ if(collection==='teams'||collection==='storeValues')assert.ok(JSON.stringify((await b.records.get<string>(b.place,collection,collection==='teams'?'crew':'workspace'))?.data).includes(id),'link kept')
  assert.ok(await b.records.get(b.place,'documents',id),answer.content[0].text)
 })
 
@@ -563,4 +566,39 @@ test('moved issue distinguishes unavailable choices from later edits',async t=>{
  assert.equal(now?.project,null)
  assert.deepEqual(now?.labels,[])
  assert.match(result.content[0].text,/unavailable|no longer|team/i)
+})
+
+test('closed old links stay unnamed',async t=>{
+ const b=await setup(t)
+ await b.put(b.place,[['issues','old-parent',issue('Old title',{team:'crew',project:'launch'})]])
+ await b.patch(b.place,'issues','ONE',{parent:'old-parent'})
+ factOf(await b.agent.use('save_issue',{id:'ONE',parent:null,expected:2,title:'Title',request_id:'change'}))
+ await b.patch(b.place,'issues','old-parent',{importedPrivate:true,project:null})
+ const answer=await b.undo('change')
+ assert.deepEqual(factOf(answer),{changed:1,skipped:['parent']})
+ assert.doesNotMatch(JSON.stringify(answer),/old-parent|Old title/)
+})
+
+test('a document moved after its project was removed keeps the new team',async t=>{
+ const b=await setup(t)
+ await b.put(b.place,[['projects','other',{name:'Other',team:'quiet',members:[]}]])
+ const {id}=factOf(await b.agent.use('save_document',{title:'Draft',project:'launch',text:'Text'}))
+ factOf(await b.agent.use('delete',{kind:'project',id:'launch',revision:1,request_id:'gone'}))
+ await b.patch(b.place,'documents',String(id),{project:'other',team:'quiet',visibility:'Workspace'})
+ const answer=await b.undo('gone')
+ const now=(await b.records.get(b.place,'documents',String(id)))?.data
+ assert.deepEqual([now?.team,now?.project,now?.visibility],['quiet','other','Workspace'],answer.content[0].text)
+})
+
+for(const collection of ['documents','updates','drafts','issues','inbox','reviews','agentSessions','runs','projects'])test('created issue in '+collection,async t=>{
+ const b=await setup(t)
+ const id=String(factOf(await b.agent.use('save_issue',{title:'Made',team:'crew',request_id:'made'}))['id'])
+ const links=[{type:'issue',id}]
+ const data:Record<string,Record<string,unknown>>={documents:{title:'Other',copiedFor:[id]},updates:{kind:'project',target:'launch',links},drafts:{links},projects:{name:'Project',descriptionBody:[{type:'issue',ref:id}]},issues:issue('Child',{parent:id}),inbox:{kind:'run',issue:id,line:'Done',read:true},reviews:{issue:id},agentSessions:{title:'Thread',issue:id,activities:[],runs:[]},runs:{title:'Chat',kind:'chat',messages:[{cites:[{kind:'issue',id}]}]}}
+ if(collection==='agentSessions'){
+   const [result]=await b.records.mutate<string>(b.place,'server:runs',[{mutationId:'runs:one',collection,id:'one',data:data[collection]!,op:'put'}])
+   assert.equal(result?.status,'applied')
+ }else await b.put(b.place,[[collection,'other',data[collection]!]])
+ const answer=await b.undo('made')
+ assert.ok(await b.records.get(b.place,'issues',id),answer.content[0].text)
 })
