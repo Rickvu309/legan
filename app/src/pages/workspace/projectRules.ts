@@ -24,9 +24,14 @@ const toggled = (list: readonly string[], id: string): string[] => (list.include
 
 export const membersWith = (lead: string | null, members: string[]): string[] => (lead ? [...new Set([lead, ...members])] : members)
 
-export const newMilestone = (name: string, date: string): Milestone => ({ id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 })
+const withMilestone = (all: readonly Milestone[], id: string, changed: (milestone: Milestone) => Milestone): Milestone[] => all.map(one => (one.id === id ? changed(one) : one))
 
-export const toggledMilestone = (milestone: Milestone): Milestone => ({ ...milestone, done: !milestone.done, count: !milestone.done ? milestone.total : milestone.count })
+export const milestonesAfter = {
+  adding: (all: readonly Milestone[], name: string, date: string): Milestone[] => [...all, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }],
+  toggling: (all: readonly Milestone[], id: string) => withMilestone(all, id, one => ({ ...one, done: !one.done, count: !one.done ? one.total : one.count })),
+  dating: (all: readonly Milestone[], id: string, date: string) => withMilestone(all, id, one => ({ ...one, date })),
+  removing: (all: readonly Milestone[], id: string): Milestone[] => all.filter(one => one.id !== id),
+}
 
 export const projectOf = (form: Form, { id, me, first }: { id: string; me: string; first: string | undefined }): Project => ({
   id, name: form.name.trim(), team: form.team, health: 'On track', priority: form.priority, lead: form.lead, creator: me, start: form.start, target: form.target, issues: 0, progress: 0, status: form.status, initiative: form.initiative,
@@ -38,6 +43,8 @@ export const describedBy = (blocks: { text?: string }[]): { description: string;
   ({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })
 
 export const projectChange = {
+  name: (name: string): Changed => [{ name }],
+  summary: (summary: string): Changed => [{ summary }],
   status: (who: string, { id, label }: { id: ProjectStatus; label: string }): Changed => [{ status: id }, `${who} changed status to ${label}`],
   priority: (who: string, { id, label }: { id: PriorityId; label: string }): Changed => [{ priority: id }, `${who} changed priority to ${label}`],
   noLead: (who: string): Changed => [{ lead: null }, `${who} removed the lead`],

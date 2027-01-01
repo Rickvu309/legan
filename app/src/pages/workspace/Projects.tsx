@@ -19,7 +19,7 @@ import { keptView } from './kit/listView.ts'
 import { personNamesById } from './personNames.ts'
 import { requestProject } from './projectRequest.ts'
 import { PickButton } from './kit/pick.tsx'
-import { membersWith, newMilestone, projectOf, setProject } from './projectRules.ts'
+import { membersWith, milestonesAfter, projectOf, setProject } from './projectRules.ts'
 import { deleteProject, projectRowMenu, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -70,7 +70,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const members = membersWith(f.lead, f.members)
   const flabels = f.labels.map(id => labels.find(l => l.id === id)).filter(l => !!l)
   const addMs = () => {
-    if (ms?.name.trim()) set({ milestones: [...f.milestones, newMilestone(ms.name, ms.date)] })
+    if (ms?.name.trim()) set({ milestones: milestonesAfter.adding(f.milestones, ms.name, ms.date) })
     setMs(null)
   }
   const problem = titleTooLong(f.name, undefined, 'name')
@@ -80,7 +80,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (problem) return
     const s = getState()
     const id = slug(f.name, s.projects.map(p => p.id))
-    const milestones = ms?.name.trim() ? [...f.milestones, newMilestone(ms.name, ms.date)] : f.milestones
+    const milestones = ms?.name.trim() ? milestonesAfter.adding(f.milestones, ms.name, ms.date) : f.milestones
     insert('projects', projectOf({ ...f, team: f.team, milestones }, { id, me, first: people.find(p => p.id === me)?.first }))
     if (f.initiative) patch('initiatives', f.initiative, current => ({ projects: [...(current.projects || []), id] }))
     close()

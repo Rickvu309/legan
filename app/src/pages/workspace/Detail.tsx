@@ -17,6 +17,7 @@ import { UpdatesTab } from './Updates.tsx'
 import { addActivity } from './projectRules.ts'
 import { sumCounts } from './Initiatives.tsx'
 import { ProjectTable } from './Projects.tsx'
+import { newestFirst } from '../../lib/newest/newest.ts'
 import { whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
@@ -87,7 +88,7 @@ export function InitiativePage({ params, query }: InitiativePageProps) {
 function InitiativeBody({ ini, projects, people, updates, tab, compose }: InitiativeBodyProps) {
   const ps = useMemo(() => projects.filter(p => p.initiative === ini.id), [projects, ini.id])
   const counts = sumCounts(ps)
-  const latest = updates.find(u => u.kind === 'initiative' && u.target === ini.id)
+  const latest = newestFirst(updates).find(u => u.kind === 'initiative' && u.target === ini.id)
   const owner = people.find(p => p.id === ini.owner)
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
