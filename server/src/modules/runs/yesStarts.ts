@@ -14,16 +14,19 @@ const yesesIn = (facts: RuleFacts): { places: RuleFacts['places']; order: Accoun
     return [{ places, order: { ...facts.order, [agent]: entries.with(at, { ...entry, paid }) } }]
   }))
 
-export function withYes<T extends Found>(found: T, look: (facts: RuleFacts) => T, facts: RuleFacts): T {
+function startsAt({ waits, source, machine, bound }: Found, places: RuleFacts['places']) {
+  const model = bound?.model
+  if (waits || !source || model === undefined) return undefined
+  return places.find(place => holds(place, source) && place.machine === machine && listsModel(place, model))
+}
+
+export function withYes<T extends Found>(found: T, look: (facts: RuleFacts) => T, facts: RuleFacts, alreadyWaiting: (facts: RuleFacts) => Found = look): T {
   const { waits, bound } = found
   if (waits?.state !== 'no_model' && !(waits?.state === 'rests' && waits.model !== undefined)) return found
   for (const { places, order } of yesesIn(facts)) {
-    const then = look({ ...facts, order })
-    const { source, machine, bound: to } = then
-    if (then.waits || !source || to?.model === undefined) continue
-    const model = to.model
-    const place = places.find(one => holds(one, source) && one.machine === machine && one.account === to.account && listsModel(one, model))
-    if (place) return { ...found, waits: { ...waits, unpaid: place.label }, ...(bound?.byOrder?.until !== undefined && { bound: { ...bound, byOrder: { ...bound.byOrder, unpaid: place.label } } }) }
+    const yes = { ...facts, order }
+    const place = startsAt(look(yes), places)
+    if (place && startsAt(alreadyWaiting(yes), places) === place) return { ...found, waits: { ...waits, unpaid: place.label }, ...(bound?.byOrder?.until !== undefined && { bound: { ...bound, byOrder: { ...bound.byOrder, unpaid: place.label } } }) }
   }
   return found
 }

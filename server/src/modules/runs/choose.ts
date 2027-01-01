@@ -6,7 +6,7 @@ import { computerCredential, isHubKey, mayUseComputer as mayUse, sharedRuns, typ
 import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, unpaidHas, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
-import { decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placedAgain, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
+import { decide, mayMove, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placedAgain, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
 import { knowsModel, modelLabel, takesModel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -131,8 +131,6 @@ export type Look = Placed & { bound: Bound; picked: PickedAccount | null; model?
 
 const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 
-const MOVES: ReadonlySet<SourceReason | null> = new Set(['your_setting', 'default_agent'])
-
 const unpicked = ({ agent, prefer, set, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer: set ? null : prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, { bound: before, picked_account }: { bound: Bound; picked_account: PickedAccount | null }, starter: string, given: Known, { modes = false, outside = false, label = null, reason = null, model = null }: { modes?: boolean; outside?: boolean; label?: string | null; reason?: SourceReason | null; model?: string | null } = {}): Look {
@@ -142,7 +140,7 @@ export function placeAgain(kind: WorkKind, { bound: before, picked_account }: { 
   const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const facts = factsFor(kind, starter, known, { modes, outside })
   const start = ended ? { bound: unpicked(before), picked: null } : { bound: before, picked: picked_account }
-  const { ordered, bound, picked, ...now } = placedAgain(kind, start, model, facts, { moves: !NEVER_WAITS.has(kind) && !ended && (!!before.free || MOVES.has(reason)), anew: anewFrom(kind, known, outside) })
+  const { ordered, bound, picked, ...now } = placedAgain(kind, start, model, facts, { moves: !ended && mayMove(kind, before, reason), anew: anewFrom(kind, known, outside) })
   const placed = names(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
   const settled = { ...bound, source: placed.source, ...(placed.hubBecause && { hubBecause: placed.hubBecause }) }
   const moved = ordered && ![bound, settled].some(one => isDeepStrictEqual(one, before))
