@@ -6,7 +6,9 @@ import { linksIn, type Collection } from '../links.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
 
-type Sources = Pick<ToolParts, 'records' | 'documents' | 'factory'>
+import { LOGGED, LOST } from './remove.ts'
+
+type Sources = Pick<ToolParts, 'records' | 'documents' | 'factory' | 'runs'>
 type Touched = Outcome['records'][number]
 type Values = Record<string, unknown>
 type Action = { tool: string; outcome: Outcome; recent: boolean; undone_at: Date | null }
@@ -21,11 +23,11 @@ const fields = {
 }
 const label = (field: string) => field.startsWith('due') ? 'due' : field === 'descriptionBody' ? 'description' : field
 const names = [...new Set([...Object.values(fields).flat().map(label), 'update'])]
-const facts = Object.fromEntries(names.map(name => [name, 'boolean' as const]))
+const facts = Object.fromEntries([...names, 'threads'].map(name => [name, 'boolean' as const]))
 const later = 'There is new work here. Keep it and make any changes on the page.'
 
 export function instead(tool: string): string | null {
-  if (collections.has(tool)) return null
+  if (collections.has(tool) || tool === 'delete') return null
   if (tool === 'undo') return 'An undo is final. Make a new change.'
   if (tool.includes('deliver')) return 'Close the pull request on its page.'
   if (tool.includes('review')) return 'Ask for a new review.'
@@ -38,7 +40,7 @@ export function instead(tool: string): string | null {
 export function summary({ records, facts: left }: Outcome) {
   const skipped = names.filter(name => left[name])
   const changed = records.length
-  const said = changed ? 'Undone.' : 'Nothing changed.'
+  const said = left['threads'] ? `Undone. ${LOST}` : changed ? 'Undone.' : 'Nothing changed.'
   return { text: skipped.length ? `${said} Kept later changes to ${skipped.join(', ')}.` : said, data: { changed, skipped } }
 }
 
@@ -53,8 +55,51 @@ function reverted(collection: Collection, { earlier, written, current }: Record<
   return data
 }
 
-export async function reverse({ records, documents, factory }: Sources, tx: Tx, scope: WriteScope, key: string, target: string): Promise<Outcome> {
+const places = new Map(Object.entries(LOGGED).map(([place, kind]) => [kind, place]))
+const isPlace = (place: string): place is Collection => place === 'issues' || place === 'projects' || place === 'documents'
+
+async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope, key: string, outcome: Outcome): Promise<Outcome> {
   const { grant } = scope
+  const first = outcome.records[0]
+  if (!first || grant.level !== 'full' || (first.kind === 'project' && grant.projects !== 'all')) throw new ToolRefused(MISSING)
+  if (first.kind === 'project') await factory.lock(tx, grant.workspace)
+  const changes = outcome.records.map(({ kind, id, before, after }) => {
+    const collection = places.get(kind)
+    if (!collection || !after) throw new ToolRefused(MISSING)
+    return { collection, id, before, after }
+  })
+  const batch = await records.forAgents.returning(tx, grant, changes, key)
+  if (!batch) throw new ToolRefused(MISSING)
+  const named = { issues: new Set<string>(), documents: new Set<string>(), projects: new Set<string>(), files: new Set<string>() }
+  const root = batch[0]!
+  for (const { collection, id, data } of batch) {
+    if (isPlace(collection)) {
+      named[collection].add(id)
+      for (const [kind, link] of linksIn(collection, data ?? null)) named[kind].add(link)
+    }
+    for (const file of records.filesIn(collection, data ?? null)) named.files.add(file)
+    if (collection === 'projects') for (const file of records.filesIn('documents', { body: data?.['descriptionBody'] })) named.files.add(file)
+  }
+  const before = Object.fromEntries(Object.entries(named).map(([kind, ids]) => [kind, [...ids].filter(id => kind !== root.collection || id !== root.id)]))
+  return scope.change(before, async () => {
+    const touched: Touched[] = []
+    const size = WORKSPACE_LIMITS.mutationsPerBatch
+    for (let at = 0; at < batch.length; at += size) {
+      const saved = await records.mutate<string>(grant, 'browser', batch.slice(at, at + size), { tx })
+      for (const one of saved) {
+        if (one.status !== 'applied') throw new ToolRefused(MISSING)
+        const { rev, id, collection } = one.record
+        touched.push({ kind: LOGGED[collection]!, id, before: rev - 1, after: rev })
+      }
+    }
+    await scope.require({ [root.collection]: [root.id] })
+    return { records: touched, facts: { threads: !!outcome.facts['threads'] } }
+  })
+}
+
+export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: string, target: string): Promise<Outcome> {
+  const { grant } = scope
+  const { records, documents, factory, runs } = parts
   const { workspace, person } = grant
   const { rows: [action] } = await tx.query<Action>(
     `select tool, outcome, ${recent} recent, undone_at from mcp_actions
@@ -63,6 +108,15 @@ export async function reverse({ records, documents, factory }: Sources, tx: Tx, 
   )
   if (!action) throw new ToolRefused(MISSING)
   const { tool, outcome } = action
+  const finish = async (result: Outcome) => {
+    const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 and ${recent}`, [grant.id, target])
+    if (!rowCount) throw new ToolRefused(MISSING)
+    return result
+  }
+  if (tool === 'delete') {
+    if (!action.recent || action.undone_at) throw new ToolRefused(MISSING)
+    return finish(await restore(parts, tx, scope, key, outcome))
+  }
   const collection = collections.get(tool)
   const [first] = outcome.records
   if (!collection || !first) throw new ToolRefused(instead(tool) ?? MISSING)
@@ -78,10 +132,12 @@ export async function reverse({ records, documents, factory }: Sources, tx: Tx, 
     const touched: Touched[] = []
     const skipped = new Set<string>()
     const batch: Mutation[] = []
-    const add = (mutation: Omit<Mutation, 'mutationId' | 'op'> & { op: 'patch' | 'delete'; baseRev: number }) => {
+    const add = (mutation: { collection: string; id: string; op: 'patch' | 'delete'; baseRev: number; data?: Values }) => {
       batch.push({ ...mutation, mutationId: `${key}:${batch.length}` })
     }
     if (first.before === null) {
+      if (collection === 'issues' && await runs.isWorkingOn(tx, workspace, { issue: first.id })) throw new ToolRefused(later)
+      if (collection === 'projects' && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
       const record = await records.get(workspace, collection, first.id, { tx })
       if (!record || record.rev !== first.after || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
@@ -127,9 +183,7 @@ export async function reverse({ records, documents, factory }: Sources, tx: Tx, 
     }
     return { records: touched, facts: Object.fromEntries([...skipped].map(name => [name, true])) }
   })
-  const { rowCount } = await tx.query(`update mcp_actions set undone_at = clock_timestamp() where grant_id = $1 and request_id = $2 and ${recent}`, [grant.id, target])
-  if (!rowCount) throw new ToolRefused(MISSING)
-  return result
+  return finish(result)
 }
 
 export function undoTools(parts: Sources): readonly AgentTool[] {

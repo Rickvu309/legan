@@ -3,7 +3,7 @@ import type { AccountId, Tx } from '../../../platform/index.ts'
 import type { Mutation, Reader, WorkspaceRecord } from '../index.ts'
 import { LIMITS } from '../limits.ts'
 import { lockAccount } from '../mutate.ts'
-import { isMarked, isOwn, plainId } from '../own.ts'
+import { isMarked, isOwn, isOwnKind, ownId, plainId } from '../own.ts'
 import { readList, readOne } from '../read.ts'
 import { storedPerson } from '../reading.ts'
 import type { AgentParts } from './index.ts'
@@ -21,6 +21,7 @@ export type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: 
 export type Touched = { collection: string; id: string; before: number | null; after: number }
 
 export type LifecycleWrites = {
+  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<Mutation[] | null>
   leaving(tx: Tx, reader: Reader, collection: Place, id: string): Promise<Leaving | null>
   remove(tx: Tx, reader: Reader, agent: Agent, key: string, leaving: Leaving): Promise<Touched[]>
 }
@@ -132,6 +133,23 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
   const LEAVES = { issues: issueLeaves, projects: projectLeaves, documents: documentLeaves } satisfies Record<Place, unknown>
 
   return {
+    async returning(tx, { workspace, person }, changes, key) {
+      await lockAccount(tx, workspace)
+      const ids = changes.map(row => person !== workspace && isOwnKind(row) ? ownId(row.id, person) : row.id)
+      const { rows } = await tx.query<{ collection: string; id: string; rev: string; deleted: boolean; data: Data | null }>(
+        `select r.collection, r.id, r.rev, r.deleted, b.data
+         from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[]) with ordinality wanted(collection, id, was, now, n)
+         join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id and r.rev = wanted.now
+         left join workspace_changes b on b.account_id = $1 and b.collection = r.collection and b.id = r.id and b.rev = wanted.was
+         where b.data is not null or r.collection = 'deletedDocuments' order by wanted.n`,
+        [workspace, changes.map(row => row.collection), ids, changes.map(row => row.before), changes.map(row => row.after)],
+      )
+      if (rows.length !== changes.length || !rows[0]?.deleted) return null
+      return rows.map((row, at): Mutation => {
+        const base = { mutationId: `${key}:${at}`, collection: row.collection, id: plainId(row).id, baseRev: Number(row.rev) }
+        return row.data ? { ...base, op: 'put', data: row.data } : { ...base, op: 'delete' }
+      })
+    },
     async leaving(tx, reader, collection, id) {
       const { workspace } = reader
       await lockAccount(tx, workspace)

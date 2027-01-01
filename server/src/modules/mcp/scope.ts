@@ -259,6 +259,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     const changes = await written()
     const rest = changes.filter(one => !judged.has(markOf(one)))
     const gone = new Set(changes.filter(({ deleted }) => deleted).map(({ collection, id }) => keyOf(collection, id)))
+    const returned = new Set(rest.filter(one => !one.before && !one.isNew && one.data && isCollection(one.collection)).map(one => keyOf(one.collection, one.id)))
     const states = rest.flatMap(({ collection, data, before }) => [data, before].flatMap(state => (state ? [{ collection, state }] : [])))
     const orders = await projectsOf(records, tx, workspace, states.map(({ state }) => state['order']))
     const placeOf = (collection: string, state: Readonly<Record<string, unknown>>): Named => {
@@ -276,6 +277,9 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     const links: Link[] = []
     for (const { collection, id, data, before, isNew, byPerson, deleted } of rest) {
       const isWork = isCollection(collection)
+      const comesBack = returned.size && (goesAlong({ collection, id, data: before, before: data }, returned) ||
+        (!before && ['activity', 'agentSessions', 'runs', 'reviews', 'inbox'].includes(collection) && returned.has(keyOf('issues', data?.['issue']))))
+      if (comesBack) continue
       const strange = isWork || byPerson ? strangeFieldIn(collection, data, before) : undefined
       if (strange) throw new Error(`A change of an agent wrote the field ${strange} of ${collection}, about which a connection can’t be asked.`)
       if (byPerson || isWork || collection === 'activity') requireNamed(collection, data, before, byPerson)

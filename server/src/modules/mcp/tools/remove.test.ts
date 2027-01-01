@@ -306,7 +306,7 @@ test('the answer says what does not come back', async t => {
   assert.match(await words('document', 'd-2'), /It is not in a bin/)
 })
 
-test('a file, a sample and anything else that would be gone for good is refused, and no other tool deletes', async t => {
+test('a file, a sample and anything else that would be gone for good is refused, and only undo can also remove a record', async t => {
   const { owner, place, upload, records, tools, connect } = await deskOf(t)
   const file = await upload(place, 'note.txt', 'One')
   const [sample] = await records.mutate<string>(place, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'd-1', data: page('Sample', { sample: true }) }])
@@ -316,7 +316,7 @@ test('a file, a sample and anything else that would be gone for good is refused,
   assert.match(said(await use('delete', ask('document', 'd-1'))), /^This is a sample, which would be deleted for good\./)
   assert.ok((await records.get(place, 'documents', 'd-1'))?.data)
   for (const kind of ['file', 'workspace', 'account', 'team', 'initiative', 'bin']) assert.match(said(await use('delete', { kind, id: 'launch', revision: 1 })), /^kind: /)
-  assert.deepEqual(tools.filter(tool => tool.writes && tool.destructive).map(({ name, level }) => [name, level]), [['delete', 'full']])
+  assert.deepEqual(tools.filter(tool => tool.writes && tool.destructive).map(({ name, level }) => [name, level]), [['undo', 'act'], ['delete', 'full']])
 })
 
 test('the number of a deleted issue is not used again, and the same request deletes once', async t => {

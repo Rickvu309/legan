@@ -5,7 +5,7 @@ import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
 
 const KINDS = ['issue', 'project', 'document'] as const
 const PLACES = { issue: 'issues', project: 'projects', document: 'documents' } as const
-const LOGGED: Readonly<Record<string, string>> = {
+export const LOGGED: Readonly<Record<string, string>> = {
   issues: 'issue', projects: 'project', documents: 'document', activity: 'comment', updates: 'update', agentSessions: 'thread', runs: 'chat', inbox: 'notice', reviews: 'review',
   initiatives: 'initiative', drafts: 'draft', library: 'library_item', deletedDocuments: 'bin_entry', storeValues: 'personal_list',
 }
@@ -19,7 +19,7 @@ const OUT_OF_SIGHT = 'This connection can’t open everything that would change 
 const TOO_MANY = `More than ${MOST_TOUCHED.toLocaleString('en-US')} records would change with it, which is more than one call can do, so nothing was deleted. A person can delete it in Legan.`
 const IN_BIN = 'A person can restore it for 30 days under Recently deleted, in Documents.'
 const NO_BIN = 'It is not in a bin. For 24 hours, undo can bring it back: give it the request_id of this call.'
-const LOST = 'Messages that still waited in its threads are gone for good.'
+export const LOST = 'Messages that still waited in its threads are gone for good.'
 
 const input = {
   kind: z.enum(KINDS),
