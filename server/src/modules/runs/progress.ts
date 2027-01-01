@@ -3,6 +3,7 @@ import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { Writer } from './carried.ts'
 import type { RunFile } from './context.ts'
 import { accountOf } from './marks.ts'
+import { nextModel } from './nextModel.ts'
 import { isPicked, type PickedAccount } from './accountOrder.ts'
 import type { Bound } from './rule.ts'
 import { isMovingIn, stateIn } from './moves.ts'
@@ -13,13 +14,13 @@ export type Progress = {
   cause: QueuedCause | null; waits: string | null; createdAt: Date; endedAt: Date | null; lostAt: Date | null; heardAt: Date | null
   text: string | null; question: string | null; error: string | null; reason: string | null; resetsAt: string | null; files: RunFile[]
   isClean: boolean; asksWhat: boolean; stopAsked: boolean; isMoved: boolean; moved: SourcePick | null
-  kind: WorkKind | null; source: string | null; model: string | null; issueId: string | null; documentId: string | null; projectId: string | null
+  kind: WorkKind | null; source: string | null; nextModel: string | null; issueId: string | null; documentId: string | null; projectId: string | null
 }
 
-type Placed = { agent: AgentId; asked: string | null; bound: Bound | null; source_reason: SourceReason | null; picked_account: PickedAccount | null }
-type Row = Omit<Progress, 'resetsAt' | 'moved'> & Placed & { limit: PlanLimit | null }
+type Placed = { agent: AgentId; asked: string | null; reported: string | null; bound: Bound | null; source_reason: SourceReason | null; picked_account: PickedAccount | null }
+type Row = Omit<Progress, 'resetsAt' | 'moved' | 'nextModel'> & Placed & { limit: PlanLimit | null }
 
-const pickOf = ({ agent, asked, bound, source_reason: reason, picked_account: picked }: Placed): SourcePick | null => {
+const pickOf = ({ agent, asked, bound, source_reason: reason, picked_account: picked }: Omit<Placed, 'reported'>): SourcePick | null => {
   if (!bound || (reason !== 'sent_by_hand' && reason !== 'picked')) return null
   const at = bound.source === null ? null : { source: bound.source, ...accountOf({ source: bound.source, bound }) }
   const more = { ...(asked !== null && { model: asked }), ...(bound.only !== null && { machine: bound.only }), chosen: true as const }
@@ -39,13 +40,13 @@ export async function progress(q: Queryable, accountId: AccountId, sessionIds: r
        r.result_text as text, r.question, r.error, r.reason, r.plan_limit as limit,
        coalesce((select jsonb_agg(f) from jsonb_array_elements(r.result_files) f where f->'aside' is null and f->'textLater' is null), '[]') as files,
        (r.mode = 'work' and r.web) is true as "isClean", r.agreed is not distinct from 'asked' as "asksWhat", r.stop_requested_at is not null as "stopAsked", (r.moving->>'state' in ('stopping', 'starting', 'moved')) is true as "isMoved", r.agent, r.model as asked, r.bound, r.source_reason, r.picked_account,
-       r.kind, r.source, coalesce(r.agent_model, r.model) as model, r.issue_id as "issueId", r.document_id as "documentId", r.project_id as "projectId"
+       r.kind, r.source, r.agent_model as reported, r.issue_id as "issueId", r.document_id as "documentId", r.project_id as "projectId"
      from unnest($2::text[]) asked (session_id) cross join lateral (
        select * from runs_runs where account_id = $1 and session_id = asked.session_id and (turn is null or ask is not null) and reason is distinct from 'withdrawn' order by n desc limit ${PER_CHAT}) r
      order by r.session_id, r.n`,
     [accountId, [...new Set(sessionIds)]],
   )
-  return rows.map(({ limit, agent, asked, bound, source_reason, picked_account, ...row }) => ({ ...row, moved: pickOf({ agent, asked, bound, source_reason, picked_account }), resetsAt: row.reason === 'plan_limit' ? limit?.resetsAt ?? null : null }))
+  return rows.map(({ limit, agent, asked, reported, bound, source_reason, picked_account, ...row }) => ({ ...row, nextModel: nextModel({ source: row.source, model: asked }, { source: row.source, asked, reported }), moved: pickOf({ agent, asked, bound, source_reason, picked_account }), resetsAt: row.reason === 'plan_limit' ? limit?.resetsAt ?? null : null }))
 }
 
 export async function endsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, { state: RunState; reason: string | null; goesOn: boolean; asksWhat: boolean }>> {

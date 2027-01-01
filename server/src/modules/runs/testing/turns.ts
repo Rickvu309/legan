@@ -144,6 +144,12 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Pr
   return act()
 })
 
+export async function giveResults(db: Queryable, run: RunId, files: readonly { fileId: string; path: string; document?: string }[]): Promise<void> {
+  await db.query('update runs_runs set result_files = $2 where id = $1', [run, JSON.stringify(files)])
+}
+
+export const givenOf = async (db: Queryable, run: RunId): Promise<string[]> => (await db.query<{ given: string[] }>('select given from runs_runs where id = $1', [run])).rows[0]!.given
+
 export async function markChatDeleted(q: Queryable, id: string): Promise<void> {
   await q.query("update runs_waiting set state = 'refused', reason = 'chat_deleted', sent = null, message = '', ended_at = sent_at where id = $1", [id])
 }

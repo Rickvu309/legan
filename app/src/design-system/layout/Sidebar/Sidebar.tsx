@@ -182,14 +182,15 @@ const place = () => location.pathname + location.hash.split('?')[0]
 function Peek({ width, label, className, size, hasRail, onClose, children }: PeekProps) {
   const compact = size === 'compact'
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], DURATION.base) satisfies RefObject<HTMLDivElement | null>
+  const notch = hasRail ? '0px' : 'env(safe-area-inset-left)'
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })
   const [openedAt] = useState(place)
   useEffect(() => { if (place() !== openedAt) onClose() })
   return createPortal(
-    <div ref={exit} className="side-peek-scrim" style={{ left: hasRail ? 'var(--rail-width)' : 0 }}
+    <div ref={exit} className="side-peek-scrim" style={{ left: hasRail ? 'calc(var(--rail-width) + env(safe-area-inset-left))' : 0 }}
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <aside ref={ref} className={'side side-peek ' + className} style={{ width: `var(--drawer-width, ${width}px)` }} aria-label={label}
+      <aside ref={ref} className={'side side-peek ' + className} style={{ width: `calc(var(--drawer-width, ${width}px) + ${notch})`, paddingInlineStart: notch }} aria-label={label}
         role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} tabIndex={-1}
         onClick={e => { if ((e.target as Element).closest('a[href], .nav-item')) onClose() }}
         onMouseLeave={e => { if (!compact && !(e.relatedTarget as Element | null)?.closest?.('.side-toggle, .popover')) onClose() }}>

@@ -12,14 +12,15 @@ export type WhyNot = 'subagents_off' | 'chat_closed' | 'only_named' | 'not_agree
 
 const LONGEST = 50
 
-export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId } }): Promise<WhyNot | null> {
+export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; hasFiles?: boolean } }): Promise<WhyNot | null> {
   if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) return 'subagents_off'
   if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) return 'chat_closed'
   if (!to) return null
-  const { asked, kind, run } = to
+  const { asked, kind, run, hasFiles = false } = to
   const only = await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main })
   if (!only || only.chats.includes(asked)) return null
   if (!only.asks) return 'only_named'
+  if (hasFiles) return 'not_agreed'
   return (await agreedChats(tx, runs.chats, { accountId, main, run, kind })).has(asked) ? null : 'not_agreed'
 }
 

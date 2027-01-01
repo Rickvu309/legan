@@ -75,6 +75,19 @@ test('an answer without points keeps the points from before open, and doesn’t 
   assert.deepEqual(openIn('Hm.'), { is: 'open', round: 1, from: null, numbers: [], stuck: [] })
 })
 
+const after = (...answers: readonly string[]) => {
+  const all = rounds(...answers)
+  const { is, open: before, stuck, next } = standingOf(all.map((one, i) => (i === all.length - 1 ? { ...one, forgets: new Set(['run_1' as RunId]) } : one)))
+  return { is, from: before?.run ?? null, stuck, next }
+}
+
+test('points that the last round no longer knew don’t count, but their numbers are not used again', () => {
+  assert.deepEqual(after(points(1, 2), points(1)), { is: 'open', from: 'run_2', stuck: [], next: 3 })
+  assert.deepEqual(after(points(1, 2), 'Hm.'), { is: 'open', from: null, stuck: [], next: 3 })
+  assert.deepEqual(after(points(1), points(2), points(2)), { is: 'undecided', from: 'run_3', stuck: [2], next: 3 })
+  assert.deepEqual(after(points(1), 'Agreed'), { is: 'agreed', from: null, stuck: [], next: 2 })
+})
+
 test('a round without an answer is no round, and doesn’t come between two answers', () => {
   assert.deepEqual(standing(null), { is: 'new', round: 0, stuck: [], next: 1, last: null })
   assert.deepEqual(standing(points(1), null), { is: 'open', round: 1, stuck: [], next: 2, last: 'run_1' })

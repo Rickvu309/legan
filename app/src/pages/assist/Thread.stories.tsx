@@ -1,3 +1,4 @@
+import { desktopPointer } from '../../design-system/testing/pointer.tsx'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.ts'
@@ -410,6 +411,7 @@ function twoAnswers() {
 }
 
 export const ActionsAtRest: Story = {
+  decorators: [desktopPointer],
   ...page('/work', { setup: twoAnswers }),
   name: 'Thread: actions show at rest only under the latest answer',
   play: async ({ canvasElement }) => {

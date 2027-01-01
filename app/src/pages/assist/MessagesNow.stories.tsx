@@ -33,6 +33,7 @@ const readNow: SessionActivity = { id: 'read', requestId: 'req-0', runId: 'run-1
 
 let asked: [what: string, id: string][] = []
 let sent: Sent[] = []
+let seen: WaitingItem | undefined
 let removals = 0
 
 const change = (next: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, ...next(one) } : one)) }))
@@ -49,6 +50,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
     beforeEach: () => {
       asked = []
       sent = []
+      seen = undefined
       removals = 0
       const start = async (input: Sent) => {
         sent.push(input)
@@ -56,7 +58,8 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
         change(chat => ({ line: [...chat.line ?? [], { ...waiting, state: input.now ? 'handed' : 'waiting', at: at(10) }] }))
         return { waiting }
       }
-      const answer = (what: string, state: WaitingAnswer['state']) => async (id: string): Promise<WaitingAnswer> => {
+      const answer = (what: string, state: WaitingAnswer['state']) => async (id: string, shown: WaitingItem): Promise<WaitingAnswer> => {
+        seen = shown
         asked.push([what, id])
         change(chat => ({ line: (chat.line ?? []).map(one => (one.id === id ? { id, requestId: one.requestId, at: one.at, state: state as WaitingItem['state'], ...(state === 'handed' && { run: 'run-1' }) } : one)) }))
         return { ...textOf(id), state }
@@ -100,7 +103,7 @@ const box = (canvasElement: HTMLElement) => within(canvasElement).findByRole('te
 const named = (c: Awaited<ReturnType<typeof list>>, name: string) => c.findByRole('button', { name })
 
 export const Waits: Story = {
-  ...open([HANDED, { text: PRICE }]),
+  ...open([HANDED, { text: PRICE, revision: '41' }]),
   name: 'A message that went in waits for the next step, and another can still be sent now',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
@@ -111,6 +114,7 @@ export const Waits: Story = {
     now.focus()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(asked).toEqual([['now', 'wait-1']]))
+    await expect(seen).toMatchObject({ state: 'waiting', revision: '41' })
     await expect(await c.findAllByText('Waits for Legan’s next step.')).toHaveLength(2)
     await expect(c.queryByRole('button', { name: /^Send/ })).toBeNull()
     await waitFor(async () => expect(await box(canvasElement)).toHaveFocus())

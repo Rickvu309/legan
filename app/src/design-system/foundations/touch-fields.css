@@ -1,0 +1,5 @@
+:where(.row a.title, .tree-link, [role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch]) { -webkit-user-select: none; user-select: none; }
+@media (pointer: coarse) {
+  :is(input, textarea, select):not(.type-title, .se-field, .dk-slide *), .ed-cell[contenteditable=true], .ws-b.type-reading:not(.ws-report *), .s-editor[contenteditable], [role=textbox][contenteditable=plaintext-only] { font-size: max(16px, 1em) !important; }
+  :is(.nav-item, .side-section, .row, .tree-row, .menu-item, .cmdm-item):active:not([aria-current], [aria-disabled=true], .selected, :has(:is(button, a:not(.title, .tree-link), [role=button]):active)) { background: var(--press); }
+}

@@ -6,7 +6,9 @@ import { attemptId as idOfAttempt } from './attempts.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
+import { landedHead } from './follow.ts'
 import { createFreshPulls } from './freshPulls.ts'
+import { plan, pullOf } from './pulls.ts'
 import { checksOf } from './gaps.ts'
 import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { idIn, notFound } from './store.ts'
@@ -20,8 +22,10 @@ const LIVE: ReadonlySet<WorkDelivery['state']> = new Set(['queued', 'delivering'
 
 const notAccepted = (n: number) => new HttpError(409, 'not_accepted', `Accept attempt ${n} before you deliver it.`)
 
-export function belongs(pullRequest: PullRequest, delivery: Pick<WorkDelivery, 'repository' | 'branch'>): boolean {
-  return delivery.repository.startsWith('github.com/') && pullRequest.url.toLowerCase() === `https://${delivery.repository}/pull/${pullRequest.number}`.toLowerCase() && pullRequest.branch === delivery.branch
+export function belongs(pullRequest: PullRequest, delivery: Pick<WorkDelivery, 'repository' | 'branch'>, followNumber?: number): boolean {
+  const same = delivery.repository.startsWith('github.com/') && pullRequest.url.toLowerCase() === `https://${delivery.repository}/pull/${pullRequest.number}`.toLowerCase()
+  if (!same) return false
+  return followNumber === undefined ? pullRequest.branch === delivery.branch : pullRequest.number === followNumber
 }
 
 const seenBy = (pullRequest: PullRequest, endedAt: string | null): PullRequest => (endedAt && endedAt < pullRequest.seenAt ? { ...pullRequest, seenAt: endedAt } : pullRequest)
@@ -30,10 +34,10 @@ type Outcome = Pick<WorkDelivery, 'state' | 'pullRequest' | 'error' | 'reason'>
 
 const failed = (reason: WorkFailure | 'stopped' | 'delivery_failed', error: string): Outcome => ({ state: 'failed', pullRequest: null, error, reason })
 
-export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'claimedAt' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
+export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'claimedAt' | 'endedAt'>, delivery: WorkDelivery, followNumber?: number): Outcome | null {
   switch (run.state) {
     case 'done':
-      if (!run.pullRequest || !belongs(run.pullRequest, delivery)) return failed('pull_request_refused', `The computer reported a pull request that isn’t for ${delivery.repository}, so this doesn’t count as delivered.`)
+      if (!run.pullRequest || !belongs(run.pullRequest, delivery, followNumber)) return failed('pull_request_refused', `The computer reported a pull request that isn’t for ${delivery.repository}, so this doesn’t count as delivered.`)
       if (run.pullRequest.state === 'closed') return failed('pull_request_closed', `Pull request #${run.pullRequest.number} was closed on GitHub. Open it again there, then deliver again.`)
       return { state: 'delivered', pullRequest: seenBy(run.pullRequest, run.endedAt), error: null, reason: null }
     case 'failed':
@@ -92,14 +96,14 @@ export function createDeliveries(factory: Factory): Lane {
     }
   }
 
-  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false) => {
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false, onto?: { number: number; head: string }) => {
     const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
     return runs.start(accountId, {
       startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
       agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
-        base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null, ...(quiet && { quiet }),
+        base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(quiet && { quiet }), ...(onto && { onto }),
       },
     }, { tx })
   }
@@ -115,12 +119,22 @@ export function createDeliveries(factory: Factory): Lane {
       const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
       if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
+      const onto = attempt.onto
+      const known = onto && last?.pullRequest?.number === onto.number ? { ...last.pullRequest, pushed: landedHead(last.pullRequest, last) } : null
+      if (onto && known?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${known.number} was merged. Make a new work order for more changes.`)
+      if (onto && known?.state === 'closed') throw new HttpError(409, 'pull_request_closed', `Pull request #${known.number} was closed. Open it again on GitHub, or make a new work order.`)
+      if (onto) {
+        const { machine } = await factory.machines.followed(tx, accountId, person, attempt.target)
+        const computer = await records.get(accountId, 'computers', machine, { tx })
+        const old = factory.machines.tooOldToFollow(computer?.data?.name || attempt.target.machineName, computer?.data)
+        if (old) throw new HttpError(409, 'runner_outdated', old)
+      }
       const now = clock.now()
       const delivery: WorkDelivery = {
         id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
-        branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
+        branch: ready.branch, head: ready.head, pullRequest: known?.state === 'open' ? known : null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
       }
-      const run = await startRun(tx, accountId, person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
+      const run = await startRun(tx, accountId, person, `deliver:${delivery.id}`, onto ? `Update pull request #${onto.number}` : `Deliver attempt ${attempt.n}`, { ...ready, order, delivery }, false, onto)
       const queued = { ...delivery, run: run.id }
       await orders.record(tx, accountId, { delivery: queued })
       return queued
@@ -134,7 +148,7 @@ export function createDeliveries(factory: Factory): Lane {
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
     const { number, title } = delivery.pullRequest
-    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery: { ...delivery, head: landedHead(delivery.pullRequest, delivery) }, title, body: '', base: attempt.evidence.base }, quiet)
     await orders.record(tx, accountId, { delivery })
     return run
   }
@@ -143,6 +157,14 @@ export function createDeliveries(factory: Factory): Lane {
     store.once(accountId, `delivery-refresh:${deliveryId}:${request}`, async tx => ({ run: (await check(tx, accountId, person, deliveryId, `refresh:${deliveryId}:${request}`)).id }))
 
   const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, accountId, person, deliveryId, request, true))
+
+  const learnHead = async (tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<void> => {
+    if (!delivery.pullRequest || (await pullOf(tx, accountId, delivery.order))?.run) return
+    const starter = (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId
+    const started = await check(tx, accountId, starter, delivery.id, `learn:${delivery.id}:${delivery.pullRequest.head}`, true)
+    const row = await pullOf(tx, accountId, delivery.order)
+    if (row) await plan(tx, accountId, clock.now(), row, true, { run: started.id, misses: 0 })
+  }
 
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
@@ -154,7 +176,8 @@ export function createDeliveries(factory: Factory): Lane {
       if (work.pullRequest !== null) {
         const seen = run.state === 'done' && run.pullRequest ? seenBy(run.pullRequest, run.endedAt) : null
         const known = delivery.pullRequest
-        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery) || seen.seenAt < (await pulls.lastSeen(tx, accountId, delivery) ?? '')) {
+        const followNumber = known && known.branch !== delivery.branch ? known.number : undefined
+        if (!seen || !known || seen.number !== known.number || !belongs(seen, delivery, followNumber) || seen.seenAt < (await pulls.lastSeen(tx, accountId, delivery) ?? '')) {
           if (work.quiet) await pulls.missed(tx, accountId, delivery, run)
           return null
         }
@@ -162,19 +185,41 @@ export function createDeliveries(factory: Factory): Lane {
       }
       if (delivery.run !== run.id || delivery.state === 'delivered') return null
       const wanted = !order.canceledAt && order.acceptedAttempt === delivery.attempt
-      const outcome = outcomeOf(run, delivery)
+      const followNumber = work.onto?.number
+      const outcome = outcomeOf(run, delivery, followNumber)
       if (outcome) {
-        const ended: WorkDelivery = { ...delivery, ...(wanted ? outcome : openedLate(outcome)), endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() }
+        const applied = wanted ? outcome : openedLate(outcome)
+        const ended: WorkDelivery = { ...delivery, ...applied, pullRequest: applied.pullRequest ?? (followNumber === undefined ? applied.pullRequest : delivery.pullRequest), endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() }
         const settled = await orders.record(tx, accountId, { delivery: ended })
-        if (ended.state === 'delivered' && run.machineId) await pulls.delivered(tx, accountId, settled, ended, run.machineId)
+        if (ended.pullRequest?.state === 'open' && run.machineId && (ended.state === 'delivered' || followNumber !== undefined)) await pulls.delivered(tx, accountId, settled, ended, run.machineId)
+        if (followNumber !== undefined && (ended.reason === 'pull_request_moved' || ended.reason === 'pull_request_closed') && ended.pullRequest?.state === 'open' && work.onto && ended.pullRequest.head === work.onto.head) await learnHead(tx, accountId, ended)
       }
       return !wanted && run.state === 'running' ? run.id : null
     })
     if (stops) await runs.stop(accountId, stops)
   }
 
+  const learnBuild = async (accountId: AccountId, run: RunView): Promise<void> => {
+    const { work } = run
+    if (work?.action !== 'build' || !work.onto || run.state !== 'failed' || run.reason !== 'pull_request_moved') return
+    await db.tx(async tx => {
+      const order = await orders.lock(tx, accountId, work.order)
+      const attempt = await fact(accountId, 'workAttempts', idOfAttempt(work.order, work.attempt), tx)
+      const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
+      if (!attempt?.onto || attempt.reason !== 'pull_request_moved' || !delivery?.pullRequest || delivery.pullRequest.state !== 'open') return
+      if (delivery.pullRequest.number !== attempt.onto.number || delivery.pullRequest.head !== attempt.onto.head) return
+      const watching = await pullOf(tx, accountId, order.id)
+      if (watching?.run) return
+      if (!watching && run.machineId) await pulls.delivered(tx, accountId, order, delivery, run.machineId)
+      await learnHead(tx, accountId, delivery)
+    })
+  }
+
   return {
-    changed: settle,
+    changed: async (accountId, run) => {
+      await settle(accountId, run)
+      await learnBuild(accountId, run)
+    },
     routes(app) {
       app.get('/factory/attempts/:id/pull-request', async c => {
         const accountId = await requireAccount(c)

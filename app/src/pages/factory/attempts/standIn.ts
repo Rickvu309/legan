@@ -2,7 +2,7 @@ import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../..
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
-import { goesOnFrom } from './unfinished.ts'
+import { goesOnFrom, startsWhere } from './unfinished.ts'
 import { byId } from '../kit/byId.ts'
 import { unmergedOf } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
@@ -65,6 +65,8 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   const last = earlier.findLast(one => one.review)
   const goesOn = from === 'unfinished' ? goesOnFrom(order, earlier, computers) : null
   if (from === 'unfinished' && !goesOn) throw refused('unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
+  const pull = workDeliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  if (goesOn && !startsWhere(goesOn, pull?.state === 'open' ? pull : null)) throw refused('unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
   const target = { machine, machineName: builder.name, account, accountLabel: signedIn.label, accountMachine: home.id, accountMachineName: home.name, agent: signedIn.agent, model }
   const listed = { checks: builder.repos?.find(one => one.key === order.repository)?.checks ?? [] }
   const run = { ...queuedRun({ action: 'build', order: order.id, key: order.key, attempt: n }, `wo-${order.id}`, target), ...(demo && { queuedReason: null }) }

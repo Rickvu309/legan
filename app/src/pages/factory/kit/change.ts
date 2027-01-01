@@ -24,7 +24,7 @@ function deliveryFor(list: readonly WorkDelivery[], id: string): WorkDelivery | 
 }
 
 export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, deliveries: readonly WorkDelivery[]): Change {
-  if (order.stage !== 'delivered' && order.stage !== 'closed') return NOTHING
+  if (order.stage === 'canceled') return NOTHING
   if (order.latestDelivery === null) return NOTHING
   const pull = deliveryFor(deliveries, order.latestDelivery)?.pullRequest
   return pull ? { state: pull.state, pull } : NOTHING
