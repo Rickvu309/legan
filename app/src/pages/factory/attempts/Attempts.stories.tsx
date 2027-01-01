@@ -32,12 +32,66 @@ const attempts = () => getState().workAttempts!
 const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
 const side = async (canvas: HTMLElement) => within(await within(canvas).findByRole('region', { name: 'Next step' }))
 
+async function resizeOrder(canvas: HTMLElement, control: HTMLElement) {
+  const record = canvas.querySelector<HTMLElement>('.wo-record')!
+  if (record.hasAttribute('data-inline')) return
+  record.style.width = '390px'
+  await waitFor(() => expect(record).toHaveAttribute('data-inline'))
+  await expect(control).toBeVisible()
+  record.style.removeProperty('width')
+  await waitFor(() => expect(record).not.toHaveAttribute('data-inline'))
+  await expect(control).toBeVisible()
+}
+
 const asked = 'Some clients have no time zone. Should I use Asia/Ho_Chi_Minh for them, or skip them?'
 const summary = 'Added an hourly job that emails a client three days before an invoice is due. Reminders are claimed in a new table, so a second run sends nothing.'
 const lintLog = 'server/jobs/invoiceReminders.ts:2:10  error  ‘retry’ is never used\n\n1 problem'
 const first = () => attempt(1, 'done', { review: 'rvw-1', evidence: evidence({ checks: [check('Types', 'passed'), check('Lint', 'failed', { durationMs: 4000, log: lintLog })] }) })
 const feedback = [{ attempt: 1, note: 'An invoice paid this morning still got the email.', unmet: ['No email goes out for an invoice that is paid or void.'] }]
 const second = (state: Parameters<typeof attempt>[1], more: Parameters<typeof attempt>[2] = {}) => attempt(2, state, { feedback, builtOn: { attempt: 1, how: 'commit' }, ...more })
+
+export const NextStepByKeyboard: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const title = await canvas.findByRole('textbox', { name: 'Work order title' })
+    const record = canvasElement.querySelector<HTMLElement>('.wo-record')!
+    const next = await canvas.findByRole('region', { name: 'Next step' })
+    const build = await within(next).findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    for (const width of [800, 390]) {
+      record.style.width = `${width}px`
+      await waitFor(() => expect(record.hasAttribute('data-inline')).toBe(width === 390))
+      await expect(title.nextElementSibling?.querySelector('.wo-next')).toBe(next)
+      await userEvent.click(title)
+      await userEvent.tab()
+      await expect(build).toHaveFocus()
+    }
+    record.style.removeProperty('width')
+  },
+}
+
+export const OrderMenus: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: /^Assignee:/ }))
+    const search = await screen.findByRole('textbox', { name: 'Search…' })
+    await userEvent.type(search, 'Alex')
+    await resizeOrder(canvasElement, search)
+    await expect(search).toHaveValue('Alex')
+    await expect(search).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    const more = canvas.queryByRole('button', { name: 'All properties' })
+    if (more?.getAttribute('aria-expanded') === 'false') await userEvent.click(more)
+    await userEvent.click(await canvas.findByRole('button', { name: /^Computer:/ }))
+    await resizeOrder(canvasElement, await screen.findByRole('menu', { name: 'Computer' }))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(await canvas.findByRole('button', { name: 'Change blueprint' }))
+    await resizeOrder(canvasElement, await screen.findByRole('menu', { name: 'Blueprint' }))
+    await userEvent.keyboard('{Escape}')
+  },
+}
 
 export const Ready: Story = {
   ...scene({ stage: 'ready' }),
@@ -349,6 +403,8 @@ export const Question: Story = {
     await expect(box).toHaveFocus()
     await userEvent.type(box, 'Use the Vietnamese one{Shift>}{Enter}{/Shift}for all of them')
     await expect(box).toHaveValue('Use the Vietnamese one\nfor all of them')
+    await resizeOrder(canvasElement, box)
+    await expect(box).toHaveFocus()
     standIn.reachable = false
     await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
     await expect(await one.findByRole('alert')).toHaveTextContent('No answer from Legan. Your text is still here, and you can send it again.')
@@ -727,6 +783,7 @@ export const MoveABuild: Story = {
     const move = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
     await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
     await waitFor(() => expect(dialog.getByText('Legan stops this build on Workstation and saves what the agent has written. Then attempt 2 goes on from it on Studio Mac.')).toBeVisible())
+    await resizeOrder(canvasElement, move)
     await userEvent.dblClick(move)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(attempts()).toHaveLength(1)

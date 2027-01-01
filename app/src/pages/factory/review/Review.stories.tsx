@@ -376,7 +376,15 @@ export const Keys: Story = {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     const note = await decision.findByRole('textbox', { name: 'What should change?' })
     await waitFor(() => expect(note).toHaveFocus())
-    await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
+    await userEvent.keyboard('Chỉ gửi một lần.')
+    const body = canvasElement.querySelector<HTMLElement>('.fac-rv-body')!
+    const root = within(canvasElement).getByRole('region', { name: 'Decision' }).closest('.fac-rv-root')
+    body.style.width = '390px'
+    await waitFor(() => expect(root).toHaveAttribute('data-side', 'judge'))
+    await expect(note).toHaveFocus()
+    await expect(note).toHaveValue('Chỉ gửi một lần.')
+    body.style.removeProperty('width')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
     await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
   },

@@ -33,13 +33,19 @@ export function sentDuring(session: string, run: SessionRun | undefined | null, 
 }
 
 const PAUSES: Record<string, string> = {
-  stopped: 'Waits, because you stopped Legan.',
   earlier_refused: 'Waits, because a message before it wasn’t sent.',
   away: 'Waits, because more than an hour passed.',
   late_report: 'Waits, because the computer reported back late.',
 }
 
-export function paused({ reason }: WaitingItem, run: SessionRun | undefined | null) {
+export function paused({ reason }: WaitingItem, run: SessionRun | undefined | null, announce = 0) {
+  if (reason === 'stopped') {
+    const subject = announce > 1 ? 'Your messages were paused' : announce === 1 ? 'Your message was paused' : 'Paused'
+    const why = `${subject} when you stopped Legan.`
+    if (run?.state === 'waiting_input') return { text: `${why} Answer the question first.`, canSend: false }
+    const send = announce > 1 ? 'Press Send on a message' : 'Press Send'
+    return { text: `${why} ${send} to ${isLive(run) ? 'put it in line' : 'start it'}.`, canSend: true }
+  }
   const why = PAUSES[reason ?? '']
   if (run?.state === 'waiting_input') return { text: (why ? why + ' ' : '') + 'Answer the question first.', canSend: false }
   const next = reason === 'away' || reason === 'late_report' ? isLive(run) ? ' Press Send to put it in line.' : ' Press Send to start it.' : ''

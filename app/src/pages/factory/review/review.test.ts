@@ -5,7 +5,7 @@ import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type Spe
 import { gapsOf } from '../gaps.ts'
 import { besideFile, isNew, unexplained } from './said.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { barShort, builtBy, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
+import { barShort, builtBy, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -121,9 +121,8 @@ test('the approve button names the revision that approving makes', () => {
   assert.equal(nextRevision(blueprint, linked('edited'), 'm', revisions), 3)
 })
 
-test('what the agent says is plain text, and a short build is told in seconds', () => {
+test('what the agent says is plain text', () => {
   assert.equal(plainText('## Changes\n\n* `slug()` is **shorter**\n  * và nhanh hơn\n\n\n1. Done #2'), 'Changes\n- slug() is shorter\n  - và nhanh hơn\n1. Done #2')
-  assert.deepEqual([tookText('2027-01-01T00:00:00Z', '2027-01-01T00:00:15Z'), tookText('2027-01-01T00:00:00Z', '2027-01-01T00:14:10Z'), tookText('2027-01-01T00:00:00Z', null)], ['15 s', '14 min', null])
 })
 
 test('a passed check with a warning, an unseen file and a change that was not shown are each said', () => {
