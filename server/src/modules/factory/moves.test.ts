@@ -669,3 +669,33 @@ test('a move naming only the computer, account and model starts there', async ()
   assert.deepEqual(await s.desk.claim([], LENT), [])
   assert.equal(buildOf(only(await s.laptop.claim())).attempt, 2)
 })
+
+for (const running of [false, true]) test(`Stop on a question stops its ${running ? 'running' : 'queued'} answer on the same computer`, async () => {
+  const s = await bench()
+  const question = await s.working()
+  await s.desk.report(question, [{ seq: 2, type: 'question', text: 'Which file?' }])
+  const answer = await s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${question.id}/answer`, { requestId: 'answer', text: 'One.' })
+  assert.equal(answer.status, 200)
+  if (running) {
+    const spec = only(await s.desk.claim([], LENT))
+    assert.equal(spec.id, answer.body.run.id)
+    await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'one' }])
+  }
+  const end = await s.call<{ run: { id: string; state: string } }>(s.person, 'POST', `/runs/${question.id}/stop`, {})
+  assert.equal(end.status, 200)
+  assert.deepEqual([end.body.run.id, end.body.run.state], [answer.body.run.id, running ? 'stopping' : 'stopped'])
+  assert.deepEqual(await s.desk.claim([], LENT), [])
+})
+
+test('a move follows the chosen computer paired again while the first computer saves', async () => {
+  const s = await bench()
+  const first = await s.working()
+  assert.equal((await s.move()).status, 200)
+  await s.stops(first)
+  const laptop = await s.computer(s.person, 'Laptop', s.laptop.token)
+  assert.notEqual(laptop.machineId, s.laptop.machineId)
+  assert.equal(await s.tell(first, { commit: LEFT }), 200)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal((await s.attempt(2)).target.machine, laptop.machineId)
+  assert.equal(buildOf(only(await laptop.claim())).code?.commit, LEFT)
+})

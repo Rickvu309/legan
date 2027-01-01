@@ -748,7 +748,7 @@ export const MoveAsWorkBegins: Story = {
       api.moveAttempt = async () => { throw new ApiError({ code: 'code_stays', status: 409, message: 'The agent has started work.' }) }
       await userEvent.click(move)
       await expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).toBeVisible()
-      await expect(dialog.getByText('What the agent has written can be lost')).toBeVisible()
+      await waitFor(() => expect(dialog.getByText('What the agent has written can be lost')).toBeVisible())
       await expect(dialog.queryByText(/^Nothing has started/)).toBeNull()
     } finally {
       api.moveAttempt = moveAttempt

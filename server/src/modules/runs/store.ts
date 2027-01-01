@@ -3621,9 +3621,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
-      if (row.work?.action === 'build' && row.moving?.next) {
+      if (row.work?.action === 'build') {
         const current = await currentBuild(tx, COLUMNS, row, true)
-        if (!current || (person !== null && await sourceClosed(tx, current))) return null
+        if (!current || (person !== null && current !== row && await sourceClosed(tx, current))) return null
         await stopRow(tx, current)
         return view(current)
       }
