@@ -25,9 +25,12 @@ export function keepFocus(gone: HTMLElement) {
     requestAnimationFrame(restore)
     return
   }
+  const moved = () => {
+    if (document.activeElement !== gone) stop()
+  }
   const stop = () => {
     observer.disconnect()
-    document.removeEventListener('focusin', stop)
+    document.removeEventListener('focusin', moved)
   }
   const observer = new MutationObserver(() => {
     if (overlay.isConnected) return
@@ -35,7 +38,7 @@ export function keepFocus(gone: HTMLElement) {
     requestAnimationFrame(restore)
   })
   observer.observe(document.body, { childList: true, subtree: true })
-  document.addEventListener('focusin', stop)
+  document.addEventListener('focusin', moved)
 }
 
 export function useKeepFocus(ref: RefObject<HTMLElement | null>) {

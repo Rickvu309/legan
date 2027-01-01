@@ -29,7 +29,7 @@ function page(t: TestContext, inDialog = true) {
     frame()
   }
   keepFocus(gone)
-  return { document, button, reply, frame, close, changes }
+  return { document, button, reply, frame, close, changes, gone }
 }
 
 test('a dialog that closes four frames later gives focus back to Reply', t => {
@@ -73,4 +73,13 @@ test('an inline action leaves the person typing in another field', t => {
   document.activeElement = writing
   frame()
   assert.equal(document.activeElement, writing)
+})
+
+test('a closing menu returns focus to its trigger just before the trigger disappears', t => {
+  const { document, gone, reply, close } = page(t)
+  document.activeElement = gone
+  document.dispatchEvent(new Event('focusin'))
+  document.activeElement = document.body
+  close()
+  assert.equal(document.activeElement, reply)
 })
