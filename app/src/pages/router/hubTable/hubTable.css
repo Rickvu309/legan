@@ -1,6 +1,6 @@
-.hubt-row { --hubt-faded: grayscale(.5) contrast(.4) brightness(1.5); display: flex; height: 100%; overflow: hidden; }
+.hubt-row { --hubt-faded: grayscale(.5) contrast(.4) brightness(1.5); --hubt-empty: grayscale(.5) contrast(.2) brightness(1.8); display: flex; height: 100%; overflow: hidden; }
 .hubt { flex: 1; min-width: 0; overflow: hidden auto; container: hubt / inline-size; }
-[data-theme="dark"] .hubt-row { --hubt-faded: grayscale(.4) brightness(.42); }
+[data-theme="dark"] .hubt-row { --hubt-faded: grayscale(.4) brightness(.42); --hubt-empty: grayscale(.4) brightness(.28); }
 .hubt-top { position: relative; overflow: hidden; background: radial-gradient(120% 90% at 58% 55%, var(--hub-light), var(--hub-floor) 72%); }
 .hubt-top[data-off] { background: var(--hub-shut); }
 
@@ -35,6 +35,7 @@
 @keyframes hubt-run-out { 0%, 45% { stroke-dashoffset: 9; } 92%, 100% { stroke-dashoffset: -100; } }
 
 .hubt-list { margin: 0; padding: 0; list-style: none; }
+.hubt-thing[data-place] .hubt-sprite { filter: var(--hubt-empty); }
 .hubt-thing, .hubt-account { position: absolute; inset-inline-start: 0; inset-block-start: 0; width: 0; height: 0; transition: transform var(--duration-drawer) var(--ease-drawer); }
 .hubt-sprite { position: absolute; pointer-events: none; transition: filter var(--duration-medium) var(--ease-out); }
 .hubt-sprite img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity var(--duration-spring) var(--ease-out); }
@@ -57,10 +58,11 @@
 .hubt-under > b:not(:has(> *)), .hubt-under > b > span:not(.hubt-tag) { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .hubt-tag { flex: none; padding-inline: var(--space-1-5); border-radius: var(--r-sm); font-size: var(--text-2xs); line-height: 16px; letter-spacing: 0; background: var(--accent); color: var(--on-accent); }
 .hubt-tag[data-later], [data-off] .hubt-tag { background: var(--pressed); color: var(--muted); }
-.hubt-top[data-small] .hubt-thing[data-hub] .hubt-under b { padding: 1px var(--space-2); border-radius: var(--r-md); background: var(--hub-light); }
+.hubt-top[data-small] .hubt-thing[data-hub] .hubt-under { padding: 1px var(--space-2); border-radius: var(--r-md); background: var(--hub-light); }
 .hubt-dot { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; vertical-align: top; font-size: inherit; line-height: inherit; color: var(--muted); }
 .hubt-status .hubt-dot { color: var(--body); }
 .hubt-dot > :first-child { flex: none; }
+.hubt-under .pc-state { display: inline-flex; align-items: center; gap: 7px; font-size: inherit; line-height: inherit; color: var(--muted); }
 .hubt-says { font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .hubt-under :is(.hubt-says, .hubt-dot > :last-child), .hubt-acc :is(.hubt-says, .hubt-dot > :last-child) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 
@@ -195,6 +197,10 @@
 .hubt-hour:hover i, .hubt-hour[data-now] i { opacity: 1; }
 .hubt-gone { position: absolute; inset-block: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-md) var(--r-md) 0 0; background: color-mix(in srgb, var(--hub-late) 8%, transparent); font-size: var(--text-xs); line-height: 17px; color: var(--body); white-space: nowrap; pointer-events: none; }
 .hubt-axis { display: grid; grid-template-columns: repeat(4, 1fr); margin-block-start: var(--space-1-5); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; color: var(--caption); }
+.hubt-hours[data-days] { gap: var(--space-2); }
+.hubt-axis[data-days] { grid-template-columns: repeat(7, 1fr); gap: var(--space-2); text-align: center; }
+.hubt-below { border-block-start: 1px solid var(--separator); }
+.hubt-below:empty { display: none; }
 .hubt-head { display: flex; align-items: center; gap: var(--space-1-5); }
 .hubt-counts .setlist-head { padding-inline: 0; }
 

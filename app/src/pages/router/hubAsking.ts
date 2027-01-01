@@ -31,7 +31,7 @@ export function useHubRequests(machine: string, changed: string, away: boolean):
       setAnswer(next)
       setRefused(now => refusedNow(now, next?.requests ?? []))
       setUnread(null)
-    }, (error: unknown) => { if (mine === turn.now) setUnread(failedText(error, 'Legan can’t say now what this hub is doing.')) })
+    }, (error: unknown) => { if (mine === turn.now) setUnread(failedText(error, 'Legan can’t tell right now what this hub is doing.')) })
   }, [machine, turn])
   useEffect(() => {
     void read()

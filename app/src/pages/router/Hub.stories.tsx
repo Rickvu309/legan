@@ -86,10 +86,10 @@ const put = (callers: HubCaller[]) => update(s => ({ hubs: s.hubs!.map(hub => hu
 export const NoHub: Story = {
   ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { ...planServer().calls, open: async () => true } }),
   play: async ({ canvasElement }) => {
-    const hub = within(await within(canvasElement).findByRole('region', { name: 'Hub' }))
-    await expect(hub.queryByText(/legan hub on/)).toBeNull()
-    await userEvent.click(hub.getByRole('link', { name: 'Set up a hub' }))
-    await heading(canvasElement, 'Choose the computer that stays on')
+    const main = within(await pageMain(canvasElement))
+    await expect(main.queryByText(/legan hub on/)).toBeNull()
+    await userEvent.click(await main.findByRole('link', { name: 'Set up a hub' }))
+    await heading(canvasElement, 'Which computer is always on?')
     await expect(getRoute().path).toBe('/router/hub')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
@@ -121,7 +121,7 @@ export const NotOpen: Story = {
   name: 'A workspace without hubs sees nothing about them',
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('region', { name: 'My AI' })
-    await expect(within(canvasElement).queryByRole('region', { name: 'Hub' })).toBeNull()
+    await expect(within(canvasElement).queryByRole('link', { name: /hub/i })).toBeNull()
   },
 }
 
@@ -131,26 +131,33 @@ export const JoinedWorkspace: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('region', { name: 'My AI' })
-    await expect(c.queryByRole('region', { name: 'Hub' })).toBeNull()
     await expect(c.queryByRole('link', { name: /hub/i })).toBeNull()
   },
 }
 
 export const OnRouter: Story = {
   ...shows([FULL], { path: '/router' }),
-  name: 'The hub on Router',
+  name: 'Home opens with the hub, and its parts open on the hub’s own page',
   play: async ({ canvasElement }) => {
-    await waitFor(async () => expect(await rows(canvasElement, 'Hub')).toEqual(['Hub on Desktop3 accounts. 2 computers use it. 87 requests this week.Online']))
-    await userEvent.click(within(await pageMain(canvasElement)).getByRole('link', { name: /Hub on Desktop/ }))
     await heading(canvasElement, 'Desktop')
-    await expect(getRoute().path).toBe('/router/hub/desktop')
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open Desktop, the hub' }))
+    await expect(getRoute().path).toBe('/router')
+    await userEvent.click(within(await pageMain(canvasElement)).getByRole('button', { name: 'Open Desktop, the hub' }))
     await expect(await within(canvasElement).findByRole('complementary', { name: 'Desktop' })).toBeVisible()
     await expect(getRoute().raw).toBe('/router/hub/desktop?open=hub')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().raw).toBe('/router/hub/desktop'))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
+  },
+}
+
+export const TwoOnRouter: Story = {
+  ...shows([FULL, hubOn('studio', [caller('laptop')])], { path: '/router' }),
+  name: 'Two hubs: Home opens with one and lists both',
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => expect((await rows(canvasElement, 'Hubs')).map(row => row.split(/\d/)[0])).toEqual(['Hub on Desktop', 'Hub on Studio']))
+    await userEvent.click(within(await pageMain(canvasElement)).getByRole('link', { name: /Hub on Studio/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/router/hub/studio'))
   },
 }
 
@@ -201,11 +208,11 @@ export const TokensByDay: Story = {
       'Mon, Dec 14 | 239,810 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 159,800 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 1,333,500 | 93,200 | 1,201,200 | 0 | 39,100',
       'Thu, Dec 17 | 493,640 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
     ])
-    const c = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
+    const c = within(await screen.findByRole('dialog', { name: 'Usage on Desktop' }))
     await waitFor(() => expect(c.getByText('3 requests not counted')).toBeVisible())
     await waitFor(() => expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible())
     await waitFor(() => expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible())
-    await waitFor(() => expect(c.getByText('This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible())
+    await waitFor(() => expect(c.getByText('Every request through this hub counts here, also from your own tools. Router’s tokens per job count only Legan’s jobs, so the two differ.')).toBeVisible())
     await expect((await c.findAllByRole('columnheader')).map(head => head.textContent)).toEqual(['Day', 'Total', 'New input', 'Cached input', 'Saved to cache', 'Output'])
   },
 }
@@ -256,7 +263,7 @@ export const EmptyWeek: Story = {
   ...shows([FULL], { path: TOKENS }),
   name: 'Another week, without requests',
   play: async () => {
-    const c = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
+    const c = within(await screen.findByRole('dialog', { name: 'Usage on Desktop' }))
     await table()
     await userEvent.click(c.getByRole('button', { name: 'Week: Dec 14–20' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Dec 14–20This week', 'Dec 7–13', 'Nov 30 – Dec 6'])
@@ -269,7 +276,7 @@ export const NeverUsed: Story = {
   ...shows([hubOn('desktop')], { path: TOKENS }),
   name: 'A hub that nothing has used yet',
   play: async () => {
-    const c = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
+    const c = within(await screen.findByRole('dialog', { name: 'Usage on Desktop' }))
     await expect(await c.findByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible()
     await expect(c.queryByRole('button', { name: /^Week/ })).toBeNull()
   },
@@ -295,7 +302,7 @@ export const TokensFail: Story = {
   name: 'Token counts that don’t load say so, and Try again loads them',
   play: async () => {
     answers = false
-    const c = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
+    const c = within(await screen.findByRole('dialog', { name: 'Usage on Desktop' }))
     await expect(await c.findByText('Couldn’t load the token counts')).toBeVisible()
     await expect(c.queryByRole('table')).toBeNull()
     answers = true
@@ -316,7 +323,7 @@ export const OneKey: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Open Claude' }))
     const claude = within(await within(canvasElement).findByRole('complementary', { name: 'Claude' }))
-    await expect(claude.getByText('Until you choose, nothing changes.')).toBeVisible()
+    await expect(claude.getByText('Nothing changes until you choose.')).toBeVisible()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add an AI account' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
     await userEvent.click(dialog.getByRole('button', { name: /^API key/ }))
@@ -413,9 +420,9 @@ export const PressFails: Story = {
   name: 'A press the server refuses says why in the details',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Approve: Laptop' }))
-    await expect(await within(canvasElement).findByText('Legan is too old')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Legan needs an update')).toBeVisible()
     openPane('computer:laptop')
-    await expect(await (await pane(canvasElement, 'Laptop')).findByText('Legan on Laptop is too old. Update it there, then try again.')).toBeVisible()
+    await expect(await (await pane(canvasElement, 'Laptop')).findByText('Legan on Laptop needs an update. Update it there, then try again.')).toBeVisible()
     openPane('computer:studio')
     const studio = await pane(canvasElement, 'Studio')
     await userEvent.click(studio.getByRole('button', { name: 'Approve: Studio' }))
@@ -552,8 +559,8 @@ export const OnlyAHub: Story = {
   ...goes([STUDIO_HUB], {}, NOBODY),
   name: 'Ready through a hub, with nobody signed in and nothing saved',
   play: async ({ canvasElement }) => {
-    await expect(await heading(canvasElement, 'Ready for work')).toBeVisible()
-    await expect(within(canvasElement).getByText('2 of 2 computers are online. The hub on Studio is ready.')).toBeVisible()
+    await expect(await heading(canvasElement, 'Studio')).toBeVisible()
+    await expect(within(canvasElement).queryByText(/Sign in on/)).toBeNull()
     const [laptop, studio] = await rows(canvasElement, 'My computers')
     await expect([laptop, studio].every(row => row!.endsWith('Online'))).toBe(true)
     await expect(canvasElement.querySelector('[data-part="computer:laptop"] .badge-dot')).toHaveClass('tone-review')
@@ -609,7 +616,6 @@ export const HubAndAddress: Story = {
   ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: [GATEWAY] }),
   name: 'What goes where, a hub and an address with nobody signed in',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('2 of 2 computers are online. Team gateway and the hub on Studio are ready.')).toBeVisible()
     await expect((await choices(canvasElement, DOCUMENTS)).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, Team gatewayCharged per use', 'Claude Code, through the hub on StudioCharged per use'])
     await userEvent.keyboard('{Escape}')
   },
@@ -814,17 +820,17 @@ export const WorstHappened: Story = {
 
 export const WorstHeadline: Story = {
   ...goes([hubOn('desktop', [caller('laptop')])], {}, { ...NOBODY, computers: [LAPTOP, HOLDER].map(signedOut) }),
-  name: 'Worst case, the ready line names a hub with an unbroken name',
-  play: ({ canvasElement }) => whole(canvasElement, /^Ready for work$/),
+  name: 'Worst case, Home opens with a hub that has an unbroken name',
+  play: ({ canvasElement }) => whole(canvasElement, /^WAREHOUSE_WORKSTATION/),
 }
 
 const ADDRESSES = ['Team gateway', 'Qwen on the workstation', 'Máy chủ mô hình của Đặng Thị Ngọc Hân', '👩🏽‍💻 Priya', 'J', 'Backup key', 'Office key'].map((name, i): AiSource => ({ ...GATEWAY, id: `asrc_${i}`, name, source: `asrc_${i}/1` }))
 export const WorstManySources: Story = {
-  ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: ADDRESSES }),
+  ...goes([], {}, { ...NOBODY, aiSources: ADDRESSES }),
   name: 'Worst case, many AI addresses are ready',
   play: async ({ canvasElement }) => {
     await whole(canvasElement, /^Ready for work$/)
-    await expect(within(canvasElement).getByText('2 of 2 computers are online. Team gateway, Qwen on the workstation, Máy chủ mô hình của Đặng Thị Ngọc Hân, and 5 more are ready.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Both computers are online. Team gateway, Qwen on the workstation, Máy chủ mô hình của Đặng Thị Ngọc Hân, and 4 more are ready.')).toBeVisible()
   },
 }
 
@@ -850,7 +856,7 @@ const worstAt = (width: number, id: string, title: string, ready: RegExp): Story
 })
 export const WorstOffOnAPhone: Story = worstAt(320, 'worst-off', 'Worst case, a hub that is off on a phone', /Turn the hub on/)
 export const WorstHappenedOnAPhone: Story = worstAt(320, 'worst-happened', 'Worst case, What happened on a phone', /through the hub/)
-export const WorstHeadlineOnAPhone: Story = worstAt(320, 'worst-headline', 'Worst case, the ready line on a phone', /Ready for work/)
+export const WorstHeadlineOnAPhone: Story = worstAt(320, 'worst-headline', 'Worst case, Home with a hub on a phone', /WAREHOUSE_WORKSTATION/)
 export const WorstCrowdOnAPhone: Story = worstAt(320, 'worst-crowd', 'Worst case, fifty computers on a phone', /WORKSTATION-WAREHOUSE-01.*more/s)
 export const WorstOffOnATablet: Story = worstAt(600, 'worst-off', 'Worst case, a hub that is off on a tablet', /Turn the hub on/)
 export const WorstHappenedOnATablet: Story = worstAt(600, 'worst-happened', 'Worst case, What happened on a tablet', /through the hub/)
@@ -898,7 +904,7 @@ export const TurnOn: Story = {
 const SETTING_UP = [entry('laptop', 'joining'), entry('studio', 'joining')]
 export const FirstTurnOn: Story = {
   ...shows([], { path: '/router/hub', computers: [DESKTOP, LAPTOP, STUDIO], calls: { ...planServer().calls, open: async () => true } }),
-  name: 'The first press on a computer without a hub, and the page goes on by itself',
+  name: 'The first press on a computer without a hub, and this page continues on its own',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText('Laptop and Studio will use it.')
@@ -920,7 +926,7 @@ export const Restart: Story = {
     fresh()
     await menu(canvasElement, 'Restart the hub')
     const box = within(await screen.findByRole('dialog', { name: 'Restart the hub on Desktop?' }))
-    await expect(await box.findByText('Open answers get up to 30 seconds to finish. Until it’s on again, no computer can use its accounts.')).toBeVisible()
+    await expect(await box.findByText('Answers in progress get up to 30 seconds to finish. No computer can use its accounts until it’s back on.')).toBeVisible()
     await expect(pressed).toEqual([])
     await userEvent.click(box.getByRole('button', { name: 'Restart' }))
     await expect(await within(canvasElement).findByText('Restarting…')).toBeVisible()
@@ -943,8 +949,8 @@ export const TurnOff: Story = {
     await menu(canvasElement, 'Turn off the hub')
     const box = within(await screen.findByRole('dialog', { name: TURNS_OFF }))
     await expect(await box.findByText('Laptop and Studio can’t use its accounts until you turn it on again.')).toBeVisible()
-    await waitFor(() => expect(box.getByText('This job uses it now: “Q3 plan for Kestrel Co.”. Open answers get up to 30 seconds to finish.')).toBeVisible())
-    await waitFor(() => expect(box.getByText('Teammate codes that nobody has used yet stop working.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('This job uses it now: “Q3 plan for Kestrel Co.”. Answers in progress get up to 30 seconds to finish.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('Unused teammate codes stop working.')).toBeVisible())
     await expect(pressed).toEqual([])
     await userEvent.click(box.getByRole('button', { name: 'Turn off' }))
     await expect(await within(canvasElement).findByText('Turning off…')).toBeVisible()
@@ -1023,7 +1029,7 @@ export const NoTurnOff: Story = {
     update({ agentRuns: ONE_JOB, agentSessions: TITLED })
     await userEvent.click(alert.getByRole('button', { name: 'Try again' }))
     const box = within(await screen.findByRole('dialog', { name: TURNS_OFF }))
-    await expect(await box.findByText('This job uses it now: “Q3 plan for Kestrel Co.”. Open answers get up to 30 seconds to finish.')).toBeVisible()
+    await expect(await box.findByText('This job uses it now: “Q3 plan for Kestrel Co.”. Answers in progress get up to 30 seconds to finish.')).toBeVisible()
     await expect(pressed).toEqual([])
     await userEvent.click(box.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(alert.getByRole('button', { name: 'Try again' })).toHaveFocus())
@@ -1039,7 +1045,7 @@ export const TooOld: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn the hub on' }))
     const box = within(await screen.findByRole('dialog', { name: 'Turn on the hub on Desktop' }))
     await expect(await box.findByText('~/.legan/bin/legan hub on')).toBeVisible()
-    await waitFor(() => expect(box.getByText('Legan there is too old to do it from here. It updates itself when it is idle, then the buttons show here.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('Legan there needs an update to do this from here. It updates itself when it is idle, then the buttons show here.')).toBeVisible())
     await expect(box.queryByRole('button', { name: 'Turn on' })).toBeNull()
     turned(true)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -1059,7 +1065,7 @@ export const NeverOnTooOld: Story = {
 export const NotOpenPage: Story = {
   ...shows([], { calls: { ...asking([], 'not_open'), open: async () => false } }),
   name: 'The page of a hub in a workspace without hubs',
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t available in this workspace yet')).toBeVisible() },
 }
 
 export const Menu: Story = {
@@ -1069,7 +1075,7 @@ export const Menu: Story = {
     const more = await within(canvasElement).findByRole('button', { name: 'More for the hub' })
     more.focus()
     await userEvent.keyboard('{Enter}')
-    await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Use another computer', 'Restart the hub', 'Turn off the hub'])
+    await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'Usage', 'Hub details', 'Move the hub', 'Restart the hub', 'Turn off the hub'])
     await userEvent.keyboard('{ArrowDown}{Enter}')
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
     await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())

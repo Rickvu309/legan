@@ -215,8 +215,9 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     },
 
     async stopping(tx, accountId, main, which) {
-      const goes = await which(await store.works(tx, accountId, main), tx)
-      return { chats: goes.map(({ asked }) => asked), async end() {
+      const waits = new Set((await line.of(tx, accountId, main)).flatMap(({ id, state }) => (state === 'waiting' ? [id] : [])))
+      const goes = await which((await store.works(tx, accountId, main)).filter(({ run }) => waits.has(run)), tx)
+      return { chats: goes.map(({ asked }) => asked), questions: [], async end() {
         await line.stop(tx, accountId, goes.map(({ run }) => run), 'with_main')
       } }
     },

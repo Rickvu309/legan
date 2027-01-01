@@ -16,9 +16,9 @@ type CountsProps = { id: string; name: string; week: WeekRead; current: string; 
 
 export function CountsDialog({ id, name, week, current, newest, onClose }: CountsProps) {
   return (
-    <Dialog title={`All counts on ${name}`} width={860} onClose={onClose}>
+    <Dialog title={`Usage on ${name}`} width={860} onClose={onClose}>
       <div className="hubt-all hubt-counts">
-        <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={week} newest={newest} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
+        <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={week} newest={newest} description="Every request through this hub counts here, also from your own tools. Router’s tokens per job count only Legan’s jobs, so the two differ." />
       </div>
     </Dialog>
   )
@@ -30,13 +30,13 @@ export function InviteDialog({ name, on, onClose }: { name: string; on: boolean;
   return (
     <Dialog title="Invite a teammate" onClose={onClose}>
       <div className="dialog-body hubt-do">
-        <p>{GUEST_TRUST} Tell them so.</p>
+        <p>{GUEST_TRUST} Let them know.</p>
         {!on && <Callout tone="pending" size="sm">The hub is off. The first command works once it’s on again.</Callout>}
         <h3>Make a code on {name}</h3>
-        <p>Run this in Terminal there, with the teammate’s name in place of “Their name”. It prints a code that works once, for 24 hours. Give it only to them. Legan never gets the code, so it can’t show it here.</p>
+        <p>Run this in Terminal there, with your teammate’s name in place of “Their name”. You get a code that works once and expires after 24 hours. Give it only to them. Legan never sees it, so it can’t show it here.</p>
         <Terminal name={`On ${name}`} args={'invite "Their name"'} />
         <h3>They join on their computer</h3>
-        <p>They need Legan and Tailscale there, and it must reach this hub in Tailscale. This command asks for the code. Then they show under Teammates.</p>
+        <p>They need Legan and Tailscale there, and access to this hub in Tailscale. The command asks for the code. Then you see them under Teammates.</p>
         <Terminal name="On their computer" args="join" />
       </div>
     </Dialog>
@@ -54,7 +54,7 @@ const COMMANDS: Record<HubPowerAction, readonly string[]> = { hub_on: ['on'], hu
 type PowerProps = { action: HubPowerAction; asking: Asking; hub: Hub; computer: Computer | undefined; name: string; keepsAwake: boolean; onClose: () => void }
 
 function linesFor(action: HubPowerAction, hub: Hub): string[] {
-  if (action === 'hub_restart') return ['Open answers get up to 30 seconds to finish. Until it’s on again, no computer can use its accounts.']
+  if (action === 'hub_restart') return ['Answers in progress get up to 30 seconds to finish. No computer can use its accounts until it’s back on.']
   const { computers = [], agentRuns = [], agentSessions = [] } = getState()
   return turnOffLines(hub, computers, agentRuns, agentSessions)
 }
@@ -62,10 +62,10 @@ function linesFor(action: HubPowerAction, hub: Hub): string[] {
 function ByCommand({ action, computer, name, old }: Pick<PowerProps, 'action' | 'computer' | 'name'> & { old: boolean }) {
   return (
     <>
-      {old && <p>Legan there is too old to do it from here. {howItUpdates('hub_buttons', computer)}</p>}
-      <p>{old ? `Until then, run this in Terminal on ${name}.` : `Run this in Terminal on ${name}.`} This page goes on by itself.</p>
+      {old && <p>Legan there needs an update to do this from here. {howItUpdates('hub_buttons', computer)}</p>}
+      <p>{old ? `Until then, run this in Terminal on ${name}.` : `Run this in Terminal on ${name}.`} This page continues on its own.</p>
       <CodeBlock filename="Terminal" code={COMMANDS[action].map(args => leganCommand(`hub ${args}`)).join('\n')} showCopy />
-      {action !== 'hub_on' && <p>Teammate codes that nobody has used yet stop working.</p>}
+      {action !== 'hub_on' && <p>Unused teammate codes stop working.</p>}
       <StillWaiting name={name} computer={computer} />
     </>
   )
@@ -86,7 +86,7 @@ export function PowerDialog({ action, asking: { answer, unread, pressed, read, a
   }
   return frame(
     <>
-      {offline && <Callout tone="pending" size="sm">{name} is offline, so Legan can’t change its hub now. Wake it, or start Legan on it again.</Callout>}
+      {offline && <Callout tone="pending" size="sm">{name} is offline, so Legan can’t change its hub now. Wake it up, or start Legan there.</Callout>}
       {lines.map(line => <p key={line}>{line}</p>)}
     </>,
     <><Button onClick={onClose}>Cancel</Button><Button kind={action === 'hub_off' ? 'danger' : 'primary'} disabledReason={offline ? `${name} is offline.` : waitOf({ answer, pressed })} onClick={press}>{HUB_ACTIONS[action].button}</Button></>,

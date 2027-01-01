@@ -1,6 +1,6 @@
 import type { AgentAccount, PlansLeft } from '../../../../shared/index.ts'
-import { windowLines } from '../../lib/planWindows/planWindows.ts'
-import { api, remote } from '../../lib/remote/index.ts'
+import { windowLines } from './planWindows.ts'
+import { api, remote } from '../remote/index.ts'
 
 export const planCalls = {
   left: async (): Promise<PlansLeft | null> => (remote() ? api().request<PlansLeft>('GET', '/machines/left') : null),

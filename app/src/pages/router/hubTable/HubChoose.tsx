@@ -12,7 +12,7 @@ import { joinersLine, joinersOf, listFrom } from './planFacts.ts'
 import { cutToFit, shortName, type Choice } from './tableFacts.ts'
 import { choiceLayout, type Room, type Spot } from './tableLayout.ts'
 
-export const LEAD = { title: 'Choose the computer that stays on', text: 'It becomes your hub: your computers reach it over Tailscale, and it holds your AI accounts for the others.' }
+export const LEAD = { title: 'Which computer is always on?', text: 'It becomes your hub: your AI accounts live there, and your other computers use them over your own private network.' }
 
 function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; spot: Spot; drop: number; label: number; chosen: boolean; onChoose: () => void }) {
   const { name, shape, lit, able, lasting, says } = choice
@@ -60,7 +60,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
         </div>
-        <p className="hubt-trust">Whoever controls {name} can read every prompt sent through it. {PLAN}</p>
+        <p className="hubt-trust">Anyone who controls {name} can read every prompt sent through it. {PLAN}</p>
         {refused && <p role="alert" className="hubt-failed">{refused}</p>}
       </div>
       <Button kind="primary" size="lg" data-small={small || undefined} disabledReason={busy ? 'Setting up…' : before ? undefined : failed ? 'Try the check again first.' : 'Checking your other computers…'} onClick={() => { void make() }}>{busy ? 'Setting up…' : `Make ${name} the hub`}</Button>
@@ -91,7 +91,7 @@ export function HubChoose({ choices, room, first, decides }: { choices: readonly
       <div className="hubt-decide" data-small={small || undefined}>
         {chosen ? decides(chosen, small) : (
           <>
-            <p role="status"><Icon name="alert" size={16} /><span>None of your computers can be the hub. It has to be a Mac or a Linux computer.</span></p>
+            <p role="status"><Icon name="alert" size={16} /><span>None of your computers can be the hub yet. Add a Mac or a Linux computer that stays on.</span></p>
             <Button kind="primary" size="lg" disabledReason="Add a Mac or a Linux computer first.">Make it the hub</Button>
           </>
         )}
