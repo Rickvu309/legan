@@ -286,3 +286,37 @@ test('a deletion that would change more records than one call can is refused', a
   await records.mutate(place, 'browser', [{ mutationId: 'one-less', collection: 'issues', id: 'A-0', op: 'delete' }])
   assert.equal(factOf(await use('delete', ask('project', 'launch')))['others'], 1_999)
 })
+
+test('project work checks its place at start', async t => {
+  const { c, place, put, run, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  let starting: Promise<unknown> | undefined
+  await c.db.tx(async tx => {
+    await holdWorkspace(tx, place)
+    starting = run('ses-1', { issueId: 'A-1' }).catch((error: unknown) => error)
+    await untilWaiting(c.platform, 1)
+    const results = await records.mutate(place, 'browser', [{ mutationId: 'page-deletes', collection: 'projects', id: 'launch', op: 'delete' }, { mutationId: 'page-detaches', collection: 'issues', id: 'A-1', op: 'patch', data: { project: null } }], { tx })
+    assert.ok(results.every(row => row.status === 'applied'))
+  })
+  await starting
+  assert.deepEqual((await c.db.query('select project_id from runs_runs where account_id = $1 and project_id is not null', [place])).rows, [])
+})
+
+test('closed children get the same answer at any size', async t => {
+  const { owner, place, put, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  const rows = Array.from({ length: 2_000 }, (_, at) => ['issues', `B-${at}`, issue('Step', { project: 'hidden', parent: 'A-1' })] as const)
+  const { use } = await connect(owner, { projects: ['launch'] })
+  await put(place, rows.slice(0, 1))
+  const first = said(await use('delete', ask('issue', 'A-1')))
+  for (let at = 1; at < rows.length; at += 500) await put(place, rows.slice(at, at + 500))
+  assert.equal(said(await use('delete', ask('issue', 'A-1'))), first)
+})
+
+test('a disconnect before the grant lock keeps the issue', async t => {
+  const { c, owner, place, put, records, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move')]])
+  const { id, use, end } = await connect(owner)
+  await c.queued(id, [end, () => use('delete', ask('issue', 'A-1')).catch(() => null)])
+  assert.ok(await records.get(place, 'issues', 'A-1'))
+})

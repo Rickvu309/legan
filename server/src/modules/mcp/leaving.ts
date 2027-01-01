@@ -8,7 +8,7 @@ const PLACES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   documents: { parent: 'documents', project: 'projects' },
   projects: { resources: 'documents' },
 }
-const MOVES_ALONG: Readonly<Record<string, readonly string[]>> = { issues: ['changedAt'], documents: ['team', 'visibility', 'pinnedToTeam'], projects: [] }
+const MOVES_ALONG: Readonly<Record<string, readonly string[]>> = { issues: ['changedAt'], documents: ['team', 'visibility', 'pinnedToTeam', 'title'], projects: [] }
 
 const fieldOf = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Object.entries(value).find(([field]) => field === name)?.[1] : undefined)
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [value])
