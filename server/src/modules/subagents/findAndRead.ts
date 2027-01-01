@@ -60,12 +60,12 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     if (!ids[0]) throw new ToolRefused(missing(name))
     return { id: ids[0], mustAsk: isShutHere }
   })
-  const sends = async (holding: Holding, name: string, kind: 'ask' | 'work', message: string, send: (id: string) => Promise<string>): Promise<string> => {
+  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>): Promise<string> => {
     const { id, mustAsk } = await chatNamed(holding, name)
     return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
   }
   const toChats = (signal: AbortSignal): ToChat => ({
-    ask: (holding, name, question, asksInCall) => sends(holding, name, 'ask', question, id => asking.ask(holding, id, question, signal, asksInCall)),
+    ask: (holding, name, question, asksInCall, kind) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind)),
     work: (holding, name, message) => sends(holding, name, 'work', message, id => giving.send(holding, id, message)),
     takeBack: async (holding, name) => {
       const { id } = await chatNamed(holding, name, true)
