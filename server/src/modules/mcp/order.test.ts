@@ -45,12 +45,13 @@ async function shop(t: TestContext) {
       return [...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
     },
   })
+  const runOf = (order: string) => s.inTx(tx => s.runs.buildOf(tx, workspaceId, { order, attempt: 1 }))
   const owner = { workspace: workspaceId, person: workspaceId }
   const connection = await b.connect(owner, { level: 'act', projects: ['portal'] })
   const { use } = connection
   const start = (ids: string[], more: object = {}) => use('start_work', { kind, ids, ...more })
   const page = (id: string) => s.post<{ error: { code: string; message: string } }>(`/factory/work-orders/${id}/attempts`, { pick: { agent: 'claude', machine: s.desk.machineId, model: 'haiku' } })
-  return { ...s, timers, b, between, owner, connection, use, start, page, now: platform }
+  return { ...s, runOf, timers, b, between, owner, connection, use, start, page, now: platform }
 }
 
 test('a single order starts with the chosen target once, even after a retry, and can stop by order', async t => {
@@ -87,7 +88,8 @@ test('the route and tool give the same codes and sentences, and both allow a bui
   }
   const cases = [
     [free, 'factory_off', () => s.turn(s.person, false)],
-    [free, 'build_not_open', async () => { await s.turn(s.person, true); gate(false) }],
+    [free, 'build_not_open', async () => { await s.turn(s.person, true)
+      gate(false) }],
     [blocked, 'work_order_waits', () => gate(true)],
     [free, 'repo_missing', () => s.desk.claim([], { repos: [] })],
   ] as const
@@ -179,7 +181,7 @@ test('checks repeat online or install again and run all, and an offline build ex
     factOf(await s.start([order], pick))
     const run = await s.claimed()
     assert.ok(run.work?.action === 'build')
-    const checks = evidence().checks.map(check => ({ ...check, online: install !== null }))
+    const checks = evidence().checks.map(check => ({ ...check, ...(install !== null && { online: true as const }) }))
     await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: run.work.branch, checks, ...(install && { packages: { changed: ['package.json'] } }) }) }])
     if (install === null) {
       assert.deepEqual(await s.use('run_checks', { id }), refusal('No check of this build needs the internet, so there is nothing to run.', 'no_checks'))
@@ -188,7 +190,7 @@ test('checks repeat online or install again and run all, and an offline build ex
     factOf(await s.use('run_checks', { id, ...(install && { install }) }))
     const check = await s.claimed()
     assert.ok(check.work?.action === 'checks')
-    assert.deepEqual([check.work.install, check.work.shown.install], [!!install, install ?? null])
+    assert.deepEqual([check.work.install, check.work.shown?.install], [!!install, install ?? null])
     await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
   }
 })
