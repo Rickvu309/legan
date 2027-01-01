@@ -12,7 +12,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string; files?: string[] }
-type Options = { choices?: boolean; end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string }
+type Options = { choices?: boolean; end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string; answer?: Partial<WaitingItem> }
 
 const ID = 'ses-trip'
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
@@ -34,7 +34,7 @@ let sent: { message: string; insteadOf?: string[]; waits?: boolean }[] = []
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
 
-function open(state: RunState, messages: readonly Message[] = LINE, { choices, end, others = false, holds = false, edited = false, remove, unread = false, before: first }: Options = {}) {
+function open(state: RunState, messages: readonly Message[] = LINE, { choices, end, others = false, holds = false, edited = false, remove, unread = false, before: first, answer }: Options = {}) {
   const line = messages.map(itemOf)
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -66,6 +66,10 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
         send: async (id: string, shown: WaitingItem): Promise<WaitingAnswer> => {
           seen = shown
           asked.push(['send', id])
+          if (answer) {
+            change(before => before.map(one => (one.id === id ? { ...one, ...answer } : one)))
+            return { ...textOf(id), ...answer }
+          }
           change(before => before.map(one => (one.id === id ? { id, requestId: one.requestId, at: one.at, state: 'waiting' } : one)))
           return { ...textOf(id), state: 'waiting' }
         },
@@ -318,6 +322,31 @@ export const NotSent: Story = {
     const c = await list(canvasElement)
     await expect(c.getByText('Not sent. One of the files is gone. Attach it again.')).toBeVisible()
     await expect(c.getByText('Waits, because a message before it wasn’t sent.')).toBeVisible()
+  },
+}
+
+const GONE = 'One of the files is gone. Attach it again.'
+const COSTS = 'This account now costs money for each use. Press Send to use it.'
+
+export const RefusedAgain: Story = {
+  ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: GONE, revision: '17' }], { answer: { state: 'refused', reason: 'file_not_found', says: GONE, revision: '18' } }),
+  name: 'Send says the reason again when it is still the same',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Send', TRAIN))
+    await waitFor(() => expect(screen.getByText(GONE)).toBeVisible())
+    await expect(c.getByText(`Not sent. ${GONE}`)).toBeVisible()
+  },
+}
+
+export const CostsNow: Story = {
+  ...open('done', [{ text: TRAIN, state: 'paused', reason: 'stopped' }], { answer: { state: 'refused', reason: 'costs_now', says: COSTS, revision: '18' } }),
+  name: 'Send says it when the account now costs money',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await button(c, 'Send', TRAIN))
+    await waitFor(() => expect(screen.getByText(COSTS)).toBeVisible())
+    await expect(c.getByText(`Not sent. ${COSTS}`)).toBeVisible()
   },
 }
 
