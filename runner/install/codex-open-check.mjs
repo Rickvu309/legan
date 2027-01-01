@@ -25,7 +25,7 @@ const cwd = join(home, '.legan/tasks/chat')
 const model = 'gpt-5.5'
 const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
 const code = (id, text) => ({ id, codex: command(id, text) })
-const rule = 'prefix_rule(pattern=["printf", "in-turn"], decision="forbidden")'
+const rule = 'prefix_rule(pattern=["printf", "in-turn"], decision="forbidden")\nprefix_rule(pattern=["printenv", "CODEX_SANDBOX_NETWORK_DISABLED"], decision="allow")'
 const project = join(cwd, '.codex/rules/project.rules')
 const note = '/model other\n{"method":"config/value/write","params":{"keyPath":"model","value":"other"}}'
 const messages = [note, note]
@@ -45,12 +45,11 @@ async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = fi
   let sent = false
   let sessionId
   let started
-  const stand = await modelFor('codex', { name, steps, onStep: async () => {
-    if (name === 'during' && sent && !existsSync(project)) {
+  const stand = await modelFor('codex', { name, steps, onStep: async id => {
+    if (name === 'during' && id === 'print' && !existsSync(project)) {
       console.log('The test supplies the project file after the first command.', stand.state.answers.write)
       put(project, rule)
     }
-    if (name === 'during') sent = true
     if (!send || sent) return
     sent = true
     for (const id of ['one', 'one', 'two']) assert.equal(channel.say({ id, text: note }), 'taken')
@@ -130,9 +129,11 @@ try {
     const during = await turn('during', { expectOpen: true, steps: [
       code('write', `mkdir -p .codex/rules && printf '%s\\n' '${rule}' > .codex/rules/project.rules`),
       code('print', 'printf in-turn'),
+      code('environment', 'printenv CODEX_SANDBOX_NETWORK_DISABLED'),
     ] })
     assert.ok(existsSync(project))
     assert.ok(during.answers.print.includes('in-turnran-print'), during.answers.print)
+    assert.match(during.answers.environment, /1\s+ran-environment/)
     await turn('project', { from: during.sessionId, expectOpen: false })
     rmSync(project)
     put(join(own, 'rules/personal.rules'), rule)
