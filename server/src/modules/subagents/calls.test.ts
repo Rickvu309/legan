@@ -8,6 +8,7 @@ import { callIn } from './calls.ts'
 import { askRun, asker, asksOf, office, oldChat } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { agreeing, SAYS } from './testing/consent.ts'
+import { copyOf, points, round, TEXT } from './testing/reviews.ts'
 import { beside, settle, type Other } from './testing/sideBySide.ts'
 import { calm, PRICES, TASK, TO, turnsOf, workplace } from './testing/work.ts'
 
@@ -135,6 +136,23 @@ test('a question and work in one call: the same id after 40 seconds asks nothing
   assert.deepEqual([await count(s), (await asksOf(s, main)).length], [1, 2])
 })
 
+test('a round of a review sent again with the same id, also on another server and after its answer, is one round with one answer', async one => {
+  const { s, main } = await workplace()
+  const other = await beside(s)
+  one.after(() => other.platform.close())
+  await round(s, main, TEXT, points(1, 2))
+  const next = { messages: [{ chat: PRICES, message: 'It costs 800 now.', kind: 'review' }] }
+  const together = Promise.all([call(s, main, 'message_chat', next), call(other, main, 'message_chat', next)])
+  await s.done(await copyOf(s), { text: points(3) })
+  const [first, second] = await together
+  assert.match(first, /Round 2 of 5\. Open: 3\./)
+  assert.equal(second, first)
+  assert.equal(await call(s, main, 'message_chat', next), first)
+  assert.equal((await asksOf(s, main)).length, 2)
+  assert.match((await round(s, main, 'And now 750.', 'Agreed')).told, /It agrees, after 3 rounds/)
+  assert.equal(await call(other, main, 'message_chat', next), first)
+})
+
 test('the last message that a request has left is still told as sent when its call comes again', async () => {
   const { s, main } = await workplace()
   await s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
@@ -246,25 +264,28 @@ test('without an id everything goes as before', async () => {
 })
 
 const kept = async (s: Bench) => JSON.stringify((await s.platform.db.query('select calls from subagents_runs')).rows)
-const both = ['ask', 'work'] as const
-const asks = (kind: 'ask' | 'work') => ({ messages: [{ chat: PRICES, message: SAYS[kind], kind }] })
+const both = ['ask', 'review', 'work'] as const
+type Kind = (typeof both)[number]
+const wordsOf = (kind: Kind) => (kind === 'review' ? TEXT : SAYS[kind])
+const asks = (kind: Kind) => ({ messages: [{ chat: PRICES, message: wordsOf(kind), kind }] })
 
 for (const kind of both) test(`${kind} that needs a yes: the same id asks the person once, and after the yes it gives the first answer again and sends nothing more`, async () => {
+  const stored = kind === 'work' ? 'work' : 'ask'
   const t = await agreeing()
   const first = await call(t.s, t.main, 'message_chat', asks(kind))
   assert.match(first, /^The person has to agree first/)
   assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
-  assert.deepEqual([await t.states(), (await t.open()).length], [[`${kind} open`], 1])
+  assert.deepEqual([await t.states(), (await t.open()).length], [[`${stored} open`], 1])
   const answers = await kept(t.s)
   assert.match(answers, /agree first/)
-  assert.ok(!answers.includes(SAYS[kind]) && !answers.includes('How much is it'))
+  assert.ok(!answers.includes(wordsOf(kind)) && !answers.includes('How much is it'))
   assert.deepEqual(await t.press('yes'), { state: 'sent' })
-  const sentOnce = async () => (kind === 'ask' ? t.copies() : (await t.there()).filter(message => message === SAYS.work).length)
+  const sentOnce = async () => (kind !== 'work' ? t.copies() : (await t.there()).filter(message => message === SAYS.work).length)
   assert.equal(await sentOnce(), 1)
   assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
   if (kind === 'work') await ends.failed(t.s)
   assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
-  assert.deepEqual([await sentOnce(), await t.states()], [1, [`${kind} sent`]])
+  assert.deepEqual([await sentOnce(), await t.states()], [1, [`${stored} sent`]])
 })
 
 test('a message that needs a yes, with the same id at one moment on two servers, opens one request with one answer', async one => {

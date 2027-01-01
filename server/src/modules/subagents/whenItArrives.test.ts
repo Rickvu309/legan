@@ -6,7 +6,8 @@ import { askRowOf } from '../runs/testing/turns.ts'
 import { asker, askRun, asksOf, leaves, office, oldChat, question } from './testing/asks.ts'
 import { turn, type Bench } from './testing/bench.ts'
 import { agreeing } from './testing/consent.ts'
-import { calm, give, news, PRICES, TASK, TO, turnsOf } from './testing/work.ts'
+import { copyOf, points, review, round, TEXT } from './testing/reviews.ts'
+import { calm, give, news, newsTurn, PRICES, TASK, TO, turnsOf } from './testing/work.ts'
 
 const KEY = { id: 'src-one', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', rev: 1, problem: null }
 const OFF = 'sub-agents were turned off'
@@ -34,9 +35,9 @@ async function chats({ costs }: Pick<Change, 'costs'> = {}, message = 'Compare t
   return { s, main: await asker(s, { message }), more }
 }
 
-async function waiting(s: Bench, main: RunSpec): Promise<RunId> {
+async function waiting(s: Bench, main: RunSpec, nth = 0): Promise<RunId> {
   for (let i = 0; i < 200; i++) {
-    const [row] = await asksOf(s, main)
+    const row = (await asksOf(s, main))[nth]
     if (row) return row.run
     await new Promise(resolve => setTimeout(resolve, 10))
   }
@@ -108,4 +109,27 @@ test('a question that the person agreed to arrives, and not after they allow onl
     if (changes) await t.s.settings({}, { otherChats: 'named' })
     assert.equal((await taken(t.s)).length, changes ? 0 : 1)
   }
+})
+
+for (const isTurnOver of [false, true]) test(`a round of a review that waits is checked again too: the agent hears the same reason${isTurnOver ? ' in its next turn' : ''}, and it is no answered round`, async () => {
+  const { s, main } = await chats()
+  await round(s, main, TEXT, points(1))
+  const sent = review(s, main, 'Better')
+  const told = isTurnOver ? leaves(sent) : sent.told()
+  const run = await waiting(s, main, 1)
+  if (isTurnOver) await s.done(main)
+  await s.settings({}, { otherChats: 'named' })
+  assert.deepEqual(await taken(s), [])
+  assert.equal((await askRowOf(s.platform.db, run)).reason, 'only_named')
+  const hears = await told
+  const text = isTurnOver ? (await news(s, main))[0] : hears?.text
+  assert.match(text ?? '', /didn’t get your question, because the person lets you use only the chats that they name/)
+  assert.doesNotMatch(text ?? '', /Round \d of 5/)
+  await s.settings({})
+  const from = isTurnOver ? await newsTurn(s, main) : main
+  const next = review(s, from, 'Better still')
+  const copy = await copyOf(s)
+  assert.match(copy.prompt, /round 2 of 5[^]*1\. Point number 1/)
+  await s.done(copy, { text: points(1) })
+  assert.match((await next.told()).text, /Round 2 of 5\. Open: 1\. The review is over without agreement, because it left 1 open twice/)
 })

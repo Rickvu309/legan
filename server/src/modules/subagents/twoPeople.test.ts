@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import { newId, type AccountId, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { createKeys } from './keys.ts'
+import { createStore } from './store.ts'
+import { createWakeUp } from './wake.ts'
+import { asksOf, leaves, question, wakesOf } from './testing/asks.ts'
+import { copyOf } from './testing/reviews.ts'
+import { calm, PRICES, workplace } from './testing/work.ts'
 import { studio } from './testing/studio.ts'
 
 type Studio = Awaited<ReturnType<typeof studio>>
@@ -136,4 +141,28 @@ test('a chat whose document is closed to the person is not found or read, and ne
   assert.match(texts[3]!, /no chat named chat-readit00/)
   await document('Workspace')
   for (const text of await seen('ses-again000')) assert.match(text, /900/)
+})
+
+for (const isAsking of [true, false]) test(`a question that is open while the chat that asked goes to another person brings no answer there, ${isAsking ? 'while its call still waits' : 'after the turn has ended'}`, async () => {
+  const { s, main } = await workplace()
+  const other = newId('acct') as AccountId
+  const sent = question(s, main, PRICES)
+  const copy = await copyOf(s)
+  if (!isAsking) {
+    await leaves(sent)
+    await s.done(main)
+  }
+  await setStarter(s.platform.db, s.me, other, { id: main.id as RunId })
+  await s.done(copy, { text: 'SECRET-700' })
+  if (isAsking) {
+    const res = await sent.response
+    assert.doesNotMatch(await res.text(), /SECRET-700/)
+    await s.done(main)
+  }
+  await calm(s)
+  assert.deepEqual(await wakesOf(s, main), [])
+  const { brings } = createWakeUp({ ...s, store: createStore(s.platform), askAgain: async () => {}, endNotTaken: async () => {} })
+  const found = await s.platform.db.tx(tx => brings.ready({ accountId: s.me, sessionId: main.sessionId, person: other, documentId: null, repeats: null }, 'all', tx))
+  assert.deepEqual([found?.carries, JSON.stringify(found).includes('SECRET-700')], [[], false])
+  assert.equal((await asksOf(s, main)).length, 1)
 })

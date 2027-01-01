@@ -1,6 +1,6 @@
 import { HttpError, ToolRefused } from '../../platform/index.ts'
 
-export type ToSend = { chat: string; message: string; kind?: 'ask' | 'work' | undefined }
+export type ToSend = { chat: string; message: string; kind?: 'ask' | 'review' | 'work' | undefined }
 type Said = { text: string; isRefused: boolean }
 
 const nameOf = ({ chat }: ToSend): string => chat.replace(/^@/, '').toLowerCase()
@@ -10,7 +10,7 @@ export async function sendEach(messages: readonly ToSend[], send: (one: ToSend, 
   const names = messages.map(nameOf)
   const twice = names.find((name, i) => names.indexOf(name) !== i)
   if (twice) throw new ToolRefused(`${twice} is in this call more than once. Put all that you want from it into one message. Nothing was sent.`)
-  const asks = messages.filter(({ kind }) => kind === 'ask')
+  const asks = messages.filter(({ kind }) => kind === 'ask' || kind === 'review')
   if (messages.length === 1) return send(messages[0]!, asks.length)
   const said = new Map<ToSend, Said>()
   const one = async (message: ToSend): Promise<void> => {
