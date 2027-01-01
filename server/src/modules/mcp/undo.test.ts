@@ -73,11 +73,13 @@ test('a project goes back field by field and a document gets another version', a
   factOf(await undo('project'))
   assert.equal((await records.get(place, 'projects', 'launch'))?.data?.name, 'Launch')
   const { id, rev } = factOf(await agent.use('save_document', { title: 'First', project: 'launch', text: 'Before' }))
+  const body = (await records.get(place, 'documents', String(id)))?.data?.body
   factOf(await agent.use('save_document', { id, title: 'Second', text: 'After', revision: rev, request_id: 'doc' }))
   const versions = () => records.list(place, 'documentVersions')
   const before = await versions()
   factOf(await undo('doc', 'back'))
   assert.equal((await records.get(place, 'documents', String(id)))?.data?.title, 'First')
+  assert.deepEqual((await records.get(place, 'documents', String(id)))?.data?.body, body)
   assert.equal((await versions()).length, before.length + 1)
 })
 
@@ -157,4 +159,122 @@ test('undo in a shared workspace preserves another person’s web permission', a
   assert.ok(web)
   factOf(await undo('edit'))
   assert.deepEqual((await read())?.web, web)
+})
+
+test('a later choice stands even when it matches an earlier title', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.patch(b.place,'issues','ONE',{title:'Later',description:'Written'})
+  await b.patch(b.place,'issues','ONE',{title:'New'})
+  const result = factOf(await b.undo('edit'))
+  const now = await b.read()
+  assert.deepEqual([now?.title,now?.description,now?.priority,result['skipped']],['New','Written','low',['title','description']])
+})
+
+test('a later team keeps its project rules', async t => {
+  const b = await setup(t)
+  factOf(await b.agent.use('save_issue',{id:'ONE',project:null,request_id:'move'}))
+  await b.patch(b.place,'issues','ONE',{team:'quiet'})
+  assert.deepEqual(factOf(await b.undo('move'))['skipped'], ['project'])
+  assert.equal((await b.read())?.project,null)
+})
+
+test('a project used by an initiative stays', async t => {
+  const b = await setup(t)
+  const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
+  await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
+  const result = await b.undo('plan')
+  assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
+})
+
+test('the web choice stays personal across two restorations', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.records.allowWeb(b.place,'ONE',{requestId:'permit',allowed:true})
+  for (const request_id of ['one','two']) {
+    const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
+    factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
+    factOf(await b.undo(request_id,request_id+'back'))
+    assert.ok(!(await b.read())?.web)
+  }
+})
+test('another favourite stays while a deleted issue returns', async t => {
+  const b = await setup(t)
+  await b.put(b.place,[['storeValues','favorites',{value:[{kind:'issue',id:'ONE'}]}]])
+  factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:1,request_id:'gone'}))
+  await b.patch(b.place,'storeValues','favorites',{value:[{kind:'issue',id:'TWO'}]})
+  const answer = await b.undo('gone')
+  assert.match(answer.content[0].text, /Kept later changes/)
+  assert.deepEqual((await b.records.get<string>(b.place, 'storeValues', 'favorites'))?.data?.['value'], [{ kind: 'issue', id: 'TWO' }])
+  assert.equal((await b.read())?.title,'Original',answer.content[0].text)
+})
+
+test('a later priority stays', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.patch(b.place, 'issues', 'ONE', { priority: 'urgent' })
+  assert.deepEqual(factOf(await b.undo('edit'))['skipped'], ['priority'])
+  assert.equal((await b.read())?.priority, 'urgent')
+})
+
+for (const mode of ['edit', 'delete']) test('expiry at the end rolls back ' + mode, async t => {
+  const b = await setup(t)
+  const agent = b.records.forAgents
+  const expire = (tx: Parameters<typeof agent.compareAt>[0]) => tx.query("update mcp_actions set done_at = clock_timestamp() - interval '25 hours' where request_id = $1", [mode])
+  if (mode === 'edit') {
+    await b.save()
+    const compare = agent.compareAt
+    agent.compareAt = async (...args) => {
+      await expire(args[0])
+      return compare(...args)
+    }
+  } else {
+    factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: mode }))
+    const returning = agent.returning
+    agent.returning = async (...args) => {
+      await expire(args[0])
+      return returning(...args)
+    }
+  }
+  assert.equal((await b.undo(mode)).isError, true)
+  assert.equal((await b.read())?.title, mode === 'edit' ? 'New' : undefined)
+})
+
+for (const mode of ['edited', 'working']) test('a created project stays when ' + mode, async t => {
+  const b = await setup(t)
+  const id = String(factOf(await b.agent.use('save_project', { name: 'Plan', team: 'crew', request_id: 'made' }))['id'])
+  if (mode === 'edited') await b.patch(b.place, 'projects', id, { name: 'Later' })
+  else await b.run('ses-1', { projectId: id })
+  assert.match((await b.undo('made')).content[0].text, /new work/)
+  assert.ok(await b.records.get(b.place, 'projects', id))
+})
+
+test('a deletion between changes prevents undo across lifetimes', async t => {
+  const b = await setup(t)
+  await b.save()
+  factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 2, request_id: 'gone' }))
+  factOf(await b.undo('gone'))
+  assert.equal((await b.undo('edit', 'old')).isError, true)
+  assert.equal((await b.read())?.title, 'New')
+})
+
+test('only the matching deleted revision can return', async t => {
+  const b = await setup(t)
+  for (const request_id of ['first', 'second']) {
+    const revision = (await b.records.get(b.place, 'issues', 'ONE'))!.rev
+    factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision, request_id }))
+    if (request_id === 'first') factOf(await b.undo('first'))
+  }
+  await b.c.db.query("update mcp_actions set undone_at = null where request_id = 'first'")
+  assert.equal((await b.undo('first', 'stale')).isError, true)
+  assert.equal(await b.read(), undefined)
+})
+
+test('Settings lists a disconnected connection with history', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.agent.end()
+  const { body } = await b.c.page(b.owner, 'GET', '/connections?history=yes')
+  assert.equal(body.connections[0]?.id, b.agent.id)
+  assert.ok(body.connections[0]?.endedAt)
 })
