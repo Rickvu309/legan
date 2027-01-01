@@ -82,7 +82,7 @@ test('a message that was sent again within the hour starts, however old the chat
   assert.deepEqual([await s.messages(), await s.states()], [['Go', 'New', 'One'], []])
 })
 
-test('after work that failed the old messages start from the first one, once the person sends', async () => {
+test('after failed work a fresh message starts while older messages pause after an hour', async () => {
   const s = await own()
   const works = await s.working()
   await s.waits('One')
@@ -94,7 +94,7 @@ test('after work that failed the old messages start from the first one, once the
   assert.deepEqual([await s.messages(), (await s.line()).map(({ state, reason }) => [state, reason])], [['Go'], [['waiting', undefined]]])
   assert.ok((await s.send('New')).waiting)
   await s.drain()
-  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One'], ['waiting']])
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'New'], ['paused']])
 })
 
 test('a message that waited for hours behind long work starts when that work ends', async () => {

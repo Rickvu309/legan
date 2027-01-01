@@ -37,13 +37,28 @@ export interface PopoverPosition {
   '--origin'?: string
 }
 
+export interface SafeInsets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export function safeInsets(): SafeInsets {
+  const style = getComputedStyle(document.documentElement)
+  const inset = (side: keyof SafeInsets) => parseFloat(style.getPropertyValue('--safe-' + side)) || 0
+  return { top: inset('top'), right: inset('right'), bottom: inset('bottom'), left: inset('left') }
+}
+
 export function place(anchor: AnchorRect, box: { width: number, height: number }, { align = 'start', side = 'bottom', gap = 4, offset = 6 }: PlaceOptions = {}): PopoverPosition {
-  const vw = innerWidth, vh = innerHeight
+  const safe = safeInsets()
+  const vw = innerWidth - safe.right, vh = innerHeight - safe.bottom
+  const minX = safe.left + 8, minY = safe.top + 8
   let x: number, y: number
   const beside = side === 'right' || side === 'left'
   if (beside) {
     const right = anchor.right + gap, left = anchor.left - gap - box.width
-    x = side === 'right' ? (right + box.width > vw - 8 ? left : right) : (left < 8 ? right : left)
+    x = side === 'right' ? (right + box.width > vw - 8 ? left : right) : (left < minX ? right : left)
     y = anchor.top - offset
   } else {
     x = align === 'center' ? (anchor.left + anchor.right - box.width) / 2
@@ -51,11 +66,11 @@ export function place(anchor: AnchorRect, box: { width: number, height: number }
     y = side === 'top' ? anchor.top - gap - box.height : anchor.bottom + gap
     const above = anchor.top - gap - box.height
     const below = anchor.bottom + gap
-    if (side === 'bottom' && y + box.height > vh - 8 && anchor.top > vh - anchor.bottom) y = above
-    if (side === 'top' && above < 8 && anchor.top < vh - anchor.bottom) y = below
+    if (side === 'bottom' && y + box.height > vh - 8 && anchor.top - safe.top > vh - anchor.bottom) y = above
+    if (side === 'top' && above < minY && anchor.top - safe.top < vh - anchor.bottom) y = below
   }
-  x = Math.max(8, Math.min(x, vw - box.width - 8))
-  y = Math.max(8, Math.min(y, vh - box.height - 8))
+  x = Math.max(minX, Math.min(x, vw - box.width - 8))
+  y = Math.max(minY, Math.min(y, vh - box.height - 8))
   const ox = Math.min(Math.max(0, (beside ? (x > anchor.left ? anchor.right : anchor.left) : (anchor.left + anchor.right) / 2) - x), box.width)
   const oy = Math.min(Math.max(0, (beside ? (anchor.top + anchor.bottom) / 2 : (y > anchor.top ? anchor.bottom : anchor.top)) - y), box.height)
   return { left: x, top: y, '--origin': `${Math.round(ox)}px ${Math.round(oy)}px` }

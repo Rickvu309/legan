@@ -55,7 +55,7 @@
   --command-item-height: 36px;
   --command-empty-height: 46px;
   --command-current: var(--current);
-  --dock-inset: 0;
+  --dock-inset: 0px;
   --dock-edge: 1px solid var(--rule);
   --dock-surface: var(--panel);
   --dock-radius: 0;
@@ -82,7 +82,6 @@
     --segment-height: var(--control-touch);
     --suggestion-height: var(--control-touch);
     --dock-edge: 0;
-    --dock-safe: env(safe-area-inset-bottom);
   }
 }
 @media (prefers-reduced-motion: reduce) {

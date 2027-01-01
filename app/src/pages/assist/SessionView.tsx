@@ -482,7 +482,7 @@ const movedLine = (run: Run, machine: string | null) => `Moved from ${machine ??
 
 function moveOf(session: Session, run: Run): ReactNode {
   if (run.state === 'running' && !run.sending && !run.unconfirmed) return <MoveWork session={session.id} run={run.id} activities={session.activities} />
-  return run.state === 'stopping' && run.moving?.state === 'stopping' && !run.moving.sent && <CancelMove run={run.id} />
+  return run.state === 'stopping' && run.moving?.state === 'stopping' && !run.moving.sent && <CancelMove run={run.id} moveId={run.moving.id} />
 }
 
 function endLine(run: Run, last: Shown | undefined) {
