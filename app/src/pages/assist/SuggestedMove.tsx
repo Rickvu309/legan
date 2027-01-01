@@ -4,7 +4,7 @@ import { Button, openDialog, toast } from '../../design-system/index.ts'
 import { AGENT_NAME, latestRun } from '../../lib/agent/agentSession.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { useKeepFocus } from './keepFocus.ts'
+import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { MoveDialog } from './MoveWork.tsx'
 import { suggestedName } from './movePlaces.ts'
 import { moveSign } from './seesSubagents.ts'
@@ -41,7 +41,12 @@ function Suggestion({ session, offer, agent, finish }: { session: string; offer:
         finish()
         return
       }
-      openDialog(close => <MoveDialog session={session} run={offer.run} suggestion={current} close={close} onMoved={finish} />)
+      const foot = line.current.parentElement
+      const moved = () => {
+        if (foot) keepFocus(foot)
+        finish()
+      }
+      openDialog(close => <MoveDialog session={session} run={offer.run} suggestion={current} close={close} onMoved={moved} />)
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         toast('This suggestion is no longer available.')

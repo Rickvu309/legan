@@ -182,6 +182,19 @@ for (const dismissed of [true, false]) test(`deletion forgets the destination an
   assert.equal((await suggest()).isError, true)
 })
 
+test('a refused suggestion points to ready choices without making claims about the whole inventory', async () => {
+  const { s, laptop, suggest } = await working()
+  await s.settings({ not: [sourceOf('codex')] })
+  const disabled = await suggest({ agent: 'Codex' })
+  const unknown = await suggest({ model: 'unknown-model' })
+  await s.machines.setPaused(s.me, laptop.machineId, true)
+  const paused = await suggest()
+  for (const answer of [disabled, unknown, paused]) {
+    assert.equal(answer.isError, true)
+    assert.equal(answer.text, 'This can’t be suggested for a move now. Call list_computers to see what is ready on each computer and why the rest isn’t. Name a computer that is on and an agent and model that are ready there.')
+  }
+})
+
 test('the suggested model comes from the selected account or address', async () => {
   const { s, laptop, offered, suggest } = await working()
   s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }

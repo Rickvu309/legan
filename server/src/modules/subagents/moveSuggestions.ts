@@ -63,7 +63,7 @@ export function createMoveSuggestions({ platform: { db }, runs, records, store }
       const allowed = choices.map(one => ({ ...one, agents: one.agents.filter(choice =>
         choice.kind !== 'hub' && choice.kind !== 'guest_hub' && !whyNot(choice, access)) }))
       const found = findAi(allowed, asked, access)
-      if ('refused' in found) throw new ToolRefused(found.refused)
+      if ('refused' in found) throw new ToolRefused('This can’t be suggested for a move now. Call list_computers to see what is ready on each computer and why the rest isn’t. Name a computer that is on and an agent and model that are ready there.')
       const { pick, note } = found
       const computer = allowed.find(one => one.id === pick.machine)
       if (!computer || run.machineId === computer.id || note) throw new ToolRefused('Choose another computer and only a model listed there.')

@@ -1,6 +1,6 @@
 import type { AgentRun, AiSource, Computer, MoveSuggestion, RunMove, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 import { choicesFor, namesApart, type Account } from '../../lib/accounts/accounts.ts'
-import { isWindows } from '../../lib/agent/computer.ts'
+import { isWindows, modelsOf, recordAgents } from '../../lib/agent/computer.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'>
@@ -23,6 +23,31 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
     })
     return there.length ? [{ id: one.id, name: names.get(one.id) ?? one.name, accounts: there }] : []
   })
+}
+
+type Destination = Pick<MoveSuggestion, 'machine' | 'source' | 'agent'> & { model: string; preferred: string; suggested: boolean }
+
+export function atComputer(place: MovePlace | undefined, preferred?: string | null): Destination | null {
+  const account = place?.accounts.find(one => one.value === preferred) ?? place?.accounts[0]
+  return place && account ? { machine: place.id, source: account.value, agent: account.agent, preferred: preferred ?? account.value, model: '', suggested: false } : null
+}
+
+export function firstDestination(places: MovePlace[], source: string | null | undefined, suggestion?: MoveSuggestion): Destination | null {
+  return suggestion ? { ...suggestion, preferred: suggestion.source, model: suggestion.model ?? '', suggested: true } : atComputer(places[0], source)
+}
+
+export function destinationOf(places: MovePlace[], choice: Destination | null, { computers, aiSources }: Known) {
+  if (!choice) return null
+  const { machine, source, agent, model } = choice
+  const place = places.find(one => one.id === machine)
+  const account = place?.accounts.find(one => one.value === source && one.agent === agent)
+  if (!place || !account) return null
+  const address = aiSources?.find(one => one.machine === machine && one.source === source && one.agent === agent)
+  const models = address
+    ? address.model ? [{ value: address.model, label: address.model }] : []
+    : modelsOf({ agents: recordAgents(computers?.find(one => one.id === machine)) }, agent).filter(one => one.value !== 'default')
+  if (model && !models.some(one => one.value === model)) return null
+  return { place, account, models, pick: { machine, source, ...(model && { model }) } }
 }
 
 export function whyNoPlace(run: Pick<AgentRun, 'state' | 'moving'> | undefined): string {
