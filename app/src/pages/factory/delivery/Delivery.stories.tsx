@@ -536,11 +536,13 @@ export const RequestChanges: Story = {
   },
 }
 
+export const RequestChangesStill: Story = at(delivered())
+
 export const RequestChangesAt320: Story = {
-  ...inFrame('pages-factory-delivery--request-changes', 320, 'Request changes at 320 px'),
+  ...inFrame('pages-factory-delivery--request-changes-still', 320, 'Request changes at 320 px'),
   name: 'Request changes at 320 px',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--request-changes', found => found.querySelector('.wo-next-acts'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--request-changes-still', found => found.querySelector('.wo-next-acts'))
     const acts = doc.querySelector('.wo-next-acts')!
     await expect(acts.scrollWidth, 'the next step wraps').toBeLessThanOrEqual(acts.clientWidth)
     await expect(acts.getBoundingClientRect().right, 'the next step stays on screen').toBeLessThanOrEqual(320)
@@ -563,7 +565,9 @@ export const Updating: Story = {
   ...at({ stage: 'delivering', onto: { number: 128, head: HEAD }, delivery: { pullRequest: pullRequest() }, run: { state: 'running' } }),
   name: 'Delivering a follow-up says it is adding one commit',
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Adding one commit to pull request #128.')
+    const note = await within(canvasElement).findByText('Adding one commit to pull request #128.')
+    await expect(note).toBeVisible()
+    await expect(note.closest('[role=status]'), 'a screen reader hears it').not.toBeNull()
   },
 }
 
