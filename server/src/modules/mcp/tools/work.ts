@@ -24,14 +24,14 @@ export const workTools = ({ targets, identity: { canBeSeen }, runs: { chats: { m
 
   const startInput = {
     kind: kind.describe('What to start.'),
-    ids: z.array(id).min(1).max(MOST_IDS).describe('One issue id, such as LEG-12.'),
-    agent: z.enum(AGENT_IDS).optional().describe('Left out: as the person set it.'),
+    ids: z.array(id).min(1).max(MOST_IDS).describe('Ids of what to start, such as LEG-12. Only one issue at a time.'),
+    agent: z.enum(AGENT_IDS).optional().describe('Left out: the agent, model and computer that the person set.'),
     model: z.string().trim().min(1).max(100).optional().describe('Only with agent.'),
-    computer: name.optional().describe('Only with agent. Its id or name.'),
+    computer: name.optional().describe('Only with agent. Id or name of a computer of the person.'),
   }
   const start: WriteTool<typeof startInput> = {
     ...labels, name: 'start_work', title: 'Start work', destructive: false, input: startInput, answer: tells('start'),
-    words: 'Start Legan on an issue, as the person would on its page: an AI agent works on a computer of the person, with the documents and files of the issue. The issue goes to Legan and in progress. When Legan already works on it, you get that thread. Refused when no computer can do it now.',
+    words: 'Start Legan on an issue, as the person would on its page: an AI agent works on a computer of the person, with the documents and files of the issue. The issue is given to Legan and goes to in-progress. When Legan already works on the issue, you get the thread that is there. It refuses, and changes nothing, when no computer can do the work now.',
     write: ({ kind: asked, ids, agent = null, model = null, computer = null }, call) => targetOf(asked).start({ ids, agent, model, computer }, call),
   }
 
@@ -42,14 +42,14 @@ export const workTools = ({ targets, identity: { canBeSeen }, runs: { chats: { m
   }
   const answer: WriteTool<typeof answerInput> = {
     ...labels, name: 'answer_question', title: 'Answer a question', destructive: false, input: answerInput, answer: tells('answer'),
-    words: 'Answer the question that work of the person waits for. It goes on as a new run, whose id you get. Each question takes one answer: you hear when somebody was first.',
+    words: 'Answer the question that work of the person is waiting for. The work goes on as a new run, whose id you get. Each question takes one answer: when somebody answered first, yours is not used and you hear so.',
     write: ({ kind: asked, id: asks, text }, call) => targetOf(asked).answer({ id: asks, text }, call),
   }
 
   const stopInput = { kind: kind.describe('What to stop. Leave it out for a run.'), id: id.describe('Id of the run.') }
   const stop: WriteTool<typeof stopInput> = {
     ...labels, name: 'stop_work', title: 'Stop work', destructive: true, input: stopInput, answer: tells('stop'),
-    words: 'Stop work of the person, also what you started for them. What is not finished is lost. Of work that has ended you hear how it ended.',
+    words: 'Stop work that the person started or that you started for them. What is not finished is lost. Work that has already ended stays as it is, and you hear how it ended.',
     write: ({ kind: asked, id: stops }, call) => targetOf(asked).stop(stops, call),
   }
 
