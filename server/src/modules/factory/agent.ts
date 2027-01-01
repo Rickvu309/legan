@@ -1,3 +1,4 @@
+import { requireFactory } from './access.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
@@ -6,6 +7,7 @@ import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, Fa
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
 import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
+import type { Reader } from '../workspace/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -181,8 +183,9 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (place: Place, ids: readonly string[]) => {
+  const contextOf = async (reader: Reader, place: Place, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
+      await requireFactory(records, tx, reader, [place.project])
       const found: OpenRecord[] = []
       for (const id of ids) {
         const record = await suggestions.record(tx, place, id)
@@ -208,7 +211,10 @@ export function createAgentLane(factory: Factory): Lane {
       add(`${ids[0] === record.id ? 'The person has this record open. “This” in their message means it.' : 'The person mentioned this record.'}\n${text}`)
     }
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
-    await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
+    await db.tx(async tx => {
+      await requireFactory(records, tx, reader, [place.project])
+      await keepRead(tx, place.accountId, place.session, given)
+    })
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
     return { context: parts.join('\n\n'), opened: open.map(record => record.id) }
   }
@@ -217,7 +223,7 @@ export function createAgentLane(factory: Factory): Lane {
     if (!run.factory || !run.projectId) return null
     const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
-    return { instructions: rules(), ...await contextOf(place, ids) }
+    return { instructions: rules(), ...await contextOf({ workspace: accountId, person: run.startedBy }, place, ids) }
   })
 
   async function begin(tx: Tx, run: ToolsRun): Promise<string | null> {
@@ -248,16 +254,25 @@ export function createAgentLane(factory: Factory): Lane {
     },
   })
 
-  const placeOf = async (tokenHash: string): Promise<Place> => {
-    const { rows } = await db.query<{ run_id: RunId; account_id: AccountId; session_id: string; project: string }>('select run_id, account_id, session_id, project from factory_agent_runs where token_hash = $1', [tokenHash])
+  const askForStarter = async (tx: Tx, place: Place) => {
+    const reader = await runs.askedBy(tx, place.accountId, place.run as RunId)
+    if (!reader) throw closed()
+    await requireFactory(records, tx, reader, [place.project])
+  }
+
+  const placeOf = (tokenHash: string): Promise<Place> => db.tx(async tx => {
+    const { rows } = await tx.query<{ run_id: RunId; account_id: AccountId; session_id: string; project: string }>('select run_id, account_id, session_id, project from factory_agent_runs where token_hash = $1', [tokenHash])
     const row = rows[0]
     if (!row) throw closed()
-    return { accountId: row.account_id, project: row.project, session: row.session_id, run: row.run_id }
-  }
+    const place = { accountId: row.account_id, project: row.project, session: row.session_id, run: row.run_id }
+    await askForStarter(tx, place)
+    return place
+  })
 
   const change = <T>(place: Place, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
     await store.lock(tx, place.accountId)
     if (!(await runs.holdRunning(tx, place.accountId, place.run as RunId))) throw closed()
+    await askForStarter(tx, place)
     await requireOn(off, tx, place.accountId)
     return make(tx)
   })
@@ -312,7 +327,7 @@ export function createAgentLane(factory: Factory): Lane {
       if (!blueprint.approved) return null
       const read: Array<Draft<'requirements'> | null> = []
       for (const pin of blueprint.approved.requirements) read.push(await store.read(place.accountId, 'requirements', pin.id, tx))
-      const pinned = read.flatMap(one => (one ? [one] : []))
+      const pinned = read.flatMap(one => (one?.data.project === place.project ? [one] : []))
       const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
       const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })
       const edited = textChanged ? blueprint.key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null

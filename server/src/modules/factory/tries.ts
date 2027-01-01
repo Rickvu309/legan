@@ -68,7 +68,11 @@ export function createTries({ requireReader, platform, records, machines, runs, 
         const accountId = reader.workspace
         const asked = askBody.parse(await c.req.json())
         const request = records.replayKey(reader, asked.requestId)
-        return c.json({ tried: await store.once(accountId, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
+        return c.json({ tried: await store.onceFor(reader, { resolve: async tx => {
+          const { machine } = await machines.followed(tx, accountId, reader.person, { machine: asked.machine })
+          if (!await machines.ownComputer(tx, accountId, reader.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+          return []
+        } }, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
       })
     },
   }

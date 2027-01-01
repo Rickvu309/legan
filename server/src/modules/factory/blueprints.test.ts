@@ -107,7 +107,7 @@ test('nothing is approved in a deleted project, and what was approved before sti
   const { approved } = await now()
   await t.sync(an, { mutationId: 'gone', collection: 'projects', id: 'portal', op: 'delete' })
   await edit('blueprints', blueprint.id, { title: 'Later' })
-  assert.equal((await t.approve(an, blueprint.id, 'a2')).body.error?.code, 'project_not_found')
+  assert.equal((await t.approve(an, blueprint.id, 'a2')).body.error?.code, 'not_found')
   assert.deepEqual((await now()).approved, approved)
   assert.equal((await t.call(an, 'GET', `/factory/revisions/${requirement.id}/1`)).status, 200)
 })

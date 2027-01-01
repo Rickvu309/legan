@@ -3,7 +3,7 @@ import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
-import { noteLinked, type LinkedFiles } from './attaching.ts'
+import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
@@ -88,7 +88,7 @@ type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) =
 
 type Refuses = (tx: Tx, writer: Reader, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>, guarded: ReadonlySet<string>) => Promise<{ reason: RefusalReason; text: string } | null>
 
-export type Policy = { owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
+export type Policy = { owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation, reader: Reader) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
 
 type Options = { tx?: Tx }
 type WriteOptions = Options & { whenShared?: () => readonly Mutation[]; page?: PageAgents }
@@ -104,6 +104,7 @@ export type WorkspaceHandle = {
   projectSource(id: string): string
   closedRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   openRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
+  mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[]): Promise<boolean>
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
@@ -158,6 +159,7 @@ export type WorkspaceHandle = {
   openTo(reader: Reader, documentIds: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
+  mayLinkFiles(tx: Tx, reader: Reader, collection: string, id: string, data: Record<string, unknown>): Promise<boolean>
   onFilesLinked(files: LinkedFiles): void
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
@@ -266,6 +268,14 @@ export const workspace: Module<WorkspaceHandle> = {
       })
     }
     const handle: WorkspaceHandle = {
+      async mayUseFactory(tx, reader, projects) {
+        const member = await signedIn.membershipIn(tx, reader)
+        if (!member?.factory) return false
+        if (!projects.length) return true
+        const places = await placeRolesIn(tx, reader.workspace)
+        const { projectOpen } = places(reader, member.role, member.factory)
+        return projects.every(project => projectOpen(project, member.sole))
+      },
       replayKey: (reader, id) => replayKey(reader, id).key,
       async canReadProposedIssue(tx, reader, data) {
         const member = await signedIn.membershipIn(tx, reader)
@@ -416,6 +426,10 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
+      async mayLinkFiles(tx, reader, collection, id, data) {
+        const decide = fileLinksIn(tx, reader, linkedFiles)
+        return 'm' in await decide({ collection, id, mutationId: id, op: 'put', data }, { row: null, last: async () => null, pending: [] })
+      },
       fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
       onFilesLinked: files => void linkedFiles.push(files),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),

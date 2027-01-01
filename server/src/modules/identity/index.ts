@@ -59,7 +59,6 @@ const ownOnly = [
   /^\/api\/hub-plan(?:\/|$)/,
   /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
-  /^\/api\/needs$/,
   /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
 ]
 

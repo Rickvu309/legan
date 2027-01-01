@@ -1,3 +1,4 @@
+import { requireFactory } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { newId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkAttempt, WorkHold } from '../../../../shared/index.ts'
@@ -53,7 +54,7 @@ const buildOf = ({ run, target }: WorkAttempt): Build => ({ run, model: target.m
 
 export type Holds = { free(): Promise<void>; lane: Lane }
 
-export function createHolds({ platform, requireAccount, records, machines, runs, store, orders }: Pick<Factory, 'platform' | 'requireAccount' | 'records' | 'machines' | 'runs' | 'store' | 'orders'>): Holds {
+export function createHolds({ platform, requireReader, records, machines, runs, store, orders }: Pick<Factory, 'platform' | 'requireReader' | 'records' | 'machines' | 'runs' | 'store' | 'orders'>): Holds {
   const { db, clock, config, log } = platform
   const accounts = config.factoryLimitHold as ReadonlySet<AccountId>
   const told = new Set<RunId>()
@@ -181,14 +182,18 @@ export function createHolds({ platform, requireAccount, records, machines, runs,
       changed,
       routes(app) {
         app.post('/factory/holds/:id/go-on', async c => {
-          const accountId = await requireAccount(c)
+          const reader = await requireReader(c)
+          const accountId = reader.workspace
           const id = idIn(c)
           const ended = await db.tx(async tx => {
             await store.lock(tx, accountId)
-            await requireOn(createSwitch(records), tx, accountId)
             const { rows } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, press, source, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
             const [hold] = rows
             if (!hold) throw notFound()
+            const { rows: [press] } = await tx.query<{ project: string }>('select project from factory_presses where account_id = $1 and id = $2', [accountId, hold.press])
+            if (!press) throw notFound()
+            await requireFactory(records, tx, reader, [press.project])
+            await requireOn(createSwitch(records), tx, accountId)
             if (!hold.ended_at) await step(tx, accountId, hold, world => rules.goOn(world, id))
             return id
           })

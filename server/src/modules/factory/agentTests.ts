@@ -1,3 +1,4 @@
+import { notFound, recordScope, requireFactory } from './access.ts'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { can, mayPick, nameOf, namesOf } from '../../platform/agents/agentList.ts'
@@ -103,15 +104,17 @@ export function createAgentTests({ requireReader, platform, records, machines, r
     if (testRun.agentRun && ACTIVE.has(testRun.agentRun.state)) throw new HttpError(409, 'agent_active', `An agent already works on ${testRun.key}.`)
     const attempt = await factIn(records, tx, accountId, 'workAttempts', testRun.attempt ?? '')
     const head = attempt?.evidence?.head
+    if (attempt && attempt.project !== testRun.project) throw notFound()
     if (!attempt || !head) throw new HttpError(422, 'attempt_without_commit', 'This test run names no attempt with a commit, so there is nothing for the agent to test.')
     const order = (await store.require(accountId, 'workOrders', attempt.order, tx)).data
+    if (order.project !== testRun.project) throw notFound()
     if (BEING_BUILT.has(order.stage)) throw new HttpError(409, 'being_built', `${order.key} is being built. Wait for that build to end.`)
     const latest = await results.latestIn(tx, accountId, id, testRun.cases)
     const turns = await lastTurns(tx, accountId, id)
     const found: Asked[] = []
     for (const one of new Set(testRun.cases)) {
       const testCase = await store.read(accountId, 'testCases', one, tx)
-      if (testCase) found.push({ id: one, data: testCase.data as TestCase, latest: latest.get(one), lastTurn: turns.get(one) ?? 0 })
+      if (testCase?.data.project === testRun.project) found.push({ id: one, data: testCase.data as TestCase, latest: latest.get(one), lastTurn: turns.get(one) ?? 0 })
     }
     const { asked, left } = chosenFrom(found)
     if (!asked.length) throw new HttpError(422, 'nothing_to_test', 'The agent only runs test cases whose proof is a command, and none is left for it here.')
@@ -136,10 +139,17 @@ export function createAgentTests({ requireReader, platform, records, machines, r
     return { ...(await store.patch(tx, accountId, 'testRuns', id, { agentRun: agentRunOf(run, { machineName: target.machineName, cases, note }) })).data, id } as TestRun
   }
 
-  const stop = async (accountId: AccountId, id: string): Promise<TestRun> => {
-    const { agentRun } = (await store.require(accountId, 'testRuns', id)).data
-    const job = agentRun && ACTIVE.has(agentRun.state) ? parseId('run', agentRun.run) : null
-    if (job && (await runs.stop(accountId, job))) await follow(accountId, job)
+  const stop = async (reader: { workspace: AccountId; person: AccountId }, id: string): Promise<TestRun> => {
+    const accountId = reader.workspace
+    const job = await store.forAction(reader, recordScope('testRuns', id), async tx => {
+      const { agentRun, project } = (await store.require(accountId, 'testRuns', id, tx)).data
+      await requireFactory(records, tx, reader, [project])
+      return agentRun && ACTIVE.has(agentRun.state) ? parseId('run', agentRun.run) : null
+    })
+    if (job && (await runs.stop(accountId, job, { still: async tx => {
+      const { data } = await store.require(accountId, 'testRuns', id, tx)
+      await requireFactory(records, tx, reader, [data.project])
+    } }))) await follow(accountId, job)
     return { ...(await store.require(accountId, 'testRuns', id)).data, id } as TestRun
   }
 
@@ -177,7 +187,7 @@ export function createAgentTests({ requireReader, platform, records, machines, r
         const id = c.req.param('id')
         const { requestId: sent, act } = askBody.parse(await c.req.json())
         const request = records.replayKey(reader, sent)
-        return c.json({ testRun: act === 'stop' ? await stop(accountId, id) : await store.once(accountId, pressKey(id, request), tx => start(tx, accountId, reader.person, id, request)) })
+        return c.json({ testRun: act === 'stop' ? await stop(reader, id) : await store.onceFor(reader, recordScope('testRuns', id), pressKey(id, request), tx => start(tx, accountId, reader.person, id, request)) })
       })
     },
   }

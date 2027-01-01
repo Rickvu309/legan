@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { WorkCheck, WorkSpec } from '../../../../../shared/index.ts'
 import { newId, type AccountId } from '../../../platform/index.ts'
 import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { membersFor } from '../../identity/testing/members.ts'
 import { ownedBy } from '../../machines/testing/install.ts'
 import { keptJobs, keptRuns } from '../../runs/testing/kept.ts'
 import { evidence, setupBuilds } from './builds.ts'
@@ -10,6 +11,21 @@ type Bench = Pick<Awaited<ReturnType<typeof setupBuilds>>, 'platform' | 'person'
 type Answer = { status: number; body: object }
 
 export const somebodyElse = (): AccountId => newId('acct')
+
+export async function factoryMember(s: Awaited<ReturnType<typeof setupBuilds>>) {
+  const workspace = s.person.accountId
+  const other = await s.someone('member@example.com', 'their-project')
+  s.platform.config.invitesOpenFor = new Set([workspace])
+  s.platform.config.factoryMembersFor = new Set([workspace])
+  assert.equal((await s.call(s.person, 'POST', '/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(s.platform.db, workspace)
+  await members.allowSeveral()
+  await members.join(other.accountId, 'Member')
+  assert.equal((await s.call(s.person, 'PATCH', '/members/' + other.accountId, { factory: true })).status, 200)
+  assert.equal((await s.sync(s.person, { mutationId: 'studio', collection: 'teams', id: 'studio', op: 'put', data: { name: 'Studio', access: 'open', members: [workspace] } }))?.status, 'applied')
+  assert.equal((await s.sync(s.person, { mutationId: 'share', collection: 'projects', id: 'portal', op: 'patch', data: { team: 'studio' } }))?.status, 'applied')
+  return other.accountId
+}
 
 export const giveDeskTo = async (s: Bench, who: AccountId | null, machine = s.desk.machineId): Promise<void> => void (await ownedBy(s.platform.db, machine, who))
 

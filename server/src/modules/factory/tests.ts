@@ -62,7 +62,7 @@ export function createTests(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const input = testCase.parse(await c.req.json())
-        const made = await store.once(accountId, `test-case:${records.replayKey(reader, input.requestId)}`, tx => createTestCaseIn(factory, tx, accountId, input))
+        const made = await store.onceFor(reader, { projects: [input.project], linked: [['requirements', input.requirement], ['requirements', input.also?.requirement]] }, `test-case:${records.replayKey(reader, input.requestId)}`, tx => createTestCaseIn(factory, tx, accountId, input))
         return c.json({ testCase: made })
       })
 
@@ -70,7 +70,7 @@ export function createTests(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const input = testRun.parse(await c.req.json())
-        const made = await store.once(accountId, `test-run:${records.replayKey(reader, input.requestId)}`, async tx => {
+        const made = await store.onceFor(reader, { projects: [input.project], linked: [['workOrders', input.workOrder], ['workAttempts', input.attempt], ...input.cases.map(id => ['testCases', id] as const)] }, `test-run:${records.replayKey(reader, input.requestId)}`, async tx => {
           await inProject(tx, accountId, 'testCases', input.project, input.cases, 'One of the test cases')
           await attemptOf(tx, accountId, input)
           return (await store.create(tx, accountId, 'testRun', { project: input.project, title: input.title, body: input.body ?? [], cases: input.cases, attempt: input.attempt ?? null, workOrder: input.workOrder ?? null, completedAt: null })).data
@@ -83,7 +83,7 @@ export function createTests(factory: Factory): Lane {
         const { workspace: accountId, person } = reader
         const input = sentResult.parse(await c.req.json())
         const key = person === accountId ? `test-result:${input.id}` : `test-result-by:${records.replayKey(reader, createHash('sha256').update(input.id).digest('hex'))}`
-        return c.json({ testResult: await store.once(accountId, key, tx => results.add(tx, accountId, person, input)) })
+        return c.json({ testResult: await store.onceFor(reader, { records: [['testRuns', input.run], ['testCases', input.case]], linked: [['testResults', input.id]] }, key, tx => results.add(tx, accountId, person, input)) })
       })
 
       app.post('/factory/test-results/:id/fix', async c => {
@@ -91,7 +91,7 @@ export function createTests(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = fix.parse(await c.req.json())
-        const made = await store.once(accountId, `test-fix:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
+        const made = await store.onceFor(reader, { records: [['testResults', id]], linked: [['workOrders', input.workOrder]] }, `test-fix:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const result = await resultOf(tx, accountId, id)
           const linked = result.workOrder ? await store.read(accountId, 'workOrders', result.workOrder, tx) : null
           if (linked && !comesToNothing(linked.data)) return { workOrder: linked.data as WorkOrder, testResult: result }

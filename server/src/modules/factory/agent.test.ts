@@ -32,7 +32,7 @@ const versionText = async (t: AgentBench, n: number) => {
   return { title, body, criteria }
 }
 
-for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot start or continue Factory work through ordinary runs`, async () => {
+for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} needs Factory membership to start or continue Factory work`, async () => {
   const t = await setupAgent()
   const { accountId } = t.person
   const other = await t.someone('other@example.com')
@@ -317,7 +317,7 @@ test('records of another project or another person can’t be read, changed or l
   await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })
   const [suggestion] = await t.suggestions()
   const theirs = await t.decide('accept', [{ suggestion: suggestion?.id ?? '' }], 'theirs', other)
-  assert.deepEqual(theirs.body.results.map(item => item.outcome), ['blocked'])
+  assert.equal(theirs.status, 404)
   assert.deepEqual(text((await t.readRequirement()).body), ['Nhắc khách hàng trước hạn nộp hồ sơ.'])
 })
 

@@ -102,8 +102,8 @@ export async function placeRolesIn(tx: WriteTx, workspace: Reader['workspace']) 
   const placeOf = placesOf(workspace)
   const kept = tx[writePlaces]
   const all = await (kept?.workspace === workspace ? kept.places ??= placesIn(tx, workspace) : placesIn(tx, workspace))
-  return (reader: Reader, role: PersonRole | 'Owner') => {
-    const places = { ...all, role }
+  return (reader: Reader, role: PersonRole | 'Owner', factory = role === 'Owner') => {
+    const places = { ...all, role, factory }
     const placesThen = ({ collection, id: named, data }: WorkspaceRecord) => {
       if (collection !== 'teams' && collection !== 'projects') return places
       const then = placeOf[collection](data)
@@ -116,6 +116,10 @@ export async function placeRolesIn(tx: WriteTx, workspace: Reader['workspace']) 
     }
     return {
       documentRole,
+      projectOpen: (named: string, sole = false): boolean => {
+        const data = all.projects.get(named)
+        return !!data && (sole || mayRead({ collection: 'projects', id: named, data }, reader, places))
+      },
       answerFor: (collection: string, place: WorkspaceRecord['data']): unknown => (collection === 'documents' ? documentRole(place) : mayRead({ collection, id: '', data: place }, reader, places)),
       recordFor(record: WorkspaceRecord): WorkspaceRecord | null {
         if (record.deleted) return !PLACED_BY_DATA.includes(record.collection) && mayRead({ ...record, data: {} }, reader, places) ? record : null
@@ -140,5 +144,5 @@ export async function readingIn(tx: Tx, reader: Reader, membershipIn: IdentityHa
   if (!member) return { role: null, sole: false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
   if (soleOwner(member)) return { ...member, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
   const rolesOf = await placeRolesIn(tx, reader.workspace)
-  return { ...member, sole: false, ...rolesOf(reader, member.role) }
+  return { ...member, sole: false, ...rolesOf(reader, member.role, member.factory) }
 }

@@ -1,11 +1,12 @@
+import { requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { AgentCheck, TestCase, TestResult, TestStatus, TestedText } from '../../../../shared/index.ts'
-import type { Mutation, Policy, WorkspaceHandle } from '../workspace/index.ts'
+import type { Mutation, Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { alsoOf } from './caseLinks.ts'
 import { longText, recordId } from './content.ts'
 import { changedSince, headsOf, inOrder, notUndone, standingOf, type Standing } from './standing.ts'
-import { ORIGIN, type FactoryStore } from './store.ts'
+import { notFound, ORIGIN, type FactoryStore } from './store.ts'
 
 type Taken = Awaited<ReturnType<NonNullable<Policy['takes']>>>
 type Applied = Extract<Taken, { status: 'applied' }>
@@ -38,7 +39,7 @@ export type Results = {
   addFromAgent(tx: Tx, accountId: AccountId, items: readonly AgentRan[]): Promise<Array<TestResult | null>>
   add(tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
-  take(tx: Tx, accountId: AccountId, mutation: Mutation): Promise<Taken>
+  take(tx: Tx, accountId: AccountId, mutation: Mutation, reader: Reader): Promise<Taken>
 }
 
 function outcomeOf({ check: { command, exitCode, log }, blocked }: AgentRan): { status: TestStatus; note: string } {
@@ -77,14 +78,14 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
 
   const isUndone: Results['isUndone'] = async (tx, accountId, id) => (await undoneIn(tx, accountId)).has(id)
 
-  const wordsOf = async (tx: Tx, accountId: AccountId, { requirement, criterion }: Pick<TestCase, 'requirement' | 'criterion'>): Promise<string | null> => {
+  const wordsOf = async (tx: Tx, accountId: AccountId, { requirement, criterion, project }: Pick<TestCase, 'requirement' | 'criterion'> & { project?: string }): Promise<string | null> => {
     const found = requirement ? await store.read(accountId, 'requirements', requirement, tx) : null
-    return found?.data.criteria?.find(one => one.id === criterion)?.text ?? null
+    return found && (!project || found.data.project === project) ? found.data.criteria?.find(one => one.id === criterion)?.text ?? null : null
   }
 
   const criteriaOf = async (tx: Tx, accountId: AccountId, testCase: TestCase): Promise<{ first: string | null; second?: string | null }> => {
     const second = alsoOf(testCase)
-    return { first: await wordsOf(tx, accountId, testCase), ...(second && { second: await wordsOf(tx, accountId, second) }) }
+    return { first: await wordsOf(tx, accountId, testCase), ...(second && { second: await wordsOf(tx, accountId, { ...second, project: testCase.project }) }) }
   }
 
   const testedOf = async (tx: Tx, accountId: AccountId, testCase: TestCase, { criterion: shown, also: alsoShown, ...words }: SentResult['tested']): Promise<TestedText> => {
@@ -126,7 +127,11 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   const make = async (tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<Applied> => {
     const run = await store.read(accountId, 'testRuns', input.run, tx)
     const testCase = await store.read(accountId, 'testCases', input.case, tx)
-    if (!run || !testCase || run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
+    if (!run || !testCase) throw notFound()
+    const reader = { workspace: accountId, person }
+    await requireFactory(records, tx, reader, [run.data.project, testCase.data.project])
+    if (!await records.mayLinkFiles(tx, reader, 'testResults', input.id, input)) throw notFound()
+    if (run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
     if (run.data.archivedAt) throw new HttpError(409, 'run_archived', `${run.data.key} is archived.`)
     if (run.data.completedAt) throw new HttpError(409, 'run_ended', `${run.data.key} has ended.`)
     if (input.undoes) {
@@ -142,11 +147,11 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     })
   }
 
-  const tryMake = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Taken> => {
+  const tryMake = async (tx: Tx, { workspace: accountId, person }: Reader, input: SentResult): Promise<Taken> => {
     try {
-      return await make(tx, accountId, accountId, input)
+      return await make(tx, accountId, person, input)
     } catch (error) {
-      if (error instanceof HttpError) return refused(error.code === 'too_large' ? 'too_large' : 'server_owned')
+      if (error instanceof HttpError) return refused(error.status === 404 ? 'not_found' : error.code === 'too_large' ? 'too_large' : 'server_owned')
       throw error
     }
   }
@@ -188,20 +193,21 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
       return added
     },
     isUndone,
-    async take(tx, accountId, m) {
+    async take(tx, accountId, m, reader) {
       const known = await read(tx, accountId, m.id)
+      if (known && !await records.mayUseFactory(tx, reader, [known.project])) return refused('not_found')
       if (m.op === 'delete') {
         if (!known) return refused('not_found')
         if (await isUndone(tx, accountId, m.id)) return refused('deleted')
         const { run, case: of, tested: { criterion: _criterion, also: _also, ...tested } } = known
         const now = platform.clock.now()
         const undo = sentResult.safeParse({ id: newId('tsr', now.getTime()), run, case: of, status: 'untested', tested, after: [m.id], undoes: m.id, recordedAt: now.toISOString() })
-        const taken = undo.success ? await tryMake(tx, accountId, undo.data) : refused('server_owned')
+        const taken = undo.success ? await tryMake(tx, reader, undo.data) : refused('server_owned')
         return taken.status === 'applied' ? refused('deleted') : taken
       }
       if (known || m.op !== 'put') return refused('server_owned')
       const input = sentResult.safeParse({ ...m.data, id: m.id })
-      return input.success ? tryMake(tx, accountId, input.data) : refused('invalid_mutation')
+      return input.success ? tryMake(tx, reader, input.data) : refused('invalid_mutation')
     },
   }
 }
