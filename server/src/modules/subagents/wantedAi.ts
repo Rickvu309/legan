@@ -1,6 +1,7 @@
 import type { AgentId } from '../../../../shared/index.ts'
 import { AGENT_IDS, listed, nameOf } from '../../platform/agents/agentList.ts'
-import { AT_THE_COMPUTER, isOfTheAgent, OF_THE_AGENT, whatItIs, type Choices } from './computersText.ts'
+import { AT_THE_COMPUTER, isOfTheAgent, OF_THE_AGENT, whyNot, type Access } from './choiceRules.ts'
+import { whatItIs, type Choices } from './computersText.ts'
 import { agentNamed, quoted, sameName, uniqueNames } from './names.ts'
 
 export type WantedAi = { agent?: string | undefined; model?: string | undefined; computer?: string | undefined }
@@ -22,16 +23,16 @@ const isOwn = ({ kind }: Choice): boolean => kind !== 'account'
 const wayOf = (choice: Choice): string => (isOwn(choice) ? whatItIs(choice) : nameOf(choice.agent))
 const isAddress = ({ kind }: Choice): boolean => kind === 'key' || kind === 'local'
 
-function modelOf(choice: Choice, asked: string): string | null {
+export function modelOf(choice: Choice, asked: string): string | null {
   const names = choice.models.length ? choice.models : isAddress(choice) ? [] : listed(choice.agent)?.usualModels ?? []
   return names.find(name => name.toLowerCase() === asked.toLowerCase()) ?? null
 }
 
 const mayHave = (choice: Choice): boolean => !isAddress(choice) && !choice.models.length
 
-function likeIt(asked: string, places: readonly Place[]): string[] {
+function likeIt(asked: string, places: readonly Place[], access?: Access | null): string[] {
   const words = asked.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2)
-  const all = once(places.flatMap(({ choice }) => choice.models.length ? choice.models : listed(choice.agent)?.usualModels ?? []))
+  const all = once(places.filter(({ choice }) => access === undefined || (access && !whyNot(choice, access))).flatMap(({ choice }) => choice.models.length ? choice.models : listed(choice.agent)?.usualModels ?? []))
   return all.map(name => ({ name, fits: words.filter(word => name.toLowerCase().includes(word)).length })).filter(({ fits }) => fits > 0).toSorted((a, b) => b.fits - a.fits).slice(0, 5).map(({ name }) => name)
 }
 
@@ -68,7 +69,7 @@ function notAModel(everywhere: readonly Place[], asked: string): string | null {
   return `${said(asked)} is not a model, and fits more than one thing. Leave the model out. ${oneOf(things)}`
 }
 
-export function findAi(all: Choices, { agent: askedAgent, model: askedModel, computer: askedComputer }: WantedAi): Found {
+export function findAi(all: Choices, { agent: askedAgent, model: askedModel, computer: askedComputer }: WantedAi, access?: Access | null): Found {
   if (askedAgent === undefined && askedModel === undefined && askedComputer === undefined) return { pick: {}, note: null }
   if (!all.length) return { refused: 'The person has no computer connected to Legan. They can connect one in Router.' }
   const names = uniqueNames(all)
@@ -104,7 +105,7 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
     const other = having.length || open.some(({ choice }) => choice.state === 'ready') ? null : notAModel(everywhere, askedModel)
     if (other) return { refused: other }
     if (!having.length && !open.length) {
-      const near = likeIt(askedModel, places)
+      const near = likeIt(askedModel, places, access)
       return { refused: `None of the person’s computers has a model named ${said(askedModel)}${program ? ` for ${nameOf(program)}` : ''}. ${near.length ? `Names like it: ${near.join(', ')}. ` : ''}Call list_computers for all of them.` }
     }
     places = having.length ? having : open

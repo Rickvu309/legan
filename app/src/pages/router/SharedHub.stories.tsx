@@ -7,6 +7,7 @@ import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
 import { hubCalls, type Former } from './hubCalls.ts'
@@ -429,7 +430,7 @@ export const Used: Story = {
   name: 'The hub of another person',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Mira’s hub')
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(c.getByText('Online')).toBeVisible()
     await expect(await c.findByText('Laptop uses it. 42 requests this week.')).toBeVisible()
     await expect(c.getByText('Its owner can read what you send and what comes back, and can change the answers')).toBeVisible()
@@ -458,7 +459,7 @@ export const UsedSilent: Story = {
   ...uses({ state: 'silent' }),
   name: 'The hub of another person doesn’t answer',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByText('Doesn’t answer')).toBeVisible()
     await expect(c.getByText('Ask Mira to check the hub')).toBeVisible()
   },
@@ -478,7 +479,8 @@ export const UsedLimitPassed: Story = {
   ...uses({ limited: { until: ago(1) } }),
   name: 'A limit whose time has passed is no longer shown',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('Online')).toBeVisible()
+    const c = within(await pageMain(canvasElement))
+    await expect(await c.findByText('Online')).toBeVisible()
     await expect(within(canvasElement).queryByText(/imit reached/)).toBeNull()
   },
 }
@@ -487,7 +489,7 @@ export const UsedRefused: Story = {
   ...uses({ state: 'refused' }),
   name: 'The hub of another person no longer lets this computer in',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByText('Refused')).toBeVisible()
     await expect(c.getByText('Ask Mira for a new code')).toBeVisible()
     await expect(c.getByText('~/.legan/bin/legan hub join')).toBeVisible()
@@ -555,7 +557,7 @@ export const UsedOnRouter: Story = {
     await userEvent.click(work.getByRole('button', { name: 'Issues, chats and tools: Default (Claude Code)' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, through Mira’s hubIts owner may pay'])
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(within(canvasElement).getByRole('link', { name: /Mira’s hub/ }))
+    await userEvent.click(within(await pageMain(canvasElement)).getByRole('link', { name: /Mira’s hub/ }))
     await heading(canvasElement, 'Mira’s hub')
     await expect(getRoute().path).toBe('/router/used-hub/laptop')
     await expect(within(canvasElement).getByText('Set to use this hub: Documents and decks.')).toBeVisible()

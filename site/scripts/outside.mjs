@@ -9,9 +9,18 @@ export const OUTSIDE = [
   'https://docs.legan.app/how-it-works/how-the-products-fit',
   'https://docs.legan.app/resources/changelog',
   'https://docs.legan.app/software-factory',
+  'https://docs.legan.app/your-computer/claude-code-and-codex',
   'https://docs.legan.app/your-computer/what-runs-where',
-  'https://lab.legan.app',
   'https://design.legan.app',
+  'https://lab.legan.app',
+  'https://unsplash.com/photos/3sR_0NhWMEI',
+  'https://unsplash.com/photos/JWGfewJNPr8',
+  'https://www.pexels.com/photo/employee-in-headphones-working-on-a-computer-6804086/',
+  'https://www.pexels.com/photo/lights-in-buildings-at-night-17316539/',
+  'https://www.pexels.com/photo/man-in-gray-suit-standing-beside-black-car-8425378/',
+  'https://www.pexels.com/photo/man-in-white-long-sleeve-shirt-getting-measurement-of-a-scale-model-with-ruler-6615231/',
+  'https://www.pexels.com/photo/sunset-sunlight-reflecting-in-windows-15195558/',
+  'https://www.pexels.com/photo/two-women-and-man-sitting-at-a-table-in-a-lobby-16585160/',
 ]
 
 async function answers(address) {

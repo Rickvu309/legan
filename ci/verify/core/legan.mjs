@@ -2,7 +2,7 @@ import { freePort, SECRETS, serverProcess, startPostgres, startTelegram } from '
 import { settingOf } from '../../products.mjs'
 import { startSite } from './site.mjs'
 
-export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB', grok: 'GROK_BUILD', subagents: 'SUBAGENTS', addresses: 'OWN_SOURCES' }
+export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB', grok: 'GROK_BUILD', subagents: 'SUBAGENTS', addresses: 'OWN_SOURCES', 'messages-now': 'MESSAGES_NOW' }
 
 const switchedOn = switches => Object.fromEntries(switches.flatMap(name => name === 'grok' ? [['GROK_BUILD', 'on'], ['GROK_BUILD_OPENS', '2020-01-01T00:00:00Z']] : [[SWITCHES[name], 'on']]))
 
