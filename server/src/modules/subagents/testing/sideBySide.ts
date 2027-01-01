@@ -98,6 +98,50 @@ export async function meetAtWrite<A, B>({ platform }: Pick<Other, 'platform'>, w
   }
 }
 
+export async function meetAtQuery<A>({ platform }: Pick<Other, 'platform'>, [from, to]: readonly [RegExp, RegExp], nth: number, first: () => Promise<A>, second: () => Promise<unknown>): Promise<{ answer: A; isMet: boolean; wasFirst: boolean }> {
+  const { db } = platform
+  const { tx } = db
+  let [at, isOver, isDone, wasFirst] = [-1, false, false, false]
+  let other: Promise<unknown> | undefined
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (to.test(String(sql))) isOver = true
+      const result = await query(sql, values)
+      if (at >= 0 || from.test(String(sql))) at++
+      if (!other && !isOver && at === nth) {
+        other = (async () => {
+          await second()
+          isDone = true
+        })()
+        await Promise.race([other, untilWaiting(platform, 1)])
+        wasFirst = isDone
+      }
+      return result
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  try {
+    const answer = await first()
+    await other
+    return { answer, isMet: !!other, wasFirst }
+  } finally {
+    db.tx = tx
+  }
+}
+
+export async function meetAtEvery(meets: (nth: number) => Promise<{ isMet: boolean; wasFirst: boolean; said: number }>): Promise<{ wasFirst: boolean; said: number }[]> {
+  const all = await Promise.all([0, 1].map(async start => {
+    const found: { wasFirst: boolean; said: number }[] = []
+    for (let nth = start; ; nth += 2) {
+      const one = await meets(nth)
+      if (!one.isMet) return found
+      found.push({ wasFirst: one.wasFirst, said: one.said })
+    }
+  }))
+  return all.flat()
+}
+
 export function deadlocksIn(...servers: readonly Pick<Other, 'platform'>[]): string[] {
   const seen: string[] = []
   for (const { platform: { db } } of servers) {

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunSpec } from '../machines/index.ts'
-import { addRead, checkFailsOnce, CHECKS_INSIDE, FORGETS_LINE, SAYS_INSIDE, setReach, turnsIn } from '../runs/testing/turns.ts'
+import { addRead, checkFailsOnce, CHECKS_INSIDE, FORGETS_LINE, LOOKS_INSIDE, SAYS_INSIDE, setReach, turnsIn } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import { open } from './testing/messagesNow.ts'
 import { CHAT } from './testing/ownLine.ts'
-import { beside, deadlocksIn, meetAtWrite, settle } from './testing/sideBySide.ts'
+import { beside, deadlocksIn, meetAtEvery, meetAtQuery, meetAtWrite, settle } from './testing/sideBySide.ts'
 
 const TEXT = 'In euros'
 const KINDS = { documents: { body: 'x' }, issues: { description: 'x', project: null } } as const
@@ -128,4 +129,33 @@ for (const [when, moment] of Object.entries(MEETS)) test(`the chat is deleted ag
   const said = when.startsWith('the poll') ? (await meetAtWrite(s, moment, () => s.gets(s.spec), () => deletes(other)))[0] : (await meetAtWrite(s, moment, () => deletes(s), () => s.gets(s.spec, other)))[1]
   await settle(s, other)
   assert.deepEqual([locks, said.filter(text => text.includes(TEXT)), (await s.turns()).length], [[], [], 1])
+})
+
+test('a mark that is saved at any moment of giving a message out is seen, or comes after the message', async t => {
+  const all = await meetAtEvery(async nth => {
+    const s = await scene('documents', false)
+    const other = await beside(s)
+    await s.writes(TEXT)
+    const { answer, isMet, wasFirst } = await meetAtQuery(s, [LOOKS_INSIDE, SAYS_INSIDE], nth, () => s.gets(s.spec), () => other.records.mutate(s.me, 'browser', [{ mutationId: 'mark', collection: 'documents', id: 'NEW', op: 'patch', data: { outside: true } }]))
+    await Promise.all([s.platform.close(), other.platform.close()])
+    return { isMet, wasFirst, said: answer.length }
+  })
+  t.diagnostic(`${all.length} moments, ${all.filter(({ wasFirst }) => wasFirst).length} with the mark first`)
+  assert.ok(all.length > 5 && all.some(({ wasFirst }) => wasFirst) && all.some(({ wasFirst }) => !wasFirst), JSON.stringify(all))
+  assert.deepEqual(all.filter(({ wasFirst, said }) => said !== (wasFirst ? 0 : 1)), [])
+})
+
+test('a poll with no message to say does not wait for the workspace, also when it only tells of a taking back', async () => {
+  const s = await scene('documents', false)
+  const { id } = await s.writes(TEXT)
+  await s.gets(s.spec)
+  await s.says(s.spec, s.about(id, 'taken'))
+  const whileHeld = () => s.platform.db.tx(async tx => {
+    await s.records.mutate(s.me, 'server:runs', [], { tx })
+    return Promise.race([s.gets(s.spec), sleep(3000, 'waited', { ref: false })])
+  })
+  assert.deepEqual(await whileHeld(), [])
+  s.platform.clock.advance(1000)
+  await s.press('remove', id)
+  assert.deepEqual(await whileHeld(), ['unsay'])
 })

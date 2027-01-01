@@ -99,16 +99,17 @@ async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unk
 }
 
 async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, may, ended, hold, show }: Giving): Promise<string[]> {
-  const { rows: withOwn } = await tx.query<{ run: RunId }>(`select distinct run_id as run from runs_waiting where ${TO_SAY} and taken_at is null and ${IS_OWN} order by run_id`, [...which])
+  const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
+  if (!toSay.length) return []
+  await hold(tx)
   const [less, unknown] = [new Set<RunId>(), new Set<RunId>()]
   const warn = (about: object, error: unknown) => log.warn('runs.message_not_checked', { ...about, error: error instanceof Error ? error.message : String(error) })
-  for (const { run } of withOwn) await guarded(tx, async () => {
+  for (const { run, hasOwn } of toSay) if (hasOwn) await guarded(tx, async () => {
     if (await givesLess(tx, run)) less.add(run)
   }, error => {
     unknown.add(run)
     warn({ run }, error)
   })
-  if (less.size) await hold(tx)
   const { rows } = await tx.query<{ id: string; run: RunId; session: string; isOwn: boolean; isNew: boolean }>(
     `select id, run_id as run, session_id as session, ${IS_OWN} as "isOwn", told_at is null as "isNew" from runs_waiting where ${TO_SAY} and taken_at is null order by handed_at, n for update`, [...which])
   const left: string[] = []

@@ -3,10 +3,11 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { addGiven, addMarks, addRead, clearMarks, marksOf, markUsedWeb, readsAlone, setReach, whileTurnHeld, type Marks } from '../runs/testing/turns.ts'
+import { addGiven, addMarks, addRead, clearMarks, LOOKS_INSIDE, marksOf, markUsedWeb, readsAlone, SAYS_INSIDE, setReach, whileTurnHeld, type Marks } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
+import { beside, meetAtEvery, meetAtQuery } from './testing/sideBySide.ts'
 
 const AGAIN = 'In euros'
 type Act = (c: NowScene) => Promise<unknown>
@@ -255,4 +256,18 @@ test('only text from outside stands between marks, also in a turn that holds suc
   const [said] = await c.gets(c.spec)
   assert.match(said!, /\n\nIn euros$/)
   assert.doesNotMatch(said!, /TEXT_FROM_OUTSIDE/)
+})
+
+test('a mark that is saved at any moment of giving a message of an agent out is seen, or comes after the message', async t => {
+  const all = await meetAtEvery(async nth => {
+    const { c } = await becomesOutside('documents', false)
+    const other = await beside(c.s)
+    await c.says(AGAIN)
+    const { answer, isMet, wasFirst } = await meetAtQuery(c.s, [LOOKS_INSIDE, SAYS_INSIDE], nth, () => c.gets(c.spec), () => other.records.mutate(c.s.me, 'browser', [{ mutationId: 'mark', collection: 'documents', id: 'NEW', op: 'patch', data: { outside: true } }]))
+    await Promise.all([c.s.platform.close(), other.platform.close()])
+    return { isMet, wasFirst, said: answer.length }
+  })
+  t.diagnostic(`${all.length} moments, ${all.filter(({ wasFirst }) => wasFirst).length} with the mark first`)
+  assert.ok(all.length > 5 && all.some(({ wasFirst }) => wasFirst) && all.some(({ wasFirst }) => !wasFirst), JSON.stringify(all))
+  assert.deepEqual(all.filter(({ wasFirst, said }) => said !== (wasFirst ? 0 : 1)), [])
 })
