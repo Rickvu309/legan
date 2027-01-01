@@ -7,12 +7,13 @@ import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
+import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
 export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
 export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null }
-export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
+export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice; nextModel: string | null }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
 export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string }
 export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null }
@@ -54,9 +55,11 @@ type Deps = {
   endRun(tx: Tx, row: RunRow, ending: { reason: string; error: string }): Promise<void>
 }
 
-type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
+type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; reported: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
 
-const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work, work is not null as "isWork", bound, picked_account, state, ask`
+const TURN = `id, agent, source, model, agent_model as reported, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work, work is not null as "isWork", bound, picked_account, state, ask`
+const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel(chosen, { source, asked: model, reported })
+
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
@@ -156,7 +159,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
         const { machine, talk, source, model, folder } = turn
         if (!machine || !talk || !list.some(one => one.id === machine && one.agents.some(({ id, forks, problem }) => id === agent && forks && !problem))) return null
         const chosen = placed({ ...(source ? { source, ...accountOf(turn) } : { agent }), model, machine }, outside, turn)
-        return chosen?.machine === machine ? { ...about, way, machine, resume: talk, folder, chosen } : null
+        return chosen?.machine === machine ? { ...about, way, machine, resume: talk, folder, chosen, nextModel: modelOf(chosen, turn) } : null
       }
       if (!onlySaved) {
         const [earlier] = before ? await turns(accountId, [before]) : []
@@ -166,7 +169,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
         if (copy) return copy
       }
       const chosen = can(agent, 'botConversation') ? (last.source && !notOn ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
-      if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen }
+      if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen, nextModel: modelOf(chosen, last) }
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },
 

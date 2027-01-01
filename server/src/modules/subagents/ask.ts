@@ -118,7 +118,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   async function costs({ chat: { accountId }, asked, requestRun, main, person }: About, plan: AskPlan): Promise<void> {
     const usual = await settingOf(records, accountId)
     if (!usual) throw no('Sub-agents are turned off, so you can’t ask another chat.')
-    await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
+    await ai.checkAsked(db, accountId, { ...plan.chosen, model: plan.nextModel }, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
 
   asks.mayArrive(async (tx, accountId, { run, of: asked, by: main, person, source, account }) => {
