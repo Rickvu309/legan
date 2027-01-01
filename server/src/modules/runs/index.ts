@@ -403,6 +403,7 @@ export const runs: Module<RunsHandle> = {
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
+    records.onRightsMoved(wake.notify)
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
     computers.departure.withRuns()
     accounts.departures(store.departure)

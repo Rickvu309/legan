@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newId, type Module } from '../../platform/index.ts'
+import { newId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { audienceFactsSql, mayUseComputer, mayUseComputerSql } from './audience.ts'
+import { seedWorkspaceRecord } from '../workspace/testing/queries.ts'
+import { audienceFactsSql, mayUseComputer, mayUseComputerSql, workView } from './audience.ts'
 import { machines, type MachinesHandle } from './index.ts'
-import { setComputerAudience } from './testing/heard.ts'
 import type { ComputerAudienceFacts } from '../../../../shared/index.ts'
 
 test('the in-memory and SQL rules admit the same people to a computer', async t => {
@@ -43,10 +43,13 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     const [written] = await records.mutate<string>(owner, 'browser', [{ collection: 'teams', id, mutationId: id, op: 'put', data: { name: id, ...data } }])
     assert.equal(written?.status, 'applied')
   }
+  for (const [id, member] of [['nbsp', '\u00a0'], ['bom', '\ufeff']] as const) {
+    await seedWorkspaceRecord(db, owner, 'teams', id, { name: id, access: 'open', members: [member] })
+  }
   const { code } = await computers.createPairingCode(owner)
   const response = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Workbench', os: 'Linux', audience: 'workspace' }) })
   assert.equal(response.status, 200)
-  const { machineId } = await response.json() as { machineId: string }
+  const { machineId, token } = await response.json() as { machineId: MachineId; token: string }
   type Answer = { owner: string; starter: string; audience_facts: ComputerAudienceFacts; allowed: boolean }
   for (const [kind, team, expected] of [
     ['person', null, [owner]],
@@ -54,10 +57,12 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     ['team', 'lead', [inside]],
     ['team', 'archived', []],
     ['team', 'deleted', []],
+    ['team', 'nbsp', []],
+    ['team', 'bom', []],
     ['team', 'open', [owner, inside, outside, admin]],
     ['workspace', null, [owner, inside, outside, admin]],
   ] as const) {
-    if (kind !== 'person') await setComputerAudience(db, machineId, kind, team)
+    if (kind !== 'person') await computers.setAudience(owner, machineId, kind, team)
     const { rows } = await db.query<Answer>(`select c.owner_id as owner, people.starter, ${audienceFactsSql('c')}, ${mayUseComputerSql('c', 'people.starter')} as allowed
       from machines_computers c cross join unnest($2::text[]) with ordinality as people(starter, position)
       where c.id = $1 order by people.position`, [machineId, people])
@@ -66,21 +71,26 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     assert.deepEqual(sql, expected, `${kind} ${team}`)
     assert.deepEqual(memory, sql, `${kind} ${team}`)
   }
-  await assert.rejects(setComputerAudience(db, machineId, 'team', null), { code: '23514' })
-  await assert.rejects(setComputerAudience(db, machineId, 'person', 'invite'), { code: '23514' })
+  await assert.rejects(computers.setAudience(owner, machineId, 'team', null), { code: '23514' })
+  await assert.rejects(computers.setAudience(owner, machineId, 'person', 'invite'), { code: '23514' })
+  await computers.setAudience(owner, machineId, 'team', 'invite')
+  const nextCode = await computers.createPairingCode(owner)
+  const linked = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: nextCode.code, name: 'New Workbench', os: 'Linux', previousToken: token }) })
+  assert.equal(linked.status, 200)
+  const { machineId: replacement } = await linked.json() as { machineId: string }
+  const { rows } = await db.query('select audience, audience_team from machines_computers where id = $1', [replacement])
+  assert.deepEqual(rows, [{ audience: 'team', audience_team: 'invite' }])
 })
 
-test('new computer fields stay private until the work view names them', async t => {
-  const { platform } = await testApp([identity, workspace, machines])
-  t.after(() => platform.close())
-  const { rows: [result] } = await platform.db.query<{ view: object }>('select machines_work_view($1) as view', [{
+test('new computer fields stay private until the work view names them', () => {
+  const result = workView({
     name: 'Workbench', status: 'online', commands: true, agents: [
       { id: 'claude', name: 'Claude Code', models: ['sonnet'], future: 'private' },
       { id: 'codex', name: 'Codex', problem: 'signed_out' },
     ],
     future: 'private', lastSeenAt: 'private', proxy: { address: 'private' }, atOnce: 3,
-  }])
-  assert.deepEqual(result?.view, {
+  })
+  assert.deepEqual(result, {
     name: 'Workbench', status: 'online', commands: true, agents: [{ id: 'claude', name: 'Claude Code', models: ['sonnet'] }],
   })
 })

@@ -379,6 +379,12 @@ test('a live run ends when the account is disconnected, swapped, or either compu
   denied(await beat(orphan.session), 'machine_revoked', /Laptop was removed/)
   await computers.revoke(owner.accountId, mac.machineId)
   assert.equal((await beat(orphan.session)).status, 401)
+  await t.test('opening a grant says the lending computer was removed', async sub => {
+    const bench = await setup(sub)
+    const { grant } = await bench.granted()
+    await bench.computers.revoke(bench.owner.accountId, bench.mac.machineId)
+    denied(await bench.open(grant), 'machine_revoked', /Mac mini was removed from Legan/)
+  })
 })
 
 test('a grant opens only once the machines module knows how to read a run', async t => {

@@ -13,6 +13,14 @@ export async function seedWorkspaceRecord(db: Queryable, workspace: AccountId, c
   ])
 }
 
+export async function workspaceRecordPeople(db: Queryable, workspace: AccountId, collection: string, id: string): Promise<(AccountId | null)[]> {
+  const { rows } = await db.query<{ person: AccountId | null }>(
+    'select person from workspace_records where account_id = $1 and collection = $2 and (id = $3 or starts_with(id, $3 || chr(31)))',
+    [workspace, collection, id],
+  )
+  return rows.map(row => row.person)
+}
+
 export async function applyWorkRecordProjects(db: Queryable): Promise<void> {
   await db.query(await readFile(new URL('../migrations/009_work_record_projects.sql', import.meta.url), 'utf8'))
 }

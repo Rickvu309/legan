@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { parseId } from './platform/index.ts'
-import { setComputerAudience } from './modules/machines/testing/heard.ts'
+import type { WorkTargets } from '../../shared/index.ts'
+import { workspaceRecordPeople } from './modules/workspace/testing/queries.ts'
 import { invitedWorkspace } from './testing/invited.ts'
 import { REPO, standInComputer } from './testing/standInComputer.ts'
 
 test('a computer follows its team into lists, snapshots and work targets', async () => {
   const place = await invitedWorkspace()
-  const { platform, owner, member, colleague, admin, guest, stranger, named, records, runs, fresh } = place
+  const { platform, owner, member, colleague, admin, guest, stranger, named, computers, runs, fresh } = place
   for (const who of [member, colleague, admin]) Object.assign(who.headers, named(who))
   const screen = async (who: typeof owner) => (await who.ok<{ computers: { id: string }[] }>('GET', '/machines')).computers
   const snapshot = async (who: typeof owner) => await who.ok<{ records: { collection: string; id: string; data: object }[] }>('GET', '/sync/snapshot')
@@ -25,19 +26,42 @@ test('a computer follows its team into lists, snapshots and work targets', async
   const team = 'team-workbench'
   await owner.put('teams', team, { access: 'invite', members: ['mv', member.accountId], name: 'Workbench' })
   const audience = async (kind: 'person' | 'team' | 'workspace', target: string | null) => {
-    for (const computer of [mine, holder]) await setComputerAudience(platform.db, computer.machineId, kind, target)
+    for (const computer of [mine, holder]) {
+      const computerId = parseId('mach', computer.machineId)
+      assert.ok(computerId)
+      assert.equal(await computers.setAudience(workspace, computerId, kind, target), true)
+    }
   }
   const pick = { agent: 'claude', machine } as const
   const canPick = async (who: typeof owner) => (await runs.resolve(workspace, { kind: 'chat', pick }, { person: who.accountId })).chosen?.machine === machine
-  const seq = async () => (await records.snapshot(workspace)).seq
-  const changes = async (who: typeof owner, after: number) => {
-    const page = await records.changesSince(workspace, after, { person: who.accountId })
-    assert.ok(!page.resync)
-    return page.changes.filter(change => change.collection === 'computers' && change.id === id)
+  const expectResync = async (who: typeof owner, change: () => Promise<unknown>) => {
+    const { seq } = await who.ok<{ seq: string }>('GET', '/sync/snapshot')
+    const control = new AbortController()
+    const stream = await place.app.request('/api/sync/stream?after=' + encodeURIComponent(seq), {
+      headers: who.headers, signal: AbortSignal.any([control.signal, AbortSignal.timeout(10000)]),
+    })
+    assert.equal(stream.status, 200)
+    const reader = stream.body!.getReader()
+    const decoder = new TextDecoder()
+    const readUntil = async (event: string) => {
+      let told = ''
+      while (!told.includes(`event: ${event}\n`)) {
+        const part = await reader.read()
+        assert.ok(!part.done, `stream saw no ${event}`)
+        told += decoder.decode(part.value, { stream: true })
+      }
+    }
+    try {
+      await readUntil('ready')
+      await change()
+      await readUntil('resync')
+    } finally {
+      control.abort()
+      await reader.cancel()
+    }
   }
-  const beforeShare = await seq()
-  await audience('team', team)
-  assert.deepEqual((await changes(member, beforeShare)).map(change => change.op), ['put'])
+  await expectResync(member, () => audience('team', team))
+  assert.deepEqual(await workspaceRecordPeople(platform.db, workspace, 'computers', id), [null])
   for (const [who, may] of [[owner, true], [member, true], [colleague, false], [admin, false]] as const) {
     assert.equal(await canPick(who), may)
     assert.equal((await screen(who)).some(one => one.id === id), may)
@@ -53,6 +77,18 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.ok(!memberSnapshot.records.some(one => one.collection === 'agentAccounts' && one.id === account))
   assert.deepEqual(await member.ok('GET', '/runs/order/accounts'), { accounts: [] })
   assert.equal((await member.ask('PUT', { path: `/machines/${machine}/paused`, body: { paused: true } })).status, 404)
+  const privateFolder = '/home/owner/private-project'
+  const blocked = await standInComputer(place, owner, 'Build desk', {
+    repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [], problem: `Cannot use ${privateFolder}` }],
+  })
+  const blockedId = parseId('mach', blocked.machineId)
+  assert.ok(blockedId)
+  await computers.setAudience(workspace, blockedId, 'team', team)
+  const target = async (who: typeof owner) => (await who.ok<WorkTargets>('GET', '/machines/targets?repository=' + REPO)).computers.find(one => one.id === blockedId)
+  assert.match((await target(owner))?.block?.detail ?? '', new RegExp(privateFolder))
+  assert.deepEqual(await target(member), { id: blockedId, accounts: {}, block: { reason: 'repo_missing', about: 'computer', text: 'This computer can’t build this repository.' }, warning: null })
+  await owner.ok('PUT', `/machines/${blockedId}/paused`, { paused: true })
+  assert.deepEqual((await target(member))?.block, { reason: 'machine_paused', about: 'computer', text: 'This computer is not ready for work.' })
   const commit = 'a'.repeat(40)
   const build = async (who: typeof owner) => runs.start(workspace, {
     startedBy: who.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(),
@@ -98,9 +134,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.ok(accountGrant)
   const codeGrant = await mine.tell<{ grant: string }>(`/runner/runs/${inHand.id}/code`, { leaseToken: inHand.leaseToken })
   const waiting = await build(member)
-  const beforeLeave = await seq()
-  await owner.patch('teams', team, { members: ['mv'] })
-  assert.deepEqual((await changes(member, beforeLeave)).map(change => [change.op, change.data]), [['delete', null]])
+  await expectResync(member, () => owner.patch('teams', team, { members: ['mv'] }))
   assert.equal((await snapshot(member)).records.some(one => one.collection === 'computers' && one.id === id), false)
   assert.ok(!(await mine.claim()).some(spec => spec.id === waiting.id))
   assert.equal((await runs.get(workspace, waiting.id))?.reason, 'machine_revoked')
@@ -116,25 +150,6 @@ test('a computer follows its team into lists, snapshots and work targets', async
   await runsOn(admin)
   for (const who of [owner, member, colleague, admin]) assert.equal((await screen(who)).some(one => one.id === id), true)
   assert.equal((await guest.ask('GET', { path: '/machines', headers: named(guest) })).status, 404)
-  const page = await colleague.ok<{ seq: string }>('GET', '/sync/snapshot')
-  const control = new AbortController()
-  const stream = await place.app.request('/api/sync/stream?after=' + encodeURIComponent(page.seq), {
-    headers: colleague.headers, signal: AbortSignal.any([control.signal, AbortSignal.timeout(10000)]),
-  })
-  assert.equal(stream.status, 200)
-  const reader = stream.body!.getReader()
-  try {
-    await audience('person', null)
-    const decoder = new TextDecoder()
-    let told = ''
-    while (!told.includes('"op":"delete"')) {
-      const part = await reader.read()
-      assert.ok(!part.done)
-      told += decoder.decode(part.value, { stream: true })
-    }
-    assert.match(told, new RegExp('"id":"' + machine + '"'))
-  } finally {
-    control.abort()
-    await reader.cancel()
-  }
+  await expectResync(colleague, () => audience('person', null))
+  assert.equal((await snapshot(colleague)).records.some(one => one.collection === 'computers' && one.id === id), false)
 })

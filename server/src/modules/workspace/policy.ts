@@ -108,6 +108,19 @@ export function registeredReads(collection: string, reads: Reads): Reads {
 
 export const personCollections = Object.freeze(Object.keys(inventory).filter(key => readsFor(key) === person))
 
+const sharedPersonRows = new WeakSet<WorkspaceRecord>()
+export const canSharePersonRow = (collection: string): boolean => collection === 'computers'
+
+export function markSharedPersonRow<R extends WorkspaceRecord>(record: R, owner: string | null | undefined): R {
+  if (owner === null && canSharePersonRow(record.collection)) sharedPersonRows.add(record)
+  return record
+}
+
+export const completesRead = (record: WorkspaceRecord, policies: ReadonlyMap<string, WhenRead>): boolean =>
+  policies.has(record.collection) && (!canSharePersonRow(record.collection) || sharedPersonRows.has(record))
+
+export const completesDeletion = (record: WorkspaceRecord): boolean => sharedPersonRows.has(record)
+
 export function personSql(collectionsParameter: number, personParameter: number, alias?: 'r' | 'c'): string {
   const prefix = alias === 'r' ? 'r.' : alias === 'c' ? 'c.' : ''
   return `(${prefix}collection <> all($${collectionsParameter}::text[]) or coalesce(${prefix}person, ${prefix}account_id) = $${personParameter})`

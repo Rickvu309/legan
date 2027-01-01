@@ -133,7 +133,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
   let readSource = noRun
   let mayHandOver = noHandOver
 
-  async function side(tx: Tx, owner: AccountId, id: MachineId, starter: AccountId): Promise<Side | null> {
+  async function side(tx: Tx, owner: AccountId, id: MachineId, starter: AccountId | null): Promise<Side | null> {
     const { rows } = await tx.query<{ owner: AccountId; allowed: boolean; name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
       `select coalesce(owner_id, account_id) as owner, ${mayUseComputerSql('c', '$3')} as allowed,
          name, revoked_at, paused_at, last_seen_at, proxy, runner_version, not_taken
@@ -150,21 +150,26 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
   async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id' | 'run_id' | 'started_by'>, moment: Moment, source?: string | null) {
     const closed = moment === 'beat' ? null : await mayBuild(tx, row.account_id)
     if (closed) return { refusal: closed }
-    const current = moment === 'issue' ? source ?? null : await readSource(tx, row.run_id, row.account_id)
-    if (current === undefined) return { refusal: unknown() }
-    const account = await accountNow(tx, row.account_id, row.sign_in_id, current)
-    if (!account) return { refusal: unknown() }
-    const starter = row.started_by ?? account.owner
+    const sourceNow = () => moment === 'issue' ? source ?? null : readSource(tx, row.run_id, row.account_id)
+    const earlierSource = row.started_by === null ? await sourceNow() : undefined
+    const earlierAccount = earlierSource === undefined ? null : await accountNow(tx, row.account_id, row.sign_in_id, earlierSource)
+    const starter = row.started_by ?? earlierAccount?.owner ?? null
     const caller = await side(tx, row.account_id, row.caller_id, starter)
     const holder = row.holder_id === row.caller_id ? caller : await side(tx, row.account_id, row.holder_id, starter)
     if (!caller || !holder) return { refusal: unknown() }
+    const current = row.started_by === null ? earlierSource : await sourceNow()
+    if (current === undefined) return { refusal: unknown() }
+    const machineProblem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment)
+    if (machineProblem) return { refusal: machineProblem }
+    const account = row.started_by === null ? earlierAccount : await accountNow(tx, row.account_id, row.sign_in_id, current)
+    if (!account) return { refusal: unknown() }
     if (!holder.allowed || !caller.allowed || (caller !== holder && (caller.owner !== starter || holder.owner !== starter))) {
       if (moment === 'issue') return { refusal: refusal('not_your_source', 'The account chosen for this work order is somebody else’s. Choose one of your own.') }
       const gone = !caller.allowed || caller.owner !== starter ? caller : holder
       return { refusal: machineRefusal({ ...gone, revoked: true }, moment) ?? unknown() }
     }
-    const problem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment) ?? (account && account.machine !== holder.id ? unknown() : accountRefusal(account, holder, moment)) ?? loanRefusal(caller, holder, account, moment)
-    return problem || !account ? { refusal: problem ?? unknown() } : { caller, holder, account }
+    const problem = (account.machine !== holder.id ? unknown() : accountRefusal(account, holder, moment)) ?? loanRefusal(caller, holder, account, moment)
+    return problem ? { refusal: problem } : { caller, holder, account }
   }
 
   const close = (tx: Tx, id: string, reason: string) => tx.query('update machines_grants set ended_at = $2, ended_reason = $3 where id = $1 and ended_at is null', [id, clock.now(), reason])

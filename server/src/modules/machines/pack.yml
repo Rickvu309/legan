@@ -9,6 +9,7 @@ dependencies:
   - server/src/modules/identity#runtime
   - server/src/modules/identity#testing
   - server/src/modules/workspace
+  - server/src/modules/workspace#testing
   - shared
 public:
   runtime: [index.ts]

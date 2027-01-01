@@ -9,7 +9,7 @@ import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { applyBatch, applyMutations, CHANNEL, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
+import { canSharePersonRow, checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
@@ -38,14 +38,14 @@ type ServerOrigin = `server:${string}`
 export type Origin = 'browser' | ServerOrigin
 
 type Personal = { [K in keyof typeof inventory]: typeof inventory[K] extends { by: 'person' } ? K : never }[keyof typeof inventory]
-type Ownership<C extends string> = string extends C ? { person?: AccountId } : C extends Personal ? { person: AccountId } : { person?: never }
+type Ownership<C extends string> = string extends C ? { person?: AccountId | null } : C extends 'computers' ? { person: AccountId | null } : C extends Personal ? { person: AccountId } : { person?: never }
 
 type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number; from?: Record<string, unknown>; fromLong?: Record<string, string> }
 
 export type Mutation<C extends string = string> = MutationKey<C> & (
   | ({ op: 'put'; data?: DataOf<C> } & Ownership<C>)
   | ({ op: 'patch'; data?: Partial<DataOf<C>> } & Ownership<C>)
-  | { op: 'delete'; data?: Record<string, unknown>; person?: string extends C ? AccountId : C extends Personal ? AccountId : never }
+  | { op: 'delete'; data?: Record<string, unknown>; person?: string extends C ? AccountId | null : C extends Personal ? AccountId : never }
 )
 
 export type WorkspaceRecord<C extends string = string> = {
@@ -346,7 +346,7 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
-            if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
+            if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person && !(canSharePersonRow(m.collection) && m.person === null)) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
         return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, people, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page)))
@@ -361,7 +361,9 @@ export const workspace: Module<WorkspaceHandle> = {
         : (await readFor(platform.db, signedIn, reader, collection, { ...options, ids: [id] }, whenRead))[0] ?? null,
       everyId: (reader, collection, options = {}) => typeof reader === 'string'
         ? readIds(options.tx ?? platform.db, reader, collection)
-        : idsFor(platform.db, signedIn, reader, options.tx, collection),
+        : canSharePersonRow(collection) && whenRead.has(collection)
+          ? readFor(platform.db, signedIn, reader, collection, options, whenRead).then(rows => rows.map(({ id }) => id))
+          : idsFor(platform.db, signedIn, reader, options.tx, collection),
       proposalVersions: (accountId, issues, source, options = {}) => readProposalVersions(options.tx ?? platform.db, accountId, issues, source),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (reader, collection, options = {}) => typeof reader === 'string'

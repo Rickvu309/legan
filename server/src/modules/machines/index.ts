@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, ComputerAudienceFacts, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { departure } from './departure.ts'
@@ -10,7 +10,7 @@ import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
+import { REMOVED, checksBlock, hubTargetFor, sharedWorkTargets, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
@@ -40,7 +40,7 @@ import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
 import { accountsKey, holds as holdsSource } from './sources.ts'
-import { mayUseComputer } from './audience.ts'
+import { audienceFactsSql, mayUseComputer, workView } from './audience.ts'
 import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, usableComputer, type Computer, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -101,6 +101,7 @@ export type MachinesHandle = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  setAudience: ReturnType<typeof createStore>['setAudience']
   mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
@@ -198,7 +199,25 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy(COLLECTION, {
+      owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS,
+      async whenRead(tx, reader, rows) {
+        const { rows: computers } = await tx.query<{ id: string; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
+          `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
+           from machines_computers c where account_id = $1 and id = any($2)`,
+          [reader.workspace, [...new Set(rows.map(row => row.id))]],
+        )
+        const known = new Map(computers.map(computer => [computer.id, computer]))
+        const visible = new Map()
+        for (const row of rows) {
+          const computer = known.get(row.id)
+          if (!computer) continue
+          if (computer.owner === reader.person) visible.set(row, row.data ?? {})
+          else if (mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.data ? workView(row.data) : {})
+        }
+        return visible
+      },
+    })
     records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
@@ -273,6 +292,11 @@ export const machines: Module<MachinesHandle> = {
         await hubPlans.lock(tx, joining.from)
         for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
         return { busy: false }
+      },
+      async (tx, workspaceId) => {
+        const people = await accounts.membersIn(tx, workspaceId)
+        if (people.length) await accounts.advanceReaders(tx, workspaceId, people.map(({ person }) => person))
+        await records.wakeReaders(tx, workspaceId)
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -499,6 +523,7 @@ export const machines: Module<MachinesHandle> = {
       code: codeGrants.code,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
+      setAudience: store.setAudience,
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       buildEntries,
       followed,
@@ -583,10 +608,12 @@ export const machines: Module<MachinesHandle> = {
           const reader = await accounts.requireReader(c)
           const page = await pageFor(c, reader)
           const computers = await store.listFor(reader.workspace, reader.person, true)
-          const shown = computers.map(({ workView, ...computer }) => computer.owner === reader.person ? forPage(computer, page) : workView && {
-            ...workView, id: computer.id, status: computer.status, agents: workView.agents.filter(({ id }) => page.knows(id)),
+          const shown = computers.map(computer => {
+            if (computer.owner === reader.person) return forPage(computer, page)
+            const { agents, ...work } = workView(computer)
+            return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)) }
           })
-          return c.json({ computers: shown.filter(Boolean), hubs: hubs.open(reader.workspace) })
+          return c.json({ computers: shown, hubs: hubs.open(reader.workspace) })
         })
         app.get('/machines/targets', async c => {
           const reader = await accounts.requireReader(c)
@@ -597,8 +624,8 @@ export const machines: Module<MachinesHandle> = {
           const mine = new Set<string>(owned.map(({ id }) => id))
           const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, owned)).filter(({ owner }) => owner === reader.person)
           const answer = workTargets(owned, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine)
-          const shared = workTargets(computers.filter(({ owner }) => owner !== reader.person), [], repository)
-          const targets = new Map([...answer.computers, ...shared.computers].map(computer => [computer.id, computer]))
+          const shared = sharedWorkTargets(computers.filter(({ owner }) => owner !== reader.person), repository)
+          const targets = new Map([...answer.computers, ...shared].map(computer => [computer.id, computer]))
           const ordered = computers.flatMap(({ id }) => targets.get(id) ?? [])
           return c.json(await ownSources.targets(platform.db, reader.workspace, owned, { ...answer, computers: ordered }, page.knows) satisfies WorkTargets)
         })

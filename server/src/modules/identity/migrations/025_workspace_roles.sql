@@ -15,10 +15,3 @@ language sql stable as $$
     '{}'::jsonb
   )
 $$;
-
-create function identity_observe_member_roles(name text, callback regprocedure) returns void
-language plpgsql as $$
-begin
-  execute format('create trigger %I after insert or delete or update of role on identity_members for each row execute function %s', name, callback);
-end
-$$;
