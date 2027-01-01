@@ -203,7 +203,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const decision = decide(family.main, subs, clock.now())
     const person = first?.startedBy ?? asks[0]?.startedBy ?? works[0]?.progress.person ?? wishes[0]?.person ?? deleted[0]?.person ?? turns.at(-1)?.person
     if (!person) return null
-    const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { runs }, accountId, main, asks, tx)]
+    const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { db, records, runs, store }, accountId, main, asks, tx)]
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
     return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }

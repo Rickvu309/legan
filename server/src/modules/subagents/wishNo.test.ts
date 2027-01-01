@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FileId, RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { askRowOf } from '../runs/testing/turns.ts'
+import { askRowOf, writeInside } from '../runs/testing/turns.ts'
 import { askedWith, sendWith, untilAsked } from './testing/askFiles.ts'
 import { asker } from './testing/asks.ts'
 import { agreeing } from './testing/consent.ts'
@@ -175,6 +175,47 @@ test('a chat that the person names is open whatever they answered before, and no
   await t.s.done(await copyOf(t.s), { text: 'It is 700.' })
   assert.match((await told).text, /It is 700/)
   assert.deepEqual([await t.copies(), await t.open()], [1, []])
+})
+
+const OPENS = { '@ in a message of the same turn': (t: Scene) => writeInside(t.s.platform.db, t.main.id as RunId, `Go on with @${PRICES} please`), 'the setting': (t: Scene) => t.s.settings({}, { otherChats: undefined }) }
+for (const [how, opens] of Object.entries(OPENS)) test(`a chat that the person opens again after a no, by ${how}: the sending, the agent and the page agree that the review goes on`, async () => {
+  const t = await agreeing()
+  const page = pageOf(t.s)
+  const now = async () => {
+    await calm(t.s)
+    const { state, why, mayStop, openPoints } = await page.talk(t.main.sessionId)
+    return [state, why, mayStop, openPoints]
+  }
+  const first = await inReview(t)
+  const one = review(t.s, t.main).told()
+  await t.s.done(first, { text: points(1) })
+  await one
+  await refusesWork(t)
+  assert.deepEqual(await now(), ['stopped', 'You said no, so the review ended.', false, 0])
+  await opens(t)
+  assert.deepEqual(await now(), ['open', null, true, 1])
+  const two = review(t.s, t.main, 'Better').told()
+  await t.s.done(await copyOf(t.s), { text: points(2, 3) })
+  const { text } = await two
+  assert.match(text, /Then send the next round/)
+  assert.doesNotMatch(text, /said no/)
+  assert.deepEqual(await now(), ['open', null, true, 2])
+  const three = review(t.s, t.main, 'Even better').told()
+  await t.s.done(await copyOf(t.s), { text: 'Agreed' })
+  assert.match((await three).text, /It agrees, after 3 rounds/)
+})
+
+test('a no still ends the review when the person then allows only the chats that they name', async () => {
+  const t = await agreeing()
+  const copy = await inReview(t)
+  const told = review(t.s, t.main).told()
+  await t.s.done(copy, { text: points(1) })
+  await told
+  await refusesWork(t)
+  await t.s.settings({}, { otherChats: 'named' })
+  await calm(t.s)
+  const { state, why } = await pageOf(t.s).talk(t.main.sessionId)
+  assert.deepEqual([state, why], ['stopped', 'You said no, so the review ended.'])
 })
 
 test('a round that was sent before the no is still answered, and asks for no other one', async () => {

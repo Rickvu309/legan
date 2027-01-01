@@ -337,7 +337,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       if (isClosed) return withNote(closedText(name))
       const rows = (await store.asks(tx, accountId, main, row.key)).filter(({ talk }) => talk === row.talk)
       const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))
-      const rounds = await reviewNotes(tx, { runs }, accountId, main, rows, tx)
+      const rounds = await reviewNotes(tx, { db, records, runs, store }, accountId, main, rows, tx)
       return withNote(answeredText(name, end.text ?? '', search.marked, { outside: isOutside, note: [notes.get(row.run), rounds.get(row.run)].filter(Boolean).join(' '), asksInCall, isReview: !!row.review }))
     })
   }

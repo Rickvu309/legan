@@ -101,8 +101,8 @@ export async function agreedChats(...asked: Parameters<typeof agreements>): Prom
   return new Set([...await agreements(...asked)].flatMap(([chat, is]) => (is === 'agreed' ? [chat] : [])))
 }
 
-export const saidNo = async (q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { asked, ...about }: Pick<Use, 'accountId' | 'main' | 'run'> & { asked: string }): Promise<boolean> =>
-  (await agreements(q, chats, { ...about, kind: 'read' })).get(asked) === 'said_no'
+export const saidNo = async (q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { accountId, main, run, asked }: Pick<Use, 'accountId' | 'main' | 'run'> & { asked: string }): Promise<boolean> =>
+  (await agreements(q, chats, { accountId, main, run, kind: 'read' })).get(asked) === 'said_no'
 
 export function createWishes({ platform: { db, clock }, store, records, runs, askFiles, send, lookLater }: Deps) {
   const turnsOf = (q: Queryable, { accountId, main }: Pick<Wish, 'accountId' | 'main'>) => runs.chats.progress(q, accountId, [main])
