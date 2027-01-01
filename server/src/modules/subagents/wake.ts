@@ -235,7 +235,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     return { seen: { ...seen, names }, closed, hears: hearsOf }
   }
 
-  const brings: Brings = {
+  const brings: Omit<Brings, 'atTake'> = {
     looks: about => looksFor(about),
     rules: (sessionId, { by }, before) => (!sessionId.startsWith(SESSION) ? WORK_RULES
       : by === 'agent' && before && endedByItsComputer({ ...before, stopAsked: before.stop_requested_at !== null }) ? `${QUESTION_RULES}\n${MESSAGE_AFTER_A_RESTART}` : QUESTION_RULES),
@@ -425,8 +425,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     return { subagents: all.filter(one => !isAsked(one)), ...(asked.length > 0 && { asked }), ready: ready.filter(({ run, what, session }) => !isUnread(seen.at.get(run)!) && !seen.names.get(session)?.isWish && (what === 'done' || what === 'failed')).length, goesOn, until: until?.toISOString() ?? null }
   }
 
-  async function questionFor(q: Queryable, chat: Chat, session: string): Promise<SubRun['question']> {
-    const seen = await read(q, chat)
+  async function questionFor(q: Queryable, chat: Chat, session: string, tx?: Tx): Promise<SubRun['question']> {
+    const seen = await read(q, chat, tx ? { tx } : {})
     return seen?.subs.find(sub => sub.session === session && sub.isNewest)?.question ?? null
   }
 
