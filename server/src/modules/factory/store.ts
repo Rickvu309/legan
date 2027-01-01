@@ -95,7 +95,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
 
   async function once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, { whileOff = false }: OnceOptions = {}, checked?: Checked): Promise<T> {
     const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
-      if (!checked) return null
+      if (!checked || await records.isAlone(tx, checked.reader)) return null
       const projects = await projectsOf(records, tx, accountId, checked.scope)
       const prior = first?.projects ?? (first ? await projectsOf(records, tx, accountId, earlierScope(key, first.response)) : [])
       await requireFactory(records, tx, checked.reader, [...projects, ...prior])
@@ -113,6 +113,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       if (first) return first.response
       if (!whileOff) await requireOn(off, tx, accountId)
       const response = whole(await make(tx))
+      if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
       await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), projects])
       return response
     })
@@ -125,7 +126,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
 
     forAction(reader, scope, read) {
       return db.tx(async tx => {
-        await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
+        if (!await records.isAlone(tx, reader)) await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
         return read(tx)
       })
     },

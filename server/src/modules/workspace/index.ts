@@ -104,7 +104,8 @@ export type WorkspaceHandle = {
   projectSource(id: string): string
   closedRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   openRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
-  mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[]): Promise<boolean>
+  isAlone(tx: Tx, reader: Reader): Promise<boolean>
+  mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[], options?: { settled?: boolean }): Promise<boolean>
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
@@ -268,13 +269,18 @@ export const workspace: Module<WorkspaceHandle> = {
       })
     }
     const handle: WorkspaceHandle = {
-      async mayUseFactory(tx, reader, projects) {
+      async isAlone(tx, reader) {
+        const member = await signedIn.membershipIn(tx, reader)
+        return !!member && soleOwner(member)
+      },
+      async mayUseFactory(tx, reader, projects, { settled = false } = {}) {
+        if (settled) await lockForWrite(tx, reader.workspace)
         const member = await signedIn.membershipIn(tx, reader)
         if (!member?.factory) return false
-        if (!projects.length) return true
+        if (soleOwner(member) || !projects.length) return true
         const places = await placeRolesIn(tx, reader.workspace)
         const { projectOpen } = places(reader, member.role, member.factory)
-        return projects.every(project => projectOpen(project, member.sole))
+        return projects.every(projectOpen)
       },
       replayKey: (reader, id) => replayKey(reader, id).key,
       async canReadProposedIssue(tx, reader, data) {

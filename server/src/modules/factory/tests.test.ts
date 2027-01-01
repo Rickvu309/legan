@@ -77,7 +77,7 @@ test('a run that has ended or is archived takes no result, nor does a run withou
   const third = await testCase('c3', { title: 'Not in the run' })
   const code = async (id: string, of: TestCase, extra = {}) => { const { status, body } = await record(id, of, 'passed', extra); return [status, body.error?.code] }
   assert.deepEqual(await code('a', third), [422, 'case_not_in_run'])
-  assert.deepEqual(await code('b', first, { run: 'nowhere' }), [404, 'not_found'])
+  assert.deepEqual(await code('b', first, { run: 'nowhere' }), [422, 'case_not_in_run'])
   await send(end())
   assert.deepEqual(await code('c', first), [409, 'run_ended'])
   await send(end(null))
@@ -228,7 +228,7 @@ test('a result that waits while its run is being ended isn’t recorded', async 
 test('one account can’t record in the run of another', async () => {
   const { t, first, dataOf } = await bench()
   const lan = await t.person('lan@example.com')
-  assert.equal((await t.call(lan, 'POST', '/factory/test-results', { id: 'theirs', ...dataOf(first, 'passed') })).status, 404)
+  assert.equal((await t.call(lan, 'POST', '/factory/test-results', { id: 'theirs', ...dataOf(first, 'passed') })).status, 422)
 })
 
 test('a failed result makes one fix with the case, the reason and the evidence in it and not how it was tested, linked both ways, however many tabs ask', async () => {
@@ -346,7 +346,7 @@ test('a test run names an attempt only with the work order it belongs to and onl
   const [one, two] = [await deliver(57, 'open'), await deliver(58, 'open')]
   const { body: { testCase } } = await t.call<{ testCase: TestCase }>(an, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'It works' })
   const run = (requestId: string, extra: object) => t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId, project: 'portal', title: 'Release 1', cases: [testCase.id], ...extra })
-  for (const [n, extra] of [{ attempt: 'att-57' }, { workOrder: one }, { attempt: 'att-57', workOrder: two }, { attempt: 'att-99', workOrder: one }].entries()) assert.equal((await run(`wrong-${n}`, extra)).body.error?.code, n === 3 ? 'not_found' : 'attempt_not_found')
+  for (const [n, extra] of [{ attempt: 'att-57' }, { workOrder: one }, { attempt: 'att-57', workOrder: two }, { attempt: 'att-99', workOrder: one }].entries()) assert.equal((await run(`wrong-${n}`, extra)).body.error?.code, 'attempt_not_found')
   const empty = await deliver(60, 'open', undefined, null)
   assert.equal((await run('empty', { attempt: 'att-60', workOrder: empty })).body.error?.code, 'attempt_without_commit')
   const { body: { testRun } } = await run('right', { attempt: 'att-57', workOrder: one })

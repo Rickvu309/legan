@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Need } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
@@ -61,7 +62,8 @@ export const factory: Module<FactoryHandle> = {
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })
     records.policy('factoryComments', {
       owner: 'factory', reads: 'place', openWhile: factoryOn,
-      async refuses(tx, reader, _id, _before, next) {
+      async refuses(tx, reader, _id, before, next) {
+        if ((before && isDeepStrictEqual(before['on'], next['on'])) || await records.isAlone(tx, reader)) return null
         const on = next['on'] as { kind?: unknown; id?: unknown } | undefined
         if (typeof on?.id === 'string' && typeof on.kind === 'string' && Object.hasOwn(COLLECTION, on.kind)) {
           const collection = COLLECTION[on.kind as keyof typeof COLLECTION]

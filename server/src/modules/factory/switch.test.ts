@@ -29,21 +29,6 @@ async function askedBack(t: Builds, sessionId: string): Promise<string> {
 
 const accepted = async () => {
   const t = await setupDeliveries()
-  const accountId = t.person.accountId
-  await t.inTx(async tx => {
-    const targets = [
-      ['testCases', 'case'], ['testRuns', 'run'], ['testRuns', 'trn_1'], ['testResults', 'tsr_1'],
-      ['feedbackThemes', 'thm'], ['workDeliveries', 'dlv_1'], ['specProposals', 'prp_1'],
-      ['guidanceNotes', 'gdn_1'], ['factorySuggestions', 'sug_1'],
-    ] as const
-    const written = await t.records.mutate<string>(accountId, 'server:factory', targets.map(([collection, id]) => ({
-      collection, id, mutationId: `factory:switch-target:${id}`, op: 'put', data: { project: 'portal', kind: 'requirement' },
-    })), { tx })
-    assert.ok(written.every(result => result.status === 'applied'))
-    await tx.query("insert into factory_presses (account_id, id, project, who, orders, waiting, created_at, ended_at) values ($1, 'press', 'portal', $1, '[]', '[]', now(), now())", [accountId])
-    await tx.query("insert into factory_holds (account_id, id, press, source, created_at, ended_at) values ($1, 'hld_1', 'press', 'source', now(), now())", [accountId])
-    await tx.query("insert into factory_decisions (account_id, id, undo, created_at, person) values ($1, 'd1', $2, now(), $1)", [accountId, JSON.stringify({ texts: [], made: [], settled: [{ id: 'sug_1' }] })])
-  })
   return { ...t, builtBy: (await t.attempt(1)).run, chat: await askedBack(t, 'chat') }
 }
 

@@ -187,13 +187,13 @@ export function createHolds({ platform, requireReader, records, machines, runs, 
           const id = idIn(c)
           const ended = await db.tx(async tx => {
             await store.lock(tx, accountId)
+            await requireOn(createSwitch(records), tx, accountId)
             const { rows } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, press, source, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
             const [hold] = rows
             if (!hold) throw notFound()
             const { rows: [press] } = await tx.query<{ project: string }>('select project from factory_presses where account_id = $1 and id = $2', [accountId, hold.press])
             if (!press) throw notFound()
             await requireFactory(records, tx, reader, [press.project])
-            await requireOn(createSwitch(records), tx, accountId)
             if (!hold.ended_at) await step(tx, accountId, hold, world => rules.goOn(world, id))
             return id
           })
