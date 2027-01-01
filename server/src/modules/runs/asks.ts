@@ -70,6 +70,7 @@ const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
+const TAKEN_MESSAGE_ENDS_WAITS_MS = 60_000
 const LONGEST_WAIT_MS = 30 * 60_000
 
 export const ASK_CLOSED = { reason: 'source_closed', error: 'Something in that chat was deleted or is private now, so it gave no answer.' }
@@ -238,7 +239,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
         try {
           const { rows: [message] } = await db.query<{ isInside: boolean }>(
             `select state = 'handed' as "isInside" from runs_waiting where account_id = $1 and session_id = (select session_id from runs_runs where account_id = $1 and id = $2) and from_session is null
-               and ((state = 'handed' and run_id = $2 and taken_at is not null and leaves_at is null) or (state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) > $3)) order by 1 desc limit 1`, [accountId, run, since])
+               and ((state = 'handed' and run_id = $2 and taken_at > $4 and leaves_at is null) or (state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) > $3)) order by 1 desc limit 1`, [accountId, run, since, new Date(clock.now().getTime() - TAKEN_MESSAGE_ENDS_WAITS_MS)])
           if (message) return message.isInside ? 'inside' : 'in_line'
           await heardOrDone(listener.heard, isLive ? signal : AbortSignal.any([signal, AbortSignal.timeout(LOOK_AGAIN_MS)]))
         } finally {

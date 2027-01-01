@@ -68,6 +68,25 @@ test('a message of the person ends a call that waits for an answer when the agen
   assert.equal((await wakesOf(s, s.spec)).length, 1)
 })
 
+test('a message that the agent took but has not read ends the next calls too', async () => {
+  const s = await scene()
+  await s.taken(await s.gives(TEXT))
+  for (const chat of ['chat-prices00', 'chat-budget00']) {
+    const text = await soon(question(s, s.spec, chat).told().then(told => told.text))
+    assert.match(String(text), /This call stopped waiting because the person wrote meanwhile\. If you have a new message of theirs/)
+  }
+})
+
+test('a message that the agent took more than a minute ago no longer ends a call, also when it was never read', async () => {
+  const s = await scene()
+  await s.taken(await s.gives(TEXT))
+  s.platform.clock.advance(61_000)
+  const { told, copy } = await s.asks()
+  assert.equal(await soon(told), STILL)
+  await s.answers(copy, 'It is 900 in all.')
+  assert.match(await told, /It is 900 in all\./)
+})
+
 test('a message that waits in the line ends the call at once, and its turn brings the answer once', async () => {
   const s = await scene()
   const { told, copy } = await s.asks()
