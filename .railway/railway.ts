@@ -54,6 +54,7 @@ export default defineRailway(() => {
         'api/TASK_EMAIL_FROM',
         'api/FACTORY_BUILDERS',
         'api/INVITES_OPEN_FOR',
+        'api/FACTORY_MEMBERS_FOR',
         'api/FACTORY_LIMIT_HOLD',
         'api/WINDOWS_TRIES',
         'api/DECKS_WORKING',

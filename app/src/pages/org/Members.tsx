@@ -1,4 +1,4 @@
-import { memberItems, revisionOf, roleItems, roleNotice } from './MemberActions.tsx'
+import { FactoryCell, memberItems, revisionOf, roleItems, roleNotice, showsFactory } from './MemberActions.tsx'
 import { canInvite, hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
 import { InvitePeople, PendingInvitations, showsInvitations, usePendingInvitations } from './Invitations.tsx'
@@ -85,6 +85,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const viewer = useStore(s => s.workspace.role)
+  const factory = useStore(showsFactory)
   const people = useStore(s => s.people)
   const agent = useStore(s => s.agent)
   const agentTeams = useStore(s => s.settings.agent.teams)
@@ -162,6 +163,9 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     { key: 'role', label: 'Role', width: 76, render: (item: MemberRow) => item.person
       ? <MemberRole key={viewer} person={item.person} editable={shared ? memberAction(viewer, me.id, item.id) === 'manage' : me.role === 'Admin' && localRoles} renderMenu={roleMenu} />
       : <span className="mem-muted">{item.role}</span> },
+    factory && { key: 'factory', label: 'Factory', width: 104, render: (item: MemberRow) => item.person
+      ? <FactoryCell key={viewer} person={item.person} editable={memberAction(viewer, me.id, item.id) === 'manage'} />
+      : '' },
     { key: 'teams', label: 'Teams', width: 72, render: (item: MemberRow) => item.pending ? '' : plural(item.teamCount, 'team') },
     { key: 'joined', label: 'Joined', width: shared ? 128 : 80, render: item => joinedDate(item.joined) },
     available('presence') && { key: 'seen', label: 'Last seen', width: 136, render: (item: MemberRow) => item.pending
@@ -170,7 +174,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
         ? <><Badge dot aria-label="Online" />Online</>
         : <span className="mem-muted">{item.lastSeen}</span>}</span> },
   ]
-  const columns = columnList.filter((column): column is MemberColumn => Boolean(column)).map(column => ({ ...column, sortable: true }))
+  const columns = columnList.filter((column): column is MemberColumn => Boolean(column)).map(column => ({ ...column, sortable: column.key !== 'factory' }))
 
   const tools = <>
     <div className="mem-search"><PrefixInput icon="search16" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable spellCheck={false} /></div>

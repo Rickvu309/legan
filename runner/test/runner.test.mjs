@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { within } from './clock.mjs'
 import { createApi } from '../api.mjs'
-import { withModels } from '../agents.mjs'
+import { codexProfileOf, withModels } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
 import { legan } from '../home.mjs'
 import { repo } from '../repos.mjs'
@@ -92,7 +92,7 @@ test('a Codex run stays in its folder, has its own place for temporary files and
   assert.equal(events[0].model, 'gpt-5-codex-mini')
   assert.deepEqual(events.at(-1).tokens, { total: { 'gpt-5-codex-mini': { fresh: 5269, cached: 52129, written: 0, output: 334 } } })
   const [call] = calls(dir, 'codex')
-  assert.ok(call.args.some(a => a.startsWith('permissions.legan_document.filesystem=') && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
+  assert.ok(call.args.some(a => a.startsWith(`permissions.${codexProfileOf(call.args)}.filesystem=`) && a.includes(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"`)), call.args.join(' '))
   assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
   assert.match(call.temp, /legan-run-/)
   assert.ok(call.tempOpen)
@@ -744,7 +744,7 @@ test('a saved conversation that is gone is reported as its own reason, wherever 
 const ENDED = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
 const ENDED_SHOWN = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
 
-test('a signal before the final Codex event keeps only diagnostics after the first event', UNIX, async t => {
+test('a signal before the final Codex event keeps diagnostics even before the first event', UNIX, async t => {
   const { backend, start, home } = await setup(t)
   start()
   for (const later of [false, true]) {
@@ -756,7 +756,7 @@ test('a signal before the final Codex event keeps only diagnostics after the fir
     }
     await backend.settled(run.id)
     const { type, error } = backend.events(run.id).at(-1)
-    assert.deepEqual([type, error], ['failed', later ? 'A diagnostic message' : 'Codex exited with code SIGKILL before it finished.'])
+    assert.deepEqual([type, error], ['failed', 'A diagnostic message'])
   }
 })
 

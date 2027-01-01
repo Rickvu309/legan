@@ -42,13 +42,13 @@ Use **Search by name or email** or filter by role. **Export CSV** saves the list
 
 ## Before you invite someone
 
-Everyone in the workspace can open projects and issues without a team, except work marked private. An issue in a private team’s project stays private too. Before you invite someone, give each project a team. Choose a private team for sensitive work.
+Everyone in the workspace can open projects, issues and documents without a team, except work marked private. A document in a project without a team opens for everyone who can open the project, and they can edit it. Guests need to be on the project. Documents set to **Only you** or **Restricted**, and drafts, stay closed. An issue or document in a private team’s project stays private too. Before you invite someone, give each project a team. Choose a private team for sensitive work.
 
 A new colleague can open earlier work in open teams. Only people on a private team can open its projects and issues. The workspace Owner can add themselves to a private team. Admins can’t.
 
 Only the workspace Owner can import an issue as private outside a project. Only the Owner can open it, and if it’s in a private team, the Owner must be on that team. In a project, the project and team rules decide who can open it.
 
-Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself.
+Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself. **Share** on a document says where access comes from, such as **From project Portal**.
 
 A colleague can read earlier work about projects, issues and documents they can open. To read a job, they need access to everything given to it, even in earlier messages. If only a result is closed to them, they see just the job’s state and times. Your own conversations with Legan stay with you. If Legan makes an issue from a mail or Telegram message, anyone who can open the issue can read the message text in it.
 
@@ -61,7 +61,7 @@ The **Owner** and **Admins** can invite people.
 In **Settings**, open **Members** and choose **Invite**.
 </Step>
 <Step title="Choose an address and a role">
-Enter the email address your colleague will use to sign in. Choose **Member** to let them work with you. Choose **Admin** if they should also invite people, change roles and remove members.
+Enter the email address your colleague will use to sign in. Choose **Member** to let them work with you. Choose **Admin** if they should also invite people, change roles and remove members.<When open="factoryMembers"> For a **Member**, turn on **Factory** if they should plan and build in the software factory. Admins always have it.</When>
 </Step>
 <Step title="Invite them">
 Choose **Invite**. Check the result beside the address.
@@ -78,7 +78,7 @@ Legan emails the invitation. If Legan asks you to tell your colleague yourself, 
 </When>
 </Steps>
 
-An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date. Open the address to see who invited them, if that name is available. To cancel the invitation, choose **Withdraw** beside the address.
+An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date.<When open="factoryMembers"> An invitation that gives Factory says **with Factory** after the role.</When> Open the address to see who invited them, if that name is available. To cancel the invitation, choose **Withdraw** beside the address.
 
 ## Join a workspace
 
@@ -87,7 +87,7 @@ An invitation lasts 14 days. Under **Pending**, you can see the address, role an
 Sign in with the invited address. If a workspace opens, choose **View** on the invitation notice. If you have several invitations, choose one.
 </Step>
 <Step title="Check the workspace and role">
-You see the workspace name, your role and the name of the person who invited you, if available. If you don’t want to join, choose **Decline**.
+You see the workspace name, your role and the name of the person who invited you, if available.<When open="factoryMembers"> If the invitation gives you Factory, it says **with Factory**.</When> If you don’t want to join, choose **Decline**.
 </Step>
 <Step title="Choose your name">
 Enter or check **Your name**. Choose **Join** to open the workspace.
@@ -107,7 +107,26 @@ In **Members**, open the menu on the person’s row. The **Owner** and **Admins*
 | Change a role | **Change role**, then **Admin** or **Member**. |
 | Remove someone | **Remove from workspace**, then **Remove**. |
 
-If an **Admin** leaves or becomes a **Member**, their open invitations end.
+If an **Admin** leaves or becomes a **Member**, their open invitations end.<When open="factoryMembers"> An Admin who becomes a Member loses Factory until you turn it on for them.</When>
+
+<When open="factoryMembers">
+
+## Choose who has Factory
+
+The workspace Owner turns the software factory on for the workspace, in **Settings**, **Software factory**. Then each person’s role and their switch in **Members** decide who can use it.
+
+| Person | What they can do in Factory |
+| --- | --- |
+| **Owner** | Always has it. Turns Factory on or off for the workspace, and chooses which Members have it. |
+| **Admin** | Always has it. Plans and builds in every project they can open, and chooses which Members have it. |
+| **Member with Factory** | Plans and builds in every project they can open. |
+| **Member without Factory** | Doesn’t see Factory. A Factory link says **You don’t have Factory** and asks them to turn to the Owner or an Admin. |
+
+In **Members**, the **Factory** column has a switch for each Member. The Owner and Admins show **Always on**. A change saves at once. Turning Factory off for someone asks first, because their waiting and running Factory work stops. Their finished work stays. If they have Factory open, it closes on their screen without a reload. Members don’t see the column.
+
+A project closed to someone in Office is closed to them in Factory too: its pages, search, chats and notices. A document in a project opens in both products for the same people.
+
+</When>
 
 ## Leave a workspace
 

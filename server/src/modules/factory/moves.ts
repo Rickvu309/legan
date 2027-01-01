@@ -1,3 +1,4 @@
+import { recordScope } from './access.ts'
 import { z } from 'zod'
 import { HttpError, parseId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { RunMove, WorkAttempt } from '../../../../shared/index.ts'
@@ -69,7 +70,7 @@ export function createMoves(factory: Factory): Lane {
     const { accountId } = asked
     const order = await orders.lock(tx, accountId, id)
     const own = (await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }])
+    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }], { background: true })
     const sessions = await runs.buildSessions(tx, accountId, person, [id])
     const current = sessions.get(id)!
     if (current.sessionId !== own.sessionId || current.openBuilds.some(run => !own.openBuilds.some(old => old.id === run.id && old.session === run.session))) throw new MoveChanged()
@@ -173,7 +174,9 @@ export function createMoves(factory: Factory): Lane {
     if (!input.pick) requireDestination(input, target)
     if (attempt.onto) {
       const computer = await records.get(accountId, 'computers', target.machine, { tx })
-      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn)
+      const work = (await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }))?.work
+      const answered = work?.action === 'build' && !!work.resumed
+      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered)
       if (old) throw new HttpError(409, 'runner_outdated', old)
     }
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
@@ -204,7 +207,9 @@ export function createMoves(factory: Factory): Lane {
         const id = idIn(c)
         const input = moveBody.parse(await c.req.json())
         const key = `move:${id}:${records.replayKey(reader, input.requestId)}`
-        const attempt = await joined(accountId, key, () => store.once(accountId, key, tx => begin(tx, accountId, reader.person, id, input)))
+        const scope = recordScope('workAttempts', id)
+        await store.forAction(reader, scope, async () => undefined)
+        const attempt = await joined(accountId, key, () => store.onceFor(reader, scope, key, tx => begin(tx, accountId, reader.person, id, input)))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.post('/factory/attempts/:id/move/fresh', async c => {
@@ -213,7 +218,9 @@ export function createMoves(factory: Factory): Lane {
         const id = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
         const key = `move-fresh:${id}:${records.replayKey(reader, request)}`
-        const attempt = await joined(accountId, key, () => store.once(accountId, key, tx => fresh(tx, accountId, reader.person, id)))
+        const scope = recordScope('workAttempts', id)
+        await store.forAction(reader, scope, async () => undefined)
+        const attempt = await joined(accountId, key, () => store.onceFor(reader, scope, key, tx => fresh(tx, accountId, reader.person, id)))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

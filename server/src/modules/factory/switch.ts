@@ -37,8 +37,6 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
-const mayUseFactory = (membership: { role: string }): boolean => membership.role === 'Owner'
-
 export function createSwitchState({ platform, requireReader, membershipIn, records, buildGate }: Factory & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
   return {
     routes(app) {
@@ -48,7 +46,7 @@ export function createSwitchState({ platform, requireReader, membershipIn, recor
         const answer = await platform.db.tx(async tx => {
           const membership = await membershipIn(tx, reader)
           if (!membership || membership.role === 'Guest') throw new HttpError(404, 'not_found', 'Nothing is here.')
-          const mayUse = mayUseFactory(membership)
+          const mayUse = membership.factory
           const enabled = await isOn(records, accountId, { tx })
           const mayBuild = mayUse && (await buildGate(tx, accountId)) === null
           return { enabled, mayUse, mayEnable: membership.role === 'Owner', mayBuild, mayTest: mayBuild }

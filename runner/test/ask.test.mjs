@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { dueFor, goneOnIn, madeSince, rememberCopies } from '../copies.mjs'
-import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
+import { claudeArgs, codexArgs, codexProfileOf, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
 import { clearLeft, grokHome, openGrokHome } from '../grok-home.mjs'
@@ -325,8 +325,9 @@ test('only the copy of a conversation gets the words for a copy', () => {
   assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session', '--session-id', OTHER])
   const tools = codexTools({ allow: ['mcp__legan__find_chats'], file: '/made-up/run/tools.json' }, { servers: [], system: 'linux' })
   const codex = fork => codexArgs({ ...closed, task: '/one', tools, fork })
-  assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])
-  assert.deepEqual(codex(true).slice(2), codex(false).slice(2))
+  assert.deepEqual([codex(true)[3], codex(false)[3]], ['fork', 'resume'])
+  const rest = args => args.slice(4).map(word => word.replaceAll(codexProfileOf(args), 'profile'))
+  assert.deepEqual(rest(codex(true)), rest(codex(false)))
   for (const setting of ['mcp_servers.legan_work.enabled=true', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
   const grok = fork => grokArgs({ ...closed, newSession: OTHER, fork })
   assert.deepEqual([after(grok(true), '-r'), after(grok(true), '-s'), grok(true).includes('--fork-session')], [FIRST, OTHER, true])

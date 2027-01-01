@@ -8,7 +8,7 @@ import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
 import type { RunsHandle, StartInput } from './index.ts'
-import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, joined, type Paired } from './testing/router.ts'
+import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, joined, joinedFactory, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 type Bench = Awaited<ReturnType<typeof bench>>
@@ -146,8 +146,9 @@ for (const router of [true, false]) {
   test(`${named}: a delivery goes to the computer that built it when it belongs to the starter`, async () => {
     const s = await bench({ router })
     const desk = await s.computer('Desk')
-    const work = { sessionId: 'wo', machineId: desk.machineId, work: delivery }
-    await assert.rejects(s.start({ ...work, startedBy: newAccount() }), { code: 'machine_revoked' })
+    const person = await joinedFactory(s)
+    const work = { sessionId: 'wo', projectId: 'portal', machineId: desk.machineId, work: delivery }
+    await assert.rejects(s.start({ ...work, startedBy: person }), { code: 'machine_revoked' })
     const run = await s.start({ ...work, startedBy: s.person.accountId })
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
@@ -285,9 +286,9 @@ type Door = 'page' | 'build' | 'Factory chat'
 async function question(router: boolean, door: Door, own = false) {
   const s = await bench({ router })
   const mine = await s.computer('Mine')
-  const starter = own ? s.person.accountId : newAccount()
+  const starter = own ? s.person.accountId : door === 'page' ? newAccount() : await joinedFactory(s)
   const on = own ? mine : await theirsIn(s, starter, [account('claude', OTHER)])
-  const input: Partial<StartInput> = { startedBy: starter, agent: 'claude' }
+  const input: Partial<StartInput> = { startedBy: starter, agent: 'claude', ...(!own && door !== 'page' && { projectId: 'portal' }) }
   if (door === 'Factory chat') input.factory = { record: null }
   if (door === 'build') {
     const { id, source } = await s.keyOf(on, 'claude')
@@ -327,7 +328,7 @@ for (const router of [true, false]) {
     test(`${named}: the question waits for the person who started the work (${door})`, async () => {
       const { s, first } = await question(router, door)
       const sent = await s.post(`/api/runs/${first.id}/answer`, answer)
-      assert.deepEqual([sent.status, sent.body.error?.message], [403, onlyStarter])
+      assert.deepEqual([sent.status, sent.body.error?.message], door === 'page' ? [403, onlyStarter] : [404, 'Nothing is here.'])
       assert.deepEqual((await s.platform.db.query('select id, state from runs_runs')).rows, [{ id: first.id, state: 'waiting_input' }])
     })
 

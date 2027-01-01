@@ -3,7 +3,7 @@ import { Button, SettingsSection } from '../../../design-system/index.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
-import { actions } from '../../../shell/actions.ts'
+import { addComputer } from '../target/useTarget.ts'
 import { computersPath, settingsPath } from '../frame/paths.ts'
 import type { BuildAccess } from '../target/mayBuild.ts'
 import { ReadyList, type OnFix } from '../target/ReadyList.tsx'
@@ -31,7 +31,7 @@ export function Ready({ project, computer, access }: { project: string; computer
   const known = choice.account || !facts.accounts.length || waitsForChoice(accountOptions(facts, choice.machine)) ? facts : { ...facts, accounts: NONE }
   const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, access.mayBuild)
   const onFix: OnFix = (does, at, part) => {
-    if (does === 'add_computer') return actions.addComputer?.()
+    if (does === 'add_computer') return addComputer()
     if (does === 'retry') return retry()
     const to = computersPath(project, at ?? '', part ?? 'title')
     if (getRoute().path === to.split('?')[0]) return pointAt(part ?? 'title')

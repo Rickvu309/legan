@@ -10,7 +10,7 @@ import { isStoppable } from '../../lib/stopping/stopping.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
-import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
+import { agentChoice } from '../../lib/agent/computer.ts'
 import { sessionComputer, startComputer } from './workTarget.ts'
 import { noAgentBody } from './computerWords.ts'
 import { clock, updateInbox } from './runs.ts'
@@ -28,13 +28,14 @@ import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
 import { isPersons } from './writer.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
-import { arrived, forgetReply, flightOf, addStop, dropStop, haltReply, isInLane, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
+import { arrived, forgetReply, flightOf, addStop, dropStop, haltReply, isInLane, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, retryReply, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
 import { forgetWaiting, goesOnByItself, nextFor } from './waitingReplies.ts'
 import { changeChoice, type EditPreview } from './editChoice.ts'
 import { sentDuring, stopInChat } from './waitingActions.ts'
 import { takesNow } from './messagesNow.ts'
 import { takesLine, tendLine } from './waitingLine.ts'
 import { tendEdits } from './lateEdit.ts'
+import { changedPick, modelFor } from './replyPick.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
@@ -44,7 +45,7 @@ import { issueInputs } from './buildInputs.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
 import { answerInput, backInBox, followUpInput, joinedSources, picked, type Picks, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
-import { NEW_WORK, byHand, chosenIn, followUpPick, modelStill, pickUsed, sentTo, startPick, type Touched } from './pick.ts'
+import { NEW_WORK, byHand, chosenIn, pickUsed, sentTo, startPick, type Touched } from './pick.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
 
@@ -797,6 +798,11 @@ function keepInBox(id: string, { sources = [], addedByHand, files }: Picks & { s
   }
 }
 
+const ANSWERED: ReadonlySet<unknown> = new Set(['not_waiting', 'run_superseded'])
+
+const withDocument = <T extends Picks & { sources?: string[] | undefined }>(brought: T, documentId: string | null, own: string | null): T =>
+  documentId && documentId !== own ? { ...brought, ...joinedSources(brought, { sources: [documentId], addedByHand: [documentId] }) } : brought
+
 function followUpRemote(session: AgentSession, text: string, documentId: string | null = session.document ?? null, quote: Quote = null, added: Added = {}): boolean {
   const run = latestRun(session)
   const own = goesOnByItself(session)
@@ -815,26 +821,35 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
     if (error?.code === 'edited_elsewhere') toast(error.message!)
     throw await namingFiles(error, files, sendAgain)
   }
-  if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
-    const requestId = added.requestId ?? newRequestId()
-    sendReply(session.id, { requestId, text, quote, with: { documentId, answers: run.id, quoted: added.quoted, ...brought } }, trip => afterSave({ documentId, sources: added.sources }, session, () => runs.answer(run.id, answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...brought })).then(answer => { answered(session.id); return answer }), trip)().catch(nameFiles), added.instead)
-    return true
-  }
   const s = getState()
   const record = run && s.agentRuns?.find(r => r.id === run.id)
-  const ranOn = record?.machine
-  const computer = startComputer(s, ranOn)
+  const computer = startComputer(s, record?.machine)
+  const original = added.original && added.touched ? changeChoice(added.original, added.touched) : added.original
+  const pick = original ? original.pick ?? null : changedPick(session, s, added.touched)
+  const inputTo = (machineId: string, requestId: string): StartInput => {
+    const input = followUpInput({ session: { ...session, model: modelFor(session, s), ...(original && { issue: original.issueId ?? null, project: original.projectId ?? null }) }, run, pick, requestId, documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: original?.machineId ?? original?.pick?.machine ?? machineId, ...brought, factory: added.factory, tool: added.tool })
+    if (original?.agent) input.agent = original.agent
+    if (original?.model !== undefined) input.model = original.model
+    return input
+  }
+  const requestId = added.requestId ?? newRequestId()
+  const replaced = added.insteadOf?.length ? { insteadOf: added.insteadOf } : null
+  if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
+    const answer = { ...answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...(replaced ? withDocument(brought, documentId, session.document) : brought) }), ...replaced, ...(pick && !record?.work && { pick }) }
+    const inTurn = (error: Failure) => {
+      if (!replaced || computer?.status !== 'online' || !ANSWERED.has(error?.code)) throw error
+      return { ...inputTo(computer.id, requestId), waits: true as const, ...replaced }
+    }
+    const sends = { documentId, sources: added.sources }
+    sendReply(session.id, { requestId, text, quote, with: { documentId, answers: run.id, quoted: added.quoted, ...replaced, ...(replaced && original && { original }), ...brought } }, trip => afterSave(sends, session, () => runs.answer(run.id, answer), trip)().catch(error => { const next = inTurn(error); return afterSave(sends, session, () => runs.start(next), trip)() }).then(given => { answered(session.id); return given }).catch(nameFiles), added.instead)
+    return true
+  }
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
-  const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null
-  const model = modelStill({ agents: recordAgents(computer) }, run?.agent, session.model)
-  const original = added.original && added.touched ? changeChoice(added.original, added.touched) : added.original
-  const input = followUpInput({ session: { ...session, model, ...(original && { issue: original.issueId ?? null, project: original.projectId ?? null }) }, run, pick: original ? original.pick ?? null : followUpPick(ran, model, added.touched), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: original?.machineId ?? original?.pick?.machine ?? computer.id, ...brought, factory: added.factory, tool: added.tool })
-  if (original?.agent) input.agent = original.agent
-  if (original?.model !== undefined) input.model = original.model
+  const input = inputTo(computer.id, requestId)
   const { duringRun, after, flight } = lines ? sentDuring(session.id, run, flightOf(session)) : {}
-  const carried = { duringRun: added.duringRun === undefined ? duringRun ?? null : added.duringRun, ...(original && { original }), documentId, quoted: added.quoted, past: added.past ?? run?.id, ...(added.insteadOf?.length && { insteadOf: added.insteadOf }), ...(added.tool && { tool: added.tool }), ...(!original && added.touched && { touched: added.touched }), ...(added.later && { later: added.later }), ...brought }
-  const sent = { ...input, ...(lines && { waits: true as const }), ...(!added.later && lines && takesNow(session, s) && { now: true as const }), ...(lines && added.insteadOf?.length && { insteadOf: added.insteadOf }) }
+  const carried = { duringRun: added.duringRun === undefined ? duringRun ?? null : added.duringRun, ...(original && { original }), documentId, quoted: added.quoted, past: added.past ?? run?.id, ...replaced, ...(added.tool && { tool: added.tool }), ...(!original && added.touched && { touched: added.touched }), ...(added.later && { later: added.later }), ...brought }
+  const sent = { ...input, ...(lines && { waits: true as const }), ...(!added.later && lines && takesNow(session, s) && { now: true as const }), ...(lines && replaced) }
   const ready = flight && added.duringRun === undefined ? flight.then(id => { if (id) carried.duringRun = id }) : after
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start({ ...sent, ...(lines && carried.duringRun && { duringRun: carried.duringRun }) }), trip, ready)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead, lines && isWaiting)
   else {
@@ -913,6 +928,16 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
   }
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
+  return true
+}
+
+export function tryAgain(id: string, reply: NonNullable<ReturnType<typeof unsentReply>>): boolean {
+  const session = sessionById(getState(), id)
+  const busy = !!session && isBusy(session)
+  const waits = busy && takesLine(session)
+  if (busy && !waits && !goesOnByItself(session)) return false
+  if (!waits && !reply.with?.duringRun && retryReply(id, reply.requestId)) return true
+  followUp(id, reply.text, { quote: reply.quote, ...sentAgainWith(reply), duringRun: undefined })
   return true
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
+import { loseRun } from '../runs/testing/kept.ts'
 import { LINE_OF_A_CHAT, LOCKS_CHATS } from '../runs/testing/turns.ts'
 import { send } from './testing/asks.ts'
 import { beforeQuery, beside } from './testing/sideBySide.ts'
@@ -55,6 +56,35 @@ for (const waits of [0, 1, 2]) test(`stop_subagent never stops a turn of the per
   assert.deepEqual([(await own()).map(({ message, state }) => `${message}: ${state}`), await line()], [['Read it: done', 'My own question: queued'], Array.from({ length: waits }, () => 'stopped: taken_back')])
   assert.equal(await s.subagents.stop(s.me, s.me, session, sub.session, 'person'), true)
   assert.equal((await s.run(mine.id)).state, 'stopped')
+})
+
+test('stop_subagent that only takes back a message says that the sub-agent goes on with the message of the person', async () => {
+  const { s, main, sub, spec, says, own, line } = await scene()
+  const response = await s.app.request('/api/runs', { method: 'POST', headers: s.person.headers, body: JSON.stringify({ sessionId: sub.session, requestId: 'mine', message: 'Of the person', waits: true }) })
+  assert.equal(response.status, 200)
+  await says('Of the main agent')
+  await s.done(spec)
+  const { text } = await send(s, main, 'stop_subagent', { chat: 'A1' }).told()
+  assert.equal(text, 'Your message for A1 “Part 1” was taken back, and it won’t read it. It isn’t stopped: it goes on with a message of the person.')
+  await calm(s)
+  assert.deepEqual([(await own()).map(({ message }) => message), await line()], [['Read it', 'Of the person'], ['stopped: taken_back']])
+})
+
+test('the main agent never reads that a sub-agent may go on when it lost contact and the person stopped it', async () => {
+  const { s, main, session, sub, spec, check, ends, wakes } = await scene()
+  await s.report(spec, [])
+  await s.report(main, [])
+  await loseRun(s.platform.db, spec.id as RunId)
+  assert.equal((await s.run(spec.id)).state, 'lost')
+  assert.match(await check(), /It may go on when the computer is back/)
+  assert.equal(await s.subagents.stop(s.me, s.me, session, sub.session, 'person'), true)
+  assert.match(await check(), /lost contact with its computer\. It was stopped, so it doesn’t go on when the computer is back\./)
+  await ends()
+  s.platform.clock.advance(125_000)
+  await calm(s)
+  const [wake] = await wakes()
+  assert.match(wake!.prompt, /A1 “Part 1” was stopped, and has lost contact with its computer\. It doesn’t go on when the computer is back\./)
+  assert.doesNotMatch(wake!.prompt, /may go on/)
 })
 
 test('“stop all” of the person also stops their own turn in the chat of a sub-agent', async () => {

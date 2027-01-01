@@ -4,8 +4,16 @@ import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { prepareTurn } from './codex-turn.mjs'
+import { newer } from './restart.mjs'
 import { midway } from './open-input.mjs'
 import { managedCodex } from './source.mjs'
+
+export function codexDiagnostic(stderr) {
+  return stderr.split('\n').filter(line => ![
+    'Warning: -c/--config for web_search is deprecated. Use --web-search <MODE>.',
+    'Warning: -c/--config for model_reasoning_summary is deprecated. Use --reasoning-summary <VALUE>.',
+  ].includes(line.trim())).join('\n')
+}
 
 const home = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 
@@ -16,7 +24,7 @@ function entry(path) {
 }
 
 export function withoutRules({ task, servers, missedSkills }, own = home(), system = '/etc/codex') {
-  if (!servers || missedSkills || !isAbsolute(own) || !isAbsolute(task)) return false
+  if (process.env.CODEX_API_KEY || !servers || missedSkills || !isAbsolute(own) || !isAbsolute(task)) return false
   try {
     if (managedCodex({ folder: system, own })) return false
     const folders = new Set([system, own, join(homedir(), '.codex')])
@@ -73,19 +81,23 @@ async function kept(session, [turn], own = home()) {
 }
 
 const input = text => [{ type: 'text', text }]
-const types = { commandExecution: 'command_execution', fileChange: 'file_change', mcpToolCall: 'mcp_tool_call', webSearch: 'web_search', agentMessage: 'agent_message', reasoning: 'reasoning' }
+const types = { commandExecution: 'command_execution', fileChange: 'file_change', mcpToolCall: 'mcp_tool_call', webSearch: 'web_search', agentMessage: 'agent_message', reasoning: 'reasoning', collabAgentToolCall: 'collab_tool_call' }
+const tools = new Set(['imageView', 'imageGeneration', 'dynamicToolCall', 'sleep'])
 
-function translated(item) {
+function translated(item, version) {
+  const type = Object.hasOwn(types, item.type) ? types[item.type] : tools.has(item.type) && version && !newer('0.180.0', version) ? 'tool_call' : null
+  if (!type) return
   return {
-    ...item, type: types[item.type] ?? item.type, exit_code: item.exitCode, aggregated_output: item.aggregatedOutput,
+    ...item, type, exit_code: item.exitCode, aggregated_output: item.aggregatedOutput,
     ...(item.type === 'reasoning' && { text: item.summary?.join('\n') }),
     ...(item.type === 'fileChange' && { changes: item.changes.map(change => ({ ...change, kind: change.kind?.type ?? change.kind })) }),
   }
 }
 
-export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onState, onWrite, onTimeout, onFallback = onTimeout }) {
-  const preparation = prepareTurn({ cwd, sessionId, model, source, readOnly })
+export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, profile, version, onState, onWrite, onTimeout, onFallback = onTimeout }) {
+  const preparation = prepareTurn({ cwd, sessionId, model, source, readOnly, profile })
   let submitted = false
+  let timedOut = false
   let next = 0
   let threadId
   let turnId
@@ -102,7 +114,7 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onS
   const write = value => stdin.write(JSON.stringify(value) + '\n')
   const request = (method, params, message) => {
     const id = ++next
-    pending.set(id, { method, message, timer: setTimeout(submitted ? onTimeout : fallback, 60000).unref() })
+    pending.set(id, { method, message, timer: setTimeout(submitted ? timeout : fallback, 60000).unref() })
     write({ method, params, id })
   }
   const close = () => {
@@ -111,6 +123,12 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onS
     for (const { timer } of pending.values()) clearTimeout(timer)
     pending.clear()
     if (!stdin.destroyed) stdin.end()
+  }
+  function timeout() {
+    if (closed) return
+    timedOut = true
+    close()
+    onTimeout()
   }
   function fallback() {
     if (closed || submitted) return
@@ -170,7 +188,11 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onS
     if (!turnId || params?.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId) return
     const { item, turn } = params
     if (method === 'item/started' || method === 'item/completed') {
-      if (item.type !== 'userMessage') return { type: method.replace('/', '.'), item: translated(item) }
+      if (item.type !== 'userMessage') {
+        const shown = translated(item, version)
+        if (shown) return { type: method.replace('/', '.'), item: shown }
+        return
+      }
       if (method !== 'item/completed' || !item.id || seen.has(item.id)) return
       seen.add(item.id)
       if (!begun) begun = true
@@ -189,6 +211,7 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, onS
     }
   }
   return {
+    get problem() { return timedOut ? 'Codex did not answer in time.' : null },
     get preparing() { return !submitted && prompt !== undefined },
     get begun() { return begun },
     first(text) {

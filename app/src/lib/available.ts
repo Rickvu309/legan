@@ -41,7 +41,7 @@ const hidden = (feature: Feature): boolean => remoteMode() || (liveFeatures() &&
 
 type Membership = { workspaceInvites?: boolean; people: readonly unknown[]; workspace: { isShared?: boolean; role?: string } }
 
-type Workspace = { workspaceInvites?: boolean; workspace?: Membership['workspace'] }
+type Workspace = { workspaceInvites?: boolean; workspaceFactory?: boolean; workspace?: Membership['workspace'] }
 
 const personal = (state: Workspace) => (!remoteMode() && state.workspaceInvites === undefined) || state.workspace?.role === 'Owner'
 
@@ -61,5 +61,7 @@ export function available(feature: string, state?: Membership): boolean {
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
   .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
 
+export const hasFactory = (state: Workspace): boolean => state.workspaceFactory ?? personal(state)
+
 export const factoryOn = (state: Workspace & { settings: { features?: FeatureSettings } }): boolean =>
-  personal(state) && (state.settings.features?.factory?.enabled ?? !remoteMode())
+  hasFactory(state) && (state.settings.features?.factory?.enabled ?? !remoteMode())

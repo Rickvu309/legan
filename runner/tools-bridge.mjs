@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { Agent, request } from 'node:http'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 
 function carry(file) {
   const { url, secret } = JSON.parse(readFileSync(file, 'utf8'))
@@ -15,7 +15,7 @@ function carry(file) {
     }).on('error', failed).end(body)
   })
 
-  createInterface({ input: process.stdin }).on('line', async line => {
+  readJsonLines(process.stdin, async line => {
     if (!line.trim()) return
     const { id, method } = JSON.parse(line)
     try {
@@ -28,7 +28,8 @@ function carry(file) {
     } catch {
       if (id !== undefined) process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'The tools of Legan did not answer.' } })}\n`)
     }
-  }).on('close', () => process.exit())
+  })
+  process.stdin.once('end', () => process.exit())
 }
 
 if (import.meta.main) carry(process.argv[2])

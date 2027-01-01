@@ -1,7 +1,7 @@
 import type { roleOf } from './access.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
-type Places = Parameters<typeof roleOf>[2]
+type Places = Parameters<typeof roleOf>[2] & { factory?: boolean }
 type Subject = { reader: Reader; places: Places }
 type Reach = 'everyone' | 'owner' | 'nobody'
 type Read = Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>
@@ -122,9 +122,11 @@ function reachOf({ collection, id, data }: Read, subject: Subject): Reach {
     if (kind === 'initiative') return 'owner'
     return kind === 'project' ? placedProjectReach(target, subject) : 'nobody'
   }
+  if (collection === 'checkTries') return (places.factory ?? places.role === 'Owner') ? 'everyone' : 'nobody'
   if (FACTORY_PROJECTS.has(collection)) {
     const { project } = projectRecordPlace(data)!
-    return project === null ? 'owner' : strictest('owner', placedProjectReach(project, subject))
+    if (!(places.factory ?? places.role === 'Owner')) return 'nobody'
+    return project === null ? 'owner' : placedProjectReach(project, subject)
   }
   if (collection === 'projects') return places.projects.has(id) ? projectReach(id, subject) : strictest('owner', teamReach(data['team'], subject))
   if (collection === 'savedViews' || collection === 'orgViews') return viewReach(data, subject)
@@ -155,7 +157,8 @@ export function dataFor(record: Read, reader: Reader, places: Places): Workspace
       const teams = [...places.teams].flatMap(([team, place]) => place.members.includes(reader.person) ? [team] : [])
       return { ...data, teams: teams.toSorted() }
     }
-    if (Array.isArray(data['teams'])) return { ...data, teams: data['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) }
+    const shown = places.role === 'Owner' || places.role === 'Admin' ? data : Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'factory'))
+    return Array.isArray(shown['teams']) ? { ...shown, teams: shown['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) } : shown
   }
   if (places.role === 'Owner') return data
   if (collection === 'automations') return only(data, AUTOMATION_NAMED)

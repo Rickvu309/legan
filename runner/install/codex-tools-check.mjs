@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from '../json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, quiet, toolsFor } from '../agents.mjs'
 import { createApi } from '../api.mjs'
@@ -191,13 +191,14 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     const from = Date.now()
     const opens = process.env.LEGAN_CODEX_OPEN === '1' && !['open', 'bare'].includes(name)
     if (opens && !AGENTS.codex.open.check(reach)) throw new Error('Codex cannot open this turn.')
-    const child = spawn(file, [...prefix, ...change(args({ opens, model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    const givenArgs = change(args({ opens, model: slug, web: false, tools, ...reach }))
+    const child = spawn(file, [...prefix, ...givenArgs], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
     kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') } }
     let out = ''
     child.stderr.on('data', bytes => { out += bytes })
     if (opens) {
-      const channel = AGENTS.codex.open.create({ stdin: child.stdin, cwd: reach.task, model: slug, source: { id: 'stand', address: model.url + '/v1' }, onWrite() {}, onTimeout: kill })
-      createInterface({ input: child.stdout }).on('line', line => {
+      const channel = AGENTS.codex.open.create({ stdin: child.stdin, profile: AGENTS.codex.open.profileOf(givenArgs), cwd: reach.task, model: slug, source: { id: 'stand', address: model.url + '/v1' }, onWrite() {}, onTimeout: kill })
+      readJsonLines(child.stdout, line => {
         const normalized = channel.hear(line)
         if (normalized) out += normalized + '\n'
       })

@@ -9,7 +9,7 @@ import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugPro
 import { eraseLeaving } from './eraseLeaving.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { invitationService } from './invitations.ts'
-import { advanceReaders, holdAccount, type Departure } from './memberships.ts'
+import { advanceReaders, factoryOpenFor, hasFactory, holdAccount, type Departure, type FactoryOpen } from './memberships.ts'
 import { CODE_TTL, MAIL_LIMITS, codeHash, newCode, retryAfter, tryCode } from './codes.ts'
 import { createConfirm } from './confirm.ts'
 import { createHandover, onward, startCountAgain } from './handover.ts'
@@ -30,15 +30,15 @@ export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly M
 export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
 
 type Reader = { workspace: AccountId; person: AccountId }
-type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean; rightsRevision: string }
+type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean; rightsRevision: string; factory: boolean }
 
 const IS_SOLE = `(m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)
   and not exists (select 1 from identity_members other where other.account_id = m.account_id and other.person_id <> m.person_id))`
 
-type Place = { role: Membership['role'] | null; elsewhere: boolean; slug: string | null }
+type Place = { role: Membership['role'] | null; factory: boolean | null; elsewhere: boolean; slug: string | null }
 
-const PLACE = `m.role, w.slug, w.name, ($2::text is null and exists (
+const PLACE = `m.role, m.factory, w.slug, w.name, ($2::text is null and exists (
   select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
 )) as elsewhere`
 
@@ -57,17 +57,16 @@ const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const ownOnly = [
   /^\/api\/machines\/:id\/(?:hub|tailscale|stays-on)(?:\/|$)/,
   /^\/api\/hub-plan(?:\/|$)/,
-  /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
   /^\/api\/needs$/,
   /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
 ]
 
-function checkWorkspace(c: Context<Env>, person: AccountId) {
+function checkWorkspace(c: Context<Env>, person: AccountId, factoryOpen: FactoryOpen) {
   const { name, conflict } = claimOf(c)
   if (!conflict && (name === null || name === person)) return
   const path = routePath(c)
-  if (c.req.method === 'GET' && path === '/api/factory') return
+  if (path === '/api/needs' && !conflict && name && factoryOpenFor(factoryOpen, name)) return
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
@@ -132,7 +131,9 @@ const email = z
   .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
-const sendBody = z.object({ name: z.unknown().optional(), address: z.string(), role: z.enum(['Admin', 'Member']) }).strict()
+const sendBody = z.object({ name: z.unknown().optional(), address: z.string(), role: z.enum(['Admin', 'Member']), factory: z.boolean().optional() }).strict()
+const changeBody = z.object({ role: z.enum(['Owner', 'Admin', 'Member', 'Guest']).optional(), factory: z.boolean().optional() }).strict()
+  .refine(body => body.role !== undefined || body.factory !== undefined, 'Send a role, a factory choice or both.')
 const answerBody = z.object({ accept: z.boolean(), name: z.unknown().optional() }).strict()
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
@@ -189,10 +190,10 @@ const pageSession = (mark: string | null, hash: Buffer) => sha256('legan page se
 const setupSession = (hash: Buffer) => sha256('legan setup session:' + hash.toString('hex')).toString('base64url')
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
 
-function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
+function matchPage(c: Context<Env>, accountId: AccountId, factoryOpen: FactoryOpen): AccountId {
   const named = c.req.header(PAGE_ACCOUNT_HEADER) ?? c.req.query(PAGE_ACCOUNT_QUERY)
   if (named !== undefined && named !== accountId) throw unauthenticated()
-  checkWorkspace(c, accountId)
+  checkWorkspace(c, accountId, factoryOpen)
   return accountId
 }
 
@@ -283,13 +284,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   async function changeMember(c: Context<Env>, reader: Reader) {
     const person = parseId('acct', c.req.param('person'))
     if (!person || !changes) throw noWorkspace()
-    const role = c.req.method === 'DELETE' ? null : z.object({ role: z.enum(['Owner', 'Admin', 'Member', 'Guest']) }).strict().parse(await c.req.json()).role
+    const asked = c.req.method === 'DELETE' ? null : changeBody.parse(await c.req.json())
     const match = c.req.header('if-match')
     const revision = match === undefined ? undefined : Number(/^"([1-9]\d*)"$/.exec(match)?.[1])
     if (revision !== undefined && !Number.isSafeInteger(revision)) throw new HttpError(400, 'invalid_revision', 'Invalid membership revision.')
-    const decision = role === null
+    const decision = asked === null
       ? await changes.leaveInTransaction(reader, person, revision)
-      : await changes.setRoleInTransaction(reader, person, role, revision)
+      : await changes.setMembershipInTransaction(reader, person, asked, revision)
     if (decision.kind === 'refused') {
       if (decision.as === 'missing') throw noWorkspace()
       throw new HttpError(403, 'forbidden', 'You cannot change this membership.')
@@ -482,7 +483,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const cached = sessionCache.get(key)
     if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
       if (!rules.counts(rule, cached)) throw turnedAway(key)
-      return matchPage(c, cached.accountId)
+      return matchPage(c, cached.accountId, platform.config.factoryMembersFor)
     }
     const row = (await db.query<MadeRow & { account_id: AccountId; expires_at: Date; extended_at: Date }>(`select s.account_id, s.expires_at, s.extended_at, ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, now])).rows[0]
     if (!row) {
@@ -491,7 +492,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     const made = madeOf(row)
     if (!rules.counts(rule, made)) throw turnedAway(key)
-    matchPage(c, row.account_id)
+    matchPage(c, row.account_id, platform.config.factoryMembersFor)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
@@ -509,8 +510,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
 
   async function workspaces(c: Context<Env>) {
     const person = await requireAccount(c)
-    const { rows } = await db.query<{ id: AccountId; slug: string; name: string; role: Membership['role']; old: string[] | null }>(
-      `select w.account_id as id, w.slug, w.name, m.role,
+    const { rows } = await db.query<{ id: AccountId; slug: string; name: string; role: Membership['role']; factory: boolean; old: string[] | null }>(
+      `select w.account_id as id, w.slug, w.name, m.role, m.factory,
          case when w.account_id = $1 then array(
            select slug from identity_slugs where account_id = $1 and slug <> w.slug order by slug
          ) end as old
@@ -519,7 +520,11 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
        where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
       [person],
     )
-    const entries = rows.map(({ old, ...row }) => row.id === person ? { ...row, own: true, oldSlugs: old } : row)
+    const entries = rows.map(({ old, factory, ...fields }) => {
+      const given = fields.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, fields.id, { role: fields.role, factory })
+      const row = { ...fields, ...(given && { factory: true }) }
+      return row.id === person ? { ...row, own: true, oldSlugs: old } : row
+    })
     return c.json({ person, workspaces: entries }, 200, { 'cache-control': 'no-store' })
   }
 
@@ -550,7 +555,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const made = madeOf(row)
     const rule = await rules.of(c)
     if (!rules.counts(rule, made)) throw turnedAway(key)
-    matchPage(c, row.id)
+    matchPage(c, row.id, platform.config.factoryMembersFor)
     const reader = readerAt(row.id, claim, row, true)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
@@ -564,7 +569,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     if (!account) throw unauthenticated()
     startCountAgain(c)
     const invites = connected && openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
-    const answer = { ...sessionBody(account), ...(invites && { invites: true }) }
+    const factory = row.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, reader.workspace, { role: row.role, factory: row.factory === true })
+    const factoryMembers = !!row.role && row.role !== 'Guest' && factoryOpenFor(platform.config.factoryMembersFor, reader.workspace)
+    const answer = { ...sessionBody(account), ...(invites && { invites: true }), ...(factory && { factory: true }), ...(factoryMembers && { factoryMembers: true }) }
     if (!page) return c.json(answer)
     const signIn = typeof rule === 'object' ? pageSession(made.mark, hash) : !answer.workspace && setupSession(hash)
     return c.json({ ...answer, alone: row.alone === true, ...(row.invited && { invited: true }), ...(signIn && { signIn }) })
@@ -763,19 +770,22 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     requireReader,
     async membershipIn(tx, { workspace, person }, options) {
-      const { rows } = await tx.query<Membership>(
-        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole
-         from (select account_id, person_id, role from identity_members
+      const { rows } = await tx.query<Omit<Membership, 'factory'> & { granted: boolean }>(
+        `select m.role, m.factory as granted, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole
+         from (select account_id, person_id, role, factory from identity_members
                where account_id = $1 and person_id = $2 ${options?.forUpload ? 'for key share' : ''}) m
          left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
          union all
-         select 'Owner', '0', true from identity_accounts a
+         select 'Owner', false, '0', true from identity_accounts a
          where a.id = $1 and a.id = $2 and not exists (
            select 1 from identity_workspaces where account_id = a.id
          )`,
         [workspace, person],
       )
-      return rows[0] ?? null
+      const [row] = rows
+      if (!row) return null
+      const { granted, ...membership } = row
+      return { ...membership, factory: hasFactory(platform.config.factoryMembersFor, workspace, { role: membership.role, factory: granted }) }
     },
     async workspaceToStore(tx, workspace) {
       if (!await tryEraseLock(tx, workspace)) return 'erased'
@@ -845,9 +855,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       app.post('/members/invitations', async c => {
         if (!connected?.enabled()) return c.notFound()
         if (!readSessionToken(c)) throw unauthenticated()
-        const { address, role, name } = sendBody.parse(await c.req.json())
+        const { address, role, name, factory } = sendBody.parse(await c.req.json())
         const reader = await this.requireReader(c)
-        const result = await connected.send(reader, address, role, invitationLimit, name)
+        const result = await connected.send(reader, address, role, invitationLimit, name, factory)
         if (typeof result === 'string') return invitationResult(c, result)
         const wait = result.retryAfter
         const amount = wait < 60 ? wait : Math.ceil(wait / 60)

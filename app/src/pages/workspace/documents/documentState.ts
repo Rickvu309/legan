@@ -31,22 +31,33 @@ export function visibleSelection(selected: Set<string>, ids: readonly string[]):
 }
 
 type DocumentContext = Pick<AppState, 'session' | 'projects' | 'teams'> & {
-  workspace: { isShared?: boolean; role?: PersonRole | 'Owner' }
+  workspace: { isShared?: boolean; role?: PersonRole | 'Owner'; name?: string }
 }
 
-function placeRole(doc: Placed, me: string, { projects, teams, workspace }: DocumentContext): DocAccessRole | null {
+type PlaceAccess = { role: DocAccessRole; from: string }
+
+function placeAccess(doc: Placed, me: string, { projects, teams, workspace }: DocumentContext): PlaceAccess | null {
   const visibility = doc.visibility?.trim()
   if (doc.draft || !visibility || visibility === 'Only you' || visibility === 'Restricted') return null
   const project = doc.project ? projects.find(p => p.id === doc.project) : undefined
   if (doc.project && !project) return null
   const teamId = project ? project.team : doc.team
   const team = teamId ? teams.find(t => t.id === teamId) : undefined
-  if (team && teamVisibility(team) === 'Private') return team.lead === me || team.members?.includes(me) ? 'Can edit' : null
+  const fromTeam = { role: 'Can edit', from: `From team ${team?.name}` } as const
+  const fromProject = { role: 'Can edit', from: `From project ${project?.name}` } as const
+  if (team && teamVisibility(team) === 'Private') return team.lead === me || team.members?.includes(me) ? fromTeam : null
   if (project && project.team !== null && !team) return null
-  if (project && (project.lead === me || project.members?.includes(me))) return 'Can edit'
+  if (project && (project.lead === me || project.members?.includes(me))) return fromProject
   if (workspace?.role === 'Guest') return null
-  if (teamId) return team ? 'Can edit' : null
-  return !project && doc.visibility === 'Workspace' ? 'Can view' : null
+  if (teamId) return team ? fromTeam : null
+  return project ? fromProject : doc.visibility === 'Workspace' ? { role: 'Can view', from: `Everyone in ${workspace?.name}` } : null
+}
+
+const placeRole = (doc: Placed, me: string, state: DocumentContext): DocAccessRole | null => placeAccess(doc, me, state)?.role ?? null
+
+export function accessFrom(doc: Placed, { me }: Reader, state: DocumentContext = getState()): string | null {
+  if (!me || !state.workspace?.isShared || documentRole(doc, { me, alone: false }, state) === 'Owner' || doc.access?.some(entry => entry.person === me)) return null
+  return placeAccess(doc, me, state)?.from ?? null
 }
 
 export function documentRole(doc: Placed, { me, alone }: Reader, state: DocumentContext = getState()): DocAccessRole | null {

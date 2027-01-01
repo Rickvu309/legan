@@ -5,13 +5,13 @@ import { availableParallelism } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
-import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
+import { describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
-import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
+import { selectTests, stackTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
@@ -269,7 +269,7 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
 const planned = mode === 'changed' || mode === 'preflight' || mode === 'all'
-const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, parity: 0 }
+const shards = picked ? plan(picked, root, selection.lanes) : { stories: 0, parity: 0 }
 if (picked && !picked.all) {
   selection = { ...selection, lanes: selection.lanes.filter(lane => !(lane in shards) || shards[lane] > 0) }
 }
@@ -373,6 +373,8 @@ const serverStatic = [
   cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
   cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
+const testPaths = files => files.map(file => `'${file.replaceAll("'", "'\\''")}'`).join(' ')
+const stackFiles = testPaths(stackTests(root))
 const SITE = {
   pages: [
     atRoot('site:build', 'bun run --cwd site build:preview'),
@@ -386,15 +388,15 @@ const SITE = {
   stack: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
-      [testsIn('.', atRoot('dev:stack:named', `node --test --test-name-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
-      [testsIn('.', atRoot('dev:stack:rest', `node --test --test-skip-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack:named', `node --test --test-name-pattern='${STACK_HALF}' ${stackFiles}`))],
+      [testsIn('.', atRoot('dev:stack:rest', `node --test --test-skip-pattern='${STACK_HALF}' ${stackFiles}`))],
       [testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
     ),
   ],
 }
 const ciFiles = ciTests.tests === 'all' ? testFiles(root) : ciTests.tests
 const ciSteps = part => {
-  const files = staticFiles(part, ciFiles).join(' ')
+  const files = testPaths(staticFiles(part, ciFiles))
   if (!files) return []
   const half = STATIC_HALVES[part]?.half
   if (!half) return [atRoot('ci:tests', `node --test ${files}`)]

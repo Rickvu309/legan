@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { codexArgs, opensFor, takesMessages } from '../agents.mjs'
-import { CODEX_OPEN, codexInput, withoutRules } from '../codex-open.mjs'
+import { codexArgs, codexProfileOf, opensFor, takesMessages } from '../agents.mjs'
+import { CODEX_OPEN, codexDiagnostic, codexInput, withoutRules } from '../codex-open.mjs'
 import { midway } from '../open-input.mjs'
 import { REMOVE } from './remove.mjs'
 
@@ -38,7 +38,10 @@ test('both ways carry the same ordered settings, including resume and closed wor
     const spec = { task, closed, model: 'one', sessionId: 'two', servers: ['personal'], reads: [task], web: false }
     const settings = codexArgs({ ...spec, opens: true })
     assert.equal(settings.pop(), 'app-server')
-    assert.deepEqual(codexArgs(spec), ['exec', 'resume', '--json', '--skip-git-repo-check', '--ignore-rules', ...settings, '-m', 'one', 'two', '-'])
+    const plain = codexArgs(spec)
+    const profile = codexProfileOf(settings)
+    assert.notEqual(codexProfileOf(plain), profile)
+    assert.deepEqual(plain.map(arg => arg.replaceAll(codexProfileOf(plain), profile)), ['exec', '-C', task, 'resume', '--json', '--skip-git-repo-check', '--ignore-rules', ...settings, '-m', 'one', 'two', '-'])
   }
 })
 
@@ -67,11 +70,11 @@ test('check personal, managed and project rule folders again for every turn', t 
 const launch = { id: 'stand', address: 'https://example.test/v1' }
 const config = { model_provider: launch.id, model_providers: { stand: { base_url: launch.address } }, model_reasoning_effort: null, model: null }
 const common = { cwd: '/here', runtimeWorkspaceRoots: ['/here'], model: 'chosen', approvalPolicy: 'never', approvalsReviewer: 'user' }
-const settings = { ...common, permissions: 'legan_document' }
+const settings = { ...common, permissions: 'sample_profile' }
 const thread = { id: 'thread', modelProvider: launch.id }
 const reply = {
   ...common, thread, modelProvider: launch.id, reasoningEffort: null,
-  activePermissionProfile: { id: 'legan_document', extends: null },
+  activePermissionProfile: { id: 'sample_profile', extends: null },
   sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: false, excludeSlashTmp: true },
 }
 
@@ -84,8 +87,8 @@ function channel(options = {}) {
     end() { this.writableEnded = true },
   })
   const input = codexInput({
-    stdin, cwd: '/here', sessionId: 'thread', model: 'chosen', source: launch, ...options,
-    onWrite: (...args) => written.push(args), onState: (...args) => states.push(args), onTimeout: assert.fail,
+    stdin, profile: 'sample_profile', cwd: '/here', sessionId: 'thread', model: 'chosen', source: launch, ...options,
+    onWrite: (...args) => written.push(args), onState: (...args) => states.push(args), onTimeout: options.onTimeout ?? assert.fail,
     onFallback: () => { stdin.stops = (stdin.stops ?? 0) + 1 },
   })
   const hear = value => JSON.parse(input.hear(JSON.stringify(value)))
@@ -251,4 +254,48 @@ test('client requests always receive a refusal, even while starting and after me
   assert.equal(stdin.writableEnded, undefined)
   assert.deepEqual(finish('failed'), { type: 'turn.failed', error: { message: 'Plan limit' } })
   assert.equal(stdin.writableEnded, true)
+})
+
+test('a sign-in supplied to exec stays with exec', t => {
+  const task = folder(t)
+  const old = process.env.CODEX_API_KEY
+  try {
+    process.env.CODEX_API_KEY = 'sample'
+    assert.equal(withoutRules({ task, servers: [] }, task, task), false)
+  } finally {
+    if (old === undefined) delete process.env.CODEX_API_KEY
+    else process.env.CODEX_API_KEY = old
+  }
+})
+
+test('keep a startup diagnostic beside a known notice', () => {
+  const reason = 'Library could not be loaded.'
+  assert.equal(codexDiagnostic('Warning: -c/--config for web_search is deprecated. Use --web-search <MODE>.\n' + reason), reason)
+})
+
+test('a delayed answer reports the wait and never repeats submitted input', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let stops = 0
+  const c = channel({ onTimeout: () => stops++ })
+  c.prepare()
+  c.answer(reply)
+  c.answer({ config })
+  t.mock.timers.tick(60000)
+  assert.equal(stops, 1)
+  assert.equal(c.input.problem, 'Codex did not answer in time.')
+  assert.equal(c.input.preparing, false)
+  assert.equal(c.stdin.writableEnded, true)
+  assert.equal(c.stdin.stops, undefined)
+})
+
+test('only steps shown by the installed program are named', () => {
+  for (const version of ['0.177.3', '0.180.0']) {
+    const c = channel({ version })
+    c.start()
+    const show = type => c.hear({ method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type } } })
+    assert.equal(show('contextCompaction'), null)
+    assert.equal(show('futureItem'), null)
+    assert.equal(show('imageView')?.item.type, version === '0.180.0' ? 'tool_call' : undefined)
+    c.finish()
+  }
 })

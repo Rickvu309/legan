@@ -337,8 +337,8 @@ export function selectStories(paths, root, build = buildGraph, before = null) {
   return { all: false, files: [...picked].sort().map(toImportPath), docs, because: [...because].sort(), total }
 }
 
-export function plan(selection, root) {
-  if (selection.all) return { ...MAX_SHARDS }
+export function plan(selection, root, lanes = []) {
+  if (selection.all) return lanes.includes('server') ? { stories: 16, parity: 14 } : { ...MAX_SHARDS }
   const files = selection.files.map(p => 'app/' + p.slice(2))
   const counts = estimate(root, files, selection.docs)
   if (selection.docs) {

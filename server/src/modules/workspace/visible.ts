@@ -4,7 +4,7 @@ import type { Reader, WorkspaceRecord } from './index.ts'
 import { projectFiles, readsFor, type WhenRead } from './policy.ts'
 import { documentRolesIn, readingIn, soleOwner } from './reading.ts'
 import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
-import { PLACE_FIELDS, PLACED_BY_DATA, withOwnWeb } from './recordAccess.ts'
+import { personIn, PLACE_FIELDS, PLACED_BY_DATA, withOwnWeb } from './recordAccess.ts'
 
 type MembershipIn = Parameters<typeof readingIn>[2]
 type Reading = Awaited<ReturnType<typeof readingIn>>
@@ -33,6 +33,16 @@ export const activitySources: SourcesIn = async (_tx, _scope, batch) => {
 }
 
 const NONE: ReadonlySet<WorkspaceRecord> = new Set()
+const FOLLOWED_BY: Readonly<Record<string, string>> = { documentVersions: 'document', library: 'doc' }
+
+function followed(row: WorkspaceRecord): Binding | undefined {
+  const field = Object.hasOwn(FOLLOWED_BY, row.collection) ? FOLLOWED_BY[row.collection]! : null
+  const id = field && row.data?.[field]
+  return validId(id) ? { documents: [id] } : undefined
+}
+
+const isOwnDeletion = (reader: Reader, { collection, data, deleted }: WorkspaceRecord) =>
+  collection === 'deletedDocuments' && (deleted || (!!data && personIn(reader.workspace, data['user']) === reader.person))
 const DOCUMENT_FIELDS = ['owner', 'visibility', 'draft', 'team', 'project', 'access']
 
 function validId(id: unknown): id is string {
@@ -132,8 +142,8 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       const batch = rows.filter(row => row.collection === 'documentVersions' || readsFor(row.collection) === 'sources')
       const bindings = batch.length && sourcesIn ? await sourcesIn(tx, scope, batch) : undefined
       for (const row of rows) {
-        if (row.collection !== 'documents' && row.collection !== 'documentVersions' && readsFor(row.collection) !== 'sources') continue
-        const binding = bindings?.get(row)
+        if (row.collection !== 'documents' && !Object.hasOwn(FOLLOWED_BY, row.collection) && readsFor(row.collection) !== 'sources') continue
+        const binding = bindings?.get(row) ?? followed(row)
         const documents = requiredDocuments(row, binding)
         if (!documents) continue
         const issue = binding?.issue
@@ -160,7 +170,8 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       else if (policy === 'place' || policy === 'projectFiles') {
         const shown = closed.has(record) ? null : reading.recordFor(record)
         if (shown) visible.push({ ordinal, record: policy === 'projectFiles' && shown.data ? { ...shown, data: projectFiles(shown.data, files) } : shown })
-      } else {
+      } else if (isOwnDeletion(reader, record) || (record.deleted && record.collection === 'library')) visible.push({ ordinal, record })
+      else {
         const source = required.get(record)
         if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: record.collection === 'documents' && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
       }

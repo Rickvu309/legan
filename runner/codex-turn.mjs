@@ -1,7 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
 
-export const CODEX_PROFILE = 'legan_document'
-
 const efforts = [null, 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 const named = value => typeof value === 'string' && value.trim().length > 0
 
@@ -33,7 +31,8 @@ function* destination(cwd, source) {
   return { ...launch, effort: config.model_reasoning_effort, model: config.model }
 }
 
-export function* prepareTurn({ cwd, sessionId, model, source, readOnly }) {
+export function* prepareTurn({ cwd, sessionId, model, source, readOnly, profile }) {
+  if (!named(profile)) return
   const launch = yield* destination(cwd, source)
   if (!launch || !efforts.includes(launch.effort)) return
   const { id: modelProvider, address, effort } = launch
@@ -50,7 +49,7 @@ export function* prepareTurn({ cwd, sessionId, model, source, readOnly }) {
   }
   if (!named(model)) return
   const common = { cwd, runtimeWorkspaceRoots: [cwd], model, approvalPolicy: 'never', approvalsReviewer: 'user' }
-  const choices = { ...common, permissions: CODEX_PROFILE }
+  const choices = { ...common, permissions: profile }
   const key = modelProvider === 'openai' ? 'openai_base_url' : `model_providers.${modelProvider}.base_url`
   const config = { [key]: address, model_reasoning_summary: 'detailed', ...(effort && { model_reasoning_effort: effort }) }
   const params = { ...choices, modelProvider, config }
@@ -62,7 +61,7 @@ export function* prepareTurn({ cwd, sessionId, model, source, readOnly }) {
   const sandbox = readOnly ? { type: 'readOnly', networkAccess: false } : {
     type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: true,
   }
-  const expected = { ...common, modelProvider, reasoningEffort: effort, activePermissionProfile: { id: CODEX_PROFILE, extends: null }, sandbox }
+  const expected = { ...common, modelProvider, reasoningEffort: effort, activePermissionProfile: { id: profile, extends: null }, sandbox }
   if (!Object.entries(expected).every(([field, value]) => isDeepStrictEqual(result[field], value))) return
   if (!isDeepStrictEqual(launch, yield* destination(cwd, source))) return
   return { ...choices, threadId, effort, summary: 'detailed', turnTrigger: 'exec' }

@@ -50,7 +50,7 @@ async function setup(t: TestContext, { limitToOne = false } = {}) {
   const accept = (invitation: string, name = ' Alex   Smith ') => call(colleague, inbox + '/' + invitation, { accept: true, name })
   const profile = () => ws.get(id, 'people', person)
   const role = () => db.tx(async tx => (await service.membershipIn(tx, reader))?.role)
-  const change = (next: 'Admin' | 'Member' | null, self = false) => db.tx(tx => next ? changes!.setRole(tx, actor, person, next) : changes!.leave(tx, self ? reader : actor, person))
+  const change = (next: 'Admin' | 'Member' | null, self = false) => db.tx(tx => next ? changes!.setMembership(tx, actor, person, { role: next }) : changes!.leave(tx, self ? reader : actor, person))
   return { app, platform, clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
 }
 
@@ -203,7 +203,7 @@ test('a refused profile change rolls back the membership and reader revisions', 
   const connected = t.mock.method(second, 'memberships')
   connectInvitations(second, { ...ws, mutate: async () => [{ mutationId: 'refusal', status: 'refused', reason: 'forbidden', message: 'Forbidden' }] }, clock, new Map())
   const changes = connected.mock.calls[0]!.result!
-  await assert.rejects(platform.db.tx(tx => changes.setRole(tx, { workspace: id, person: id }, person, 'Admin')), /membership change/)
+  await assert.rejects(platform.db.tx(tx => changes.setMembership(tx, { workspace: id, person: id }, person, { role: 'Admin' })), /membership change/)
   assert.equal(await role(), 'Member')
   assert.deepEqual(await members.revisions(), before)
 })

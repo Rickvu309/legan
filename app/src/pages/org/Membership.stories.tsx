@@ -56,7 +56,7 @@ function invitationFixture(empty: boolean) {
 
 const setup = () => update(s => ({
   conversation: false,
-  workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
+  workspaceInvites: true, workspaceFactoryMembers: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
   people: s.people.filter(p => p.id === s.session.me),
 }))
 

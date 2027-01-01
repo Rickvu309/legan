@@ -1,3 +1,4 @@
+import { recordScope } from './access.ts'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -6,7 +7,7 @@ import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
 import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
@@ -20,7 +21,7 @@ import { unmergedOf, waitsText } from './line.ts'
 import { followOnto, followsPull, reading, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
-import { idIn } from './store.ts'
+import { idIn, notFound } from './store.ts'
 import { checkCode, type MoveCode } from './moveCode.ts'
 import { isOnTheMove } from './moving.ts'
 import { goesOnFrom, unfinishedFor } from './unfinished.ts'
@@ -55,7 +56,27 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished' | 'moving'>
+export function attemptFields({ runs }: Pick<Factory, 'runs'>): NonNullable<Policy['whenRead']> {
+  return async (tx, reader, rows) => {
+    const starters = reader.person !== reader.workspace ? await runs.buildStarters(tx, reader.workspace, rows.map(row => row.id)) : null
+    return new Map(rows.flatMap(row => {
+      if (!row.data) return []
+      return [[row, starters && starters.get(row.id) !== reader.person ? withoutPrivateAttempt(row.data) : row.data]]
+    }))
+  }
+}
+
+function withoutPrivateAttempt<T extends Record<string, unknown>>(data: T): T {
+  const { unfinished: _unfinished, ...publicFields } = data
+  return { ...publicFields, error: null } as unknown as T
+}
+
+export async function attemptFor<T extends WorkAttempt>(runs: Factory['runs'], tx: Tx, reader: Reader, attempt: T): Promise<T> {
+  if (reader.person === reader.workspace || (await runs.buildStarters(tx, reader.workspace, [attempt.id])).get(attempt.id) === reader.person) return attempt
+  return withoutPrivateAttempt(attempt)
+}
+
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished' | 'resumed' | 'moving'>
 
 function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null {
   if (!said) return null
@@ -68,8 +89,13 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
   return Object.values(lists).some(lines => lines.length) ? list : null
 }
 
+const missingIn = ({ work }: RunView): Pick<WorkAttempt, 'resumed'> => {
+  const { why, some } = (work?.action === 'build' && work.resumed) || {}
+  return why ? { resumed: { why, ...(some && { some }) } } : {}
+}
+
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
+  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...missingIn(run), ...(run.moving && { moving: run.moving }),
 })
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'> & { moves?: true; moveCode?: MoveCode | null }
@@ -82,14 +108,14 @@ export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 export type BuildSession = NonNullable<ReturnType<Awaited<ReturnType<Factory['runs']['buildSessions']>>['get']>>
 export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>> & { sessions?: ReadonlyMap<string, BuildSession> }
 
-export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
-  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
+export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId, background = false): HeldBuilds => ({
+  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person, background }),
   owns: async asked => {
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     return !!await machines.ownComputer(tx, accountId, person, machine)
   },
   target: ask => machines.target(tx, accountId, person, ask),
-  start: input => runs.start(accountId, input, { tx }),
+  start: input => runs.start(accountId, input, { tx, background }),
 })
 
 export type Starts = {
@@ -97,7 +123,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; background?: boolean }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -189,7 +215,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -265,13 +291,13 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
   const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
   const run = await runs.buildOf(tx, accountId, { order, attempt: n })
   if (!attempt || !run) return null
-  const { said: _earlier, unfinished: _before, moving: _moving, hold, ...facts } = attempt
+  const { said: _earlier, unfinished: _before, resumed: _resumed, moving: _moving, hold, ...facts } = attempt
   const builtOn = builtOnNow(attempt.builtOn, run)
   await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
   return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null
 }
 
-export function createAttempts({ requireAccount, requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
+export function createAttempts({ requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
   const joined = createJoined()
 
   const follow = createFollow({ records, runs, orders })
@@ -292,9 +318,11 @@ export function createAttempts({ requireAccount, requireReader, platform, record
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
         const key = `attempt:${id}:${records.replayKey(reader, input.requestId)}`
+        const scope = recordScope('workOrders', id)
+        await store.forAction(reader, scope, async () => undefined)
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
+          return store.onceFor(reader, scope, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
         }
         const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
           if (error instanceof HttpError && error.code === CHANGED) return begin()
@@ -303,9 +331,13 @@ export function createAttempts({ requireAccount, requireReader, platform, record
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {
-        const accountId = await requireAccount(c)
-        const attempt = await attempts.content(accountId, idIn(c))
-        if (!attempt) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        const reader = await requireReader(c)
+        const id = idIn(c)
+        const attempt = await store.forAction(reader, recordScope('workAttempts', id), async tx => {
+          const content = await attempts.content(reader.workspace, id, tx)
+          if (!content) throw notFound()
+          return attemptFor(runs, tx, reader, content)
+        })
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

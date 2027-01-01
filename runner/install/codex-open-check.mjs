@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from '../json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, canOpen, quiet } from '../agents.mjs'
@@ -73,10 +73,10 @@ if (import.meta.main) {
     let wrong = ''
     child.stderr.on('data', data => { wrong = (wrong + data).slice(-800) })
     if (live) channel = agent.open.create({
-      stdin: child.stdin, cwd, model, sessionId: from, source: { id: 'stand', address: stand.url + '/v1' }, onTimeout: () => child.kill(),
+      stdin: child.stdin, cwd, model, sessionId: from, version, profile: agent.open.profileOf(args), source: { id: 'stand', address: stand.url + '/v1' }, onTimeout: () => child.kill(),
       onWrite: uuid => receipts.push(uuid), onState: (id, state) => states.push([id, state]),
     })
-    createInterface({ input: child.stdout }).on('line', line => {
+    readJsonLines(child.stdout, line => {
       const value = channel ? channel.hear(line) : line
       if (!value) return
       for (const event of parse(value)) {
@@ -124,26 +124,23 @@ if (import.meta.main) {
     const send = data => child.stdin.write(JSON.stringify(data) + '\n')
     const settings = { cwd: folder, runtimeWorkspaceRoots: [folder, extra], approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', model }
     let finished = false
-    try {
-      send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'sample', version: '1' }, capabilities: { experimentalApi: true } } })
-      for await (const line of createInterface({ input: child.stdout })) {
-        const { id, method, params, result, error } = JSON.parse(line)
-        if (error || (id != null && method)) break
-        if (id === 1) {
-          send({ method: 'initialized' })
-          send({ id: 2, method: 'thread/resume', params: { threadId, ...settings, modelProvider: 'stand', sandbox: 'read-only', excludeTurns: true } })
-        } else if (id === 2) {
-          if (result?.thread?.id !== threadId || result.sandbox?.type !== 'readOnly' || !Object.entries(settings).every(([key, value]) => isDeepStrictEqual(result[key], value))) break
-          send({ id: 3, method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'SECOND-REQUEST' }] } })
-        } else if (method === 'turn/completed' && params.threadId === threadId) {
-          finished = params.turn.status === 'completed'
-          break
-        }
+    readJsonLines(child.stdout, line => {
+      if (child.stdin.writableEnded) return
+      const { id, method, params, result, error } = JSON.parse(line)
+      if (error || (id != null && method)) return child.stdin.end()
+      if (id === 1) {
+        send({ method: 'initialized' })
+        send({ id: 2, method: 'thread/resume', params: { threadId, ...settings, modelProvider: 'stand', sandbox: 'read-only', excludeTurns: true } })
+      } else if (id === 2) {
+        if (result?.thread?.id !== threadId || result.sandbox?.type !== 'readOnly' || !Object.entries(settings).every(([key, value]) => isDeepStrictEqual(result[key], value))) return child.stdin.end()
+        send({ id: 3, method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'SECOND-REQUEST' }] } })
+      } else if (method === 'turn/completed' && params.threadId === threadId) {
+        finished = params.turn.status === 'completed'
+        return child.stdin.end()
       }
-    } finally {
-      child.stdin.end()
-      await done
-    }
+    })
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'sample', version: '1' }, capabilities: { experimentalApi: true } } })
+    await done
     assert.ok(finished && stand.state.bodies.length === 1, 'a chat with its own saved settings')
   }
 

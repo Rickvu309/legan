@@ -682,6 +682,20 @@ export const UnfinishedCodeNotFound: Story = {
   },
 }
 
+export const AnsweredWithoutItsCode: Story = {
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { resumed: { why: 'commit_gone' } })], steps: { 'run-1': { steps: ['Read server/jobs/schedule.ts'] } } }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('After the answer, the build started again without the code from before, because Studio Mac no longer has it.')).toBeVisible()
+  },
+}
+
+export const AnsweredAndWaitsForItsCode: Story = {
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null, run: { queuedReason: 'Studio Mac is saving the code from before your answer. Then the build goes on.' } } } }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('Studio Mac is saving the code from before your answer. Then the build goes on.')).toBeVisible()
+  },
+}
+
 const WORKS = attempt(1, 'running', { target: ON_WORKSTATION })
 const TO_STUDIO = { machine: 'studio', computer: 'Studio Mac', agent: 'claude' as const }
 const moving = (state: 'stopping' | 'starting', more: Partial<NonNullable<typeof WORKS.moving>> = {}): Scene => ({ stage: 'running', attempts: [{ ...WORKS, state: 'stopping', moving: { ...TO_STUDIO, state, ...more } }] })

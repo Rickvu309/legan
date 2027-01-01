@@ -1,7 +1,7 @@
 import { existsSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
@@ -938,6 +938,7 @@ export function createRunner({
     }
     const model = modelOf(run) ?? usual ?? defaultModel
     let launched
+    let profile
     const began = Promise.withResolvers()
     const since = clock()
     const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
@@ -950,6 +951,7 @@ export function createRunner({
       }
       if (!going()) return drop()
       const given = [...args({ opens: run.opens, model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
+      if (run.opens) profile = open.profileOf?.(given)
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
@@ -987,8 +989,6 @@ export function createRunner({
     const isTheCopy = id => fork && !reach.newSession ? madeSince(id, since) : id === (fork ? reach.newSession : sessionId)
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
-    let heardEvent = false
-    let laterDiagnostic = false
     let differs = null
     let lingering = null
     let held = null
@@ -1072,7 +1072,7 @@ export function createRunner({
     }
     if (run.opens) {
       run.input = (open.create ?? openInput)({
-        cwd: reach.task ?? run.cwd, model, sessionId, readOnly: run.closed, source: source?.codexRoute,
+        cwd: reach.task ?? run.cwd, model, sessionId, version, profile, readOnly: run.closed, source: source?.codexRoute,
         onTimeout: () => kill(run), onFallback: () => stop(),
         stdin: child.stdin, words: open, onOver: () => took(halfway), onWrite: (uuid, id) => wrote(run, uuid, id),
         onState(id, state) {
@@ -1084,8 +1084,7 @@ export function createRunner({
       run.toSay.clear()
     }
     const differsIn = keyCheck(run)
-    const lines = createInterface({ input: child.stdout })
-    lines.on('line', line => {
+    readJsonLines(child.stdout, line => {
       silent = 0
       const normalized = run.input?.hear(line)
       if (normalized === null) return
@@ -1095,7 +1094,6 @@ export function createRunner({
       if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       const events = parse(line)
-      if (events.length) heardEvent = true
       if (goesOn && !source && !ending.outcome && run.state === 'running' && parse.refused()) {
         lingering = setTimeout(kill, failedEndsMs, run)
         accounts.ended(run.agent, events.find(({ type }) => type === 'failed').error)
@@ -1129,7 +1127,6 @@ export function createRunner({
     let told = ''
     child.stderr.on('data', chunk => {
       stderr = hiding(child, secrets).tail(chunk, 2000)
-      if (heardEvent && String(chunk).trim()) laterDiagnostic = true
       if (!unheld || differs) return
       told += chunk
       if (unheld.words.test(told)) {
@@ -1145,8 +1142,8 @@ export function createRunner({
     else give()
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, signal, error, left }) => {
-      if (signal && AGENTS[run.agent].ignoresStartupOnSignal && !ending.outcome) {
-        if (!laterDiagnostic) stderr = ''
+      if (signal && AGENTS[run.agent].signalDiagnostic && !ending.outcome) {
+        stderr = AGENTS[run.agent].signalDiagnostic(stderr)
         code ??= signal
       }
       clearTimeout(lingering)
@@ -1217,7 +1214,7 @@ export function createRunner({
         if (shutOut && !run.chat && !run.closed && parse.shutOut()) run.unwritten = shutOut
         return dispatch(run, { type: 'finished' })
       }
-      const last = stderr.trim().split('\n').at(-1)
+      const last = run.input?.problem ?? stderr.trim().split('\n').at(-1)
       const raw = parse.trouble?.() ?? (saidAtLast && !outcome && last ? last : null)
       if (raw && limit === undefined) log(`run ${run.id}: ${name} ended with an error: ${errorLine(raw, { secrets, home: home.home })}`)
       const shown = !outcome && raw && saidAtLast(raw, !!source)

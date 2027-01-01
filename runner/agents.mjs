@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
@@ -21,8 +21,7 @@ import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mj
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
-import { CODEX_PROFILE } from './codex-turn.mjs'
-import { CODEX_OPEN } from './codex-open.mjs'
+import { CODEX_OPEN, codexDiagnostic } from './codex-open.mjs'
 import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -61,6 +60,10 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
+const documentProfile = () => `legan_task_${randomUUID().replaceAll('-', '')}`
+
+export const codexProfileOf = args => JSON.parse(args.find(arg => arg.startsWith('default_permissions=')).slice('default_permissions='.length))
+
 const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_SKILLS = ['skills.include_instructions=false']
@@ -76,12 +79,12 @@ export function codexArgs({ opens = false, model, sessionId, windowsSandbox, clo
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   const shared = [
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
-    ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
+    ...codexProfile(documentProfile(), reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
     ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []),
   ]
   if (opens) return [...shared, 'app-server']
   return [
-    'exec', ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    'exec', '-C', task, ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...shared, ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
@@ -180,7 +183,7 @@ const FORKS_FROM = { codex: '0.177.3' }
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, from: FORKS_FROM.codex }, ignoresStartupOnSignal: true, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -380,7 +383,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: kept.child.stdout }).on('line', line => {
+    readJsonLines(kept.child.stdout, line => {
       if (refused) return
       refused = refusalIn(line)
       if (refused) return kept.stop()
@@ -509,8 +512,11 @@ async function sandboxOf(command, scratch) {
     const around = await realpath(await mkdtemp(join(scratch, '.sandbox-check-')))
     const [task, secret, escape] = ['task', 'secret.txt', 'escape.txt'].map(name => join(around, name))
     const inside = join(task, 'inside.txt')
-    const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(CODEX_PROFILE, installOf(command), { [task]: 'write' }), 'sandbox', '-P', CODEX_PROFILE, '--', ...shell]
-    const run = line => quiet(command, [...args, line], task, 30000)
+    const run = line => {
+      const profile = documentProfile()
+      const args = [...settings(mode ? [`windows.sandbox=${mode}`] : []), ...codexProfile(profile, installOf(command), { [task]: 'write' }), 'sandbox', '-P', profile, '--', ...shell]
+      return quiet(command, [...args, line], task, 30000)
+    }
     try {
       await mkdir(task)
       await writeFile(secret, 'outside')
