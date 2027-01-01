@@ -6,7 +6,7 @@ import type { AnyOf } from './line.ts'
 import { hasModel, modelLabel, namedModel, takesModel, type NamedTogether } from './chosenModel.ts'
 import { becauseOfModel } from './modelWaits.ts'
 import { withYes } from './yesStarts.ts'
-import { costs, follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
+import { allLack, costs, follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause; account?: string; brought?: true; picked?: PickedAccount | null; modelChosen?: true; named?: NamedTogether | undefined }
 
@@ -206,12 +206,18 @@ export const placeInOrder = (held: Held, facts: RuleFacts): Placed => becauseOfM
 const resting = (placed: Placed, { byOrder, only }: Bound): Placed =>
   byOrder?.until === undefined ? placed : { ...placed, machine: only, lender: null, because: null, waits: { state: 'rests', computer: null, until: byOrder.until, ...(byOrder.others && { others: true as const }), ...(byOrder.without !== undefined && { model: byOrder.without, ...(byOrder.skipped.length > 1 && { several: true }) }) } }
 
+function isFreeToFollow({ agent, source, account, anySource, ...wanted }: Bound, facts: RuleFacts): boolean {
+  if (!anySource || wanted.model === undefined || !allLack(agent, { source, account }, facts, wanted)) return false
+  const to = follow(agent, { source: null }, facts, wanted)
+  return !!to && takesModel(to.place, wanted)
+}
+
 function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: RuleFacts): { bound: Bound; model: string | null } | null {
   if (OWN_ACCOUNT_ONLY.has(kind) || before.only !== null || before.lent) return null
   const { byOrder, brought, account, set, source, prefer, hubBecause: _because, ...rest } = before
   const listed = !!facts.order?.[before.agent]?.length
   if (!listed && !byOrder) return null
-  const was: Was = byOrder?.was ?? { source, model, prefer, ...(account !== undefined && { account }), ...(set && { set }), ...(brought && { brought }) }
+  const was: Was = byOrder?.was ?? (isFreeToFollow(before, facts) ? { source: null, model, prefer } : { source, model, prefer, ...(account !== undefined && { account }), ...(set && { set }), ...(brought && { brought }) })
   const found = follow(before.agent, was, facts, before)
   if (!found) {
     const gone = was.source !== null && !facts.places.some(place => holds(place, was.source ?? ''))
@@ -258,12 +264,16 @@ export function accountNow(kind: WorkKind, { bound: before, picked }: Held, mode
 
 export type Again = Placed & { bound: Bound; picked: PickedAccount | null; ordered: ReturnType<typeof accountNow> }
 
-export function placedAgain(kind: WorkKind, start: Held, model: string | null, given: RuleFacts, how: { moves: boolean; anew: (agent: AgentId) => SourceSetting }): Again {
-  const look = (facts: RuleFacts): Again => {
-    const ordered = how.moves ? accountNow(kind, start, model, facts, how) : null
-    const { bound, picked } = ordered ?? start
-    return { ...placeInOrder({ bound, picked }, facts), bound, picked, ordered }
-  }
+type How = { moves: boolean; anew: (agent: AgentId) => SourceSetting }
+
+function lookAgain(kind: WorkKind, start: Held, model: string | null, facts: RuleFacts, how: How): Again {
+  const ordered = how.moves ? accountNow(kind, start, model, facts, how) : null
+  const { bound, picked } = ordered ?? start
+  return { ...placeInOrder({ bound, picked }, facts), bound, picked, ordered }
+}
+
+export function placedAgain(kind: WorkKind, start: Held, model: string | null, given: RuleFacts, how: How): Again {
+  const look = (facts: RuleFacts) => lookAgain(kind, start, model, facts, how)
   return withYes(look(given), look, given)
 }
 
@@ -302,7 +312,19 @@ function insteadOfAddress(at: SourcePlace | undefined, model: string, { order, p
 
 const lacksModel = (place: SourcePlace, model: string): Decision => ({ refused: 'cannot_start', waits: { state: 'no_model', computer: place.machineName, name: place.label, model: modelLabel(model) }, source: place.source })
 
-export const decide = (ask: RuleAsk, given: RuleFacts): Decision => withYes(decideOn(ask, given), facts => decideOn(ask, facts), given)
+const MOVES: ReadonlySet<SourceReason | null> = new Set(['your_setting', 'default_agent'])
+
+export const mayMove = (kind: WorkKind, { free }: Bound, reason: SourceReason | null): boolean => !NEVER_WAITS.has(kind) && (!!free || MOVES.has(reason))
+
+const anewFor = ({ setting }: RuleAsk, facts: RuleFacts) => (agent: AgentId): SourceSetting => facts.anew?.(agent) ?? (setting.agent === agent ? setting : { agent, source: null, model: null })
+
+export function decide(ask: RuleAsk, given: RuleFacts): Decision {
+  const look = (facts: RuleFacts) => decideOn(ask, facts)
+  const found = look(given)
+  if ('refused' in found || !found.bound) return withYes(found, look, given)
+  const { bound, picked, model, reason } = found
+  return withYes(found, look, given, facts => lookAgain(ask.kind, { bound, picked }, model, facts, { moves: mayMove(ask.kind, bound, reason), anew: anewFor(ask, facts) }))
+}
 
 function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   const all = visibleFor(ask.kind, given.starter, given)
@@ -360,7 +382,7 @@ function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
   const stays = !!ask.mark || !!pick?.source || (!!ask.machine && !OWN_ACCOUNT_ONLY.has(kind))
   const anew = (agent: AgentId): SourceSetting => {
-    const set = facts.anew?.(agent) ?? (setting.agent === agent ? setting : { agent, source: null, model: null })
+    const set = anewFor(ask, facts)(agent)
     return pick?.model ? { ...set, model: pick.model } : set
   }
   const now = stays ? null : accountNow(kind, { bound, picked }, model, facts, { moves, anew })
