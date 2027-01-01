@@ -220,7 +220,7 @@ see-no Factory is off
 address factory
 go /factory
 find heading You don’t have Factory
-see only the Owner can use Factory for now.
+see Ask the Owner or an Admin of
 see-no Factory is off
 move off
 address site

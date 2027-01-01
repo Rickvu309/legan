@@ -1,6 +1,6 @@
 import { slugShaped } from '../address.ts'
 
-type Invitation = { id: string; workspace: string; role: 'Admin' | 'Member'; inviter: string | null; ends: string }
+type Invitation = { id: string; workspace: string; role: 'Admin' | 'Member'; factory?: true; inviter: string | null; ends: string }
 type Inbox = { name: string | null; invitations: Invitation[] }
 type Decision = { accept: true; name: string } | { accept: false }
 type Request = (method: string, path: string, options?: { json: Decision }) => Promise<unknown>

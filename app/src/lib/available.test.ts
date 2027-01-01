@@ -42,3 +42,16 @@ for (const role of ['Owner', 'Admin', 'Member'] as const) {
     }
   })
 }
+
+test('Factory is on for a person when the workspace switch is on and this person has Factory, whatever their role', () => {
+  const on = { features: { factory: { enabled: true } } }
+  const off = { features: { factory: { enabled: false } } }
+  for (const role of ['Owner', 'Admin', 'Member'] as const) {
+    const workspace = { role, isShared: true }
+    for (const workspaceFactory of [true, false]) {
+      assert.equal(factoryOn({ workspace, workspaceInvites: false, workspaceFactory, settings: on }), workspaceFactory, `${role} ${workspaceFactory}`)
+      assert.equal(factoryOn({ workspace, workspaceInvites: false, workspaceFactory, settings: off }), false)
+    }
+  }
+  assert.equal(factoryOn({ settings: {} }), true)
+})
