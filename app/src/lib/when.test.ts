@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { recentText, stamped, whenSort, whenText } from './when.ts'
+import { newestFirst, recentText, stamped, whenSort, whenText } from './when.ts'
 
 const now = new Date(2026, 11, 18, 15, 0)
 const at = (y: number, m: number, d: number, h: number, min: number): string => new Date(y, m, d, h, min).toISOString()
@@ -15,6 +15,12 @@ test('an ISO time reads as a day and a clock time', () => {
   assert.equal(whenText(at(2026, 10, 2, 12, 0), { now }), 'Nov 2, 12:00 PM')
   assert.equal(whenText(at(2025, 11, 31, 0, 1), { now }), 'Dec 31, 2025, 12:01 AM')
   assert.equal(whenText(at(2026, 10, 2, 12, 0), { now, day: true }), 'Nov 2')
+})
+
+test('the newest comes first, by day and time, and of two at once the one that was first', () => {
+  const dated = [{ id: 'old', date: 'Jan 13' }, { id: 'morning', date: 'Jan 15', time: '9:20 AM' }, { id: 'noon', date: 'Jan 15', time: '12:05 PM' }, { id: 'one', date: at(2026, 11, 17, 8, 0) }, { id: 'other', date: at(2026, 11, 17, 8, 0) }, { id: 'last', date: at(2026, 11, 18, 8, 0) }]
+  assert.deepEqual(newestFirst(dated).map(({ id }) => id), ['last', 'one', 'other', 'noon', 'morning', 'old'])
+  assert.equal(dated[0]?.id, 'old')
 })
 
 test('the short form is the clock time today, then Yesterday, then the date', () => {

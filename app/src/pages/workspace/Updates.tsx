@@ -13,7 +13,7 @@ import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
 import { PickButton } from './kit/pick.tsx'
 import { tellUpdate, updateOf } from './projectRules.ts'
-import { stamped, whenSort, whenText } from '../../lib/when.ts'
+import { newestFirst, stamped, whenSort, whenText } from '../../lib/when.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { documentRole } from './documents/index.ts'
 import { whenSaved } from '../../lib/saved/saved.ts'
@@ -298,7 +298,7 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
 export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)
-  const list = updates.filter(u => u.kind === kind && u.target === target)
+  const list = newestFirst(updates.filter(u => u.kind === kind && u.target === target))
   const events = (record.activity || []).filter(a => !(list.length && / posted an? (project|initiative) update$/.test(a.text)))
   const timeline = [
     ...list.map((x, i) => ({ key: 'u' + x.id, at: when(x.date, x.time), i, node: <Posted u={x} people={people} /> })),

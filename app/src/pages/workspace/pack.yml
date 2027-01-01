@@ -17,6 +17,7 @@ dependencies:
   - app/src/lib/phaseNames
   - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/remote#testing
   - app/src/lib/saved
   - app/src/lib/titles
   - app/src/lib/told
