@@ -480,3 +480,9 @@ const feedback=(failed:boolean)=>shown(failed?'Failed undo':'Partial undo',{...h
 })
 export const AgentsPartial=feedback(false)
 export const AgentsUndoFailure=feedback(true)
+
+export const AgentsOpenHistory=shown('Open history',{...history},async ({canvasElement})=>{
+  const c=await openActions(canvasElement)
+  agentCalls.actions=async()=>many.slice(0,1)
+  await waitFor(()=>expect(c.queryByText(many[0]!.link.title)).toBeTruthy(),{timeout:3000})
+})

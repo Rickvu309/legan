@@ -321,9 +321,10 @@ test('the switch is respected during reversal',async t=>{
     Object.assign(b.c.platform.config.mcp,{mode:'off'})
     return original(...args)
   }
-  const result=await b.undo('edit')
+  const result=await b.c.page(b.owner,'POST',b.path+'/undo',{target:'edit'})
   assert.ok(ran)
-  assert.equal((await b.read())?.title,'New',result.content[0].text)
+  assert.equal((await b.c.page(b.owner,'GET',b.path+'/actions')).status,404)
+  assert.equal((await b.read())?.title,'New',JSON.stringify(result))
 })
 
 test('history is only for the current workspace and person',async t=>{
@@ -345,4 +346,44 @@ test('a restored issue can be restored a second time with its number',async t=>{
     factOf(await b.undo(request_id,request_id+'back'))
     assert.equal((await b.read())?.title,'Original')
   }
+})
+
+for (const mode of ['edit','delete','project']) test('document permission after '+mode,async t=>{
+  const b=await setup(t)
+  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
+  factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
+  const response=await b.c.visit(b.owner,'POST','/documents/'+id+'/web',{allowed:true,requestId:'permit',seen:10})
+  assert.ok(response.status<300,JSON.stringify(response))
+  const get=()=>b.records.get(b.place,'documents',String(id))
+  const doc=await get()
+  const web=doc?.data?.web
+  assert.ok(web)
+  if(mode==='edit'){
+    factOf(await b.undo('doc'))
+    assert.deepEqual((await get())?.data?.web,web)
+  }else{
+    const target=mode==='delete'?{kind:'document',id,revision:doc?.rev}:{kind:'project',id:'launch',revision:1}
+    factOf(await b.agent.use('delete',{...target,request_id:'gone'}))
+    const before=(await get())?.data?.web
+    factOf(await b.undo('gone'))
+    assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
+  }
+})
+
+test('a later agent change returns earlier marked words',async t=>{
+  const b=await setup(t)
+  await b.save()
+  const before=await b.read()
+  factOf(await b.agent.use('save_issue',{id:'ONE',expected:2,title:'Other',request_id:'words'}))
+  factOf(await b.undo('words'))
+  const now=await b.read()
+  assert.deepEqual([now?.title,now?.agentWords,now?.outside],[before?.title,before?.agentWords,true])
+})
+
+test('a closed issue has no number in history',async t=>{
+  const b=await setup(t)
+  factOf(await b.agent.use('save_issue',{id:'ONE',expected:1,title:'Closed title',request_id:'edit-ONE'}))
+  await b.patch(b.place,'issues','ONE',{importedPrivate:true,project:null})
+  const list=await b.c.page(b.owner,'GET',b.path+'/actions')
+  assert.doesNotMatch(JSON.stringify(list.body),/Closed title|ONE/)
 })
