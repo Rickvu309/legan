@@ -185,7 +185,7 @@ export const OneFile: Story = {
     await expect(c.getByRole('list', { name: '1 file goes along:' })).toBeVisible()
     await expect(c.getByText('Send also lets it read that chat, write to it again and send newer versions of this file there until this request is done.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'trip-plan.md' }))
-    await expect(await screen.findByRole('dialog', { name: /trip-plan\.md/ })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: /trip-plan\.md/ })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(c.getByRole('button', { name: `Send: ${ASKS}` }))
