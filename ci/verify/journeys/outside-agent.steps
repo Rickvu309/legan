@@ -1,0 +1,16 @@
+sign-in builder
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click button New issue
+fill textbox Issue title = Show what to reorder
+click button Create issue
+find-no dialog New issue
+server issues has Show what to reorder
+note Take the issue to a finished pull request
+outside-agent finish
+shot disconnected
