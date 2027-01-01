@@ -21,7 +21,7 @@ test('messages sent while the chat works wait, show without their text, and star
   const one = await s.waits('One', { requestId: 'one' })
   await s.waits('Two')
   assert.equal(one.requestId, 'one')
-  assert.deepEqual((await s.line()).map(item => Object.keys(item).toSorted()), Array.from({ length: 2 }, () => ['at', 'id', 'requestId', 'state']))
+  assert.deepEqual((await s.line()).map(item => Object.keys(item).toSorted()), Array.from({ length: 2 }, () => ['at', 'id', 'requestId', 'revision', 'state']))
   assert.equal((await s.read(one.id)).text, 'One')
   await s.done(works)
   await s.drain()
@@ -208,7 +208,8 @@ test('a message is refused when its AI was free and costs money now, and Send sa
   await s.done(works)
   await s.drain()
   assert.deepEqual([(await s.line())[0]?.reason, await s.messages()], ['costs_now', ['Go']])
-  assert.equal((await s.press('send', (await s.line())[0]!.id)).state, 'waiting')
+  const { id, state, reason, revision } = (await s.line())[0]!
+  assert.equal((await s.request<{ state: string }>('/api/runs/waiting/' + id + '/send', { state, reason, revision })).state, 'waiting')
   await s.drain()
   assert.deepEqual(await s.messages(), ['Go', 'One'])
 })

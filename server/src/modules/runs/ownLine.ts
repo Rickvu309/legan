@@ -4,7 +4,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
-import { itemId, nextRelease, sendId, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
+import { nextChange, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
 import type { GoesOn, Hold, WaitingState } from './waiting.ts'
 
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
@@ -27,14 +27,13 @@ export type Sent = {
   machineId?: MachineId | null | undefined
   factory?: { record: string | null } | null | undefined
   tool?: { id: string; template?: string | undefined } | null | undefined
-  release?: string
   costs?: boolean | null
   issues?: readonly string[]
 }
-export type OwnMessage = { session: string; person: AccountId; requestId: string; insteadOf: readonly string[]; now?: boolean; duringRun?: string; message: string; sent: Omit<Sent, 'costs' | 'issues' | 'release'> }
+export type OwnMessage = { session: string; person: AccountId; requestId: string; insteadOf: readonly string[]; now?: boolean; duringRun?: string; message: string; sent: Omit<Sent, 'costs' | 'issues'> }
 
 type Placed = Pick<OwnMessage, 'session' | 'person' | 'requestId' | 'insteadOf' | 'duringRun'>
-type Row = { id: string; session: string; person: AccountId; key: string; message: string; sent: Sent | null; sentAt: Date; state: WaitingState; paused: Date | null; run: RunId | null; notNow: NotNow | null; leaving: boolean; reason: string | null; said: string | null; endedAt: Date | null }
+type Row = { id: string; session: string; person: AccountId; key: string; message: string; sent: Sent | null; sentAt: Date; state: WaitingState; paused: boolean; revision: string; run: RunId | null; notNow: NotNow | null; leaving: boolean; reason: string | null; said: string | null; endedAt: Date | null }
 type Refusal = { code: string; message: string }
 type Words = Pick<Row, 'message' | 'sent' | 'sentAt' | 'person'>
 
@@ -66,7 +65,7 @@ export type OwnLine = {
   direct(accountId: AccountId, message: Placed, waits: boolean): Also
   put(accountId: AccountId, message: OwnMessage): Promise<WaitingAnswer | null>
   send(accountId: AccountId, person: AccountId, id: string, seen?: Seen): Promise<WaitingAnswer>
-  now(accountId: AccountId, person: AccountId, id: string): Promise<WaitingAnswer>
+  now(accountId: AccountId, person: AccountId, id: string, seen?: Seen): Promise<WaitingAnswer>
   remove(accountId: AccountId, person: AccountId, id: string): Promise<WaitingText>
   read(accountId: AccountId, person: AccountId, id: string): Promise<WaitingText>
   mayBegin(tx: Tx, accountId: AccountId, words: Words, run: RunView): Promise<void>
@@ -79,7 +78,7 @@ export const MOST_WAITING = 20
 const KEPT_MS = 24 * 60 * 60_000
 const AT_ONCE = 200
 
-const FIELDS = `id, session_id as session, person_id as person, request_key as key, message, sent, sent_at as "sentAt", ${STATE} as state, paused_at as paused, run_id as run, not_now as "notNow", leaves_at is not null as leaving, reason, said, ended_at as "endedAt"`
+const FIELDS = `id, session_id as session, person_id as person, request_key as key, message, sent, sent_at as "sentAt", ${STATE} as state, paused_at is not null as paused, ${REVISION}, run_id as run, not_now as "notNow", leaves_at is not null as leaving, reason, said, ended_at as "endedAt"`
 
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const QUOTE_CLOSED = { code: 'quote_closed', message: 'What you quoted is no longer open to Legan, so this wasn’t sent. Take the quote out and send it again.' }
@@ -88,7 +87,16 @@ const COSTS_NOW = { code: 'costs_now', message: 'The AI for this message costs m
 const stateOf = ({ state, paused, reason }: Pick<Row, 'state' | 'paused' | 'reason'>): WaitingAnswer['state'] =>
   state === 'stopped' ? 'removed' : state === 'waiting' && paused ? 'paused' : state === 'refused' && reason === 'chat_deleted' ? 'removed' : state
 
-const answerOf = (row: Row): WaitingAnswer => ({ id: sendId(row.id, row.sent), requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }), ...((row.state === 'handed' || row.state === 'unclear') && row.leaving && { leaving: true as const }), ...((row.state === 'refused' || (row.state === 'unclear' && row.said)) && { reason: row.reason ?? 'refused', says: row.said ?? '' }), ...(row.paused && stateOf(row) === 'paused' && { pausedAt: row.paused.toISOString(), ...(row.reason && { reason: row.reason }) }) })
+const answerOf = (row: Row): WaitingAnswer => ({
+  id: row.id, requestId: row.key, state: stateOf(row), revision: row.revision,
+  ...(row.run && { run: row.run }),
+  ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }),
+  ...((row.state === 'handed' || row.state === 'unclear') && row.leaving && { leaving: true as const }),
+  ...((row.state === 'refused' || (row.state === 'unclear' && row.said)) && { reason: row.reason ?? 'refused', says: row.said ?? '' }),
+  ...(row.paused && row.reason && row.state === 'waiting' && { reason: row.reason }),
+})
+
+const unlisted = (row: Row) => row.reason === 'chat_deleted' || row.state === 'stopped' || row.state === 'started' || row.state === 'read'
 
 const LISTED = `from_session is null and reason is distinct from 'chat_deleted' and (state in ('own_waiting', 'refused') or ${IN_TURN})`
 
@@ -101,13 +109,18 @@ export async function ownItems(q: Queryable, accountId: AccountId, session: stri
 }
 
 export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
-  const { rowCount } = await tx.query("update runs_waiting set paused_at = $3, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null", [accountId, session, clock.now()])
+  const { rowCount } = await tx.query(
+    `update runs_waiting set paused_at = case when state = 'own_waiting' then ${nextChange('$3')} else paused_at end,
+       ended_at = case when state <> 'own_waiting' then ${nextChange('$3')} else ended_at end,
+       reason = case when state = 'own_waiting' and paused_at is null then 'stopped' else reason end, starts_after = null
+     where account_id = $1 and session_id = $2 and from_session is null and state in ('own_waiting', 'refused', 'unclear') and reason is distinct from 'chat_deleted'`,
+    [accountId, session, clock.now()])
   return !!rowCount
 }
 
 export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
   const { rowCount } = await tx.query(
-    `update runs_waiting one set paused_at = $3, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
+    `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
        and exists (select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at > one.let_go_at
          and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
   return !!rowCount
@@ -173,7 +186,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
   }
 
   async function textOf(tx: Tx, accountId: AccountId, row: Row): Promise<WaitingText> {
-    const { release: _release, costs: _costs, issues: _issues, quote, files, ...sent } = row.sent ?? {}
+    const { costs: _costs, issues: _issues, quote, files, ...sent } = row.sent ?? {}
     const hides = await isClosed(tx, accountId, row)
     return { ...answerOf(row), text: hides ? withoutQuotes(row.message).text.trim() : row.message, ...(hides && { withoutQuotes: true as const }), sent: { ...sent, ...(files && { files }), ...(!hides && quote && { quote }) } as WaitingText['sent'] }
   }
@@ -190,19 +203,18 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     const { id, session } = waiting
     const { code, message } = await targetClosed(tx, accountId, waiting) ? TARGET_CLOSED : await says(tx, accountId, waiting, error)
     const now = clock.now()
-    const release = code === 'costs_now' ? nextRelease(now) : null
-    const fields = `reason = $3, said = $4, sent = case when $5::text is null then sent else jsonb_set(sent, '{release}', to_jsonb($5::text)) end`
-    const values = [accountId, id, code, message, release]
+    const fields = `reason = $3, said = $4, ended_at = ${nextChange('$5')}`
+    const values = [accountId, id, code, message, now]
     const { rowCount } = await tx.query(
-      `update runs_waiting set ${fields}, state = 'refused', ended_at = $6, starts_after = null, paused_at = null, run_id = null, leaves_at = null
-       where account_id = $1 and id = $2 and state = 'own_waiting'`, [...values, now])
+      `update runs_waiting set ${fields}, state = 'refused', starts_after = null, paused_at = null, run_id = null, leaves_at = null
+       where account_id = $1 and id = $2 and state = 'own_waiting'`, values)
     if (!rowCount) {
       const updated = await tx.query(`update runs_waiting set ${fields} where account_id = $1 and id = $2 and state in ('refused', 'unclear') and reason is distinct from 'chat_deleted'`, values)
       if (updated.rowCount) await show(tx, accountId, session)
       return
     }
     await tx.query(
-      `update runs_waiting set paused_at = $3, reason = 'earlier_refused', starts_after = null
+      `update runs_waiting set paused_at = ${nextChange('$3')}, reason = 'earlier_refused', starts_after = null
        where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
          and coalesce(place, n) > (select coalesce(place, n) from runs_waiting where account_id = $1 and id = $4)`, [accountId, session, now, id])
     await show(tx, accountId, session)
@@ -227,10 +239,8 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     },
 
     direct: (accountId, placed, waits) => async (tx, run) => {
-      const { session, person, requestId, insteadOf } = placed
-      const row = await byKey(tx, accountId, requestId)
-      if (row && row.person !== person) throw notFound()
-      if (row || await stoppedSince(tx, accountId, session, placed.duringRun)) throw new HttpError(409, 'session_busy', 'This message is already in the chat.')
+      const { session, person, insteadOf } = placed
+      if (await stoppedSince(tx, accountId, session, placed.duringRun)) throw new HttpError(409, 'session_busy', 'This message is already in the chat.')
       await mustBeNewest(tx, accountId, placed)
       const { rows: [next] } = waits ? await tx.query<{ key: string }>(
         `select request_key as key from runs_waiting where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null and not (request_key = any($4))
@@ -267,8 +277,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       })
     },
 
-    async send(accountId, person, shown, seen) {
-      const id = itemId(shown)
+    async send(accountId, person, id, seen) {
       const before = await own(db, accountId, person, id)
       const now = before.sent ? await resolves(accountId, person, before.session, before.sent).then(paid => ({ paid, no: null }), (error: unknown) => {
         if (!(error instanceof HttpError) || error.status >= 500) throw error
@@ -278,8 +287,9 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, before.session)
         const row = await own(tx, accountId, person, id)
-        if (row.state !== 'waiting' && row.state !== 'refused' && row.state !== 'unclear' || row.reason === 'chat_deleted') return answerOf(row)
-        if (!stillShown(answerOf(row), shown, seen)) return answerOf(row)
+        if (unlisted(row) || !stillShown(answerOf(row), seen)) return changed(tx, accountId, row)
+        if (row.reason === 'costs_now' && !seen) return { ...await changed(tx, accountId, row), says: 'Reload this page to send the message at the new price.' }
+        if (row.state === 'handed') return answerOf(row)
         if (last?.state === 'waiting_input') return { ...answerOf(row), state: 'question' as const }
         const refusal = now.no ?? (row.sent?.costs === false && now.paid && row.reason !== 'costs_now' ? COSTS_NOW : null)
         if (refusal) {
@@ -287,28 +297,27 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
           return answerOf((await own(tx, accountId, person, id)))
         }
         const at = clock.now()
-        const sent = { ...row.sent, costs: now.paid ?? row.sent?.costs, release: nextRelease(at) }
-        await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = $4, run_id = null, handed_at = null, told_at = null, taken_at = null, leaves_at = null, not_now = null, sent = $3 where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(sent), at])
+        const sent = { ...row.sent, costs: now.paid ?? row.sent?.costs }
+        await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = ${nextChange('$4')}, run_id = null, handed_at = null, told_at = null, taken_at = null, leaves_at = null, not_now = null, sent = $3 where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(sent), at])
         await goesOn(tx, accountId, row.session, last, true)
         return changed(tx, accountId, row)
       })
     },
 
-    async now(accountId, person, shown) {
-      const id = itemId(shown)
+    async now(accountId, person, id, seen) {
       const { session } = await own(db, accountId, person, id)
       return db.tx(async tx => {
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
+        if (unlisted(row) || !stillShown(answerOf(row), seen) || (row.paused && !seen)) return changed(tx, accountId, row)
         if (row.state !== 'waiting' || !last) return answerOf(row)
         await tryNow(tx, accountId, row, last.id)
         return changed(tx, accountId, row)
       })
     },
 
-    async remove(accountId, person, shown) {
-      const id = itemId(shown)
+    async remove(accountId, person, id) {
       const { session } = await own(db, accountId, person, id)
       const mayRead = await mayOpen(accountId, person, session)
       const removed = await db.tx(async tx => {
@@ -318,23 +327,32 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
         if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
           if (!row.leaving) await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])
+          if (row.state === 'read') await show(tx, accountId, session)
           if (row.state === 'read' || row.leaving) return { ...answerOf(row), text: '', sent: {} }
           await wake(tx, accountId)
           return { ...await changed(tx, accountId, row), text: '', sent: {} }
         }
         const text: WaitingText = mayRead ? await textOf(tx, accountId, row) : { ...answerOf(row), text: '', sent: {} }
-        if (!rowCount) return text
+        if (!rowCount) {
+          if (unlisted(row)) await show(tx, accountId, session)
+          return text
+        }
         const { reason: _reason, says: _says, leaving: _leaving, ...kept } = text
         return { ...kept, ...await changed(tx, accountId, row) }
       })
       return withNames(accountId, removed)
     },
 
-    async read(accountId, person, shown) {
-      const id = itemId(shown)
+    async read(accountId, person, id) {
       const row = await own(db, accountId, person, id)
       if (!await mayOpen(accountId, person, row.session)) throw notFound()
-      return withNames(accountId, await db.tx(tx => textOf(tx, accountId, row)))
+      return withNames(accountId, await db.tx(async tx => {
+        if (unlisted(row)) {
+          await hold(tx, accountId, row.session)
+          await show(tx, accountId, row.session)
+        }
+        return textOf(tx, accountId, row)
+      }))
     },
 
     async mayBegin(tx, accountId, words, run) {
@@ -369,9 +387,10 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
           if (!await db.tx(tx => isClosed(tx, accountId, row))) continue
           erased += await db.tx(async tx => {
             await hold(tx, accountId, row.session)
-            const { quote: _quote, ...sent } = row.sent!
-            const { rowCount: changes } = await tx.query('update runs_waiting set message = $3, sent = $4 where account_id = $1 and id = $2 and message = $5', [accountId, row.id, withoutQuotes(row.message).text.trim(), JSON.stringify(sent), row.message])
-            if (changes) await refuse(tx, accountId, row, QUOTE_CLOSED)
+            const current = await own(tx, accountId, row.person, row.id)
+            if (!current.sent || !await isClosed(tx, accountId, current)) return 0
+            const { rowCount: changes } = await tx.query("update runs_waiting set message = $3, sent = sent - 'quote' where account_id = $1 and id = $2", [accountId, current.id, withoutQuotes(current.message).text.trim()])
+            if (changes) await refuse(tx, accountId, current, QUOTE_CLOSED)
             return changes ?? 0
           })
         }

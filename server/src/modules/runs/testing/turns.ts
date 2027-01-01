@@ -143,3 +143,7 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Pr
   await tx.query('select id from runs_runs where id = $1 for update', [run])
   return act()
 })
+
+export async function markChatDeleted(q: Queryable, id: string): Promise<void> {
+  await q.query("update runs_waiting set state = 'refused', reason = 'chat_deleted', sent = null, message = '', ended_at = sent_at where id = $1", [id])
+}

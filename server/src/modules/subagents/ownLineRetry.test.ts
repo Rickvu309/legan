@@ -101,7 +101,7 @@ for (const kind of ['stop', 'price', 'question', 'failure']) test('two servers r
   assert.deepEqual([retry.waiting?.id, await s.messages()], [first.id, ['Go']])
 })
 
-test('a later Stop holds through a repeated Send from either page version', async () => {
+test('a later Stop holds through a repeated Send with the earlier revision', async () => {
   const s = await own()
   const work = await s.working()
   const one = await s.waits('One')
@@ -111,8 +111,8 @@ test('a later Stop holds through a repeated Send from either page version', asyn
   await s.press('send', one.id)
   await stop(s, next)
   const current = (await s.line())[0]!
-  const send = (seen: typeof first) => s.request<WaitingAnswer>('/api/runs/waiting/' + current.id + '/send', { state: seen.state, reason: seen.reason, pausedAt: seen.pausedAt })
-  assert.equal((await s.press('send', one.id)).state, 'paused')
+  const send = (seen: typeof first) => s.request<WaitingAnswer>('/api/runs/waiting/' + current.id + '/send', { state: seen.state, reason: seen.reason, revision: seen.revision })
+  assert.equal(current.id, one.id)
   assert.equal((await send(first)).state, 'paused')
   assert.equal(current.reason, 'stopped')
   assert.equal((await send(current)).state, 'waiting')
@@ -129,9 +129,11 @@ test('Send after failed work asks about a new price before release', async () =>
   await s.drain()
   const warning = await s.press('send', one.id)
   assert.equal(warning.reason, 'costs_now')
-  assert.equal((await s.press('send', one.id)).reason, 'costs_now')
+  assert.match((await s.press('send', one.id)).says!, /Reload/)
   assert.equal((await s.request<WaitingAnswer>('/api/runs/waiting/' + warning.id + '/send', { state: 'waiting' })).reason, 'costs_now')
-  assert.equal((await s.press('send', warning.id)).state, 'waiting')
+  const send = (revision: string) => s.request<WaitingAnswer>('/api/runs/waiting/' + one.id + '/send', { state: warning.state, reason: warning.reason, revision })
+  assert.equal((await send('0')).reason, 'costs_now')
+  assert.equal((await send(warning.revision!)).state, 'waiting')
   await s.drain()
   assert.deepEqual(await s.messages(), ['Go', 'One'])
 })

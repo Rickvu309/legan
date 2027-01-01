@@ -291,7 +291,11 @@ const quoteSource = z.object({ run: z.string().max(200).nullish(), document: rec
 const quote = z.unknown().optional().transform(from => (Array.isArray(from) && from.length > 0 ? from : [from])).pipe(z.array(quoteSource).max(50))
 const resolveBody = z.object({ quote: quote.optional(), kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
-const sendBody = z.union([z.object({ state: z.string(), reason: z.string().optional(), pausedAt: z.string().optional() }), z.strictObject({}).transform(() => undefined)])
+const sendBody = z.union([z.object({ state: z.string(), reason: z.string().optional(), revision: z.string().optional() }), z.strictObject({}).transform(() => undefined)])
+const seenByPage = async (c: Context) => {
+  const raw = await c.req.text()
+  return raw ? sendBody.parse(JSON.parse(raw)) : undefined
+}
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
@@ -467,7 +471,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; fromLine?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
@@ -504,6 +508,7 @@ export const runs: Module<RunsHandle> = {
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(options.still && { still: options.still, hasChecked: !!options.hasChecked }),
+        ...(options.fromLine && { fromLine: options.fromLine }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
         ...((input.carries || input.writtenBy?.by === 'agent') && { carries: [...input.carries ?? [], ...(input.writtenBy?.by === 'agent' ? [input.writtenBy.run] : [])] }),
@@ -975,13 +980,13 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/waiting/:id/send', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          const raw = await c.req.text()
-          const seen = raw ? sendBody.parse(JSON.parse(raw)) : undefined
+          const seen = await seenByPage(c)
           return c.json(await line.own.send(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/now', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json(await line.own.now(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+          const seen = await seenByPage(c)
+          return c.json(await line.own.now(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/remove', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

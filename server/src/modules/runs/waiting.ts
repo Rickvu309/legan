@@ -4,6 +4,7 @@ import { LOOK_TOPIC, WITHDRAWN, type SubagentsLook } from './brings.ts'
 import type { WrittenBy } from './carried.ts'
 import { LATE_MS, stateIn } from './moves.ts'
 import { AWAY, IN_ORDER, IN_TURN, pauseBeforeStop, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
+import { nextChange } from './waitingSend.ts'
 import type { RunRow, RunView, StartInput } from './store.ts'
 
 export type WaitingState = 'waiting' | 'handed' | 'read' | 'unclear' | 'started' | 'refused' | 'stopped'
@@ -27,7 +28,7 @@ export type Line = {
   startsLeft(): Promise<number>
 }
 
-type Start = (accountId: AccountId, input: StartInput, options: { still(tx: Tx): Promise<void>; also(tx: Tx, run: RunView): Promise<void> }) => Promise<unknown>
+type Start = (accountId: AccountId, input: StartInput, options: { fromLine: string; still(tx: Tx): Promise<void>; also(tx: Tx, run: RunView): Promise<void> }) => Promise<unknown>
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; show: ShowLine; own(line: { hold: Hold; goesOn: GoesOn }): OwnLine; input(accountId: AccountId, sent: Sent, insteadOf: readonly string[]): Promise<Partial<StartInput>>; lock(tx: Tx, accountId: AccountId, session: string): Promise<unknown>; holdWorkspace(tx: Tx, accountId: AccountId): Promise<unknown>; hasChat(tx: Tx, accountId: AccountId, session: string): Promise<boolean>; start: Start }
 
 export const NEXT_TOPIC = 'runs.line.next'
@@ -49,12 +50,16 @@ async function head(q: Queryable, accountId: AccountId, session: string): Promis
   return rows[0] ?? null
 }
 
-async function pauseLate(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
+export const HAS_WAITING = `exists(select 1 from runs_waiting where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null)`
+
+export async function pauseLate(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string, ended?: Date | null): Promise<boolean> {
   const now = clock.now()
+  const cutoff = new Date(now.getTime() - LATE_MS)
+  if (ended && ended >= cutoff) return false
   const { rowCount } = await tx.query(
-    `update runs_waiting set paused_at = $3, starts_after = null, reason = '${AWAY}' where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) < $4
-       and not exists (select 1 from (select ended_at from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1) last where last.ended_at >= $4)`,
-    [accountId, session, now, new Date(now.getTime() - LATE_MS)])
+    `update runs_waiting set paused_at = ${nextChange('$3')}, starts_after = null, reason = '${AWAY}' where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) < $4
+       ${ended === undefined ? `and not exists (select 1 from (select ended_at from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1) last where last.ended_at >= $4)` : ''}`,
+    [accountId, session, now, cutoff])
   return !!rowCount
 }
 
@@ -239,6 +244,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
           sessionId: session, requestId: one.key, message: one.message, startedBy: one.person, carries: one.carries, ...(one.writtenBy && { writtenBy: one.writtenBy }),
           ...(last && { kind: last.kind === 'document' ? 'document' : 'chat', issueId: last.issue_id, documentId: last.document_id, projectId: last.project_id }), ...(chosen.length > 0 && { sources: chosen, chosen }),
         }, {
+          fromLine: one.id,
           async still(tx) {
             if (!mayBegin(await newest(tx, accountId, session), after)) throw new NotNow()
           },

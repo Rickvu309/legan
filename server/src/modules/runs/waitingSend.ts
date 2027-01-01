@@ -1,19 +1,17 @@
 import type { WaitingAnswer } from '../../../../shared/index.ts'
-import { newId, type AccountId, type Tx } from '../../platform/index.ts'
+import type { AccountId, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Sent } from './ownLine.ts'
 
-export type Seen = { state: string; reason?: string | undefined; pausedAt?: string | undefined }
+export type Seen = { state: string; reason?: string | undefined; revision?: string | undefined }
 
-export function stillShown(current: WaitingAnswer, id: string, seen?: Seen): boolean {
-  return current.id === id && (!seen || (seen.state === current.state && seen.reason === current.reason && seen.pausedAt === current.pausedAt))
+export function stillShown(current: WaitingAnswer, seen?: Seen): boolean {
+  return !seen || (seen.state === current.state && seen.reason === current.reason && seen.revision === current.revision)
 }
 
-export const itemId = (id: string) => id.split('.')[0]!
-
-export const sendId = (id: string, sent: Sent | null) => sent?.release ? id + '.' + sent.release : id
-
-export const nextRelease = (now: Date) => newId('send', now.getTime())
+const CHANGED = 'greatest(sent_at, let_go_at, paused_at, ended_at, handed_at)'
+export const REVISION = `(extract(epoch from ${CHANGED}) * 1000000)::bigint::text as revision`
+export const nextChange = (time: string) => `greatest(${time}::timestamptz, ${CHANGED} + interval '1 microsecond')`
 
 export const TARGET_CLOSED = { code: 'target_closed', message: 'You can no longer open the issue, document or project you chose. Choose another one and send the message again.' }
 
