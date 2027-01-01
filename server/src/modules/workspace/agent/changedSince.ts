@@ -25,23 +25,35 @@ export const changedAfter = (fields: string) => `array(
 
 export const comparingWrites = (): ComparingWrites => ({
   async hasWork(tx, workspace, collection, id) {
+    const kind = collection.slice(0, -1)
+    const type = kind === 'document' ? 'doc' : kind
+    const block = { type, ref: id }
     const { rowCount } = await tx.query(
       `select 1 from workspace_records where account_id = $1 and not deleted and (
          data ->> $2::text = $3 and collection not in ('activity', 'documentVersions')
-         or collection = 'activity' and (id = $3 or $2 = 'document' and data ->> 'document' = $3)
+         or collection = 'activity' and ($2 = 'issue' and id = $3 or $2 = 'document' and (data ->> 'document' = $3 or data -> 'value' @> $4::jsonb))
          or collection = $2 || 's' and data ->> 'parent' = $3
-         or collection in ('runs', 'agentSessions') and (data -> 'sources' ? $3 or data @> jsonb_build_object('messages', jsonb_build_array(jsonb_build_object('cites', jsonb_build_array(jsonb_build_object('kind', $4::text, 'id', $3::text))))))
-         or collection in ('updates', 'drafts') and data -> 'links' @> jsonb_build_array(jsonb_build_object('type', $4, 'id', $3))
-         or collection in ('projects', 'documents') and coalesce(data -> 'descriptionBody', data -> 'body') @> jsonb_build_array(jsonb_build_object('type', $4, 'ref', $3))
+         or collection in ('runs', 'agentSessions', 'agentRuns', 'automations') and data -> 'sources' ? $3
+         or collection = 'runs' and data -> 'messages' @> $5::jsonb
+         or collection in ('updates', 'drafts') and (data -> 'links' @> $6::jsonb or data #> '{value,links}' @> $6::jsonb)
+         or collection = 'projects' and data -> 'descriptionBody' @> $7::jsonb
+         or collection = 'documentTemplates' and data -> 'blocks' @> $7::jsonb
+         or data -> 'body' @> $7::jsonb
+         or collection = 'factorySuggestions' and (data #> '{record,body}' @> $7::jsonb
+           or data -> 'changes' @> $8::jsonb or data -> 'changes' @> $9::jsonb)
          or ($2 = 'issue' and (
            collection = 'documents' and data -> 'copiedFor' ? $3
+           or collection = 'documentVersions' and data -> 'proposals' @> $10::jsonb
            or collection = 'storeValues' and split_part(id, chr(31), 1) = 'favorites' and data -> 'value' @> jsonb_build_array(jsonb_build_object('kind', 'issue', 'id', $3))
          ))
          or ($2 = 'document' and (
-           collection = 'projects' and data -> 'resources' ? $3
+           collection = 'teams' and data -> 'homeSections' @> $11::jsonb
+           or collection = 'storeValues' and id = 'workspace' and data #> '{value,homeSections}' @> $11::jsonb
+           or collection = 'projects' and data -> 'resources' ? $3
            or collection = 'issues' and data -> 'links' ? $3
            or collection = 'library' and data ->> 'doc' = $3
            or collection = 'agentSessions' and data -> 'documents' ? $3
+           or collection = 'agentRuns' and data -> 'inputs' @> $4::jsonb
            or collection = 'storeValues' and id = 'pins' and data -> 'value' ? $3
          ))
          or ($2 = 'project' and (
@@ -50,7 +62,9 @@ export const comparingWrites = (): ComparingWrites => ({
            or collection = 'drafts' and split_part(id, chr(31), 1) = $3
          ))
        ) limit 1`,
-      [workspace, collection.slice(0, -1), id, collection === 'documents' ? 'doc' : collection.slice(0, -1)],
+      [workspace, kind, id, JSON.stringify([{ document: id }]), JSON.stringify([{ cites: [{ kind: type, id }] }]),
+        JSON.stringify([{ type, id }]), JSON.stringify([block]), JSON.stringify([{ before: block }]), JSON.stringify([{ after: block }]),
+        JSON.stringify([{ decision: { issue: id } }]), JSON.stringify([{ items: [{ doc: id }] }])],
     )
     return rowCount > 0
   },
