@@ -9,6 +9,7 @@ import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
+import { reviewNotes } from './reviews.ts'
 import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
 import { originOf } from './request.ts'
 import { SESSION, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
@@ -22,7 +23,7 @@ import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, 
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>  }
 type Chat = { accountId: AccountId; main: string }
 type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true }
-type Seen = { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; at: ReadonlyMap<RunId, Progress>; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; decision: Decision }
+type Seen = { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; at: ReadonlyMap<RunId, Progress>; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; decision: Decision }
 
 const IN_LINE = 'wait_'
 const WISH = 'wish_'
@@ -72,11 +73,11 @@ function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]): Map<
   return asked
 }
 
-const partOf = ({ at, names, subs, notes }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+const partOf = ({ at, names, subs, notes, reviews }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
   const its = at.get(run)!
   const sub = subs.find(one => one.run === run)
   const note = notes.get(run)
-  return { ...names.get(its.sessionId)!, ...(note && { note }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
+  return { ...names.get(its.sessionId)!, ...(note && { note }), ...(reviews.has(run) && { isReview: true as const }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
 }
 
 const workingOf = ({ decision, names }: Seen): BroughtPart[] =>
@@ -166,7 +167,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const decision = decide(await mainRun(q, chat, turns, told, { ...(tx && { tx }), isOwn }), subs, clock.now())
     const person = first?.startedBy ?? asks[0]?.startedBy ?? works[0]?.progress.person ?? wishes[0]?.person ?? turns.at(-1)?.person
     if (!person) return null
-    return { wants: wishes.filter(({ state }) => state === 'open'), person, turns, subs, at: new Map([...all, ...[...works, ...answered].map(({ progress }) => progress)].map(run => [run.runId, run])), names, told, notes: notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), decision }
+    const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { runs }, accountId, main, asks, tx)]
+    for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
+    return { wants: wishes.filter(({ state }) => state === 'open'), person, turns, subs, at: new Map([...all, ...[...works, ...answered].map(({ progress }) => progress)].map(run => [run.runId, run])), names, told, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }
 
   async function readable(seen: Seen, words: readonly RunId[], { accountId, person, documentId }: Pick<Parameters<Brings['ready']>[0], 'accountId' | 'person' | 'documentId'>, tx?: Tx) {
@@ -378,3 +381,5 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     },
   }
 }
+
+export type WakeUp = ReturnType<typeof createWakeUp>
