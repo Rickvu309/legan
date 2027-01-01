@@ -33,7 +33,7 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
+type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'hold' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
 
 export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, askFiles, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
@@ -51,7 +51,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     return found.found.session
   }
 
-  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt, consent.read)
+  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt, consent.read, (tx, { workspace, session }) => store.hold(tx, workspace, session))
   const chatNamed = (holding: Holding, name: string, isTakenBack = false): Promise<{ id: string; mustAsk: boolean }> => db.tx(async tx => {
     if (!isTakenBack) await asking.allowed(tx, holding)
     const ids = (await work.search.named(tx, { workspace: holding.workspace, person: holding.person }, [name])).get(name) ?? []

@@ -40,7 +40,7 @@ test('each state of a review', () => {
 })
 
 test('a no is the reason only when nothing else ended the review', () => {
-  const said = { ...rest, saidNo: true }
+  const said = { ...rest, shutBy: 'no' as const }
   const NO = 'You said no, so the review ended.'
   const why = (end_: RowEnd, isStopped = false) => shown([one], { a: end_ }, { verdicts: [points(1)], isStopped, asking: said }).slice(1).filter((_, i) => i === 0 || i === 5)
   assert.deepEqual(why(end('done')), ['stopped', NO])

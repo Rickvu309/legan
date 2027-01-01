@@ -2,6 +2,7 @@ import type { AskEnd, AskWay } from './fromRuns.ts'
 import type { AskRow } from './store.ts'
 import { cut, type RunId } from '../../platform/index.ts'
 import { quoted } from './names.ts'
+import type { Shut } from './mayWrite.ts'
 import { ANSWER_CHARS, MOST_ROUNDS } from './limits.ts'
 import { withItsEnd, type Standing } from './rounds.ts'
 import { notAgain, refusedBecause } from './workText.ts'
@@ -94,12 +95,13 @@ const listed = (numbers: readonly number[]): string => numbers.length < 2 ? numb
 const OPENS_AGAIN = 'A new message of the person opens the way again.'
 const ITS_POINTS = 'Tell the person each open point, with its opinion and yours, so that they can decide.'
 
-export function roundText({ is, round, points, open: before, stuck }: Standing, closedBy: 'stop' | 'no' | null): string {
+export function roundText({ is, round, points, open: before, stuck }: Standing, closedBy: 'stop' | Shut | null): string {
   if (closedBy === 'no') return `The person said no to writing to that chat, so don’t send another round. ${OPENS_AGAIN}`
-  if (closedBy) return `The person stopped this talk, so don’t write to that chat again now. ${OPENS_AGAIN}`
+  if (closedBy === 'stop') return `The person stopped this talk, so don’t write to that chat again now. ${OPENS_AGAIN}`
   if (is === 'agreed') return `It agrees, after ${round === 1 ? 'one round' : `${round} rounds`}. The review is done.`
   const open = points.length ? `Open: ${listed(points.map(({ number }) => number))}.` : `It didn’t agree, and it gave no numbered points.${before ? ` Its points from before are still open: ${listed(before.points.map(({ number }) => number))}.` : ''}`
   if (is === 'undecided') return `Round ${round} of ${MOST_ROUNDS}. ${open} The review is over without agreement, ${stuck.length ? `because it left ${listed(stuck)} open twice` : 'because that was the last round'}. Don’t send another one. ${ITS_POINTS}`
+  if (closedBy) return `Round ${round} of ${MOST_ROUNDS}. ${open} The person now lets you use only the chats that they name with @ in this chat, so don’t send another round unless they name that one. ${ITS_POINTS}`
   return `Round ${round} of ${MOST_ROUNDS}. ${open} Change what is right, and say why where you don’t agree. Then send the next round with message_chat and the kind “review”: the whole new text, and your answer to each number.`
 }
 export const undecidedText = (name: string): string => `Your review with ${name} is over without agreement, so nothing was sent. ${ITS_POINTS} ${OPENS_AGAIN}`

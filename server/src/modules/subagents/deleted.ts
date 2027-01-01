@@ -8,6 +8,7 @@ const GONE = 'gone_'
 const SAYS = 'was deleted by the person, so there will be no result. Don’t start the same work again unless the person asks for it.'
 
 export const goneRun = (session: string): RunId => `${GONE}${session}` as RunId
+export const goneSession = (run: RunId): string => run.slice(GONE.length)
 export const isDeleted = (run: string): boolean => run.startsWith(GONE)
 
 export const deletedOf = async (q: Queryable, accountId: AccountId, mainSession: string): Promise<Deleted[]> => (await q.query<Deleted>(

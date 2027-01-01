@@ -22,14 +22,18 @@ const OWN = 'Name only files of your own folder, such as "plan.md" or "notes/pla
 const NOTHING = 'So this call did nothing.'
 const INSTEAD = 'You can write what matters into your text, or name the file in your next turn: Legan has it when this turn ends.'
 
+const codeOf = error => error.code ?? error.cause?.code
+const mayBeNewer = error => error instanceof FileChanged || codeOf(error) === 'ENOENT'
+const isOver = error => [NotKept, LeaseLost, Revoked].some(kind => error instanceof kind)
+
 function whyNot(error) {
-  const code = error.code ?? error.cause?.code
+  const code = codeOf(error)
   if (error instanceof FileChanged) return 'something still writes to it'
   if (error instanceof NotKept) return 'Legan no longer takes files from this turn'
   if (error instanceof LeaseLost) return 'this turn is over for Legan'
   if (error instanceof Revoked) return 'this computer is no longer connected to Legan'
   if (error instanceof Refused) return `Legan answered “${error.message}”`
-  if (error instanceof Unreachable) return 'this computer couldn’t reach Legan'
+  if (error instanceof Unreachable) return error.status >= 500 ? `Legan had a problem of its own (error ${error.status})` : 'this computer couldn’t reach Legan'
   if (code === 'ENOENT') return 'it was deleted or moved'
   if (code === 'NOT_REAL') return 'it is a link or not a plain file now'
   return `this computer couldn’t read it (${code ?? error.name})`
@@ -134,7 +138,7 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
     try {
       return await idOf(path, sha, signal)
     } catch (error) {
-      if (!(error instanceof FileChanged)) throw error
+      if (!mayBeNewer(error)) throw error
       await sleep(AGAIN_MS, null, { signal })
       return idOf(path, await shaNow(path), signal)
     }
@@ -166,7 +170,7 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
           log(`couldn’t send ${quoted(path)} with a call: ${error.message}`)
           throw new NotSent(signal.aborted
             ? `Legan couldn’t send ${quoted(name)} within ${ms / 1000} seconds. ${NOTHING} ${INSTEAD}`
-            : `Legan couldn’t send ${quoted(name)}, because ${whyNot(error)}. ${NOTHING} Try it again. ${INSTEAD}`, { cause: error })
+            : `Legan couldn’t send ${quoted(name)}, because ${whyNot(error)}. ${NOTHING}${isOver(error) ? '' : ` Try it again. ${INSTEAD}`}`, { cause: error })
         }
       }
     }

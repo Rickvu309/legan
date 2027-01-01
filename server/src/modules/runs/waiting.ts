@@ -33,6 +33,7 @@ export type Line = {
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
   stopInside(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
   notStarted(q: Queryable, accountId: AccountId, countsFor: string): Promise<WaitingMessage[]>
+  hold(tx: Tx, accountId: AccountId, session: string): Promise<unknown>
   lockChats(tx: Tx, accountId: AccountId, sessions: readonly string[]): Promise<void>
   begin(next: StartNext): Promise<void>
   startsLeft(): Promise<number>
@@ -224,6 +225,7 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
 
   return {
     own,
+    hold,
 
     async put(tx, accountId, { session, person, from, writtenBy, key, countsFor, message, carries }, { besideLost = false, now = false } = {}) {
       const last = await hold(tx, accountId, session)
