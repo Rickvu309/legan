@@ -22,6 +22,9 @@ export function moveNote({ moving, n, target: { machineName: from } }: Pick<Work
   return `${waits.text} Attempt ${n + 1} starts on ${computer} when the code can come.`
 }
 
+export const moveSubject = ({ id, moving }: Pick<WorkAttempt, 'id' | 'moving'>, { machine, account, model }: { machine: string; account: string; model: string | null }): string =>
+  `move:${id}:${moving?.id ?? moving?.state ?? ''}:${machine}:${account}:${model ?? ''}`
+
 export const canCancel = ({ moving }: Moved): boolean => moving?.state === 'stopping' && !moving.sent
 
 const isWithout = ({ builtOn }: Pick<WorkAttempt, 'builtOn'>): boolean => !!builtOn?.unfinished && !!builtOn.why

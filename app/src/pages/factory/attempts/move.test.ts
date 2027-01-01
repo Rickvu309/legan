@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunMove, WorkAttempt } from '../../../../../shared/index.ts'
 import { otherPlace, type Facts } from '../target/target.ts'
-import { canCancel, isOnTheMove, moveEnd, movedHere, moveNote, moveWords } from './move.ts'
+import { canCancel, isOnTheMove, moveEnd, movedHere, moveNote, moveSubject, moveWords } from './move.ts'
+import { createRequests } from './requests.ts'
 import { stateOf } from './words.ts'
 
 const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: 'studio', computer: 'Studio Mac', agent: 'claude', ...more })
@@ -55,4 +56,17 @@ test('the dialog starts with another computer that can take the build, and its o
   const facts = (...ids: string[]) => ({ computers: ids.map(computer), accounts: ids.map(id => account(`a-${id}`, id)), answer: null, failed: false }) as unknown as Facts
   assert.deepEqual(otherPlace(facts('desk', 'studio'), null, attempt().target), { machine: 'studio', account: 'a-studio', model: null })
   assert.equal(otherPlace(facts('desk'), null, attempt().target), null)
+})
+
+test('a retry of one move keeps its request and a move after another one gets its own', async () => {
+  let made = 0
+  const requests = createRequests(() => `id-${++made}`)
+  const to = { machine: 'studio', account: 'a-studio', model: null }
+  const press = (moving?: RunMove) => requests.send(moveSubject(attempt(moving), to), async id => { throw new Error(id) })
+  await assert.rejects(press(), /id-1/)
+  await assert.rejects(press(), /id-1/)
+  await assert.rejects(press(move('canceled', { id: 'one' })), /id-2/)
+  await assert.rejects(press(move('canceled', { id: 'one' })), /id-2/)
+  await assert.rejects(press(move('canceled', { id: 'two' })), /id-3/)
+  await assert.rejects(press(move('canceled')), /id-4/)
 })
