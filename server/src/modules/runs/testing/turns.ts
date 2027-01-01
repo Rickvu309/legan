@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId, type Tx } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
 
@@ -140,9 +140,9 @@ export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Da
   await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])
 }
 
-export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Promise<T> => db.tx(async tx => {
+export const whileTurnHeld = <T>(db: Db, run: string, act: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
   await tx.query('select id from runs_runs where id = $1 for update', [run])
-  return act()
+  return act(tx)
 })
 
 export const ENDS_A_WAITING_MESSAGE = /update runs_waiting set state = 'stopped', reason = \$3/
@@ -185,6 +185,11 @@ export async function setReach(q: Queryable, run: string, mode: 'work' | 'outsid
 
 export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
 export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, given = '{}', kinds = null where id = $1", [run])
+
+export const addMarks = async (q: Queryable, run: string, own: { given: string; quoted: string }): Promise<void> => void await q.query(
+  `update runs_runs set used_web = true, given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, '["documents"]'::jsonb), quote = coalesce(quote, '[]') || jsonb_build_array(jsonb_build_object('run', $3::text, 'document', null, 'carried', true)) where id = $1`, [run, own.given, own.quoted])
+
+export const addRead = async (q: Queryable, run: string, read: string): Promise<void> => void await q.query('update runs_runs set saw_chats = true, read_runs = read_runs || $2::text where id = $1', [run, read])
 
 export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
   `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,

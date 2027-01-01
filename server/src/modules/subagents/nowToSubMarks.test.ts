@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunId } from '../../platform/index.ts'
-import { clearMarks, marksOf, markUsedWeb, setReach, type Marks } from '../runs/testing/turns.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { addMarks, addRead, clearMarks, marksOf, markUsedWeb, setReach, whileTurnHeld, type Marks } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
@@ -71,6 +73,71 @@ test('the marks are there before the computer can get the message, and stay when
   await c.gets(c.spec)
   await c.ends(heard({ unread: [id!] }))
   assert.deepEqual([(await marksOf(c.s.platform.db, c.spec.id)).saw, (await c.own()).at(-1)!.message], [true, AGAIN])
+})
+
+const reads = async (c: NowScene, by: RunSpec, chat: string, text: RegExp) => assert.match((await send(c.s, by, 'read_chat', { chat }).told()).text, text)
+const bothRead = async () => {
+  const runs: string[] = []
+  const c = await nowScene({ before: async s => {
+    runs.push((await oldChat(s, 'ses-prices00', [['And the price?', 'The price is 900.']])).id, (await before(s)).id)
+  } })
+  await reads(c, c.spec, 'chat-prices00', /900/)
+  await reads(c, c.main, 'chat-budget00', /700/)
+  await c.says(AGAIN)
+  return { c, runs }
+}
+
+test('what a turn read itself stays when a message passes on what the main chat read, also for a later reader', async () => {
+  const { c, runs } = await bothRead()
+  const missing = async (run: string) => {
+    const { saw, read } = await marksOf(c.s.platform.db, run)
+    return [saw, runs.filter(one => !read.includes(one))]
+  }
+  assert.deepEqual([await c.states(), await missing(c.spec.id)], [['handed'], [true, []]])
+  await c.gets(c.spec)
+  await c.ends(heard({ read: await c.ids() }))
+  assert.deepEqual(await missing(c.spec.id), [true, []])
+  const reader = await c.s.main({ sessionId: 'ses-reader00', message: 'Look', requestId: 'reader' })
+  await reads(c, reader, c.s.runs.search.nameOf(c.sub.session), /So\./)
+  assert.deepEqual(await missing(reader.id), [true, []])
+})
+
+for (const [n, whose] of ['the turn read itself', 'the main chat read'].entries()) test(`the result is held back when a message that ${whose} is deleted in its chat app`, async () => {
+  const { c, runs } = await bothRead()
+  await c.gets(c.spec)
+  await c.ends(heard({ read: await c.ids() }))
+  const deleted = new Set<string>()
+  c.s.runs.deletedMessages(async (_tx, _account, ids) => new Set(ids.filter(id => deleted.has(id))))
+  const reader = await c.s.main({ sessionId: 'ses-reader00', message: 'Look', requestId: 'reader' })
+  const chat = c.s.runs.search.nameOf(c.sub.session)
+  await reads(c, reader, chat, /So\./)
+  deleted.add(runs[n]!)
+  assert.doesNotMatch((await send(c.s, reader, 'read_chat', { chat }).told()).text, /So\./)
+})
+
+test('every other mark of the turn itself stays beside those that a message brings', async () => {
+  const c = await nowScene({ document: 'PLAN', more: { sources: ['PLAN'] } })
+  await clearMarks(c.s.platform.db, c.spec.id)
+  await addMarks(c.s.platform.db, c.spec.id, { given: 'OWN', quoted: 'run_own' })
+  for (const run of [c.main.id, c.spec.id]) await setReach(c.s.platform.db, run, 'outside', false)
+  await c.says(AGAIN)
+  const { used, given, kinds, carried } = await marksOf(c.s.platform.db, c.spec.id)
+  assert.deepEqual([await c.states(), used, given, Object.keys(kinds).toSorted(), carried], [['handed'], true, ['OWN', 'PLAN'], ['OWN', 'PLAN'], ['run_own', c.main.id]])
+  assert.deepEqual(kinds['OWN'], ['documents'])
+})
+
+test('a chat that the turn reads in the moment of the handing over stays in its list', async () => {
+  const c = await nowScene({ before })
+  await readsOther(c)
+  const { said } = await whileTurnHeld(c.s.platform.db, c.spec.id, async tx => {
+    const waits = c.says(AGAIN)
+    await sleep(300)
+    await addRead(tx, c.spec.id, 'run_own')
+    return { said: waits }
+  })
+  assert.match((await said).text, /has your message and reads it/)
+  const { read } = await marksOf(c.s.platform.db, c.spec.id)
+  assert.ok(read.includes('run_own') && read.length > 1, read.join())
 })
 
 const outside: Act = c => setReach(c.s.platform.db, c.main.id, 'outside', false)

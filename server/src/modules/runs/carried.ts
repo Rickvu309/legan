@@ -54,7 +54,7 @@ export async function passOnChats(q: Queryable, accountId: AccountId, runId: Run
   const runs = from.filter(id => id !== null)
   if (!runs.length) return
   await q.query(
-    `update runs_runs r set saw_chats = true, read_runs = passed.read from (
+    `update runs_runs r set saw_chats = true, read_runs = array(select unnest(r.read_runs) union select unnest(passed.read)) from (
        select coalesce(bool_or(e.saw_chats), false) as saw, array(select distinct one from runs_runs f join runs_runs e on ${BEFORE} cross join unnest(e.read_runs) as one where f.account_id = $1 and f.id = any($3)) as read
        from runs_runs f join runs_runs e on ${BEFORE} where f.account_id = $1 and f.id = any($3)
      ) passed where r.account_id = $1 and r.id = $2 and passed.saw`,
