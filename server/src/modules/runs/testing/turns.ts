@@ -84,6 +84,7 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
 export const CHANGES_TURN = /update runs_runs set/
 export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
 export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
+export const READS_LINE_REQUEST = 'from runs_waiting where account_id = $1 and request_key = $2'
 export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
@@ -155,4 +156,20 @@ export function keepsWaitingLikeAnEarlierServer(db: Db): void {
 }
 
 export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/
+export const CHANGES_A_TURN = /^\s*update runs_runs set/
 export const LOCKS_CHATS = /from unnest\(\$1::text\[\]\) as chat\(session\)/
+
+export async function giveResults(db: Queryable, run: RunId, files: readonly { fileId: string; path: string; document?: string }[]): Promise<void> {
+  await db.query('update runs_runs set result_files = $2 where id = $1', [run, JSON.stringify(files)])
+}
+
+export const givenOf = async (db: Queryable, run: RunId): Promise<string[]> => (await db.query<{ given: string[] }>('select given from runs_runs where id = $1', [run])).rows[0]!.given
+
+export async function markChatDeleted(q: Queryable, id: string): Promise<void> {
+  await q.query("update runs_waiting set state = 'refused', reason = 'chat_deleted', sent = null, message = '', ended_at = sent_at where id = $1", [id])
+}
+
+export async function readAt(q: Queryable, id: string): Promise<string | undefined> {
+  const { rows } = await q.query<{ at: Date }>("select ended_at as at from runs_waiting where id = $1 and state = 'read'", [id])
+  return rows[0]?.at.toISOString()
+}

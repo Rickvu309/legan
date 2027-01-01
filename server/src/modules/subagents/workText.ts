@@ -16,6 +16,7 @@ const REFUSED = {
   not_agreed: 'the person has to agree first now, and has not agreed to this',
   chat_closed: 'this chat may no longer use that chat',
   chat_deleted: 'that chat was deleted',
+  files_closed: 'one of the files that you sent was deleted or is private now',
   costs: 'its AI may cost money for each use, and the person didn’t name that chat with @ in this request',
   not_for_work: 'that chat takes no work from other chats',
 }
@@ -46,7 +47,7 @@ export function workSays(name: string, what: What, { state, reason, waits, stopA
     case 'done': return 'has done the work that you gave it.'
     case 'failed': return isInLine ? `couldn’t start the work that you gave it, because ${waits ?? refusedBecause(reason)}.` : `did not finish the work that you gave it. It ${ended}`
     case 'stopped': return isInLine && reason === 'talk_stopped' ? 'didn’t start the work that you gave it, because the person stopped this talk. Don’t write to that chat again now. A new message of the person opens the way again.' : isInLine ? 'didn’t start the work that you gave it, because what it did before was stopped.' : stopAsked ? 'was stopped by the person before the work that you gave it was done.' : `was stopped by its computer before the work that you gave it was done. Nobody asked for that. ${GO_ON}`
-    case 'lost': return 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat, but then it may be done twice.'
+    case 'lost': return stopAsked ? 'was stopped while it did the work that you gave it, and has lost contact with its computer. It doesn’t go on with that work when the computer is back.' : 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat, but then it may be done twice.'
     case 'asks': return 'asks something about the work that you gave it. The person sees the question in that chat.'
     default: return isInLine ? `can’t start the work that you gave it yet. ${waits ?? ''} ${waysOn(name, reason)}` : `can’t start the work that you gave it yet. ${(state === 'queued' && waits) || 'Its computer or its AI isn’t ready.'} You can wait, or give the work to another chat.`
   }

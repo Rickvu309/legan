@@ -1,0 +1,9 @@
+/.github/ @Rickvu309/legan-release
+/ci/production.mjs @Rickvu309/legan-release
+/ci/ops.mjs @Rickvu309/legan-release
+/ci/ops/ @Rickvu309/legan-release
+/.railway/ @Rickvu309/legan-release
+/server/Dockerfile @Rickvu309/legan-release
+/server/src/**/migrations/ @Rickvu309/legan-release
+/site/wrangler.jsonc @Rickvu309/legan-release
+/docs-site/wrangler.jsonc @Rickvu309/legan-release

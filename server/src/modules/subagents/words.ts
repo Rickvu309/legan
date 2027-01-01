@@ -40,7 +40,7 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
     case 'done': return 'is done.'
     case 'failed': return hears === 'other' ? 'failed.' : endInChat(run, mayWrite)
     case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${mayWrite ? GO_ON : PERSON_GOES_ON}`
-    case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
+    case 'lost': return stoppedBy || run.stopAsked ? 'was stopped, and has lost contact with its computer. It doesn’t go on when the computer is back.' : 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
       return `asks something. ${hears === 'closed' || hears === 'other' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`

@@ -5,6 +5,7 @@ import { api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
+import { moveSign } from './seesSubagents.ts'
 import { asksFirst } from './askFirst.ts'
 import { wroteToChats } from './messagesUsed.ts'
 import { nextLost, subagentsOf } from './subagents.ts'
@@ -27,6 +28,7 @@ export const subagentCalls = {
   read: (id: string): Promise<SubagentsChat> => api().request<SubagentsChat>('GET', path(id)),
   stop: (id: string): Promise<{ stopped: number }> => api().request<{ stopped: number }>('POST', `${path(id)}/stop`),
   stopAll: (id: string): Promise<{ stopped: number }> => api().request<{ stopped: number }>('POST', `${path(id)}/stop-all`),
+  dismissMove: (id: string, suggestion: string) => api().request('POST', `${path(id)}/move-suggestions/${encodeURIComponent(suggestion)}/dismiss`),
   answer: (id: string, wish: string, which: 'yes' | 'no'): Promise<SubagentsWishAnswer> => api().request<SubagentsWishAnswer>('POST', `${path(id)}/wishes/${encodeURIComponent(wish)}/${which}`),
   earlier: (id: string, before: string | null): Promise<SubagentsEarlierTalks> => api().request<SubagentsEarlierTalks>('GET', `${path(id)}/talks${before === null ? '' : `?before=${encodeURIComponent(before)}`}`),
   talk: (talk: string, before: string | null): Promise<SubagentsTalkText> => api().request<SubagentsTalkText>('GET', `/subagents/talks/${encodeURIComponent(talk)}${before === null ? '' : `?before=${encodeURIComponent(before)}`}`),
@@ -40,15 +42,16 @@ const stateKey = (session: Pick<AgentSession, 'id' | 'runs'>): string => {
   return `${session.id}:${run?.id}:${run?.state}`
 }
 
-export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes' | 'talks'> & { mine?: unknown }): void {
+export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes' | 'moveSuggestion' | 'talks'> & { mine?: unknown }): void {
   const isHere = useSubagentsHere()
   const { id } = session
   const subagents = useStore(s => subagentsOf(s.agentSessions, id))
   const isSubagent = startedByChat(session) !== null
   const wishes = useStore(() => asksFirst(session)) ? session.wishes!.join(' ') : ''
+  const move = useStore(() => moveSign(session))
   const talks = useStore(() => talkSigns(session))
   const wrote = useStore(() => wroteToChats(session))
-  const key = !isHere ? '' : isSubagent ? (talks || latestRun(session)?.state === 'stopped' ? [talks, stateKey(session)].join(' ') : '') : subagents.length || wishes || talks || wrote ? [wishes, talks, ...[session, ...subagents].map(stateKey)].join(' ') : ''
+  const key = !isHere ? '' : isSubagent ? (talks || latestRun(session)?.state === 'stopped' ? [talks, stateKey(session)].join(' ') : '') : subagents.length || wishes || talks || move || wrote ? [wishes, talks, move, ...[session, ...subagents].map(stateKey)].join(' ') : ''
   useEffect(() => {
     if (!key) return
     let isCurrent = true
@@ -60,8 +63,12 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
       subagentCalls.read(id).then(answer => {
         if (!isCurrent) return
         keep(id, answer)
-      }, () => {
-        if (!isCurrent || !(wishes || talks)) return
+      }, (error: { status?: number }) => {
+        if (!isCurrent || !(wishes || talks || move)) return
+        if (move && error?.status === 404) {
+          if (reads.delete(id)) tell()
+          if (!wishes && !talks) return
+        }
         clearTimeout(timer)
         timer = setTimeout(read, READ_AGAIN_MS)
       })
@@ -71,7 +78,7 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
       isCurrent = false
       clearTimeout(timer)
     }
-  }, [id, key, wishes, talks])
+  }, [id, key, wishes, talks, move])
 }
 
 const notStopped = (): false => {

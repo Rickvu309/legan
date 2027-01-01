@@ -38,14 +38,14 @@ export type Working = {
   check(held: Holding, asked: string, message: string): Promise<void>
   sendAgreed: Agreed
   takeBack(held: Holding, asked: string): Promise<string>
-  stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
+  stopping: Asking['stopping']
 }
 
 const GOES_ON: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 const MAY_BE_DONE: ReadonlySet<string> = new Set(['done', 'lost'])
 const STOPPED: Readonly<Record<string, StoppedBy>> = { taken_back: 'main_agent', with_main: 'with_main' }
 const no = (text: string) => new ToolRefused(text)
-const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, isMoved: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, heardAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
+const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, isMoved: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, heardAt: null, kind: null, source: null, nextModel: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 
@@ -214,13 +214,11 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       })
     },
 
-    async stop(accountId, main, which) {
-      await db.tx(async tx => {
-        await store.hold(tx, accountId, main)
-        const goes: string[] = []
-        for (const row of await store.works(tx, accountId, main)) if (await which(row, tx)) goes.push(row.run)
-        await line.stop(tx, accountId, goes, 'with_main')
-      })
+    async stopping(tx, accountId, main, which) {
+      const goes = await which(await store.works(tx, accountId, main), tx)
+      return { chats: goes.map(({ asked }) => asked), async end() {
+        await line.stop(tx, accountId, goes.map(({ run }) => run), 'with_main')
+      } }
     },
   }
 }

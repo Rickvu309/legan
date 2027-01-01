@@ -1,5 +1,5 @@
 import type { AgentSession, PlanItem, SessionActivity } from '../../../../shared/index.ts'
-import { applyEvent, isLive, latestRun } from '../agent/agentSession.ts'
+import { applyEvent, isLive, latestRun, opensTurn } from '../agent/agentSession.ts'
 import type { RunEvent } from './follow.ts'
 
 export type Folding = Parameters<typeof applyEvent>[0]
@@ -122,6 +122,15 @@ export function liveView(session: LiveSession | null | undefined, live: LiveSnap
   return view
 }
 
+function between(steps: readonly LiveActivity[], messages: readonly LiveActivity[]): LiveActivity[] {
+  const placed = [...steps]
+  for (const message of messages) {
+    const next = placed.findIndex(step => !step.inside && step.at > message.at)
+    placed.splice(next < 0 ? placed.length : next, 0, message)
+  }
+  return placed
+}
+
 function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   const run = latestRun(session)
   if (!run || run.id !== live.runId || !isLive(run)) return session
@@ -131,7 +140,7 @@ function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   if (stored.some(a => behind(a, byId.get(a.id)))) return session
   return {
     ...session,
-    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type'])))), ...session.activities.filter(a => a.runId === run.id && a.about)],
+    activities: [...session.activities.filter(a => a.runId !== run.id || opensTurn(a)), ...between(withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type'])))), session.activities.filter(a => a.runId === run.id && a.inside)), ...session.activities.filter(a => a.runId === run.id && a.about)],
     ...(folded.plan !== undefined && { plan: folded.plan }),
   }
 }

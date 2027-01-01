@@ -4,13 +4,13 @@ import { join } from 'node:path'
 import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
 import type { PullRequest } from '../../../../../shared/index.ts'
-import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import { NOT_ADDED, ONLY_STARTER, branchPlace, buildsYourself, changesFirst, notAdded, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
 const REASONS = [
   'gh_missing', 'gh_signed_out', 'push_refused', 'pull_request_refused', 'machine_offline', 'machine_paused', 'machine_revoked', 'repo_missing', 'pull_request_closed',
-  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'factory_off', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
+  'branch_moved', 'pull_request_moved', 'commit_missing', 'not_github', 'github_unreachable', 'factory_off', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
 ]
 
 test('every failure says what happened and what to do, with or without the server’s sentence', () => {
@@ -30,8 +30,30 @@ test('GitHub’s own words are kept, once', () => {
   assert.match(failureWords({ reason: 'delivery_failed', error: 'The disk is full.' }, place).text, /^The disk is full\. Legan/)
 })
 
+test('a follow-up that finds the pull request merged says so, and a closed one still says to open it', () => {
+  const merged = failureWords({ reason: 'pull_request_closed', error: 'Pull request #128 is merged, so Legan left it alone.' }, place)
+  assert.equal(merged.title, 'Pull request #128 was merged')
+  assert.equal(merged.text, 'This follow-up was not added. More changes need a new work order.')
+  assert.equal(merged.act, 'none')
+  assert.doesNotMatch(`${merged.title} ${merged.text}`, /closed|Open it again|deliver again|Build again/i)
+  const closed = failureWords({ reason: 'pull_request_closed', error: 'Pull request #128 is closed, so Legan left it alone.' }, place)
+  assert.equal(closed.title, 'Pull request #128 was closed on GitHub')
+  assert.match(closed.text, /Open it again there, then deliver again/)
+  assert.equal(closed.act, 'either')
+})
+
+test('a pull request that gained commits asks for a new build, and never to deliver again or to remove the branch', () => {
+  const { title, text, act } = failureWords({ reason: 'pull_request_moved', error: null }, place)
+  assert.equal(act, 'build')
+  assert.match(title, /new commits/)
+  assert.match(text, /Nothing was changed/)
+  assert.match(text, /Build again/)
+  assert.doesNotMatch(`${title} ${text}`, /deliver again|Remove the branch/i)
+  assert.equal(openedOf([{ n: 1, state: 'failed', reason: 'pull_request_moved', error: null }]), 'unknown')
+})
+
 test('work that only a new build can deliver says it is reviewed again', () => {
-  const acts = { machine_revoked: 'build', commit_missing: 'build', branch_moved: 'either', pull_request_closed: 'either' }
+  const acts = { machine_revoked: 'build', commit_missing: 'build', pull_request_moved: 'build', branch_moved: 'either', pull_request_closed: 'either' }
   for (const [reason, expected] of Object.entries(acts)) {
     const { act, text } = failureWords({ reason, error: null }, place)
     assert.equal(act, expected)
@@ -284,4 +306,26 @@ test('on accepted work the way through the review is named only to who can go it
   assert.deepEqual([may('accepted', { role: 'Guest' }), may('accepted', { computers: [] }), may('accepted', { open: false }), may('accepted', {}, 'open'), may('accepted', {}, undefined, true)], Array(5).fill(false))
   for (const stage of ['review', 'delivering', 'delivered', 'delivery_failed', 'closed', 'canceled']) assert.equal(may(stage), false, stage)
   for (const stage of ['accepted', 'delivery_failed'] as const) assert.notEqual(may(stage), buildsYourself({ stage }, null, reader), 'never both sentences')
+})
+
+test('conflicts alone do not suggest requesting changes, and failed checks or requested changes do', () => {
+  const pull = { review: 'none' as const, checks: { state: 'passed' as const, passed: 1, failed: 0, waiting: 0, failing: [] } }
+  assert.equal(changesFirst({ ...pull, merge: 'conflicts' }), false)
+  assert.equal(changesFirst(pull), false)
+  assert.equal(changesFirst({ ...pull, checks: { ...pull.checks, state: 'failed' } }), true)
+  assert.equal(changesFirst({ ...pull, review: 'changes_requested' }), true)
+  assert.equal(changesFirst(null), false)
+})
+
+test('a merged pull request says the last follow-up was not added only when that work is not what was merged', () => {
+  const delivery = { state: 'delivered' as const, reason: null, attempt: 'wor:1', pullRequest: { state: 'merged' as const } }
+  const attempts = [{ id: 'wor:1', n: 1, onto: undefined }, { id: 'wor:2', n: 2, onto: { number: 7, head: 'h' } }]
+  assert.equal(notAdded('delivered', delivery, [attempts[0]!], { decision: 'changes_requested' }), true)
+  assert.equal(notAdded('delivered', { ...delivery, state: 'failed' }, attempts, { decision: 'accepted' }), true)
+  assert.equal(notAdded('delivered', delivery, attempts, { decision: 'accepted' }), true)
+  assert.equal(notAdded('delivered', { ...delivery, attempt: 'wor:2' }, attempts, { decision: 'accepted' }), false)
+  assert.equal(notAdded('delivered', delivery, [attempts[0]!], { decision: 'accepted' }), false)
+  assert.equal(notAdded('delivered', { ...delivery, reason: 'opened_late' }, attempts, { decision: 'changes_requested' }), false)
+  assert.equal(notAdded('changes_requested', delivery, attempts, { decision: 'changes_requested' }), false)
+  assert.equal(NOT_ADDED, 'The last follow-up or request was not added.')
 })

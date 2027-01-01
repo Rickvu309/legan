@@ -110,6 +110,26 @@ test('a deletion after the main chat was stopped wakes nothing and is not told',
   assert.deepEqual([(await f.wakes()).length, count(await f.turns()), await kept(s)], [0, 0, []])
 })
 
+test('a sub-agent that was stopped with the main chat is deleted without a word, also when the turn that heard of the stop failed', async () => {
+  const s = await bench()
+  const f = await family(s, 1)
+  await s.runs.stop(s.me, f.main.id as RunId)
+  await s.report(f.main, [{ type: 'stopped' }])
+  await calm(s)
+  await s.report(f.specs[0]!, [{ type: 'stopped' }])
+  const next = await f.write('Something else')
+  await s.report(await s.works(next.id), [{ type: 'failed', error: 'Broke.' }])
+  await removes(s, f.subs[0]!.session)
+  assert.deepEqual(await kept(s), [])
+})
+
+test('the page lists no deleted sub-agent', async () => {
+  const s = await bench()
+  const f = await family(s, 2)
+  await removes(s, f.subs[0]!.session)
+  assert.deepEqual((await s.subagents.waits(s.me, s.me, f.session))?.subagents.map(({ name }) => name), ['A2'])
+})
+
 test('a deleted main chat takes the news of its deleted sub-agents with it', async () => {
   const s = await bench()
   const f = await family(s, 2)

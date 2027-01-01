@@ -118,7 +118,7 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
     const [asker, usual, place] = [await chats.asker(tx, accountId, writtenBy.run), await settingOf(records, accountId, { tx }), await chats.asker(tx, accountId, run.id)]
     if (!asker || !usual || !place?.source) throw no('not_ready')
     const own = (await chats.ownWords(tx, accountId, person, { run: await requestAt(tx, chats, accountId, writtenBy.run) })).join('\n')
-    await ai.check(tx, accountId, { source: place.source, model: run.model, ...(place.account && { account: place.account }) }, { main: asker, usual, message: own }).catch((error: unknown) => {
+    await ai.check(tx, accountId, { source: place.source, model: run.model, ...(place.account && { account: place.account }) }, { session, main: asker, usual, message: own }).catch((error: unknown) => {
       throw error instanceof NotStarted ? new HttpError(409, error.answer.reason, error.answer.text) : error
     })
     const now = clock.now()
