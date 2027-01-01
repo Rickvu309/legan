@@ -64,15 +64,15 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
       else resolve(stdout)
     })
   })
-  const computer = async name => (await must('GET', '/machines')).computers.find(each => each.name === `${name}-computer`) ?? null
-  const start = async name => {
+  const computer = async (name, who = api) => (await must('GET', '/machines', undefined, who)).computers.find(each => each.name === `${name}-computer`) ?? null
+  const start = async (name, who = api) => {
     const log = openSync(join(bench.computers[name].home, 'runner.log'), 'a')
     const child = spawn(process.execPath, [cli, 'start'], { env: envOf(name), detached: true, stdio: ['ignore', log, log] })
     closeSync(log)
     child.unref()
     runners.set(name, child)
     return until(async () => {
-      const found = await computer(name)
+      const found = await computer(name, who)
       return found?.status === 'online' && found
     }, `the ${name} computer to come online`)
   }
@@ -90,21 +90,23 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     throw new Error(`the ${name} computer kept running`)
   }
 
-  const connectAccount = async (name, machine) => {
-    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine && row.data.method !== 'unread'), `the ${name} computer to report which account it has`)
-    return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: who })).account.id
+  const accountRows = async (who = api) => (await must('GET', '/sync/snapshot', undefined, who)).records.filter(row => !row.deleted && row.collection === 'agentAccounts')
+
+  const connectAccount = async (name, machine, who = api) => {
+    const { data: { agent, method, label, person: named = null } } = await until(async () => (await accountRows(who)).find(row => row.data.machine === machine && row.data.method !== 'unread'), `the ${name} computer to report which account it has`)
+    return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: named }, who)).account.id
   }
 
-  const connect = async (name, { repository = true, commands = checks } = {}) => {
-    const { code } = await must('POST', '/machines/pairing', {})
+  const connect = async (name, { repository = true, commands = checks, who = api } = {}) => {
+    const { code } = await must('POST', '/machines/pairing', {}, who)
     await legan(name, ['pair', code, '--server', state.site, '--name', `${name}-computer`])
     if (repository) await legan(name, ['repo', 'add', bench.checkout, ...commands.flatMap(command => ['--check', command])])
-    await start(name)
+    await start(name, who)
     const { id } = await until(async () => {
-      const found = await computer(name)
+      const found = await computer(name, who)
       return found && (!repository || found.repos?.length) && found
     }, `the ${name} computer to report its repository`)
-    return { machine: id, account: await connectAccount(name, id) }
+    return { machine: id, account: await connectAccount(name, id, who) }
   }
 
   const project = async () => {
@@ -145,9 +147,9 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return workOrder.id
   }
 
-  const press = async (id, { machine, account }, request = requestId()) => {
-    const source = (await all('agentAccounts')).find(row => row.id === account)?.data?.source
-    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model: 'haiku', ...(source && { pick: { source, machine, model: 'haiku' } }) })
+  const press = async (id, { machine, account }, request = requestId(), who = api) => {
+    const source = (await accountRows(who)).find(row => row.id === account)?.data?.source
+    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model: 'haiku', ...(source && { pick: { source, machine, model: 'haiku' } }) }, who)
   }
   const attempt = async (id, n = 1) => (await ask('GET', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}`)).data?.attempt ?? null
   const reached = (id, n, states, ms) => until(async () => {
@@ -207,6 +209,17 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const agentCalls = name => readCalls(bench.computers[name].calls).filter(call => call.work)
   const server = (path, body = {}) => fetch(`${state.control}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(res => res.json())
 
+  const member = async () => {
+    const guest = await signInLocal(state)
+    const theirs = client(state.site, guest.token)
+    await must('POST', '/members/invitations', { address: guest.email, role: 'Member', name: 'Taylor', factory: true })
+    const { invitations } = await must('GET', '/auth/invitations', undefined, theirs)
+    const invitation = invitations[0]
+    if (!invitation) throw new Error('The member has no invitation.')
+    await must('POST', `/auth/invitations/${invitation.id}`, { accept: true, name: 'Alex' }, theirs)
+    return { account: guest.account, api: client(state.site, guest.token, { 'x-legan-workspace': person.account }) }
+  }
+
   const stranger = async ({ builder = true } = {}) => {
     const someone = await signInLocal(state, { builder })
     const theirs = client(state.site, someone.token)
@@ -236,7 +249,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   return {
-    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, connectAccount, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
+    member, stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, connectAccount, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
     runner: name => runners.get(name),
     stage: async id => (await read('workOrders', id))?.stage,
     log: name => readFileSync(join(bench.computers[name].home, 'runner.log'), 'utf8'),

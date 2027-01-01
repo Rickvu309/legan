@@ -556,7 +556,7 @@ export async function applyBatch(
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)
-    noteRights(accountId, touched, key, m.collection, current, data)
+    noteRights(accountId, touched, key, m.collection, m.id, current, data)
     recordMap.set(key, { person, data, rev: String(rev), deleted })
     dirtyRecords.set(key, { person, collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
