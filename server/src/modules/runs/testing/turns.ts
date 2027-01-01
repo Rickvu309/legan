@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId, type Tx } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
 
@@ -140,9 +140,9 @@ export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Da
   await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])
 }
 
-export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Promise<T> => db.tx(async tx => {
+export const whileTurnHeld = <T>(db: Db, run: string, act: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
   await tx.query('select id from runs_runs where id = $1 for update', [run])
-  return act()
+  return act(tx)
 })
 
 export const ENDS_A_WAITING_MESSAGE = /update runs_waiting set state = 'stopped', reason = \$3/
@@ -166,6 +166,8 @@ export async function giveResults(db: Queryable, run: RunId, files: readonly { f
   await db.query('update runs_runs set result_files = $2 where id = $1', [run, JSON.stringify(files)])
 }
 
+export const allMadeIn = async (db: Queryable, run: RunId): Promise<void> => void await db.query('update runs_artifacts set run_id = $1', [run])
+
 export const givenOf = async (db: Queryable, run: RunId): Promise<string[]> => (await db.query<{ given: string[] }>('select given from runs_runs where id = $1', [run])).rows[0]!.given
 
 export async function markChatDeleted(q: Queryable, id: string): Promise<void> {
@@ -178,3 +180,51 @@ export async function readAt(q: Queryable, id: string): Promise<string | undefin
 }
 
 export const signInOf = async (q: Queryable, run: RunId): Promise<string | null> => (await q.query<{ account: string | null }>('select sign_in as account from runs_runs where id = $1', [run])).rows[0]!.account
+
+export async function setReach(q: Queryable, run: string, mode: 'work' | 'outside', web: boolean): Promise<void> {
+  await q.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, mode, web])
+}
+
+export const readsAlone = async (q: Queryable, run: string): Promise<void> => void await q.query("update runs_runs set read = '{}' where id = $1", [run])
+
+export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
+export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, given = '{}', kinds = null where id = $1", [run])
+
+export const addMarks = async (q: Queryable, run: string, own: { given: string; quoted: string }): Promise<void> => void await q.query(
+  `update runs_runs set used_web = true, given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, '["documents"]'::jsonb), quote = coalesce(quote, '[]') || jsonb_build_array(jsonb_build_object('run', $3::text, 'document', null, 'carried', true)) where id = $1`, [run, own.given, own.quoted])
+
+export const addGiven = async (q: Queryable, run: string, id: string, kind: string): Promise<void> => void await q.query(
+  `update runs_runs set given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, jsonb_build_array($3::text)) where id = $1`, [run, id, kind])
+
+export const addRead = async (q: Queryable, run: string, read: string): Promise<void> => void await q.query('update runs_runs set saw_chats = true, read_runs = read_runs || $2::text where id = $1', [run, read])
+
+export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
+  `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
+     array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!
+
+export function checkFailsOnce(db: Db, error?: Error): () => number {
+  const { tx } = db
+  let times = 0
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    let isChecking = false
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (isChecking && !times) {
+        times++
+        if (error) throw error
+        return query('select 1 / 0')
+      }
+      isChecking = String(sql) === 'savepoint giving'
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => times
+}
+
+export const GIVES_INSIDE = /set state = 'handed'/
+export const LOOKS_INSIDE = /select w\.run_id as run, bool_or\(w\.told_at is null/
+export const SAYS_INSIDE = /update runs_waiting set told_at/
+export const CHECKS_INSIDE = /told_at is null as "isNew" from runs_waiting/
+export const FORGETS_LINE = /update runs_waiting set message = case when state = 'read'/
+export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case when told_at/

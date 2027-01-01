@@ -162,6 +162,7 @@ const quietChecks = z.object({ state: z.enum(['none', 'unreadable']) }).transfor
 
 const pullChecks = z.union([quietChecks, countedChecks])
 
+const reviewerNames = z.array(z.string().max(39).regex(/^[a-z0-9][a-z0-9-]*$/i)).max(10).optional()
 const pullRequest = z.object({
   url: https,
   number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -175,8 +176,13 @@ const pullRequest = z.object({
   merge: z.enum(['clean', 'conflicts', 'unknown']).optional().catch(undefined),
   review: z.enum(['approved', 'changes_requested', 'required', 'none']).optional().catch(undefined),
   checks: pullChecks.optional().catch(undefined),
+  target: line(300).optional(),
+  otherBranch: z.literal(true).optional(),
+  unasked: reviewerNames,
+  unconfirmed: reviewerNames,
+  targetChanged: z.literal(true).optional(),
   pushed: commit.optional(),
-}).transform(({ lost, draft, merge, review, checks, pushed, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }) }))
+}).transform(({ lost, draft, merge, review, checks, pushed, target, otherBranch, unasked, unconfirmed, targetChanged, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }), ...(target && { target }), ...(otherBranch && { otherBranch }), ...(unasked?.length && { unasked }), ...(unconfirmed?.length && { unconfirmed }), ...(targetChanged && { targetChanged }) }))
 
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))

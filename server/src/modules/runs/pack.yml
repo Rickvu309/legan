@@ -17,7 +17,7 @@ dependencies:
   - shared
 public:
   runtime: [index.ts]
-  testing: [testing/blocks.ts, testing/chosen.ts, testing/fold.ts, testing/kept.ts, testing/locks.ts, testing/saved.ts, testing/turns.ts]
+  testing: [testing/blocks.ts, testing/chosen.ts, testing/fold.ts, testing/kept.ts, testing/locks.ts, testing/realRunner.ts, testing/saved.ts, testing/turns.ts]
 enforce_public_types: true
 max_public_names: 15
 owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions, runs_search, runs_waiting]

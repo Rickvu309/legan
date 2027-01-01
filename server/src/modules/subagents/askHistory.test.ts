@@ -8,6 +8,7 @@ import { asker, leaves, office, oldChat, refusal } from './testing/asks.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
 import { hands } from './testing/consent.ts'
 import { makes } from './testing/makes.ts'
+import { lockOrder } from './testing/lockOrder.ts'
 import { copyOf, points } from './testing/reviews.ts'
 import { pageOf } from './testing/talks.ts'
 import { calm, newsTurn, TO } from './testing/work.ts'
@@ -148,13 +149,14 @@ test('a question without files that waits behind sixty newer ones is checked too
   assert.deepEqual((await s.poll(s.desk)).filter(({ id }) => id === run), [])
 })
 
-test('files of earlier rounds need a yes as well: the next round is refused before a request is made', async () => {
+test('files of earlier rounds need a yes as well: the next round waits, and the person sees them', async () => {
   const { s, main } = await withFiles({ 'plan.md': SECRET })
   const h = hands(s, main.sessionId)
   await roundWith(s, main, ['plan.md'], points(1))
   await s.settings({}, { otherChats: 'ask' })
-  assert.match(await refusal(sendWith(s, main, [], 'review', 'Look again')), /The person has to agree before[^]*files can’t go along/)
-  assert.deepEqual([await h.states(), (await askedWith(s, main)).length], [[], 1])
+  assert.match((await sendWith(s, main, [], 'review', 'Look again').told()).text, /has to agree first/)
+  assert.deepEqual([await h.states(), (await askedWith(s, main)).length], [['ask open'], 1])
+  assert.deepEqual((await h.open())[0]!.files?.map(file => 'name' in file && file.name), ['inputs/plan.md'])
 })
 
 test('a yes sends nothing when a file came into the review after the question', async () => {
@@ -314,31 +316,12 @@ test('a yes in a talk with earlier files takes its locks in one order, and the p
   await roundWith(s, main, ['plan.md'], 'I read it.', 'ask')
   await s.settings({}, { otherChats: 'ask' })
   await sendWith(s, main, [], 'ask', 'And now?').told()
-  const { db } = s.platform
-  const { tx } = db
-  const order: string[][] = []
-  const orderOf = new WeakMap<object, string[]>()
-  db.tx = ((work, ...more) => tx.call(db, async held => {
-    const its: string[] = []
-    order.push(its)
-    orderOf.set(held, its)
-    const query = held.query.bind(held)
-    held.query = ((sql: string, values?: unknown[], ...rest: unknown[]) => {
-      if (sql.includes('pg_advisory_xact_lock')) its.push(sql.includes("'workspace:'") ? 'workspace' : sql.includes("'subagents:' ||") ? 'main chat' : String(values?.[1]).startsWith('ask-') ? 'talk' : 'other')
-      return (query as (...all: unknown[]) => unknown)(sql, values, ...rest)
-    }) as typeof held.query
-    try {
-      return await work(held)
-    } finally {
-      held.query = query
-    }
-  }, ...more)) as typeof tx
+  const locks = lockOrder(s)
   const { origins } = s.files
   const edits: Promise<unknown>[] = []
   let looks = 0
   s.files.origins = async (...asked) => {
     const found = await origins(...asked)
-    if (asked[2]?.tx) orderOf.get(asked[2].tx)?.push('file')
     if (asked[2]?.tx && ++looks === 2) {
       edits.push(s.write('issues', 'I1', { title: 'Offer', project: null, files: [{ fileId: made.fileId, name: 'plan.md' }] }))
       const isWritten = await Promise.race([edits[0]!.then(() => true), new Promise<boolean>(resolve => setTimeout(resolve, 300, false))])
@@ -349,8 +332,7 @@ test('a yes in a talk with earlier files takes its locks in one order, and the p
   assert.equal((await h.press('yes')).state, 'sent')
   assert.equal(edits.length, 1)
   await edits[0]
-  const sent = order.find(its => its.includes('talk') && its.includes('file'))
-  assert.deepEqual([...new Set(sent)].filter(one => one !== 'other'), ['main chat', 'talk', 'workspace', 'file'])
+  assert.deepEqual(locks.sent(), ['main chat', 'talk', 'workspace', 'file'])
   assert.equal((await askedWith(s, main)).length, 2)
 })
 

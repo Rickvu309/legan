@@ -6,3 +6,10 @@
 .ses-wish-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
 .ses-wish-refused:empty { position: absolute; }
 .ses-wish-hidden { padding: 0 2px; border-radius: var(--r-xs); color: var(--error-text); background: color-mix(in srgb, var(--error) 14%, transparent); font-weight: var(--weight-semibold); }
+.ses-wish-yes { display: contents; }
+.ses-files { display: flex; flex-direction: column; gap: var(--space-1); }
+.ses-files-list { display: flex; flex-direction: column; gap: var(--space-1); padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--control-off); list-style: none; font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
+.ses-files-list li { overflow-wrap: anywhere; }
+.ses-files-list .ses-files-name { justify-content: flex-start; max-width: 100%; height: auto; margin-inline-start: calc(-1 * var(--space-1)); padding: var(--space-0-5) var(--space-1); border-radius: var(--r-xs); font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 20px; white-space: normal; text-align: start; text-decoration: underline; text-underline-offset: 2px; }
+.ses-files-name > bdi { min-width: 0; overflow-wrap: anywhere; }
+.ses-files-mark { margin-inline-start: var(--space-1); }

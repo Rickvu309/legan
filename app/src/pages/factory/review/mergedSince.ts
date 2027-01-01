@@ -14,7 +14,7 @@ export function mergedSince(attempt: Pick<WorkAttempt, 'id' | 'order' | 'reposit
   if (merged.some(one => one.attempt === attempt.id)) return []
   const compared = Date.parse(fits.at)
   const since = merged
-    .filter(one => one.order !== attempt.order && one.repository === attempt.repository && Date.parse(one.pullRequest?.seenAt ?? '') > compared)
+    .filter(one => !one.pullRequest?.otherBranch && one.order !== attempt.order && one.repository === attempt.repository && Date.parse(one.pullRequest?.seenAt ?? '') > compared)
     .toSorted((a, b) => (Date.parse(b.pullRequest?.seenAt ?? '') || 0) - (Date.parse(a.pullRequest?.seenAt ?? '') || 0))
   return [...new Set(since.map(one => one.order))].flatMap(id => orders.find(one => one.id === id)?.key ?? [])
 }

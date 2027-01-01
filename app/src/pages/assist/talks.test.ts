@@ -35,6 +35,7 @@ test('each state of a review has its words in the chat that asks', () => {
   assert.equal(said(talk('left', { openPoints: 2 })), 'Codex | Review, 2 rounds | Ended with 2 points open')
   assert.equal(said(talk('left')), 'Codex | Review, 2 rounds | Ended before they agreed')
   assert.equal(said(talk('stopped')), 'Codex | Review, 2 rounds | You stopped the talk')
+  assert.equal(said(talk('stopped', { why: 'You said no, so the review ended.' })), 'Codex | Review, 2 rounds | You said no, so the review ended.')
   assert.match(said(talk('failed', { why: 'Bad \u202Eend.' })), /Bad \\u202Eend\.$/)
   assert.equal(said(talk('failed', { round: 1, why: 'Its computer is offline.' })), 'Codex | Review, 1 round | Couldn’t answer. Its computer is offline.')
 })

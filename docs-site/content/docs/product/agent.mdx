@@ -145,7 +145,7 @@ For one request, agents can send 20 messages to other chats. Then the chat says 
 
 ### See and stop a talk
 
-Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message.
+Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message. Under a message you see its files, and whether they went along.
 
 <Screenshot story="pages-talks--agreed-still" alt="Talks with other chats: one review waits for its answer in round 2 of 5, and another ended with Agreed after 2 rounds" />
 
@@ -158,6 +158,7 @@ If you don't stop it, a review ends with one of these:
 | **Agreed after 2 rounds** | The other agent said that it agrees. Read its last answer when it matters. |
 | **Not agreed: you decide** | Five rounds are over, or the same point stayed open twice. Select **Show talk** to see what is still open and what your chat says. Then write in your chat what it should do. |
 | **Ended with 1 point open** | Your chat finished before the two agreed. To go on, ask for it in your chat. |
+| **You said no, so the review ended.** | You selected **Don't send** for this chat. Your next message opens the way again. |
 | **Couldn't answer.** | The other chat failed, and the line says why. Put that right, such as an offline computer. Then ask for the review again. |
 
 ### When Legan asks you first
@@ -167,7 +168,9 @@ With **Ask me first**, the chat shows **Needs input** when an agent wants to use
 <Screenshot story="pages-ask-first--review-still" alt="Claude Code wants a review from another chat. The card shows the name of that chat, the whole message, and the buttons Send and Don't send" />
 
 - **A yes counts until your next message.** Until then the agent can use that chat again without a question. If you agreed to a message, it can also read that chat. If you agreed to work, it can also write to it.
-- **A no counts until your next message too.** The agent goes on without that chat.
+- **Files that go along are listed by name.** Select a name to see the file before you send it. **Text from someone else** marks a file that didn't come from you. Your yes counts for these names, also when the agent writes a newer version of the file. For another name, Legan asks you again.
+- **If a file changes its mark before you answer,** Legan sends nothing and shows you the message again. If a file was deleted, the message can't be sent. If the mark comes after you answered and before the other chat has the message, Legan sends nothing and asks you again when the agent sends it again.
+- **A no counts until your next message too.** It closes that chat for everything, also when you agreed to something before. What you already sent still arrives. A review that is under way gets no other round.
 - **A chat you name with `@` needs no question**, from then on in that chat.
 - **A sub-agent can't ask you.** Its main agent asks instead.
 

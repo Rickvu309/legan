@@ -7,7 +7,7 @@ a.dlv-title:hover { text-decoration: underline; }
 .dlv-branch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1-5); min-width: 0; color: var(--muted); }
 .dlv-branch > * { min-width: 0; overflow-wrap: anywhere; }
 .dlv-state { flex: none; font: var(--type-caption); color: var(--muted); }
-.dlv-more { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
+.dlv-more { overflow-wrap: anywhere; margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .dlv-facts { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; min-width: 0; }
 .dlv-fact { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; font: var(--type-caption); color: var(--caption); overflow-wrap: anywhere; }
 .dlv-fact[data-tone=good] { color: var(--tone-success-text); }
@@ -28,3 +28,6 @@ a.dlv-title:hover { text-decoration: underline; }
 .dlv-trace li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .dlv-trace a { padding-block: var(--space-1); color: var(--muted); overflow-wrap: anywhere; }
 .dlv-trace a:hover { color: var(--heading); text-decoration: underline; }
+.dlv-options { margin-top: var(--space-1); overflow-wrap: anywhere; }
+.dlv-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-2); max-width: 400px; color: var(--body); }
+.dlv-fields > label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }

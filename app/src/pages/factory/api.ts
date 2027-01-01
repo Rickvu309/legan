@@ -199,7 +199,7 @@ const standIns = {
   undoSuggestions: ({ requestId, decision }) => once(requestId, () => undoSuggestions(decision)),
   decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
   pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
-  deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),
+  deliverAttempt: (id, { requestId, options }) => once(requestId, () => deliver(id, options)),
   checkAttempt: (id, { requestId, install }) => once(requestId, () => checkAttempt(id, !!install)),
   tryChecks: ({ requestId, machine, repository }) => once(requestId, () => tryChecks(machine, repository)),
   refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),

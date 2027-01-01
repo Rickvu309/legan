@@ -10,7 +10,7 @@ import { whyNot } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { requestAt } from './request.ts'
 import { settingOf } from './setting.ts'
-import { SESSION, type StoppedBy, type Store } from './store.ts'
+import { SESSION, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { refusedBecause } from './workText.ts'
 
 type Deps = {
@@ -24,7 +24,7 @@ type Deps = {
 type Chat = { accountId: AccountId; main: string }
 export type Unread = { last: WaitingMessage; count: number; reason: string; endedAt: Date; stoppedBy: StoppedBy | null }
 export type Over = { session: string; messages: WaitingMessage[]; reason: string; isRestart: boolean }
-export type NextMessages = { goes: ReadonlyMap<string, WaitingMessage[]>; over: Over[]; ended: Unread[]; after: ReadonlyMap<RunId, WaitingMessage> }
+export type NextMessages = { inside: ReadonlyMap<string, WaitingMessage[]>; goes: ReadonlyMap<string, WaitingMessage[]>; over: Over[]; ended: Unread[]; after: ReadonlyMap<RunId, WaitingMessage> }
 
 const TAKEN_BACK = 'taken_back'
 const WITH_MAIN = 'with_main'
@@ -50,6 +50,9 @@ export const toSubagent = ({ session, from, writtenBy }: Pick<WaitingMessage, 's
 
 export const unreadSays = ({ count, reason }: Pick<Unread, 'count' | 'reason'>): string =>
   `didn’t read ${count === 1 ? 'the message that you sent while it worked' : `the ${count} messages that you sent while it worked`}, because ${WHY[reason] ?? refusedBecause(reason)}. ${count === 1 ? 'Send it again if it is still needed.' : 'Send them again if they are still needed.'}`
+
+export const unclearSays = (name: string, count: number): string =>
+  `It isn’t known if ${name} read ${count === 1 ? 'the message' : `the last ${count} messages`} that you sent while it worked. Look at its result before you send ${count === 1 ? 'it' : 'them'} again.`
 
 const no = (code: string) => new HttpError(409, code, refusedBecause(code))
 
@@ -87,6 +90,7 @@ export async function nextMessages(q: Queryable, { line, chats }: Pick<RunsHandl
   const ended = all.filter(({ state, reason }) => (state === 'refused' || state === 'stopped') && reason !== TAKEN_BACK)
   const together = grouped(ended, ({ session, reason, endedAt }) => JSON.stringify([session, reason, endedAt]))
   return {
+    inside: grouped(all.filter(({ state }) => state === 'handed' || state === 'read' || state === 'unclear'), ({ session }) => session),
     goes: new Map([...waiting].map(([session, messages]) => [session, messages.filter(({ id }) => !gone.has(id))] as const).filter(([, messages]) => messages.length)),
     over,
     after: new Map(all.flatMap(message => (message.startsAfter && (message.state === 'waiting' || message.state === 'started') ? [[message.startsAfter, message] as const] : []))),
@@ -99,28 +103,40 @@ export async function messagesOf(q: Queryable, { store, runs: { line } }: { stor
   return waiting.length + await store.ofRequest(q, accountId, request, true, waiting)
 }
 
+type FromMain = WaitingMessage & { from: string; writtenBy: { run: RunId } }
+const fromMain = (message: WaitingMessage): message is FromMain => toSubagent(message)
+
 export function createNext({ platform: { db, clock }, store, records, machines, runs, lookLater }: Deps) {
   const { chats, line } = runs
   const ai = createAi({ platform: { db, clock }, machines, runs })
 
-  line.mayStart(async (tx, accountId, message, run) => {
-    const { from: main, writtenBy, session, person, key, countsFor } = message
-    if (!toSubagent(message) || main === null || writtenBy?.by !== 'agent') return
-    const turns = await chats.progress(tx, accountId, [main, session])
+  async function notStopped(tx: Tx, accountId: AccountId, { from: main, writtenBy }: FromMain, turns: readonly Progress[]): Promise<void> {
     const stopped = turns.findLast(turn => turn.sessionId === main && !turn.isMoved && (turn.stopAsked || turn.state === 'stopped'))
     if (stopped && (await chats.notAfter(tx, accountId, stopped.runId, [writtenBy.run])).size) throw no(WITH_MAIN)
-    const broke = brokeAfter(message, turns)
-    if (broke) throw no(broke)
-    if (await line.ownWaits(tx, accountId, session)) throw no(PERSON_FIRST)
+  }
+
+  async function allowed(tx: Tx, accountId: AccountId, { from: main, writtenBy, session, person }: FromMain, turn: { id: RunId; model: string | null }): Promise<EveryStart> {
     const its = (await store.every(tx, accountId, main)).starts.find(row => row.session === session)
     const why = its ? await whyNot(tx, { records, runs, store }, { accountId, main, person }) : 'chat_closed'
     if (!its || why) throw no(why ?? 'chat_closed')
-    const [asker, usual, place] = [await chats.asker(tx, accountId, writtenBy.run), await settingOf(records, accountId, { tx }), await chats.asker(tx, accountId, run.id)]
+    const [asker, usual, place] = [await chats.asker(tx, accountId, writtenBy.run), await settingOf(records, accountId, { tx }), await chats.asker(tx, accountId, turn.id)]
     if (!asker || !usual || !place?.source) throw no('not_ready')
     const own = (await chats.ownWords(tx, accountId, person, { run: await requestAt(tx, chats, accountId, writtenBy.run) })).join('\n')
-    await ai.check(tx, accountId, { source: place.source, model: run.model, ...(place.account && { account: place.account }) }, { session, main: asker, usual, message: own }).catch((error: unknown) => {
+    await ai.check(tx, accountId, { source: place.source, model: turn.model, ...(place.account && { account: place.account }) }, { session, main: asker, usual, message: own }).catch((error: unknown) => {
       throw error instanceof NotStarted ? new HttpError(409, error.answer.reason, error.answer.text) : error
     })
+    return its
+  }
+
+  line.mayStart(async (tx, accountId, message, run) => {
+    if (!fromMain(message)) return
+    const { from: main, writtenBy, session, person, key, countsFor } = message
+    const turns = await chats.progress(tx, accountId, [main, session])
+    await notStopped(tx, accountId, message, turns)
+    const broke = brokeAfter(message, turns)
+    if (broke) throw no(broke)
+    if (await line.ownWaits(tx, accountId, session)) throw no(PERSON_FIRST)
+    const its = await allowed(tx, accountId, message, run)
     const now = clock.now()
     await store.add(tx, accountId, { session, run: run.id, title: its.title, mainRun: writtenBy.run, startedBy: person, mainSession: main, key, requestRun: countsFor ?? writtenBy.run, isNext: true, asked: [], each: its.each, at: now })
     await lookLater(tx, accountId, main, new Date(now.getTime() + CANT_START_MS))
@@ -139,16 +155,23 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
   }
 
   return {
+    async mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void> {
+      if (!fromMain(message)) throw no('chat_closed')
+      await notStopped(tx, accountId, message, await chats.progress(tx, accountId, [message.from]))
+      await allowed(tx, accountId, message, turn)
+    },
+
     of: (q: Queryable, chat: Chat): Promise<NextMessages> => nextMessages(q, runs, chat, clock.now()),
 
     end,
 
-    async put(tx: Tx, { accountId, main }: Chat, { session, person, run, key, request, message }: { session: string; person: AccountId; run: RunId; key: string; request: RunId; message: string }): Promise<void> {
+    async put(tx: Tx, { accountId, main }: Chat, { session, person, run, key, request, message }: { session: string; person: AccountId; run: RunId; key: string; request: RunId; message: string }): Promise<'now' | 'waits'> {
       const used = new Set((await line.of(tx, accountId, main)).filter(({ state }) => state !== 'waiting').map(one => one.key))
       let free = key
       for (let n = 2; used.has(free); n++) free = `${key}:${n}`
-      await line.put(tx, accountId, { session, person, from: main, writtenBy: { by: 'agent', run }, key: free, countsFor: request, message: message.trim(), carries: [] })
+      const { isInside } = await line.put(tx, accountId, { session, person, from: main, writtenBy: { by: 'agent', run }, key: free, countsFor: request, message: message.trim(), carries: [] }, { now: true })
       await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
+      return isInside ? 'now' : 'waits'
     },
 
     async endOver(chat: Chat): Promise<void> {
@@ -159,11 +182,13 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
     },
 
     async waiting(tx: Tx, { accountId, main }: Chat): Promise<WaitingMessage[]> {
-      return (await line.of(tx, accountId, main)).filter(one => one.state === 'waiting' && toSubagent(one))
+      return (await line.of(tx, accountId, main)).filter(one => (one.state === 'waiting' || one.state === 'handed') && toSubagent(one))
     },
 
-    stop: (tx: Tx, accountId: AccountId, ids: readonly string[], by: StoppedBy): Promise<string[]> =>
-      line.stop(tx, accountId, ids, by === 'main_agent' ? TAKEN_BACK : by === 'with_main' ? WITH_MAIN : 'chat_stopped'),
+    async stop(tx: Tx, accountId: AccountId, ids: readonly string[], by: StoppedBy): Promise<string[]> {
+      const reason = by === 'main_agent' ? TAKEN_BACK : by === 'with_main' ? WITH_MAIN : 'chat_stopped'
+      return [...await line.stop(tx, accountId, ids, reason), ...await line.stopInside(tx, accountId, ids, reason)]
+    },
   }
 }
 

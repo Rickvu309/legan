@@ -6,7 +6,6 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
-import { NO_YES_FOR_FILES } from './askText.ts'
 import type { AskFiles } from './askFiles.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
@@ -67,8 +66,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
   const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>, { files, made }: Partial<Along> = {}): Promise<string> => {
     const { id, mustAsk } = await chatNamed(holding, name)
     if (made) return send(id)
-    if (mustAsk && kind !== 'work' && (files?.length || (await asking.effective(holding, id, kind, [])).length)) throw new ToolRefused(NO_YES_FOR_FILES)
-    return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
+    return (mustAsk ? await consent.write(holding, id, kind, message, files) : null) ?? send(id)
   }
   const along = createFilesAlong({ db, runs: work, askFiles, asking })
   const toChats = (signal: AbortSignal): ToChat => ({
@@ -80,7 +78,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
       return await consent.withdraw(holding, id) ?? giving.takeBack(holding, id)
     },
   })
-  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder), moves.tool(holder)]
+  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal), readsNow: () => platform.config.messagesNow }, holder), moves.tool(holder)]
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
