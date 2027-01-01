@@ -71,6 +71,7 @@ const moves = ({ path = ON_STUDIO, computers = FOUR, from = {}, entries = [entry
 
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
 const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim()
+const STAYS = 'Changes when you move|Not moved yet'
 const mains = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('.hubt-row .btn.primary')].map(button => button.getAttribute('aria-label') ?? words(button))
 const others = async (canvasElement: HTMLElement) => [...(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).children].map(words)
 const part = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
@@ -161,7 +162,7 @@ export const AccountsStep: Story = {
     await heading(canvasElement, 'Add your accounts on Studio')
     const c = within(canvasElement)
     await expect(c.getByText('Desktop is still your hub.')).toBeVisible()
-    await expect(await others(canvasElement)).toEqual(['LaptopNot moved yet', 'MiniNot moved yet', 'DesktopYour hub now'])
+    await expect(await others(canvasElement)).toEqual([expect.stringMatching(`^Laptop(${STAYS})$`), expect.stringMatching(`^Mini(${STAYS})$`), 'DesktopYour hub now'])
     const had = await part(canvasElement, 'What Desktop had')
     await expect(had.getByText('0 of 2 on Studio')).toBeVisible()
     await expect(c.getByText('Work needs DeepSeek, and it isn’t on Studio. Laptop and Mini stay on Desktop until you add it.')).toBeVisible()
@@ -183,7 +184,7 @@ export const AccountsStep: Story = {
 const ACCOUNTS = moves({ from: { ...BEFORE, missing: [NEEDS_DEEP] }, hubs: [{ ...OLD, guests: TEAM }, { ...NEW, accounts: [SPARE, NEW_QWEN] }] })
 export const AccountsView: Story = { ...ACCOUNTS, name: 'Moving the hub: accounts are missing', play: async context => {
   await wholeButtons(context)
-  await expect([...context.canvasElement.querySelectorAll('.hubt-under .hubt-says, .hubt-under .hubt-dot')].map(words)).toContain('Not moved yet')
+  await expect([...context.canvasElement.querySelectorAll('.hubt-under .hubt-says, .hubt-under .hubt-dot')].map(words).filter(line => STAYS.split('|').includes(line))).toHaveLength(2)
 } }
 export const AccountsPhone: Story = wholeOnPhone('accounts-view', 'Moving the hub: accounts are missing, on a phone', 390)
 export const AccountsAllThere: Story = {

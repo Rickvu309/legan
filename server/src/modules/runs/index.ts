@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, planLimit, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { targetClosed } from './waitingSend.ts'
 import { createOwnLine, lineIn, type OwnLine, type Sent } from './ownLine.ts'
 import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
@@ -291,10 +292,16 @@ const quoteSource = z.object({ run: z.string().max(200).nullish(), document: rec
 const quote = z.unknown().optional().transform(from => (Array.isArray(from) && from.length > 0 ? from : [from])).pipe(z.array(quoteSource).max(50))
 const resolveBody = z.object({ quote: quote.optional(), kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
+const sendBody = z.union([z.object({ state: z.string(), reason: z.string().optional(), revision: z.string().optional() }), z.strictObject({}).transform(() => undefined)])
+const seenByPage = async (c: Context) => {
+  const raw = await c.req.text()
+  return raw ? sendBody.parse(JSON.parse(raw)) : undefined
+}
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
   waits: z.boolean().optional(),
+  duringRun: recordId.optional(),
   now: z.boolean().optional(),
   sessionId: recordId,
   ...about,
@@ -465,7 +472,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; fromLine?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
@@ -502,6 +509,7 @@ export const runs: Module<RunsHandle> = {
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(options.still && { still: options.still, hasChecked: !!options.hasChecked }),
+        ...(options.fromLine && { fromLine: options.fromLine }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
         ...((input.carries || input.writtenBy?.by === 'agent') && { carries: [...input.carries ?? [], ...(input.writtenBy?.by === 'agent' ? [input.writtenBy.run] : [])] }),
@@ -560,7 +568,7 @@ export const runs: Module<RunsHandle> = {
     const isIssue = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, 'issues', id, { tx }))?.data
 
     const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
-      platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
+      platform, ...deps, hasChat, targetClosed: targetClosed(records), show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
       async hasLeft(tx, accountId, person) {
         const members = await accounts.membersIn(tx, accountId)
         return members.length > 0 && !members.some(one => one.person === person)
@@ -949,19 +957,21 @@ export const runs: Module<RunsHandle> = {
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
           const page = pageAgents(c)
-          const { requestId: id, sessionId, waits = false, now = false, insteadOf = [], title = null, message, ...sent } = body
-          const own = { session: sessionId, person, requestId: id, insteadOf }
+          const { requestId: id, sessionId, waits = false, duringRun, now = false, insteadOf = [], title = null, message, ...sent } = body
+          const own = { session: sessionId, person, requestId: id, insteadOf, ...(waits && duringRun && { duringRun }) }
           const answered = async (known: WaitingAnswer | null) => {
-            const run = known?.state === 'started' && known.run ? await store.find(accountId, known.run as RunId) : null
+            const run = known?.state === 'started' && known.run ? await store.repeated(accountId, person, id) : null
             return run ? { run: page.run(run) } : known && { waiting: known }
           }
           for (let tries = 1; ; tries++) {
-            const known = waits ? await answered(await line.own.known(accountId, person, id)) : null
+            const known = await answered(await line.own.known(accountId, person, id))
             if (known) return c.json(known)
             try {
               const run = await start(accountId, { ...await inputOf(accountId, sent, insteadOf), knows: page.knows, requestId: id, sessionId, title, message: message ?? '', startedBy: person }, { also: line.own.direct(accountId, own, waits) })
               return c.json({ run: page.run(run) })
             } catch (error) {
+              const queued = await answered(await line.own.known(accountId, person, id))
+              if (queued) return c.json(queued)
               if (!waits || !(error instanceof HttpError) || error.code !== 'session_busy') throw error
               const put = await answered(await line.own.put(accountId, { ...own, now, message: message ?? '', sent }))
               if (put) return c.json(put)
@@ -975,11 +985,13 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/waiting/:id/send', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json(await line.own.send(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+          const seen = await seenByPage(c)
+          return c.json(await line.own.send(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/now', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json(await line.own.now(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+          const seen = await seenByPage(c)
+          return c.json(await line.own.now(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/remove', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

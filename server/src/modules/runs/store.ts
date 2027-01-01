@@ -18,7 +18,7 @@ import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
-import { lineAfter, stopLine, tellWriters } from './waiting.ts'
+import { HAS_WAITING, lineAfter, pauseLate, stopLine, tellWriters } from './waiting.ts'
 import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
@@ -1309,6 +1309,7 @@ export type Still = (tx: Tx) => Promise<void>
 export type Also = (tx: Tx, run: RunView) => Promise<void>
 
 export type QueueInput = {
+  fromLine?: string
   still?: Still
   hasChecked?: boolean
   also?: Also
@@ -1462,6 +1463,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   forAction(accountId: AccountId, runId: RunId, person: AccountId): Promise<{ run: RunView; starter: AccountId }>
+  repeated(accountId: AccountId, startedBy: AccountId, requestId: string): Promise<RunView | null>
   find(accountId: AccountId, runId: RunId, tx?: Tx): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
@@ -3137,16 +3139,24 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (membership ? membership.role === 'Guest' : (await accounts.membersIn(tx, workspace)).length > 0) throw notFound()
   }
 
-  async function byRequest(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'requestId' | 'startedBy'> & { work?: WorkSpec }, answer = false): Promise<RunRow | null> {
+  async function byRequest(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'requestId' | 'startedBy' | 'fromLine'> & { work?: WorkSpec }, answer = false): Promise<RunRow | null> {
     const { requestId, startedBy, work: job } = input
     if (!requestId) return null
-    const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
+    const { rows: [found] } = await tx.query<RunRow & { reserved: boolean }>(
+      `select r.*, k.reserved from (select exists(select 1 from runs_waiting where account_id = $1 and request_key = $2
+         and from_session is null and state <> 'started' and id is distinct from $3) as reserved) k
+       left join (select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2) r on true`, [accountId, requestId, input.fromLine ?? null])
+    if (found?.reserved) throw new HttpError(409, 'message_in_line', 'This request belongs to a message in the chat. Send a new message instead.')
+    const row = found?.id ? found : null
     if (row && job && (row.work?.action !== job.action || row.work.order !== job.order || row.work.attempt !== job.attempt)) {
       if (answer || requestId.includes('/')) throw notFound()
       input.requestId = requestId + '/' + job.action
       return byRequest(tx, accountId, input)
     }
-    if (row && (row.started_by !== startedBy || await sourceClosed(tx, row))) throw notFound()
+    if (row) {
+      await holdStarter(tx, accountId, startedBy)
+      if (row.started_by !== startedBy || await sourceClosed(tx, row)) throw notFound()
+    }
     return row
   }
 
@@ -3230,7 +3240,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (off) throw new HttpError(403, off.reason, off.error)
       }
       await requireSwitchedOn()
-      const latest = await latestOf(tx, accountId, input.sessionId, true)
+      const { rows: [before] } = await tx.query<RunRow & { waiting: boolean }>(
+        `select r.*, k.waiting from (select ${HAS_WAITING} as waiting) k left join
+           (select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1 for update) r on true`, [accountId, input.sessionId])
+      const latest = before?.id ? before : null
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (latest?.state === 'queued' && latest.written_by?.by === 'legan') return withdraw(tx, latest)
@@ -3317,8 +3330,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (refusesOutside(inserted, holdsIn(accountId))) await endWithoutRunner(tx, inserted, notHeldBy(holdsIn(accountId)))
       else await wake.notify(tx, accountId)
       await input.also?.(tx, view(inserted))
+      const paused = before?.waiting && await pauseLate(tx, platform, accountId, input.sessionId, latest?.ended_at ?? null)
       const isForgotten = await forgetReasons(tx, accountId, input.sessionId)
-      if (await noListBefore(tx, platform, accountId, input.sessionId, inserted.id) || isForgotten) await showLine(tx, inserted)
+      if (await noListBefore(tx, platform, accountId, input.sessionId, inserted.id) || isForgotten || paused) await showLine(tx, inserted)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
     }).catch((error: unknown) => {
@@ -4460,6 +4474,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     row.late = next
     const last = heard.findIndex(e => ENDS.has(e.type))
     const end = heard[last]
+    if (end || heard.some(event => event.type === 'message')) await records.mutate(row.account_id, ORIGIN, [], { tx })
     if (!end) {
       if (await heardMessages(tx, platform, row.id, heard)) {
         await showLine(tx, row)
@@ -5517,6 +5532,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     buildStarters,
     buildOf,
     accessFor,
+    async repeated(accountId, startedBy, requestId) {
+      const row = await db.tx(tx => byRequest(tx, accountId, { startedBy, requestId }))
+      return row && view(row)
+    },
     async ownRuns(accountId, person, ids, tx) {
       const { rows } = await (tx ?? db).query<{ id: string }>('select id from runs_runs where account_id = $1 and coalesce(started_by, account_id) = $2 and id = any($3)', [accountId, person, ids])
       return new Set(rows.map(row => row.id))

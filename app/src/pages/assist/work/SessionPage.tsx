@@ -7,6 +7,7 @@ import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
 import { goesOnByItself } from '../waitingReplies.ts'
+import { takesNow } from '../messagesNow.ts'
 import { takesLine } from '../waitingLine.ts'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
@@ -218,6 +219,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
   const lines = useStore(s => takesLine(session, s))
+  const takes = useStore(s => takesNow(session, s))
   const attach = useReplySources(session)
   const { quote, quoted } = useKeptExtras(replyDraftKey(session.id))
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
@@ -258,8 +260,8 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
-  const send = () => {
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
+  const send = (later?: true) => {
+    if (followUp(session.id, text, { later, documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
       if (quote) setQuote(null)
       follow.toEnd()
@@ -318,7 +320,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           <LatestPill follow={follow} />
           {session.moveSuggestion && <SuggestedMove key={session.moveSuggestion.id} session={session} />}
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
+          <ReplyPill value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>
