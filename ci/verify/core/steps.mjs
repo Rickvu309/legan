@@ -513,7 +513,7 @@ export function parseSteps(texts) {
 
 const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
 
-const switchesFor = steps => holds(steps, 'outside-agent') ? ['mcp'] : ['subagents', 'grok', 'messages-now'].filter(name => holds(steps, `${name}-on`))
+const switchesFor = steps => ['subagents', 'grok', 'messages-now', 'mcp'].filter(name => holds(steps, name === 'mcp' ? 'outside-agent' : `${name}-on`))
 
 export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open'), ...(switchesFor(steps).length && { switches: switchesFor(steps) }) })
 
