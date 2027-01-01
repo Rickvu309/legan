@@ -3,6 +3,7 @@ invitations-open
 tab B in another browser
 sign-in
 url /workspace
+copy-link
 feature factory on
 go /teams
 click button Create team
@@ -73,43 +74,37 @@ go /members
 find columnheader Factory
 find switch Factory for Alex Birch
 shot members-factory
-go /documents
-click button New document
-click menuitem ~New document
-url /document/
-click textbox Title
-type Shared agenda
+go /projects
+drawn
+click cell Friday planning
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Documents
+drawn
+press c
+url /documents/new
+fill textbox Title = Shared agenda
+url /documents/doc-
 click textbox Text
 type Topics for Friday
 server documents has Topics for Friday
-click button Share
-find dialog Share
-fill combobox Add people = Alex Birch
-click option ~Alex Birch
-see Shared with Alex Birch
-press Escape
 tab A
+go /projects
+drawn
+click cell Friday planning
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Documents
+click link Shared agenda
+see Topics for Friday
 go /documents
 drawn
-reload
 click link Shared agenda
 url /document/
-see Topics for Friday
-go /factory
-drawn
-click cell Friday planning
-drawn
-click link Documents
-see Shared agenda
-click link Shared agenda
-see Topics for Friday
-tab B
-go /factory
-drawn
-click cell Friday planning
-drawn
-click link Documents
-click link Shared agenda
 see Topics for Friday
 tab A
 go /requirement/REQ-1

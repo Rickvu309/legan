@@ -232,7 +232,7 @@ see-no Factory is off
 address factory
 go /factory
 find heading You don’t have Factory
-see to turn it on for you.
+see Ask the Owner or an Admin of
 see-no Factory is off
 move off
 address site

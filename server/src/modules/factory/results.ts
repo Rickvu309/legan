@@ -1,4 +1,3 @@
-import { requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { AgentCheck, TestCase, TestResult, TestStatus, TestedText } from '../../../../shared/index.ts'
@@ -127,11 +126,10 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   const make = async (tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<Applied> => {
     const run = await store.read(accountId, 'testRuns', input.run, tx)
     const testCase = await store.read(accountId, 'testCases', input.case, tx)
-    if (!run || !testCase) throw notFound()
     const reader = { workspace: accountId, person }
-    await requireFactory(records, tx, reader, [run.data.project, testCase.data.project])
-    if (!await records.mayLinkFiles(tx, reader, 'testResults', input.id, input)) throw notFound()
-    if (run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
+    const isOpen = !!run && !!testCase && await records.mayUseFactory(tx, reader, [run.data.project, testCase.data.project]) && await records.mayLinkFiles(tx, reader, 'testResults', input.id, input)
+    if (!isOpen && !await records.isAlone(tx, reader)) throw notFound()
+    if (!run || !testCase || run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
     if (run.data.archivedAt) throw new HttpError(409, 'run_archived', `${run.data.key} is archived.`)
     if (run.data.completedAt) throw new HttpError(409, 'run_ended', `${run.data.key} has ended.`)
     if (input.undoes) {

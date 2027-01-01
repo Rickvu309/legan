@@ -11,8 +11,8 @@ export type Scope = {
   replay?(tx: Tx, response: unknown): Promise<void>
 }
 
-export async function requireFactory(records: WorkspaceHandle, tx: Tx, reader: Reader, projects: readonly string[]): Promise<void> {
-  if (!await records.mayUseFactory(tx, reader, projects)) throw notFound()
+export async function requireFactory(records: WorkspaceHandle, tx: Tx, reader: Reader, projects: readonly string[], options?: { settled?: boolean }): Promise<void> {
+  if (!await records.mayUseFactory(tx, reader, projects, options)) throw notFound()
 }
 
 export async function projectsOf(store: WorkspaceHandle, tx: Tx, workspace: AccountId, { projects = [], records = [], linked = [], resolve }: Scope): Promise<string[]> {
