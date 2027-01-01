@@ -226,3 +226,22 @@ test('a hold can be released once by the attempt that waits behind it', async t 
   assert.equal((await s.attemptOf(next))?.hold, undefined)
   factOf(await resume())
 })
+
+test('a second check request describes the checks in progress', async t => {
+  const s = await shop(t)
+  const order = await s.add()
+  const id = order + ':1'
+  factOf(await s.start([order], pick))
+  const run = await s.claimed()
+  assert.ok(run.work?.action === 'build')
+  const checks = evidence().checks.map(check => ({ ...check, online: true as const }))
+  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: run.work.branch, checks, packages: { changed: ['package.json'] } }) }])
+  factOf(await s.use('run_checks', { id }))
+  const check = await s.claimed()
+  assert.ok(check.work?.action === 'checks')
+  assert.equal(check.work.install, false)
+  const second = await s.use('run_checks', { id, install: 'npm ci' })
+  const actual = (await s.attemptOf(order))?.press
+  assert.equal(actual?.run, check.id)
+  if (!second.isError) assert.equal(factOf(second)['install'], actual?.install, JSON.stringify({ message: second.content[0].text, running: actual?.install }))
+})
