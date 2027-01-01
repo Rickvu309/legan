@@ -31,16 +31,16 @@ const ACCOUNTS = [
 ]
 const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: OFFICE.id, computer: OFFICE.name, agent: 'claude', ...more })
 
-type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string; subagents?: number }
+type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; removed?: boolean; tool?: string; subagents?: number }
 
-function scene({ state = 'running', moving, next = false, tool = 'Read', subagents = 0 }: Scene) {
+function scene({ state = 'running', moving, next = false, removed = false, tool = 'Read', subagents = 0 }: Scene) {
   const over = state === 'stopped' || state === 'done'
   const run = { id: RUN, state, startedAt: ago(9), claimedAt: ago(9), agent: 'claude', model: 'sonnet', ...(over && { endedAt: ago(4) }), ...(state === 'lost' && { lostAt: ago(4) }), ...(moving && { moving }) }
   const later = { id: NEXT, state: 'running', startedAt: ago(4), claimedAt: ago(3), agent: 'claude', model: 'sonnet' }
   const record = { id: RUN, session: ID, state, agent: 'claude', machine: 'mach_studio', choice: { kind: 'chat', source: 'claude/mark/one', label: 'm…v@kestrel.example', reason: 'default_agent', computer: 'your_default' }, ...(moving && { moving }) }
   update(s => ({
     computers: [computer('mach_studio', 'Studio Mac', 'macOS 16.2', state === 'lost' ? 'offline' : 'online'), OFFICE], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: 'mach_studio' },
-    agentRuns: [record, ...(next ? [{ ...record, id: NEXT, state: 'running', machine: OFFICE.id, moving: undefined }] : [])] as unknown as AgentRun[],
+    agentRuns: [record, ...(next ? [{ ...record, id: NEXT, state: 'running', machine: removed ? 'mach_studio' : OFFICE.id, moving: undefined }] : [])] as unknown as AgentRun[],
     agentSessions: [...Array.from({ length: subagents }, (_, i) => ({
       id: `${ID}-sub-${i}`, issue: null, document: null, project: null, title: `Read lease draft ${i + 1}`, creator: s.session.me, createdAt: ago(7), seenAt: ago(1), agent: 'claude', sessionId: `${ID}-sub-${i}`, plan: null, folder: `work-sub-${i}`, parent: ID,
       runs: [{ id: `run-sub-${i}`, state: 'running', startedAt: ago(7), claimedAt: ago(7), agent: 'claude', model: 'sonnet' }],
@@ -212,4 +212,9 @@ export const MoveFromLost: Story = {
     await expect(dialog.getByText(/If the agent on Studio Mac is still working, Legan doesn’t use what it does/)).toBeVisible()
     await expect(dialog.getByText(/Legan can’t see what it did after contact was lost\./)).toBeVisible()
   },
+}
+
+export const MoveDestinationRemoved: Story = {
+  ...on({ state: 'stopped', moving: move('moved', { next: NEXT }), next: true, removed: true }),
+  name: 'Work stays in the chat when the chosen computer leaves before pickup',
 }
