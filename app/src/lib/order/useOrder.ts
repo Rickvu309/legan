@@ -75,7 +75,7 @@ const changesIn = ({ agentAccounts, aiSources, computers, hubs }: Pick<AppState,
 const NONE: readonly OrderAccount[] = []
 const still = () => () => {}
 
-export type OrderRead = OrderNow & { accounts: readonly OrderAccount[]; read: boolean; failed: boolean; names: ReadonlyMap<string, string>; at: Date }
+type OrderRead = OrderNow & { accounts: readonly OrderAccount[]; read: boolean; failed: boolean; names: ReadonlyMap<string, string>; at: Date }
 
 function useAccountList(wanted: boolean, fresh = false) {
   const answer = useSyncExternalStore(wanted ? accounts.subscribe : still, accounts.now)
