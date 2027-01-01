@@ -4,6 +4,7 @@ import { cleaned, outsideBlock } from './outsideText.ts'
 import type { notHeldBy } from './reach.ts'
 import type { Writer } from './carried.ts'
 import type { RunRow } from './store.ts'
+import type { WaitingMessage } from './waiting.ts'
 
 export type BringHow = 'keep_the_web' | 'all' | 'what_it_may_read'
 export type BringTo = { accountId: AccountId; sessionId: string; person: AccountId; documentId: string | null; repeats: RunId | null }
@@ -21,6 +22,7 @@ export type Brings = {
   unreadAfter(sessionId: string, ended: BeforeIt): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
   mayGoOn(q: Queryable, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
+  mayRead(tx: Tx, accountId: AccountId, message: WaitingMessage, turn: { id: RunId; model: string | null }): Promise<void>
   looks(about: SubagentsLook): Promise<void>
 }
 

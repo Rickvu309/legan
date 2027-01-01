@@ -4,7 +4,7 @@ import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, saidBefore, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { asItWasText, checkedText, nowText, forThePerson, messagedAgainText, messagedText, saidBefore, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import type { Access } from './choiceRules.ts'
 import { whatItIs, type Choices } from './computersText.ts'
@@ -29,13 +29,13 @@ After you start sub-agents, finish what you can do without them, say in one or t
 
 export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', along: Along, note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { records: Pick<WorkspaceHandle, 'get'>; work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
+type Deps = { records: Pick<WorkspaceHandle, 'get'>; work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat; readsNow: () => boolean }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
 const SHOWN = 10
 const STEPS_BACK = 50
-const PLACED = { waits: waitsText, waits_already: waitsAgainText, has_it: messagedAgainText }
+const PLACED = { now: nowText, waits: waitsText, waits_already: waitsAgainText, has_it: messagedAgainText }
 
 const partSchema = z.strictObject({
   key: z.string().trim().min(1).max(KEY_LIMIT).describe('A short name for this part, such as "compare-prices". The same key in this chat never starts a second sub-agent, so use it again when you repeat a call.'),
@@ -75,7 +75,7 @@ const notesOf = (...notes: (string | false | null | undefined)[]): string => not
 const NONE_ALONG: Along = { files: [], byName: [] }
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
-export function runTools({ records, work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
+export function runTools({ records, work, subagents, db, clock, questionFor, given: everGiven, toChat, readsNow }: Deps, holder: () => Holding): readonly Tool[] {
   async function working({ workspace, runId }: Holding) {
     const run = await work.get(workspace, runId)
     if (run?.state !== 'running') throw closed()
@@ -219,7 +219,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
           return {
             ...whoOf(its), titleOutside: !its.clean && readable ? its.title : null, state: run.state, ...placeOf(run, choices), waits: waitsOf(run),
             minutes: Math.max(0, Math.floor((clock.now().getTime() - Date.parse(run.claimedAt ?? run.createdAt)) / 60_000)),
-            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: its.isOfOther ? { reason: null, resetsAt: null } : { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable, waiting: its.waiting,
+            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: its.isOfOther ? { reason: null, resetsAt: null } : { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable, waiting: its.waiting, inside: its.inside,
           }
         })
         return checkedText(checked, all.length - checked.length)
@@ -238,7 +238,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
         return subagents.stopFor(held, found.session, ended => stoppedText(whoOf(found), ended))
       },
     }),
-    tool('message_chat', `Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question. While it still works, your message waits and starts by itself as its next turn. Then end your turn: you get the result by itself, so don’t send the message again and don’t check. If that turn fails or is stopped, Legan tells you that the message wasn’t read. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “review” is a question in rounds: that copy reads your text and says that it agrees or lists what is open; you change the text and send it again with the same kind, up to ${MOST_ROUNDS} times. It sees only your message, the text of the files that you name with it, and its own folder. In a later round name only the files that changed; it keeps the others. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.`, {
+    tool('message_chat', `Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question. ${readsNow() ? 'While it still works on what you gave it, it reads your message at its next step. If that isn’t possible, your message waits and starts by itself as its next turn.' : 'While it still works, your message waits and starts by itself as its next turn.'} Then end your turn: you get the result by itself, so don’t send the message again and don’t check. If that turn fails or is stopped, Legan tells you that the message wasn’t read. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “review” is a question in rounds: that copy reads your text and says that it agrees or lists what is open; you change the text and send it again with the same kind, up to ${MOST_ROUNDS} times. It sees only your message, the text of the files that you name with it, and its own folder. In a later round name only the files that changed; it keeps the others. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.`, {
       reads: false,
       repeats: true,
       files: 'messages',

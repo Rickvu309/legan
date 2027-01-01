@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { HOLDS_TURNS, LOCKS_CHATS, signInOf, TURNS_MAY_CHANGE, turnsIn } from '../runs/testing/turns.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { ENDS_INSIDE, HOLDS_TURNS, LOCKS_CHATS, SAYS_INSIDE, signInOf, TURNS_MAY_CHANGE, turnsIn } from '../runs/testing/turns.ts'
 import { askedWith, sendWith, untilAsked, withFiles } from './testing/askFiles.ts'
 import { askRun, leaves, oldChat } from './testing/asks.ts'
-import { beside, deadlocksIn, meetAtWrite, settle } from './testing/sideBySide.ts'
+import type { Bench } from './testing/bench.ts'
+import { nowScene } from './testing/nowToSub.ts'
+import { beside, deadlocksIn, meetAtWrite, settle, type Other } from './testing/sideBySide.ts'
 import { calm, give, workplace } from './testing/work.ts'
 
 async function scene() {
@@ -23,15 +26,13 @@ async function scene() {
 }
 
 const MOMENTS = { 'it holds the turns': HOLDS_TURNS, 'it looked at what may still change': TURNS_MAY_CHANGE, 'it marked the question': /update subagents_asks set stopped_by/, 'it marked the sub-agent': /update subagents_starts set stopped_by/ }
+const INSIDE = { 'it holds the turns': HOLDS_TURNS, 'it ended the message in the turn': ENDS_INSIDE }
 const ONCE = { 'it holds the turns': HOLDS_TURNS }
 const CASES = { 'its computer is removed': MOMENTS, 'its AI account ends': ONCE, 'its computer is paired again': ONCE }
 
-for (const [what, moments] of Object.entries(CASES)) for (const [when, moment] of Object.entries(moments)) for (const how of what === 'its AI account ends' ? ['Stop all'] : ['Stop all', 'the stop of the main turn']) test(`${how} ends a question that is older than the sub-agent’s turn, and nothing blocks when ${what} after ${when}`, async t => {
-  const { s, main, now } = await scene()
-  const other = await beside(s)
-  t.after(() => other.platform.close())
+function actsOf(s: Bench, other: Other, main: RunSpec): Record<string, () => Promise<number>> {
   const post = (path: string, body: object) => other.app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const acts: Record<string, () => Promise<number>> = {
+  return {
     'its computer is removed': async () => (await other.app.request(`/api/machines/${s.desk.machineId}`, { method: 'DELETE', headers: s.person.headers })).status,
     'its AI account ends': async () => {
       const account = await signInOf(s.platform.db, main.id as RunId)
@@ -45,6 +46,13 @@ for (const [what, moments] of Object.entries(CASES)) for (const [when, moment] o
       return (await post('/api/runner/pair', { code, name: 'Desk', os: 'Ubuntu 24.04', previousToken: s.desk.token })).status
     },
   }
+}
+
+for (const [what, moments] of Object.entries(CASES)) for (const [when, moment] of Object.entries(moments)) for (const how of what === 'its AI account ends' ? ['Stop all'] : ['Stop all', 'the stop of the main turn']) test(`${how} ends a question that is older than the sub-agent’s turn, and nothing blocks when ${what} after ${when}`, async t => {
+  const { s, main, now } = await scene()
+  const other = await beside(s)
+  t.after(() => other.platform.close())
+  const acts = actsOf(s, other, main)
   if (how === 'Stop all') {
     await s.done(main)
     await calm(s)
@@ -80,4 +88,34 @@ test('Stop all holds only the chats with work that still waits', async () => {
   }, ...more)
   await s.subagents.stopAll(s.me, s.me, main.sessionId)
   assert.deepEqual(held.toSorted(), [main.sessionId, 'ses-dates000'].toSorted())
+})
+
+for (const [what, when] of Object.keys(CASES).flatMap(one => Object.keys(INSIDE).map(moment => [one, moment] as const))) for (const isTold of [true, false]) test(`Stop all ends a message in the running turn, which the computer ${isTold ? 'has' : 'never got'}, and nothing blocks when ${what} after ${when}`, async t => {
+  const c = await nowScene()
+  const other = await beside(c.s)
+  other.platform.config.messagesNow = true
+  t.after(() => other.platform.close())
+  await c.says('In euros')
+  if (isTold) assert.equal((await c.gets(c.spec)).length, 1)
+  const locks = deadlocksIn(c.s, other)
+  const [, status] = await meetAtWrite(c.s, INSIDE[when as keyof typeof INSIDE], () => c.s.subagents.stopAll(c.s.me, c.s.me, c.session), actsOf(c.s, other, c.main)[what]!)
+  await settle(c.s, other)
+  const [left] = await c.states()
+  assert.deepEqual([locks, status, left === 'handed: with_main' || left?.startsWith('stopped') || left === 'unclear: with_main', (await c.own()).length], [[], status === 204 ? 204 : 200, true, 1], left)
+})
+
+test('Stop all against the poll that gives the message out, side by side: nothing blocks, whichever comes first', async t => {
+  for (const first of ['the stop', 'the poll'] as const) {
+    const c = await nowScene()
+    const other = await beside(c.s)
+    other.platform.config.messagesNow = true
+    t.after(() => other.platform.close())
+    await c.says('In euros')
+    const locks = deadlocksIn(c.s, other)
+    const stop = (by: Other) => by.subagents.stopAll(c.s.me, c.s.me, c.session)
+    if (first === 'the stop') await meetAtWrite(c.s, ENDS_INSIDE, () => stop(c.s), () => c.polls([], other))
+    else await meetAtWrite(c.s, SAYS_INSIDE, () => c.polls([]), () => stop(other))
+    await settle(c.s, other)
+    assert.deepEqual([locks, await c.states()], [[], [first === 'the stop' ? 'stopped: with_main' : 'handed: with_main']])
+  }
 })

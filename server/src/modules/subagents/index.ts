@@ -25,7 +25,7 @@ import { createWishes } from './wishes.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
 
-export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean; waiting: number }
+export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean; waiting: number; inside: Record<'handed' | 'read' | 'unclear', number> }
 
 export type SubagentsHandle = {
   start(accountId: AccountId, ask: StartAsk, done?: Done, call?: Call): Promise<StartAnswer>
@@ -51,7 +51,7 @@ export const subagents: Module<SubagentsHandle> = {
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, ai, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
-    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat) })
+    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat), mayRead: (...asked) => next.mayRead(...asked) })
     const lookLater: typeof wakeUp.later.add = async (tx, accountId, main, at) => {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
@@ -97,10 +97,11 @@ export const subagents: Module<SubagentsHandle> = {
         const rows = (await store.latest(platform.db, accountId, main.sessionId)).filter(row => row.startedBy === main.person)
         const sessions = rows.map(row => row.session)
         const documentId = (await work.get(accountId, run))?.documentId ?? null
-        const [newest, outside, closed, { goes }] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions), closedTo(work, { accountId, person: main.person, documentId }, rows.flatMap(row => row.from)), next.of(platform.db, { accountId, main: main.sessionId })])
+        const [newest, outside, closed, { goes, inside }] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions), closedTo(work, { accountId, person: main.person, documentId }, rows.flatMap(row => row.from)), next.of(platform.db, { accountId, main: main.sessionId })])
         return rows.flatMap(({ session, title, number, from }) => {
           const its = newest.get(session)
-          return its ? [{ session, title: openTitle({ title, from }, closed), number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session), isOfOther: its.person !== main.person, waiting: goes.get(session)?.length ?? 0 }] : []
+          const count = (state: string) => (inside.get(session) ?? []).filter(one => one.run === its?.runId && one.state === state).length
+          return its ? [{ session, title: openTitle({ title, from }, closed), number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session), isOfOther: its.person !== main.person, waiting: goes.get(session)?.length ?? 0, inside: { handed: count('handed'), read: count('read'), unclear: count('unclear') } }] : []
         })
       },
       stop,

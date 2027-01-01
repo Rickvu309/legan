@@ -18,8 +18,8 @@ import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
-import { HAS_WAITING, lineAfter, pauseLate, stopLine, tellWriters, type Stops } from './waiting.ts'
-import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
+import { HAS_WAITING, lineAfter, messageOf, pauseLate, stopLine, tellWriterOf, tellWriters, type MayRead, type Stops } from './waiting.ts'
+import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type Giving } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
@@ -44,11 +44,12 @@ import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import type { Search } from './search.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, whoMay, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile, leftOutNote, losesWeb, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, whoMay, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { departure } from './departure.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { createOutsideNow, type OutsideNow } from './judged.ts'
+import { createFromChat, type FromChat } from './fromChat.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
@@ -1477,6 +1478,7 @@ export type Store = {
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   outsideNow: OutsideNow
+  fromChat: FromChat & { mayRead: MayRead }
   closedFor: ClosedFor
   openChats: OpenChats
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -1970,7 +1972,7 @@ const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reas
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
 async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
-  if (!row.web || (row.mode ?? 'outside') !== 'outside') return
+  if (!losesWeb(row, true)) return
   const { rowCount } = await tx.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and saw_chats limit 1', [row.account_id, row.session_id])
   if (!rowCount) return
   Object.assign(row, { web: false, note: [row.note, WEB_HELD].filter(Boolean).join('\n\n'), prompt: `${row.prompt}\n\n${WEB_HELD_RULE}` })
@@ -2688,12 +2690,29 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return new Map(runIds.map(id => [id, upTo(rows, id)]))
   })
 
-  async function passedOn(accountId: AccountId, runIds: readonly RunId[]): Promise<string[]> {
+  async function passedOn(accountId: AccountId, runIds: readonly RunId[], tx?: Tx): Promise<string[]> {
     if (!runIds.length) return []
-    const ids = await givenTo(accountId, runIds)
-    const shut = new Set((await records.closedRefs(accountId, ids.map(id => ({ id, at: clock.now() })), { includeDeletedDocuments: true })).map(({ id }) => id))
+    const ids = await givenTo(accountId, runIds, { ...(tx && { tx }) })
+    const shut = new Set((await records.closedRefs(accountId, ids.map(id => ({ id, at: clock.now() })), { includeDeletedDocuments: true, ...(tx && { tx }) })).map(({ id }) => id))
     return ids.filter(id => !shut.has(id))
   }
+
+  const fromChat = createFromChat({ records, outsideNow, passedOn })
+
+  const mayRead: MayRead = async (tx, accountId, message, run) => {
+    const { rows: [turn] } = await tx.query<{ id: RunId; model: string | null }>('select id, model from runs_runs where account_id = $1 and id = $2', [accountId, run])
+    if (!turn || !rules.brings) throw new HttpError(409, 'not_ready', 'This message can’t be given now.')
+    await rules.brings.mayRead(tx, accountId, message, turn)
+  }
+
+  const giving = (accountId: AccountId): Giving => ({
+    adds: rules.addsInside,
+    async may(tx, id) {
+      const message = await messageOf(tx, accountId, id)
+      if (message?.run) await mayRead(tx, accountId, message, message.run)
+    },
+    ended: (tx, id) => tellWriterOf(tx, platform, accountId, id),
+  })
 
   const givenTo: Store['givenTo'] = async (accountId, runIds, { tx, currentOnly } = {}) => {
     const asked = typeof runIds === 'string' ? [runIds] : runIds
@@ -3478,15 +3497,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
   }
 
-  async function endLine(tx: Tx, row: RunRow, keepsMessages: boolean): Promise<void> {
+  async function endLine(tx: Tx, row: RunRow, keepsMessages: boolean, at: Date): Promise<void> {
     await records.mutate(row.account_id, ORIGIN, [], { tx })
-    await stopLine(tx, platform, lineIn(records, platform), row, keepsMessages)
+    await stopLine(tx, platform, lineIn(records, platform), row, keepsMessages, at)
   }
 
   async function stopAsking(tx: Tx, row: RunRow, keepsMessages = false): Promise<void> {
     const now = clock.now()
     await tellStopped(tx, row)
-    await endLine(tx, row, keepsMessages)
+    await endLine(tx, row, keepsMessages, now)
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
@@ -3497,7 +3516,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function stopRow(tx: Tx, row: RunRow, keepsMessages = false): Promise<void> {
     const now = clock.now()
     const wasMoving = stopsMove(row)
-    if (!row.work && !row.turn) await endLine(tx, row, keepsMessages)
+    if (!row.work && !row.turn) await endLine(tx, row, keepsMessages, now)
     if (wasMoving && row.state === 'stopped') return settle(tx, row)
     if (!row.stop_requested_at || wasMoving) await tellStopped(tx, row)
     if (row.state === 'queued') {
@@ -4297,7 +4316,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         commands.push({ type: 'stop', runId: row.id })
         if (hearsStop(row)) await show(tx, row, true)
       }
-      const said = await sayTo(tx, platform, platform.config.messagesNow, poll.accountId, poll.machineId, poll.running, rules.addsInside)
+      const said = await sayTo(tx, platform, platform.config.messagesNow, poll.accountId, poll.machineId, poll.running, giving(poll.accountId))
       commands.push(...said.commands)
       left.retryAt = Math.min(left.retryAt, now.getTime() + said.againMs)
       const held = await tx.query<RunRow>(
@@ -4525,7 +4544,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await takeSpent(tx, spent, end['tokens'])
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
     if (!row.used_web) row.used_web = usedWebIn(row, end)
-    if (await heardMessages(tx, platform, row.id, heard, true)) await showLine(tx, row)
+    if (await heardMessages(tx, platform, row.id, heard, true)) {
+      await showLine(tx, row)
+      if (await kinOf(tx, row) === 'subagent') await addLook(tx, row)
+    }
     await noList(tx, platform, [row.id])
     await show(tx, row, false)
     await search.put(tx, row)
@@ -5600,6 +5622,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     quoteOf,
     closedRuns,
     outsideNow,
+    fromChat: { ...fromChat, mayRead },
     closedFor,
     openChats,
     holdRunning,

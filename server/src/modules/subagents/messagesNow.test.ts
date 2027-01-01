@@ -136,6 +136,21 @@ for (const [type, state] of Object.entries(ENDS)) test(`a message not read when 
   assert.deepEqual(await s.messages(), type === 'done' ? ['Go', 'First'] : ['Go'])
 })
 
+for (const isTold of [true, false]) for (const type of ['done', 'stopped'] as const) test(`Stop in the very moment of the handing over holds a message that ${isTold ? 'was not read' : 'the runner never got'}, when the turn ends with ${type}`, async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const { id } = await s.writes('One')
+  if (isTold) {
+    const at = s.platform.clock.now()
+    await s.gets(spec)
+    s.platform.clock.set(at)
+  }
+  await s.runs.stop(s.me, spec.id as RunId)
+  await s.says(spec, { type, text: 'So', messages: { read: [], unread: isTold ? [id] : [], unclear: [] } })
+  await s.drain()
+  assert.deepEqual([await s.messages(), (await s.line()).map(({ state, reason }) => [state, reason])], [['Go'], [['paused', 'stopped']]])
+})
+
 test('a message the runner never got is back in the line when the turn ends, with a list or without one', async () => {
   for (const messages of [undefined, { read: [], unread: [], unclear: [] }]) {
     const s = await open()

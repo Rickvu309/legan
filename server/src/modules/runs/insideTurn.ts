@@ -1,7 +1,9 @@
 import type { AgentId, NotNow } from '../../../../shared/index.ts'
-import type { AccountId, MachineId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunnerCommand } from '../machines/index.ts'
+import { WRITER_CARRIES } from './laterMessages.ts'
 import { quoteSpans } from './outsideText.ts'
+import { saidByChat } from './prompt.ts'
 import { nextChange } from './waitingSend.ts'
 import type { Sent } from './ownLine.ts'
 import type { RunRow } from './store.ts'
@@ -19,13 +21,18 @@ type Event = { type: string } & Record<string, unknown>
 type Turn = Pick<RunRow, 'id' | 'state' | 'takes_messages' | 'agent' | 'model' | 'agent_model' | 'source' | 'machine_id' | 'claimed_by' | 'issue_id' | 'document_id' | 'project_id' | 'sources'>
 type List = Record<'read' | 'unread' | 'unclear', ReadonlySet<string>> & { isWhole: boolean }
 
-const backInLineFields = (late = false) => `run_id = null, handed_at = null, told_at = null, taken_at = null, starts_after = null, leaves_at = null,
-  state = case when leaves_at is not null then 'stopped' else 'own_waiting' end,
-  reason = case when leaves_at is not null then 'taken_back' ${late ? "else 'late_report'" : ''} end, ended_at = case when leaves_at is not null then $2::timestamptz end${late ? `, paused_at = ${nextChange('$2')}` : ''}`
+const IS_OWN = 'from_session is null'
+
+const backInLineFields = (late = false) => {
+  const ends = late ? `(leaves_at is not null or not (${IS_OWN}))` : 'leaves_at is not null'
+  return `run_id = null, handed_at = null, told_at = null, taken_at = null, starts_after = null, leaves_at = null,
+  state = case when ${ends} then 'stopped' when ${IS_OWN} then 'own_waiting' else 'waiting' end,
+  reason = case when leaves_at is not null then case when ${IS_OWN} then 'taken_back' else coalesce(reason, 'taken_back') end ${late ? `when ${IS_OWN} then 'late_report' else 'turn_lost'` : ''} end, ended_at = case when ${ends} then $2::timestamptz end${late ? `, paused_at = case when ${IS_OWN} then ${nextChange('$2')} end` : ''}`
+}
 
 const BACK = backInLineFields()
 
-const UNCLEAR = `state = 'unclear', ended_at = null, sent = coalesce(sent, '{}')`
+const UNCLEAR = `state = 'unclear', ended_at = null, sent = case when ${IS_OWN} then coalesce(sent, '{}') end`
 
 export const mayTakeMessages = (row: Pick<RunRow, 'work' | 'factory' | 'turn' | 'ask' | 'tool' | 'mode' | 'agreed' | 'agent'>, agents: readonly { id: string; takesMessages?: true }[], startedFrom: string | null): boolean =>
   !row.work && !row.factory && !row.turn && !row.ask && !row.tool && row.mode !== 'chat' && !row.agreed && startedFrom === null && agents.some(agent => agent.id === row.agent && agent.takesMessages === true)
@@ -41,26 +48,61 @@ function bringsMore({ files, quote, tool, factory, documentId, issueId, projectI
   return null
 }
 
-export async function whyNotNow(tx: Tx, isOn: boolean, accountId: AccountId, run: RunId, message: string, sent: Sent | null, costs: (source: string | null) => Promise<boolean | null>): Promise<NotNow | null> {
+const isFull = async (tx: Tx, run: RunId): Promise<boolean> =>
+  (await tx.query<{ count: number }>("select count(*)::int as count from runs_waiting where run_id = $1 and state = 'handed'", [run])).rows[0]!.count >= MOST_UNREAD
+
+async function openTurn(tx: Tx, isOn: boolean, accountId: AccountId, run: RunId): Promise<Turn | NotNow> {
   const { rows: [turn] } = await tx.query<Turn>('select id, state, takes_messages, agent, model, agent_model, source, machine_id, claimed_by, issue_id, document_id, project_id, sources from runs_runs where account_id = $1 and id = $2', [accountId, run])
   if (!isOn || !turn?.takes_messages) return 'agent'
-  if (turn.state !== 'running') return 'stopping'
+  return turn.state === 'running' ? turn : 'stopping'
+}
+
+export async function takesNow(tx: Tx, isOn: boolean, accountId: AccountId, run: RunId): Promise<boolean> {
+  return typeof await openTurn(tx, isOn, accountId, run) !== 'string' && !await isFull(tx, run)
+}
+
+export async function whyNotNow(tx: Tx, isOn: boolean, accountId: AccountId, run: RunId, message: string, sent: Sent | null, costs: (source: string | null) => Promise<boolean | null>): Promise<NotNow | null> {
+  const turn = await openTurn(tx, isOn, accountId, run)
+  if (typeof turn === 'string') return turn
   const more = bringsMore(sent ?? {}, message, turn)
   if (more) return more
   if (sent?.costs === false && await costs(turn.source)) return 'costs'
-  const { rows: [{ count } = { count: 0 }] } = await tx.query<{ count: number }>("select count(*)::int as count from runs_waiting where run_id = $1 and state = 'handed'", [run])
-  return count >= MOST_UNREAD ? 'full' : null
+  return await isFull(tx, run) ? 'full' : null
 }
 
 export async function handTo(tx: Tx, { clock }: Clock, accountId: AccountId, id: string, run: RunId): Promise<void> {
   await tx.query(
     `update runs_waiting set state = 'handed', run_id = $3, handed_at = $4, let_go_at = ${nextChange('$4')}, told_at = null, taken_at = null, leaves_at = null, not_now = null, reason = null, starts_after = null, paused_at = null
-     where account_id = $1 and id = $2 and state = 'own_waiting' and from_session is null`, [accountId, id, run, clock.now()])
+     where account_id = $1 and id = $2 and state = case when ${IS_OWN} then 'own_waiting' else 'waiting' end`, [accountId, id, run, clock.now()])
 }
 
-export async function sayTo(tx: Tx, { clock }: Clock, isOn: boolean, accountId: AccountId, machineId: MachineId, running: readonly RunId[], adds: AddsInside): Promise<{ commands: RunnerCommand[]; againMs: number }> {
+export type Giving = { adds: AddsInside; may(tx: Tx, messageId: string): Promise<void>; ended(tx: Tx, messageId: string): Promise<void> }
+
+async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, runs: readonly RunId[], { may, ended }: Giving): Promise<string[]> {
+  const { rows } = await tx.query<{ id: string }>(`select id from runs_waiting where run_id = any($1) and state = 'handed' and told_at is null and leaves_at is null and not (${IS_OWN}) order by handed_at, n for update`, [runs])
+  const left: string[] = []
+  for (const { id } of rows) {
+    await tx.query('savepoint giving')
+    try {
+      await may(tx, id)
+    } catch (error) {
+      await tx.query('rollback to savepoint giving')
+      if (error instanceof HttpError && error.status < 500) {
+        await tx.query("update runs_waiting set state = 'stopped', reason = $2, ended_at = $3, run_id = null where id = $1", [id, error.code, clock.now()])
+        await ended(tx, id)
+      } else {
+        left.push(id)
+        log.warn('runs.message_not_checked', { message: id, error: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    await tx.query('release savepoint giving')
+  }
+  return left
+}
+
+export async function sayTo(tx: Tx, platform: Clock & Pick<Platform, 'log'>, isOn: boolean, accountId: AccountId, machineId: MachineId, running: readonly RunId[], giving: Giving): Promise<{ commands: RunnerCommand[]; againMs: number }> {
   if (!running.length) return { commands: [], againMs: Infinity }
-  const now = clock.now()
+  const now = platform.clock.now()
   const { rows: waiting } = await tx.query<{ run: RunId; due: boolean }>(
     `select w.run_id as run, bool_or(w.told_at is null or w.told_at < w.leaves_at or w.told_at <= $4) as due from runs_waiting w join runs_runs r on r.id = w.run_id
      where w.account_id = $1 and w.run_id = any($3) and w.state = 'handed' and (w.taken_at is null or w.leaves_at is not null) and r.claimed_by = $2 and r.state = 'running' group by w.run_id`,
@@ -69,16 +111,17 @@ export async function sayTo(tx: Tx, { clock }: Clock, isOn: boolean, accountId: 
   if (!due.length) return { commands: [], againMs: waiting.length ? TOLD_AGAIN_MS : Infinity }
   const { rows: held } = await tx.query<Omit<SaidInside, 'accountId' | 'message'> & { id: RunId }>(
     `select id, id as "runId", session_id as "sessionId", coalesce(started_by, account_id) as "startedBy", agent, mode is distinct from 'work' as outside, web and read is null as web from runs_runs where id = any($1) and state = 'running' for update skip locked`, [due])
-  const { rows } = await tx.query<{ id: string; run: RunId; message: string; taken: boolean; leaves: boolean }>(
+  const left = isOn ? await checked(tx, platform, held.map(one => one.id), giving) : []
+  const { rows } = await tx.query<{ id: string; run: RunId; message: string; byChat: boolean; outside: boolean; taken: boolean; leaves: boolean }>(
     `with told as (
-       update runs_waiting set told_at = $2 where run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $3) and ($4 or told_at is not null)
-       returning id, run_id, message, taken_at, leaves_at, handed_at, n
-     ) select id, run_id as run, message, taken_at is not null as taken, leaves_at is not null as leaves from told order by handed_at, n`,
-    [held.map(one => one.id), now, new Date(now.getTime() - TOLD_AGAIN_MS), isOn])
+       update runs_waiting set told_at = $2 where run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $3) and ($4 or told_at is not null) and not (id = any($5))
+       returning id, run_id, message, taken_at, leaves_at, handed_at, n, not (${IS_OWN}) as by_chat, ${WRITER_CARRIES} as outside
+     ) select id, run_id as run, message, by_chat as "byChat", outside, taken_at is not null as taken, leaves_at is not null as leaves from told order by handed_at, n`,
+    [held.map(one => one.id), now, new Date(now.getTime() - TOLD_AGAIN_MS), isOn, left])
   const turns = new Map(held.map(({ id, ...turn }) => [id, turn]))
   const commands: RunnerCommand[] = []
-  for (const { id, run, message, taken, leaves } of rows) {
-    if (!taken) commands.push({ type: 'say', runId: run, message: id, text: [message, await adds(tx, { accountId, message, ...turns.get(run)! })].filter(Boolean).join('\n\n') })
+  for (const { id, run, message, byChat, outside, taken, leaves } of rows) {
+    if (!taken) commands.push({ type: 'say', runId: run, message: id, text: byChat ? saidByChat(message, outside) : [message, await giving.adds(tx, { accountId, message, ...turns.get(run)! })].filter(Boolean).join('\n\n') })
     if (leaves) commands.push({ type: 'unsay', runId: run, message: id })
   }
   return { commands, againMs: held.length < due.length ? LOOK_AGAIN_MS : TOLD_AGAIN_MS }

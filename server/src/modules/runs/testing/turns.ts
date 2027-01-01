@@ -177,3 +177,35 @@ export async function readAt(q: Queryable, id: string): Promise<string | undefin
 }
 
 export const signInOf = async (q: Queryable, run: RunId): Promise<string | null> => (await q.query<{ account: string | null }>('select sign_in as account from runs_runs where id = $1', [run])).rows[0]!.account
+
+export async function setReach(q: Queryable, run: string, mode: 'work' | 'outside', web: boolean): Promise<void> {
+  await q.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, mode, web])
+}
+
+export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
+export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
+  `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
+     array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!
+
+export function checkFailsOnce(db: Db): () => number {
+  const { tx } = db
+  let times = 0
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    let isChecking = false
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (isChecking && !times) {
+        times++
+        return query('select 1 / 0')
+      }
+      isChecking = String(sql) === 'savepoint giving'
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => times
+}
+
+export const GIVES_INSIDE = /set state = 'handed'/
+export const SAYS_INSIDE = /update runs_waiting set told_at/
+export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case when told_at/

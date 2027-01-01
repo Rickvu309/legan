@@ -120,6 +120,12 @@ export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accou
   return !!rowCount
 }
 
+export async function holdForStop(tx: Tx, accountId: AccountId, session: string, at: Date): Promise<void> {
+  await tx.query(
+    `update runs_waiting set handed_at = greatest(handed_at, let_go_at), let_go_at = least(let_go_at, $3::timestamptz - interval '1 microsecond')
+     where account_id = $1 and session_id = $2 and from_session is null and state = 'handed'`, [accountId, session, at])
+}
+
 export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: AccountId, session: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null

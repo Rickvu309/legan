@@ -21,7 +21,7 @@ export async function beside(s: Bench): Promise<Other> {
 }
 
 type Its = Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>
-const wakeUpOf = ({ platform, records, machines, runs }: Its) => createWakeUp({ platform, ai: createAi({ platform, machines, runs }), store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {} })
+const wakeUpOf = ({ platform, records, machines, runs }: Its) => createWakeUp({ platform, ai: createAi({ platform, machines, runs }), store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {}, mayRead: async () => {} })
 export const lookerOf = (its: Its) => wakeUpOf(its).look
 export const stillGoesOf = (its: Its) => createStillGoes({ read: wakeUpOf(its).read, runs: its.runs })
 

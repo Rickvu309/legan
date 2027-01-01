@@ -4,7 +4,9 @@ import type { Activity } from './fold.ts'
 import { quoteSpans, type Span } from './outsideText.ts'
 import type { PromptMessage } from './prompt.ts'
 
-export type LaterMessage = { id: string; key: string; run: RunId; message: string; by: MessageWriter | null; at: Date; wroteAt: Date }
+export type LaterMessage = { id: string; key: string; run: RunId; message: string; by: MessageWriter | null; outside: boolean; at: Date; wroteAt: Date }
+
+export const WRITER_CARRIES = `exists (select 1 from runs_runs turn cross join lateral jsonb_array_elements(turn.quote) as source(was) where turn.id = runs_waiting.run_id and was->'carried' = 'true' and was->>'run' = runs_waiting.written_by->>'run')`
 
 type Within = { runs: readonly RunId[] } | { attemptsOf: RunId } | { chat: string; having: string }
 type Which = { typedBy?: AccountId }
@@ -18,15 +20,15 @@ const scopeOf = (within: Within): [string, unknown[]] =>
 export async function laterIn(q: Queryable, accountId: AccountId, within: Within, { typedBy }: Which = {}): Promise<LaterMessage[]> {
   const [scope, values] = scopeOf(within)
   const { rows } = await q.query<LaterMessage>(
-    `select w.id, w.request_key as key, w.run_id as run, w.message, case when w.from_session is not null then jsonb_build_object('by', 'agent', 'chat', w.from_session) end as by, w.ended_at as at, w.sent_at as "wroteAt"
+    `select w.id, w.request_key as key, w.run_id as run, w.message, case when w.from_session is not null then jsonb_build_object('by', 'agent', 'chat', w.from_session) end as by, ${WRITER_CARRIES.replaceAll('runs_waiting.', 'w.')} as outside, w.ended_at as at, w.sent_at as "wroteAt"
      from runs_waiting w join runs_runs r on r.account_id = w.account_id and r.id = w.run_id
      where w.account_id = $1 and ${typedBy ? "w.state in ('handed', 'read') and (w.state = 'read' or w.leaves_at is null) and w.person_id = $2 and w.from_session is null" : "w.state = 'read' and $2::text is null"} and ${scope}
      order by r.n, w.ended_at, w.n`, [accountId, typedBy ?? null, ...values])
   return rows
 }
 
-const quotedIn = ({ message, by }: LaterMessage): { quoted?: Span[] } => {
-  const quoted = by ? [] : quoteSpans(message)
+const quotedIn = ({ message, by, outside }: LaterMessage): { quoted?: Span[] } => {
+  const quoted: Span[] = !by ? quoteSpans(message) : outside ? [[0, message.length]] : []
   return quoted.length > 0 ? { quoted } : {}
 }
 

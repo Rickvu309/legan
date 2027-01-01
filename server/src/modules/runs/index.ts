@@ -621,7 +621,7 @@ export const runs: Module<RunsHandle> = {
       },
     })
 
-    const line = createLine({ platform, show: lineIn(records, platform), own: ownLine, input: inputOf, hasChat, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), start })
+    const line = createLine({ platform, inside: { ...store.fromChat, wake: (tx, accountId) => wake.notify(tx, accountId) }, show: lineIn(records, platform), own: ownLine, input: inputOf, hasChat, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), start })
     platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {

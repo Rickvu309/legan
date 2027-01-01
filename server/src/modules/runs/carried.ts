@@ -45,6 +45,11 @@ export async function holdOutside(q: Queryable, accountId: AccountId, sessionIds
   return asked
 }
 
+export async function sawChatsIn(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<boolean> {
+  const { rows } = await q.query<{ saw: boolean }>(`select coalesce(bool_or(e.saw_chats), false) as saw from runs_runs f join runs_runs e on ${BEFORE} where f.account_id = $1 and f.id = any($2)`, [accountId, runIds])
+  return rows[0]?.saw === true
+}
+
 export async function passOnChats(q: Queryable, accountId: AccountId, runId: RunId, from: readonly (string | null)[]): Promise<void> {
   const runs = from.filter(id => id !== null)
   if (!runs.length) return
