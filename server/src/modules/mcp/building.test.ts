@@ -14,7 +14,7 @@ test('a connection builds only for its own person and in its own workspace', asy
       return []
     },
   })
-  const [owner, mate] = [await c.person(), await c.person()]
+  const [owner, mate] = [await c.person(), await c.person('Beside')]
   const beside = await c.join(owner, mate)
   const { id } = await connect(owner)
   const builderOf = async (who: typeof owner) => {
