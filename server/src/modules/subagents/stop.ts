@@ -25,6 +25,7 @@ export function createStop({ platform, store, runs, next, others }: Deps) {
     for (const other of withOthers ? others : []) ends.push(await other.stopping(tx, accountId, mainSession, which))
     const sessions = [...new Set([...(await store.latest(tx, accountId, mainSession)).map(row => row.session), ...(main ? [mainSession] : [])])]
     const beside = ends.flatMap(({ chats }) => chats)
+    const questions = ends.flatMap(one => one.questions)
     if (waiting.length || beside.length) await runs.line.lockChats(tx, accountId, [...sessions, ...beside])
     const newest = await runs.chats.newest(tx, accountId, sessions)
     const rows = await which(await store.latest(tx, accountId, mainSession), tx)
@@ -48,7 +49,7 @@ export function createStop({ platform, store, runs, next, others }: Deps) {
     await runs.stopTogether(tx, accountId, goes.map(run => run.runId), async ({ asked }) => {
       await endMessages()
       return asked === newest.get(mainSession)?.runId ? true : 'keeps_messages'
-    })
+    }, questions)
     await endMessages()
     for (const { message } of ending) if (ended.has(message.id)) stopped.add(message.session)
     for (const { message } of waiting) if (!ending.some(one => one.message === message) && stopped.has(message.session)) await runs.line.put(tx, accountId, message)

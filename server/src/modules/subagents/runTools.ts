@@ -4,7 +4,7 @@ import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, saidBefore, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import type { Access } from './choiceRules.ts'
 import { whatItIs, type Choices } from './computersText.ts'
@@ -139,14 +139,17 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
     if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!, along, !held.filesSent && along.byName.length > 0 ? asItWasText(along.byName) : null))
     const found = await named(held, chat)
     const who = whoOf(found)
-    if (before !== null) return before || messagedText(who)
+    if (before !== null) return saidBefore(who, before)
     if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
     const key = held.call ? `message:${held.call}` : `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
     const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, {
       before: tx => toldBefore(tx, held),
       keep: (tx, note, place) => keepTold(tx, held, place ? PLACED[place](who) : messagedText(who, note ?? null)),
     })
-    if (answer.ok) return await toldBefore(db, held) || (answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null))
+    if (answer.ok) {
+      const kept = await toldBefore(db, held)
+      return kept ? saidBefore(who, kept) : answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null)
+    }
     if (answer.reason === 'stopped') throw closed()
     throw new ToolRefused(answer.text)
   }

@@ -156,6 +156,8 @@ export function keepsWaitingLikeAnEarlierServer(db: Db): void {
 }
 
 export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/
+export const HOLDS_TURNS = /from runs_runs where account_id = \$1 and id = any\(\$2\) order by n for update/
+export const TURNS_MAY_CHANGE = /r\.chosen <> '\[\]'/
 export const CHANGES_A_TURN = /^\s*update runs_runs set/
 export const LOCKS_CHATS = /from unnest\(\$1::text\[\]\) as chat\(session\)/
 
@@ -173,3 +175,5 @@ export async function readAt(q: Queryable, id: string): Promise<string | undefin
   const { rows } = await q.query<{ at: Date }>("select ended_at as at from runs_waiting where id = $1 and state = 'read'", [id])
   return rows[0]?.at.toISOString()
 }
+
+export const signInOf = async (q: Queryable, run: RunId): Promise<string | null> => (await q.query<{ account: string | null }>('select sign_in as account from runs_runs where id = $1', [run])).rows[0]!.account

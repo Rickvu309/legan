@@ -515,7 +515,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
 
     async stopping(tx, accountId, main, which) {
       const goes = (await which(await openOf(tx, accountId, await store.asks(tx, accountId, main)), tx)).map(({ run }) => run)
-      return { chats: [], async end() {
+      return { chats: [], questions: goes, async end() {
         if (!goes.length) return
         await store.stopped(tx, accountId, goes, 'with_main')
         await asks.stop(tx, accountId, goes, NOT_TAKEN_MS)

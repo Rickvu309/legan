@@ -101,6 +101,8 @@ export const stoppedText = (one: Who, { isStopped, unread, isPersons = false }: 
 
 export const messagedText = (one: Who, note: string | null = null): string => [`${headOf(one)} has its next task.`, note, END, `Legan starts your next turn ${wait(1)}.`].filter(Boolean).join(' ')
 
+export const saidBefore = (one: Who, told: string): string => (told.includes(END) ? told : messagedText(one, told))
+
 export const messagedAgainText = (one: Who): string => `${headOf(one)} has this message already, so nothing was sent twice. ${END} Legan starts your next turn ${wait(1)}.`
 
 const IN_LINE = `Your message starts by itself as its next turn, and Legan starts your next turn with the result. You also get what it wrote in the turn before. If it fails or is stopped first, Legan tells you that the message wasn’t read. ${END} Don’t send the message again.`

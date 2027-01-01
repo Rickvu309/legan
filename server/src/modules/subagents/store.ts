@@ -13,7 +13,7 @@ export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[]; carried: AskFile[] }
 export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files' | 'carried'> & { files?: readonly AskFile[]; carried?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
 
-export type Stopping = { chats: string[]; end(): Promise<void> }
+export type Stopping = { chats: string[]; questions: RunId[]; end(): Promise<void> }
 
 export type Store = {
   on(accountId: AccountId): boolean

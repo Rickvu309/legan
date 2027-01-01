@@ -1150,7 +1150,7 @@ const UNFINISHED = `(state in ('queued', 'running', 'waiting_input') or ${isMovi
 
 export type Going = { asked: RunId; runs: RunId[] }
 
-async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
+async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false, alsoHeld: readonly RunId[] = []): Promise<Array<Going & { row: RunRow }>> {
   const { rows: links } = await q.query<RunLink>(
     `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool, work->>'action' = 'build' as build from runs_runs
      where account_id = $1 and turn is null and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
@@ -1158,7 +1158,7 @@ async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunI
   )
   const sameWork = linkRuns(links)
   const works = runIds.map(asked => ({ asked, runs: sameWork(asked) }))
-  const { rows } = await q.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) order by n${lock ? ' for update' : ''}`, [accountId, works.flatMap(({ runs }) => runs.at(-1) ?? [])])
+  const { rows } = await q.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) order by n${lock ? ' for update' : ''}`, [accountId, [...works.flatMap(({ runs }) => runs.at(-1) ?? []), ...alsoHeld]])
   const byId = new Map(rows.map(row => [row.id, row]))
   const going: Array<Going & { row: RunRow }> = []
   for (const work of works) {
@@ -1486,7 +1486,7 @@ export type Store = {
   startMoved(asked: MoveAsked, start: StartMoved): Promise<void>
   buildMoves: BuildMoves<RunView>
   stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
-  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>, alsoHeld?: readonly RunId[]): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   waitingForHub(accountId: AccountId, hub: string): Promise<number>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
@@ -3741,11 +3741,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
 
-  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
+  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>, alsoHeld: readonly RunId[] = []): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
     if (!runIds.length) return []
     const { rows: sessions } = await tx.query<{ id: string }>('select distinct session_id as id from runs_runs where account_id = $1 and id = any($2) and turn is null order by id', [accountId, runIds])
     for (const { id } of sessions) await lockSession(tx, accountId, id)
-    const together = await goingOf(tx, accountId, runIds, true)
+    const together = await goingOf(tx, accountId, runIds, true, alsoHeld)
     const ended = runIds.filter(id => !together.some(({ asked }) => asked === id))
     const { rows: mayStillChange } = await tx.query<{ id: string }>(
       `select r.id from runs_runs r where r.account_id = $1 and r.session_id = any($3) and r.state <> 'done' and r.chosen <> '[]' and exists (
