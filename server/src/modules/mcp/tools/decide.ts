@@ -9,7 +9,7 @@ const input = { id: z.string().min(1).max(128).describe('The blueprint, such as 
 
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
-const heldBack = (key: string) => `${key} is linked to a requirement that is gone or not open to this connection, so nothing was approved. Only a person can approve it or remove the link, on its page.`
+const heldBack = (key: string) => `${key} is linked to a requirement that is gone or not open to this connection, so nothing was approved. A person has to remove the link on its page first.`
 
 const notRead = (keys: readonly string[]) =>
   `Nothing was approved, because this connection was not sent the whole text of ${listed.format(keys)} as it is now, in the last 24 hours. Read ${keys.length === 1 ? 'it' : 'each'} with read, and go on with from until there is no more. Then approve again. If read says that a part was left out or could not be opened, only a person can approve this blueprint, on its page.`
@@ -21,14 +21,14 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
     return found.texts
   }
 
-  async function requireRead(tx: Tx, call: WriteCall, id: string, marks: Readonly<Record<string, string>>): Promise<void> {
+  async function requireRead(tx: Tx, call: WriteCall, id: string): Promise<void> {
     const texts = await textsOf(tx, call, id)
     const scope = await call.scopeIn(tx)
     const open = await scope.keep(texts, ({ kind, id: one }) => ({ [kind === 'blueprint' ? 'blueprints' : 'requirements']: [one] }))
     if (open.length < texts.length) throw new ToolRefused(heldBack(texts[0]?.key ?? id))
     const unread: string[] = []
     for (const one of texts) {
-      if (one.mark !== marks[one.id] || !(await served.wasWholeTextWithThisMarkSentTo(tx, call.actor.agent.id, one))) unread.push(one.key ?? one.id)
+      if (!(await served.wasWholeTextWithThisMarkSentTo(tx, call.actor.agent.id, one))) unread.push(one.key ?? one.id)
     }
     if (unread.length) throw new ToolRefused(notRead(unread))
   }
@@ -42,10 +42,11 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
       const approved = row?.data.approved
       const pins = approved?.revision === revision ? approved?.requirements ?? [] : []
       const keys = new Map(pins.length ? (await reads.list(tx, call.actor, 'requirement', pins.map(({ id }) => id))).map(({ id, key }) => [id, key]) : [])
-      return row && { row, isLatest: approved?.revision === revision, requirements: (await scope.keep(pins, ({ id }) => ({ requirements: [id] }))).map(({ id, revision: n }) => ({ id, key: keys.get(id) ?? id, revision: n })) }
+      const open = await scope.keep(pins, ({ id }) => ({ requirements: [id] }))
+      return row && { row, isLatest: approved?.revision === revision, isCut: open.length < pins.length, requirements: open.map(({ id, revision: n }) => ({ id, key: keys.get(id) ?? id, revision: n })) }
     })
     if (!target || !found) throw new ToolRefused(MISSING)
-    const { row: { id, rev, words, outside, data: { key, title: given } }, isLatest, requirements } = found
+    const { row: { id, rev, words, outside, data: { key, title: given } }, isLatest, isCut, requirements } = found
     const title = oneLine(given)
     const done = target.before === target.after ? 'unchanged' : 'approved'
     const hasMoved = rev !== target.after
@@ -54,17 +55,18 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
         lineOf('blueprint', { id }, { own: key }, { own: words }, { own: `revision ${rev}` }), fenced(title, outside),
         done === 'approved' ? `Approved as revision ${revision} of its text.` : `Nothing changed: revision ${revision} of its text was approved already.`,
         ...(requirements.length ? [`With ${listed.format(requirements.map(one => `${one.key} revision ${one.revision}`))}.`] : []),
-        ...(isLatest ? [] : ['Another revision was approved since.']),
+        ...(isCut ? ['It was approved with more requirements, which are gone or not open to this connection now.'] : []),
+        ...(isLatest ? [] : ['Another revision was approved since, so the requirements of this one are not listed.']),
         ...(hasMoved ? ['Somebody has changed it since. Read it again before you go on.'] : []),
       ].join('\n'),
-      data: { kind: 'blueprint', id, key, rev, change: done, status: words, title, outside, approved_revision: revision, requirements, ...(hasMoved && { changed_since: true }) },
+      data: { kind: 'blueprint', id, key, rev, change: done, status: words, title, outside, approved_revision: revision, ...(isLatest ? { requirements } : { approved_again_since: true }), ...(isCut && { requirements_left_out: true }), ...(hasMoved && { changed_since: true }) },
     }
   }
 
   const approveBlueprint: WriteTool<typeof input> = {
     name: 'approve_blueprint',
-    title: 'Approve a blueprint for the person',
-    words: 'Approves a blueprint and its linked requirements for the person, exactly as this connection read them. Read the blueprint and every linked requirement to the end first: a text that was not read whole in the last 24 hours, or that changed since, is refused. The blueprint needs a text and a linked requirement, and each requirement needs acceptance criteria. Work orders can then be cut from the approved revision. The pages show that this agent approved it for the person.',
+    title: 'Approve a blueprint',
+    words: 'Approves a blueprint and its requirements for the person, so that work orders can be cut from it. Read each of them to the end first.',
     app: 'factory', level: 'full', writes: true, destructive: false, idempotent: true,
     input, facts: { revision: 'number' },
     async write({ id: name }, call) {
@@ -82,7 +84,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
           ...actor,
           async still(tx: Tx, about?: Parameters<JudgedActor['still']>[1]) {
             await actor.still(tx, about)
-            await requireRead(tx, call, id, marks)
+            await requireRead(tx, call, id)
           },
           async done(tx: Tx, touched: Outcome['records'] | null) {
             const approval = await reads.approval(tx, call.actor, id)

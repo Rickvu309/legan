@@ -12,7 +12,7 @@ type Data = Record<string, unknown>
 
 const LONG = Array.from({ length: 600 }, (_, n) => ({ id: `b${n}`, type: 'p', text: `Line ${n} of a long text, with words that take room.` }))
 const NO_TOOL = 'There is no such tool.'
-const HELD = 'BP-1 is linked to a requirement that is gone or not open to this connection, so nothing was approved. Only a person can approve it or remove the link, on its page.'
+const HELD = 'BP-1 is linked to a requirement that is gone or not open to this connection, so nothing was approved. A person has to remove the link on its page first.'
 const notRead = (keys: string) => new RegExp(`^Nothing was approved, because this connection was not sent the whole text of ${keys} as it is now, in the last 24 hours\\. Read `)
 
 const refused = (sent: Sent, said: RegExp | string, code?: string) => {
@@ -95,6 +95,22 @@ test('only full control is offered the approval, by name too, and not once the l
   assert.equal(await d.approval(), null)
 })
 
+test('an approval is refused when the connection loses the project, the Factory goes off or the connection ends during the call', async t => {
+  const d = await desk(t)
+  await d.readAll()
+  const before = await d.stored('blueprints', d.blueprint.id)
+  const halfway = (change: () => Promise<unknown>) => { d.halfway.reached = async () => void await change() }
+  halfway(() => d.near.narrow({ projects: ['later'] }))
+  refused(await d.approve(), MISSING)
+  await d.near.narrow({ projects: ['launch'] })
+  halfway(() => d.turn(false))
+  refused(await d.approve(), /^The software factory is off\./, 'factory_off')
+  await d.turn(true)
+  halfway(() => d.near.end())
+  refused(await d.approve(), 'This connection has ended.')
+  assert.deepEqual(await d.stored('blueprints', d.blueprint.id), before)
+})
+
 test('each text has to be sent to its end, to this connection, in the last 24 hours', async t => {
   const d = await desk(t, {}, LONG)
   refused(await d.approve(), notRead('BP-1 and REQ-1'))
@@ -128,6 +144,19 @@ test('a text that changed since it was read, before the call or during it, is ne
   assert.equal(await d.approval(), null)
   await d.readAll([d.blueprint.id, d.requirement.id, other.id])
   assert.equal(factOf(await d.approve())['approved_revision'], 1)
+})
+
+test('a text that goes back during the call to one that was read before is refused as changed, not as unread', async t => {
+  const d = await desk(t)
+  for (const [collection, { id, title }, key] of [['blueprints', d.blueprint, 'BP-1'], ['requirements', d.requirement, 'REQ-1']] as const) {
+    await d.readAll()
+    await d.save('patch', collection, id, { title: 'Later' })
+    await d.readAll()
+    d.halfway.reached = async () => d.save('patch', collection, id, { title })
+    refused(await d.approve(), `${key} changed while you were approving. Read it again, then approve.`, 'blueprint_changed')
+    d.halfway.reached = async () => {}
+  }
+  assert.equal(await d.approval(), null)
 })
 
 test('a text that changes after the check and before the approval is refused with the code of the page', async t => {
@@ -223,9 +252,27 @@ test('the approval of a person stays the person’s, and a repeat tells the firs
   const third = await d.approval()
   assert.deepEqual([third?.revision, third?.agent], [3, undefined])
   const again = await d.approve(given)
-  assert.deepEqual([factOf(again)['approved_revision'], factOf(again)['requirements'], factOf(again)['changed_since']], [2, [], true])
-  assert.match(again.content[0].text, /\nApproved as revision 2 of its text\.\nAnother revision was approved since\./)
+  assert.deepEqual([factOf(again)['approved_revision'], 'requirements' in factOf(again), factOf(again)['approved_again_since'], factOf(again)['changed_since']], [2, false, true, true])
+  assert.match(again.content[0].text, /\nApproved as revision 2 of its text\.\nAnother revision was approved since, so the requirements of this one are not listed\./)
   assert.deepEqual(await d.approval(), third)
+})
+
+test('a repeat says that requirements are left out when the connection can no longer open them', async t => {
+  const d = await desk(t)
+  const other = (await d.page('/requirements', { project: 'launch', title: 'Another', body: words('More.'), criteria: CRITERIA })).requirement
+  await d.save('patch', 'blueprints', d.blueprint.id, { requirements: [d.requirement.id, other.id] })
+  await d.readAll([d.requirement.id, other.id, d.blueprint.id])
+  const given = { request_id: 'same' }
+  const whole = factOf(await d.approve(given))
+  assert.deepEqual([(whole['requirements'] as Data[]).length, 'requirements_left_out' in whole], [2, false])
+  const left = [{ id: d.requirement.id, key: 'REQ-1', revision: 1 }]
+  for (const [away, requirements, listed] of [[other.id, left, '\nWith REQ-1 revision 1.'], [d.requirement.id, [], '']] as const) {
+    await d.save('patch', 'requirements', away, { project: 'later' })
+    const again = await d.approve(given)
+    assert.deepEqual([factOf(again)['requirements'], factOf(again)['requirements_left_out'], factOf(again)['approved_again_since']], [requirements, true, undefined])
+    assert.ok(again.content[0].text.includes(`\nApproved as revision 1 of its text.${listed}\nIt was approved with more requirements, which are gone or not open to this connection now.`), again.content[0].text)
+    assert.doesNotMatch(JSON.stringify(again), new RegExp(away))
+  }
 })
 
 test('words that an agent wrote do not become known words of a test case by its own approval', async t => {
