@@ -79,6 +79,10 @@ export function invalidJob(job) {
     const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
     return sound ? null : 'The comparison names something the runner cannot use.'
   }
+  if (job.action === 'feedback') {
+    const sound = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && Number.isSafeInteger(job.pullRequest) && job.pullRequest >= 1
+    return sound ? null : 'The work order names something the runner cannot use.'
+  }
   if (ontoProblem(job)) return 'The work order names something the runner cannot use.'
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))

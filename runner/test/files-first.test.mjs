@@ -172,6 +172,18 @@ test('a file that changes again in the second try is refused', async t => {
   assert.equal(n, 2)
 })
 
+test('a file that is gone for a moment, because a program saves it that way, goes along with the same call', async t => {
+  let n = 0
+  const one = folder(t, { 'plan.md': 'one' }, { send: async ({ path, sha }) => {
+    if (++n > 1) return { fileId: `file_${sha.slice(0, 8)}`, sha256: sha }
+    rmSync(join(one.cwd, path))
+    setTimeout(() => one.write(path, 'two'), 50)
+    throw Object.assign(new Error('No file.'), { code: 'ENOENT' })
+  } })
+  assert.deepEqual(filesIn(await one.give('plan.md')), [idOf('two')])
+  assert.equal(n, 2)
+})
+
 test('a file that is deleted while it is tried again is refused with that reason', async t => {
   const one = folder(t, { 'plan.md': 'one' }, { send: async () => { rmSync(join(one.cwd, 'plan.md')); throw new FileChanged('It changed.') } })
   await assert.rejects(one.give('plan.md'), /couldn’t send "plan\.md", because it was deleted or moved\./)
@@ -179,8 +191,7 @@ test('a file that is deleted while it is tried again is refused with that reason
 
 const REASONS = {
   'this computer couldn’t reach Legan': () => new Unreachable('Gone.'),
-  'this computer is no longer connected to Legan': () => new Revoked('No.'),
-  'this turn is over for Legan': () => new LeaseLost('No.'),
+  'Legan had a problem of its own (error 500)': () => new Unreachable('Legan answered 500.', 500),
   'Legan answered “A result file may be at most 50 MB.”': () => new Refused(413, 'file_too_large', 'A result file may be at most 50 MB.'),
   'it was deleted or moved': () => new Error('It was deleted.', { cause: Object.assign(new Error('No file.'), { code: 'ENOENT' }) }),
   'it is a link or not a plain file now': () => Object.assign(new Error('A link.'), { code: 'NOT_REAL' }),
@@ -193,6 +204,13 @@ test('every refused sending says why, and the log of the computer has the error 
     const { message } = await give('plan.md').catch(caught => caught)
     assert.ok(message.startsWith(`Legan couldn’t send "plan.md", because ${reason}. So this call did nothing. Try it again.`), message)
     assert.deepEqual(lines, [`couldn’t send "plan.md" with a call: ${error().message}`])
+  }
+})
+
+test('when the turn is over or the computer is disconnected, the refusal asks for nothing that can’t work', async t => {
+  for (const [reason, error] of [['this computer is no longer connected to Legan', new Revoked('No.')], ['this turn is over for Legan', new LeaseLost('No.')]]) {
+    const { give } = folder(t, { 'plan.md': 'one' }, { send: async () => { throw error } })
+    await assert.rejects(give('plan.md'), { message: `Legan couldn’t send "plan.md", because ${reason}. So this call did nothing.` })
   }
 })
 

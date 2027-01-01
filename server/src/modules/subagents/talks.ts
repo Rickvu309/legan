@@ -5,8 +5,9 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { endsOf } from './askEnds.ts'
 import { TALKS_SHOWN } from './limits.ts'
-import { closedByNo, firstRequest } from './mayWrite.ts'
+import { firstRequest, shutBy } from './mayWrite.ts'
 import { requestIn } from './request.ts'
+import { reachIn } from './rights.ts'
 import type { StillGoes } from './stillGoes.ts'
 import { roundsOf, stoppedReviews } from './reviews.ts'
 import { standingOf, type Standing } from './rounds.ts'
@@ -30,6 +31,7 @@ export const TALKS_TOPIC = 'subagents.talks'
 export const CLOSED_TOPIC = 'subagents.talks.closed'
 const NEEDS = '(needs_you and main_session = $2)'
 const CHOSEN = `account_id = $1 and (main_session = $2 or asked_session = $2) order by goes_on or ${NEEDS} desc`
+type Settings = Parameters<typeof reachIn>[0]
 type TalksChanged = { accountId: AccountId; main: string; closed?: true }
 
 const runsBehind = ({ run, mainRun }: TalkRow, works: ReadonlyMap<string, WorkItem>): string[] => [mainRun, works.get(run)?.progress.runId ?? run]
@@ -55,8 +57,11 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
 
   async function askingOf(q: Queryable, accountId: AccountId, main: string, last: TalkRow, is: Standing['is'] | undefined, tx?: Tx): Promise<Asking> {
     const goes = (at: Tx) => stillGoes(at, accountId, { main, request: last.requestRun, by: last.mainRun })
-    if (is === 'open' && await closedByNo(q, { db, records, runs, store }, { accountId, main, person: last.startedBy, asked: last.asked, run: last.mainRun }, tx)) return { goesOn: false, isSameRequest: false, saidNo: true }
-    if (is === 'open') return { goesOn: await (tx ? goes(tx) : db.tx(goes)), isSameRequest: false }
+    if (is === 'open') {
+      const shut = await shutBy(q, { db, records, runs, store }, { accountId, main, person: last.startedBy, asked: last.asked, run: last.mainRun }, tx)
+      const goesOn = shut !== 'no' && await (tx ? goes(tx) : db.tx(goes))
+      return { goesOn: goesOn && !shut, isSameRequest: false, ...(shut && (goesOn || shut === 'no') && { shutBy: shut }) }
+    }
     const now = is === 'undecided' ? (await runs.chats.newest(q, accountId, [main])).get(main) : undefined
     return { goesOn: false, isSameRequest: !!now && (await firstRequest(q, runs.chats, accountId, now.runId)).run === last.requestRun }
   }
@@ -188,6 +193,12 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
 
     async rightsMoved(tx: Tx, accountId: AccountId): Promise<void> {
       if (store.on(accountId) && (await tx.query('select 1 from subagents_talks where account_id = $1 limit 1', [accountId])).rows.length) await outbox.add(tx, CLOSED_TOPIC, newId('req'), { accountId })
+    },
+
+    async settingsWritten(tx: Tx, accountId: AccountId, before: Settings, after: Settings): Promise<void> {
+      if (!store.on(accountId) || reachIn(before) === reachIn(after)) return
+      const { rows } = await tx.query<{ main: string }>("select distinct main_session as main from subagents_talks where account_id = $1 and (goes_on or shown::jsonb -> 0 ->> 'state' = 'stopped') order by main", [accountId])
+      await outbox.addAll(tx, TALKS_TOPIC, rows.map(({ main }) => ({ key: newId('req'), payload: { accountId, main } satisfies TalksChanged })))
     },
 
     lookAgain,

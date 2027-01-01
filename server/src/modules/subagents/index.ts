@@ -64,6 +64,7 @@ export const subagents: Module<SubagentsHandle> = {
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
+    work.onSettings(talks.settingsWritten)
     const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
     const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })

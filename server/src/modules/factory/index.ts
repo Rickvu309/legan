@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Need } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -23,6 +23,7 @@ import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
 import { createOrderPresses, endPresses } from './presses.ts'
 import { createRequirements } from './requirements.ts'
+import { createGithubReviews } from './githubReviews.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
@@ -52,11 +53,21 @@ export const factory: Module<FactoryHandle> = {
     const revisions = createRevisions(platform, store)
     records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
     records.policy('blueprints', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    async function removeOrderWork(tx: Tx, accountId: AccountId, ids: readonly string[], removed: 'project' | 'order' = 'order') {
+      if (!ids.length) return
+      await work.removeOrderWork(tx, accountId, ids, removed)
+      await tx.query('delete from factory_github_reviews where account_id = $1 and order_id = any($2)', [accountId, ids])
+    }
+    records.onProjectRemoval(async (tx, accountId, projects) => {
+      const orders = await records.list(accountId, 'workOrders', { tx, fields: ['project'] })
+      await removeOrderWork(tx, accountId, orders.filter(order => order.data && projects.includes(order.data.project)).map(order => order.id), 'project')
+    })
     records.policy('workOrders', {
       owner: 'factory', reads: 'place',
       serverCreated: true,
       openWhile: factoryOn,
       whenRead: visibleFits(records),
+      removed: removeOrderWork,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits'],
     })
@@ -134,7 +145,7 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
-    const lanes = [createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createGithubReviews, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
     lanes.push(createSwitchState({ ...context, requireReader: signedIn.requireReader }), context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)

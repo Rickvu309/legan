@@ -195,6 +195,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
         const held = { workspace: accountId, person, session: main, runId: run }
         const first = await firstRequest(tx, chats, accountId, run)
         await mayGiveMore(tx, held, asked, first)
+        await line.hold(tx, accountId, asked)
         await also(tx)
         await putInLine(tx, held, asked, message, first.run)
       })

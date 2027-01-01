@@ -8,6 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, canOpen, changedVersion, forks, invalidRun, localAgent, opensFor, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
+import { feedback } from './feedback.mjs'
 import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
@@ -22,6 +23,7 @@ import { goesThroughHub, hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
+import { leftEnded } from './left-programs.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { LONGEST_MESSAGE, byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
@@ -35,6 +37,7 @@ import { createHubRequests } from './hub-requests.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
+import { within } from './restart.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
@@ -80,6 +83,7 @@ const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
+const CUT_OFF = new Set(['fail', 'stop', 'closed', 'leaseLost', 'revoked', 'restarted'])
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
@@ -119,7 +123,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents.map(agent => KNOWN_EVERYWHERE.includes(agent.id) ? agent : { ...agent, held: true }) : null
   const shut = async agent => AGENTS[agent].wall ? wallProblem() : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, ...(grokMs && { grokMs }) })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, versionOf: agent => agents?.find(({ id }) => id === agent)?.version, ...(grokMs && { grokMs }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
@@ -211,6 +215,7 @@ export function createRunner({
     if (!next) return false
     if (input.type !== 'acked') log(`run ${run.id}: ${run.state} → ${next.state}`)
     if (run.state === 'running') sendRest(run)
+    if (CUT_OFF.has(input.type) || input.event?.type === 'failed') accounts.lookAnew(run.agent)
     run.state = next.state
     if (run.early && run.state !== 'uploading') run.work.abort()
     for (const effect of next.effects) {
@@ -530,7 +535,7 @@ export function createRunner({
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
-    if (run.job.action === 'deliver') return invalidJob(run.job)
+    if (run.job.action === 'deliver' || run.job.action === 'feedback') return invalidJob(run.job)
     if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     if (run.agent === 'grok') return 'Legan can’t build with Grok Build yet. Choose Claude Code or Codex, then start it again.'
@@ -607,6 +612,24 @@ export function createRunner({
   }
 
   const factoryAccess = run => run.checkFactoryAccess ? () => retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal)) : undefined
+
+  async function feedbackJob(run) {
+    dispatch(run, { type: 'spawned' })
+    let steps = 0
+    let open = null
+    const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
+    const event = await feedback(run.job, {
+      checkAccess: factoryAccess(run),
+      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
+      onStep(label) {
+        finish(true)
+        open = { id: `feedback-${++steps}`, tool: 'Legan', label, detail: '' }
+        emit(run, { type: 'step', ...open })
+      },
+    })
+    finish(event.type === 'done')
+    return event
+  }
 
   async function deliverJob(run) {
     dispatch(run, { type: 'spawned' })
@@ -688,6 +711,7 @@ export function createRunner({
 
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
+    if (run.job.action === 'feedback') return feedbackJob(run)
     if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
@@ -1883,7 +1907,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs), within(leftEnded(commands.codex), codexEndsMs)])
       await Promise.all([...copies.values(), ...leftovers.working()])
       if (saveTimer) saveAll()
       journals.closeAll()

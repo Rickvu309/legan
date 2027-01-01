@@ -55,7 +55,7 @@ const textsIn = (holder: Holder, chat: Pick<Glance, 'title' | 'titleOutside' | '
   ...(givesText(holder, chat) ? texts : []),
 ]
 
-export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding, subagentAt: (tx: Tx, holding: Holding, name: string) => Promise<string>, agree: (tx: Tx, holding: Holding, asked: string) => Promise<string | null>): readonly Tool[] {
+export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding, subagentAt: (tx: Tx, holding: Holding, name: string) => Promise<string>, agree: (tx: Tx, holding: Holding, asked: string) => Promise<string | null>, hold: (tx: Tx, holding: Holding) => Promise<unknown>): readonly Tool[] {
   const holderNow = () => {
     const holding = holder()
     return { holding, reader: { workspace: holding.workspace, person: holding.person }, rights: { outside: holding.outside, web: holding.web } }
@@ -122,6 +122,7 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
           if (isShutHere && !only.asks) throw new ToolRefused(ONLY_NAMED)
           if (ids.length > 1) throw new ToolRefused(twice(name))
           if (isShutHere) {
+            await hold(tx, holding)
             const [there] = ids[0] === undefined ? [] : await chats.glance(tx, reader, [{ sessionId: ids[0] }])
             await give(tx, holding, false)
             if (!there) throw new ToolRefused(missing(name))

@@ -170,3 +170,10 @@ test('a job that lost contact stays listed with Stop while its computer is offli
   assert.deepEqual(listed([run('one')], { ...STUDIO, status: 'online' }), [])
   assert.equal(runningNow([STUDIO], [run('one')]), 0)
 })
+
+test('a GitHub read names the order and uses no agent', () => {
+  const work = { action: 'feedback', order: 'o', key: 'WO-2', attempt: 1 } as const
+  const job = jobsOn(LAPTOP, [{ id: 'one', session: 'one', state: 'running', agent: 'claude', machine: 'laptop', work } as AgentRun], [])[0]!
+  assert.equal(job.title, 'GitHub feedback for WO-2')
+  assert.equal(job.says, 'Reading comments and failed checks, with no agent.')
+})

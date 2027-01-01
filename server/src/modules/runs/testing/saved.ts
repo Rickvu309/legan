@@ -15,3 +15,5 @@ export async function asAnOlderServer<T>(db: Db, run: string, handOut: () => Pro
 }
 
 export const locksRun = (sql: string): boolean => sql.includes('from runs_runs') && sql.includes('for update')
+
+export const setBuildPrompt = (db: Db, run: string, prompt: string): Promise<unknown> => db.query("update runs_runs set prompt = $2 where id = $1 and work->>'action' = 'build'", [run, prompt])
