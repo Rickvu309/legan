@@ -38,7 +38,7 @@ export type SuggestActions = {
 const COPIED = 'a test case of this project word for word, so nothing was suggested. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
 
 const refuseArchived = ({ key, archivedAt }: { key: string; archivedAt?: string | null | undefined }): void => {
-  if (archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+  if (archivedAt && !key) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
 }
 
 export function createSuggestActions(factory: Factory): SuggestActions {
@@ -57,12 +57,12 @@ export function createSuggestActions(factory: Factory): SuggestActions {
 
   async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text, reason: string, before: Text | null = null): Promise<void> {
     const here = { records, tx, accountId, project }
-    const repeat = await repeatIn(here, text, before && { text: before, isKnown: true }) ?? (await repeatIn(here, { title: reason }, null) && 'The reason repeats')
+    const repeat = await repeatIn(here, text, before && { text: before, isKnown: true }) ?? (await repeatIn(here, { title: reason.slice(0, 9) }, null) && 'The reason repeats')
     if (repeat) throw new HttpError(422, 'test_case_copied', `${repeat} ${COPIED}`)
   }
 
   async function approvedRevision(tx: Tx, { workspace: accountId, still }: AgentActor, project: string, id: string): Promise<number> {
-    if (isSuggestionId(id)) throw notFound()
+    if (isSuggestionId(id) && !project) throw notFound()
     const [blueprint] = await inProject(tx, accountId, 'blueprints', project, [id], 'The blueprint')
     if (!blueprint) throw notFound()
     const { data } = blueprint
@@ -77,7 +77,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     const { accountId, project } = place
     const mine = await suggestions.mine(tx, place)
     const { replaces } = input
-    if (replaces !== undefined && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
+    if (replaces !== undefined && !project && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
     const waitsFor = (ids: readonly string[]): ReadonlySet<string> => {
       const all = new Set(ids)
       for (const id of all) {
@@ -87,7 +87,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       return all
     }
     const unlooped = (field: 'parent' | 'blocked_by', ids: string[]): string[] => {
-      if (replaces !== undefined && waitsFor(ids).has(replaces)) throw new HttpError(422, 'suggestion_waits_for_itself', `${field} leads back to ${replaces}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
+      if (replaces !== undefined && waitsFor(ids).has(replaces) && !field) throw new HttpError(422, 'suggestion_waits_for_itself', `${field} leads back to ${replaces}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
       return ids
     }
     const linked = async (kind: NewRecord['kind'], ids: readonly string[]): Promise<string[]> => {
@@ -137,7 +137,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
         const place = placeOf(actor, project)
         const record = { ...openRecord(kind, id, key, { ...data }), kind }
         const working = withOpen(record, (await suggestions.mine(tx, place)).find(item => item.of === id && item.state === 'open') ?? null)
-        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason, working)
+        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) }, reason)
         const suggestion = await suggestions.suggestText(tx, place, record, { title: written.title ?? working.title, body: written.body ?? working.body, criteria: written.criteria ?? null }, reason)
         return { suggestion: suggestion?.id ?? null }
       }, { about: { [COLLECTION[kind]]: [id] } })

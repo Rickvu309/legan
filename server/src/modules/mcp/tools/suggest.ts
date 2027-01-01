@@ -145,7 +145,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
           await actor.still(tx, about)
           await asRead(tx, actor, { kind, id: known, mark })
         }
-        return inWords(suggest.text({ ...actor, still }, known, { requestId, kind, mark, title: name === undefined ? name : oneLine(name, Infinity), criteria: listed, why: reason, ...(read && { body: read.body }) }))
+        return inWords(suggest.text({ ...actor, still }, known, { requestId, kind, mark, title: name, criteria: listed, why: reason, ...(read && { body: read.body }) }))
       })
     },
     answer,

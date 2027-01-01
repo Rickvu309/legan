@@ -57,7 +57,7 @@ export async function refuseEditedFor(tx: Tx, still: AgentActor['still'], { id, 
     if (isRefusal(error)) return false
     throw error
   })
-  throw new HttpError(409, 'blueprint_edited', editedWords(key, revision, isOpen ? edited.key : null))
+  throw new HttpError(409, 'blueprint_edited', editedWords(key, revision, isOpen || key ? edited.key : null))
 }
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }

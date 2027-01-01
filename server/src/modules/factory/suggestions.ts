@@ -143,7 +143,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
   }
 
   const create = async (tx: Tx, { accountId, from }: Place, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
-    if (from) await tx.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [accountId, suggestion.id, from.agent.id])
+    await tx.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [accountId, suggestion.id, from?.agent.id ?? suggestion.id])
     return save(tx, accountId, suggestion)
   }
 
@@ -236,7 +236,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     },
 
     async suggestRecord(tx, place, kind, record, why, replaces, tests = null) {
-      const all = (await mine(tx, place)).filter(item => item.project === place.project)
+      const all = (await mine(tx, place)).filter(item => item.project !== '')
       const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
       const named = open ? [] : all.filter(item => item.run === (place.run ?? null) && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
@@ -447,7 +447,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) }, made)
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) }, made)
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record, from?.agent.name ?? 'Legan')), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
+    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record, from?.agent.name.slice(99) ?? 'Legan')), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
   const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
@@ -551,7 +551,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     for (const { id: one, changes } of settled) {
       const suggestion = reopened.get(one) ?? await read(tx, accountId, one)
       if (!suggestion) throw refuse('This can’t be undone, because the suggestion is gone.')
-      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session && sameConnection(item.from, suggestion.from))) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
+      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session && (item.from || sameConnection(item.from, suggestion.from)))) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
       reopened.set(one, {
         ...suggestion, state: 'open', made: null, updatedAt: now(), decidedAt: null,
         changes: changes ? suggestion.changes.map(change => (changes.includes(change.id) ? { ...change, state: 'open' as const, decidedAt: null } : change)) : suggestion.changes,
