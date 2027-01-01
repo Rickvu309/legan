@@ -53,7 +53,7 @@ async function pauseLate(tx: Tx, { clock }: Pick<Platform, 'clock'>, accountId: 
   const now = clock.now()
   const { rowCount } = await tx.query(
     `update runs_waiting set paused_at = $3, starts_after = null, reason = '${AWAY}' where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) < $4
-       and exists (select 1 from (select ${stateIn('runs_runs')} as state, ended_at from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1) last where last.state = 'done' and last.ended_at < $4)`,
+       and not exists (select 1 from (select ended_at from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1) last where last.ended_at >= $4)`,
     [accountId, session, now, new Date(now.getTime() - LATE_MS)])
   return !!rowCount
 }
@@ -120,7 +120,7 @@ async function newest(q: Queryable, accountId: AccountId, session: string, { not
 }
 
 const isLate = ({ from, letGoAt }: Head, last: Newest | null, now: Date): boolean =>
-  from === null && last?.state === 'done' && last.endedAt !== null && Math.max(letGoAt.getTime(), last.endedAt.getTime()) < now.getTime() - LATE_MS
+  from === null && Math.max(letGoAt.getTime(), last?.endedAt?.getTime() ?? 0) < now.getTime() - LATE_MS
 
 const mayBegin = (before: Newest | null, after: RunId | null): boolean => (before?.id ?? null) === after && (!before || before.state === 'lost' || FREE.has(before.state))
 
@@ -133,7 +133,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
     const first = await head(tx, accountId, session)
     if (first?.id !== id || first.startsAfter !== after) throw new NotNow()
     const before = await newest(tx, accountId, session, { not: run })
-    if (!mayBegin(before, after)) throw new NotNow()
+    if (!mayBegin(before, after) || isLate(first, before, clock.now())) throw new NotNow()
     await tx.query("update runs_waiting set state = 'started', run_id = $3, ended_at = $4, sent = null, message = case when from_session is null then '' else message end where account_id = $1 and id = $2", [accountId, id, run, clock.now()])
   }
 

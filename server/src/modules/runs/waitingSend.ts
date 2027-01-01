@@ -1,0 +1,38 @@
+import type { WaitingAnswer } from '../../../../shared/index.ts'
+import { newId, type AccountId, type Tx } from '../../platform/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Sent } from './ownLine.ts'
+
+export type Seen = { state: string; reason?: string | undefined; pausedAt?: string | undefined }
+
+export function stillShown(current: WaitingAnswer, id: string, seen?: Seen): boolean {
+  return current.id === id && (!seen || (seen.state === current.state && seen.reason === current.reason && seen.pausedAt === current.pausedAt))
+}
+
+export const itemId = (id: string) => id.split('.')[0]!
+
+export const sendId = (id: string, sent: Sent | null) => sent?.release ? id + '.' + sent.release : id
+
+export const nextRelease = (now: Date) => newId('send', now.getTime())
+
+export const TARGET_CLOSED = { code: 'target_closed', message: 'You can no longer open the issue, document or project you chose. Choose another one and send the message again.' }
+
+export function targetClosed(records: Pick<WorkspaceHandle, 'openRunSources'>) {
+  return async (tx: Tx, workspace: AccountId, { person, sent }: { person: AccountId; sent: Sent | null }) => {
+    const { issueId, documentId, projectId } = sent ?? {}
+    const ids = [issueId, documentId, projectId].filter((id): id is string => !!id)
+    if (!ids.length) return false
+    const open = await records.openRunSources(tx, { workspace, person }, ids)
+    return !!((issueId && !open(issueId, 'issues')) || (documentId && !open(documentId, 'documents')) || (projectId && !open(projectId, 'projects')))
+  }
+}
+
+export async function stoppedSince(tx: Tx, accountId: AccountId, session: string, duringRun?: string): Promise<boolean> {
+  if (!duringRun) return false
+  const { rows } = await tx.query(
+    `select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at is not null
+       and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled'
+       and n >= (select n from runs_runs where account_id = $1 and session_id = $2 and id = $3) limit 1`,
+    [accountId, session, duringRun])
+  return rows.length > 0
+}

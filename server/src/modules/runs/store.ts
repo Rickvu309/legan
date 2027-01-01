@@ -1462,6 +1462,7 @@ export type Store = {
   answersOf(q: Queryable, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   forAction(accountId: AccountId, runId: RunId, person: AccountId): Promise<{ run: RunView; starter: AccountId }>
+  repeated(accountId: AccountId, startedBy: AccountId, requestId: string): Promise<RunView | null>
   find(accountId: AccountId, runId: RunId, tx?: Tx): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
@@ -3146,7 +3147,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       input.requestId = requestId + '/' + job.action
       return byRequest(tx, accountId, input)
     }
-    if (row && (row.started_by !== startedBy || await sourceClosed(tx, row))) throw notFound()
+    if (row && (row.started_by !== startedBy || await accessIn(tx, { workspace: accountId, person: startedBy }, row.id) !== 'starter')) throw notFound()
     return row
   }
 
@@ -5516,6 +5517,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     buildStarters,
     buildOf,
     accessFor,
+    async repeated(accountId, startedBy, requestId) {
+      const row = await db.tx(tx => byRequest(tx, accountId, { startedBy, requestId }))
+      return row && view(row)
+    },
     async ownRuns(accountId, person, ids, tx) {
       const { rows } = await (tx ?? db).query<{ id: string }>('select id from runs_runs where account_id = $1 and coalesce(started_by, account_id) = $2 and id = any($3)', [accountId, person, ids])
       return new Set(rows.map(row => row.id))

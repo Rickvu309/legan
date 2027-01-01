@@ -84,6 +84,7 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
 export const CHANGES_TURN = /update runs_runs set/
 export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
 export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
+export const READS_LINE_REQUEST = 'from runs_waiting where account_id = $1 and request_key = $2'
 export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
