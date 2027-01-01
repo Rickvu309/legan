@@ -24,6 +24,12 @@ const USED = refusal('This question doesn’t wait for an answer any more, so th
 const ENDED = refusal('This connection has ended.')
 const textOf = (sent: Sent) => sent.content[0].text
 
+const only = async (desk: Computer) => {
+  const [run, ...more] = await desk.claim()
+  assert.ok(run && !more.length)
+  return run
+}
+
 async function studio(t: TestContext) {
   const between: { start?: (() => Promise<unknown>) | undefined } = {}
   let handles: { computers: MachinesHandle; stored: FilesHandle } | undefined
@@ -55,7 +61,6 @@ async function studio(t: TestContext) {
     ['issues', 'open', { title: 'Plan the picnic', description: 'Find a place.', team: 'crew', status: 'todo', project: 'launch', labels: [] }],
     ['issues', 'far', { title: 'Far', team: 'crew', status: 'todo', project: 'later', labels: [] }],
   ])
-  const inside = <T>(work: () => Promise<T>) => AsyncResource.bind(work)
   const computer = (name = 'Desk', signedIn?: readonly SignedIn[], who = owner) => computerOf(b.c, computers, who, name, signedIn)
   const get = async (collection: string, id: string) => (await b.records.get<string>(place, collection, id))?.data as Data | undefined
   const rows = async (collection: string) => (await b.records.list<string>(place, collection)).map(({ id, rev, data }) => ({ id, rev, data: data as Data }))
@@ -65,11 +70,6 @@ async function studio(t: TestContext) {
     assert.ok(run)
     return run
   }
-  const only = async (desk: Computer) => {
-    const [run, ...more] = await desk.claim()
-    assert.ok(run && !more.length)
-    return run
-  }
   const byPage = async (sessionId: string, more: Data = {}, who: Reader = owner) => (await b.runs.start(place, { sessionId, message: 'Plan', startedBy: who.person, ...more })).id
   const asks = async (desk: Computer) => {
     const run = await only(desk)
@@ -77,7 +77,7 @@ async function studio(t: TestContext) {
     assert.equal((await runOf(run.id)).state, 'waiting_input')
     return run
   }
-  return { ...b, between, stored, owner, place, inside, computer, get, rows, work, runOf, only, byPage, asks }
+  return { ...b, between, stored, owner, place, computer, get, rows, work, runOf, byPage, asks }
 }
 
 test('a start gives the issue to the agent, model and computer that were named, with the documents and files of the issue', async t => {
@@ -92,7 +92,7 @@ test('a start gives the issue to the agent, model and computer that were named, 
   const told = factOf(await use('start_work', { ids: ['full'], agent: 'claude', model: 'haiku', computer: 'lab' }))
   assert.deepEqual([told['agent'], told['model'], told['issue'], told['changed']], ['claude', 'haiku', 'full', true])
   assert.deepEqual(await desk.claim(), [])
-  const run = await s.only(lab)
+  const run = await only(lab)
   assert.deepEqual([run.id, run.agent, run.model], [told['id'], 'claude', 'haiku'])
   assert.match(run.prompt, /Invite the guests/)
   assert.match(JSON.stringify(run), /Saffron rice/)
@@ -105,7 +105,7 @@ test('a start without an agent takes what the person set', async t => {
   await s.put(s.place, [['settings', 'computer', { agent: 'codex', models: {} }]])
   const { use } = await s.connect(s.owner)
   const told = factOf(await use('start_work', { ids: ['open'] }))
-  assert.deepEqual([(await s.only(desk)).agent, told['agent']], ['codex', 'codex'])
+  assert.deepEqual([(await only(desk)).agent, told['agent']], ['codex', 'codex'])
   assert.match(textOf(await use('start_work', { ids: ['far'], model: 'sonnet' })), /name the agent too/)
   assert.match(textOf(await use('start_work', { ids: ['open', 'far'] })), /one issue at a time/)
   assert.equal((await s.rows('agentRuns')).length, 1)
@@ -187,7 +187,7 @@ test('a connection that ends, gets less or may only read between the check and t
   for (const [what, turn, answer] of turns) {
     const { id, use } = await s.connect(s.owner)
     let isDone = false
-    s.between.start = s.inside(async () => {
+    s.between.start = AsyncResource.bind(async () => {
       await turn(id)
       isDone = true
     })
@@ -205,7 +205,7 @@ test('while a thread works on the issue a second start gives that thread, also w
   const sent = (await Promise.all([1, 2, 3].map(() => use('start_work', { ids: ['open'] })))).map(factOf)
   assert.deepEqual([new Set(sent.map(({ id }) => id)).size, sent.filter(({ changed }) => changed).length], [1, 1])
   const [first] = sent
-  await s.only(desk)
+  await only(desk)
   const before = await s.work()
   const again = factOf(await use('start_work', { ids: ['open'], agent: 'codex' }))
   assert.deepEqual([again['id'], again['thread'], again['changed'], again['status']], [first?.['id'], first?.['thread'], false, 'running'])
@@ -217,7 +217,7 @@ test('a thread that a page began between the check and the start is the one that
   await s.computer()
   const { use } = await s.connect(s.owner)
   let page: string | undefined
-  s.between.start = s.inside(async () => { page = await s.byPage('of-the-page', { issueId: 'open', message: '' }) })
+  s.between.start = AsyncResource.bind(async () => { page = await s.byPage('of-the-page', { issueId: 'open', message: '' }) })
   const told = factOf(await use('start_work', { ids: ['open'] }))
   assert.deepEqual([told['id'], told['thread'], told['changed']], [page, 'of-the-page', false])
   assert.deepEqual((await s.rows('agentRuns')).map(({ id }) => id), [page])
@@ -250,7 +250,7 @@ test('an answer goes on with the work as the words of the agent, and of two at o
   assert.deepEqual(sent[1 - used], USED)
   const told = factOf(sent[used]!)
   assert.deepEqual([told['thread'], told['issue'], (await s.rows('agentRuns')).length], [thread, 'open', 2])
-  const next = await s.only(desk)
+  const next = await only(desk)
   assert.equal(next.id, told['id'])
   assert.match(next.prompt, /An AI agent that the person connected to Legan wrote the answer at the end of this message, not the person/)
   assert.match(next.prompt, used === 0 ? /The third/ : /The fourth/)
@@ -282,7 +282,7 @@ test('a stop ends the work, and one of work that ended says that it has ended', 
   const stopped = await use('stop_work', { id: waits })
   assert.deepEqual([factOf(stopped)['status'], factOf(stopped)['changed'], (await s.runOf(waits)).state], ['stopped', true, 'stopped'])
   const { id } = factOf(await use('start_work', { ids: ['open'] }))
-  const run = await s.only(desk)
+  const run = await only(desk)
   assert.match(textOf(await use('stop_work', { id })), /It is asked to stop and ends in a moment\./)
   await desk.report(run, { type: 'stopped' })
   const before = await s.work()
