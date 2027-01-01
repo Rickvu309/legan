@@ -13,6 +13,7 @@ export const toldText = shop => `You check the offers of shop ${shop}. ${NEEDS} 
 export const personText = (shop, way, other) => `Write an offer for 40 boxes of tea in ${fileOf(shop)}. ${way === 'review' ? 'Let my other chat for this shop check it' : `Let ${NAMES[other]} check it`}, and change it until you both agree. [write ${shop} ${way} ${other}]`
 
 const versions = new Map()
+const texts = new Map()
 const calls = new Map()
 let count = 0
 
@@ -93,7 +94,7 @@ function sendOf(items, { shop, way, other }, version) {
   }
   if (way === 'again' && version > 1) {
     const chat = results('start_subagent').map(({ text }) => /\b([A-Z]\d+) [“"']?Check 1 of /.exec(text)?.[1]).find(Boolean)
-    return chat ? { tool: ['message_chat', { messages: [{ chat, message: words, files: [file] }] }] } : { failed: `no sub-agent in ${results('start_subagent').at(-1)?.text.slice(0, 600)}` }
+    return chat ? { tool: ['message_chat', { messages: [{ chat, message: `I changed what was open. Do you agree with this version?\n\n${texts.get(shop)}` }] }] } : { failed: `no sub-agent in ${results('start_subagent').at(-1)?.text.slice(0, 600)}` }
   }
   const before = verdictIn(items.filter(({ is }) => is === 'result' || is === 'heard').map(({ text }) => text).join('\n'))?.[0]
   const task = `Check the offer in ${file}. ${NEEDS} Only agree when nothing is open.${version > 1 ? ` It is version ${version}. Another check said about the version before: “${before.replace(/\s+/g, ' ')}” All of it is changed now.` : ''} [check ${shop}]`
@@ -115,6 +116,7 @@ function asWriter(items, { shop, more: way, other }, isClaude) {
   const version = items.filter(isWrite).length
   const write = facts => {
     versions.set(shop, facts.version)
+    texts.set(shop, offerOf(shop, facts))
     return { write: file, content: offerOf(shop, facts), version: facts.version }
   }
   if (!version) return write({ version: 1 })
