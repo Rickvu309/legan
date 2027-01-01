@@ -38,3 +38,11 @@ test('a row goes along only with the record it belongs to', () => {
   ]
   for (const one of stays) assert.equal(goesAlong(one, GONE), false, JSON.stringify(one))
 })
+
+test('the pending count needs a deletion', () => {
+  assert.equal(goesAlong(row('storeValues', { value: 3 }, { value: 1 }, 'reviewsPending'), new Set()), false)
+})
+
+test('a child retains visibility', () => {
+  assert.equal(isLetGo(row('documents', { parent: 'd-1', visibility: 'Only you' }, { parent: null, visibility: 'Workspace' }), GONE), false)
+})

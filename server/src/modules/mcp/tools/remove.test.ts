@@ -286,3 +286,38 @@ test('a deletion that would change more records than one call can is refused', a
   await records.mutate(place, 'browser', [{ mutationId: 'one-less', collection: 'issues', id: 'A-0', op: 'delete' }])
   assert.equal(factOf(await use('delete', ask('project', 'launch')))['others'], 1_999)
 })
+
+test('personal pages stay recoverable beside others', async t => {
+  const { c, owner, place, put, connect } = await deskOf(t)
+  await put(place, [['documents', 'd-1', page('Mine', { visibility: 'Only you' })]])
+  await c.join(owner, await c.person('Workshop'))
+  const { use } = await connect(owner)
+  assert.equal(factOf(await use('delete', ask('document', 'd-1')))['in_bin'], true)
+})
+
+test('waiting text is accounted for beside others', async t => {
+  const { c, owner, place, connect, records, runs } = await withChat(t)
+  await c.join(owner, await c.person('Workshop'))
+  const { use } = await connect(owner)
+  const sent = await use('delete', ask('issue', 'A-2', (await records.get(place, 'issues', 'A-2'))?.rev))
+  factOf(sent)
+  const waiting = await runs.line.of(c.db, place, 'ses-2')
+  assert.ok(waiting.some(row => row.message === 'Count again') || LOST.test(sent.content[0].text), sent.content[0].text)
+})
+
+test('history stays with its issue', async t => {
+  const { owner, place, put, connect, say, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })], ['issues', 'B-1', issue('Later', { project: 'hidden' })]])
+  await say(place, 'A-1', { who: 'mv', issue: 'B-1', text: 'Other' })
+  const { use } = await connect(owner, { projects: ['launch'] })
+  await use('delete', ask('issue', 'A-1'))
+  assert.ok(await records.get<string>(place, 'activity', 'A-1'))
+})
+
+test('only one simultaneous removal succeeds', async t => {
+  const { owner, place, put, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move')]])
+  const clients = [await connect(owner), await connect(owner)]
+  const sent = await Promise.all(clients.map(({ use }) => use('delete', ask('issue', 'A-1'))))
+  assert.equal(sent.filter(one => !one.isError).length, 1)
+})

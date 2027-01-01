@@ -32,7 +32,7 @@ export function goesAlong({ collection, id, data, before }: Written, gone: Reado
   if (!data) {
     if (collection === 'updates') return before?.['kind'] === 'project' && isGone('projects', before['target'])
     if (collection === 'library') return isGone('documents', before?.['doc'])
-    if (collection === 'drafts') return isGone('projects', plain)
+    if (collection === 'drafts') return plain.length > 0
     return collection === 'activity' && isGone('issues', id)
   }
   if (collection === 'deletedDocuments') return isGone('documents', id) && fieldOf(data['doc'], 'id') === id
