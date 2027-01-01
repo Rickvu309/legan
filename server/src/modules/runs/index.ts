@@ -107,7 +107,7 @@ import { createToolSets, type ToolSet } from './toolSets.ts'
 import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import type { Asks } from './asks.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
-import type { AddsInside } from './insideTurn.ts'
+import type { AddsInside, CostsOf } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
 export { cleaned } from './outsideText.ts'
@@ -377,6 +377,12 @@ export const runs: Module<RunsHandle> = {
         named: withCosts(computers, (await computers.hubs.all(q, accountId, all)).accounts, signIns),
       }
     }
+    const costsOf: CostsOf = async (q, accountId, source) => {
+      if (!source) return null
+      const { places, named } = await accountsOf(q, accountId)
+      const found = [...places, ...named].filter(place => holdsSource(place, source))
+      return found.length ? found.some(place => place.costs !== false) : null
+    }
     const chosenIn = (settingsOf: Parameters<typeof closedChoice>[1], field: string) => eachOf(closedChoice(accounts, settingsOf), orderChoice(accountsOf, settingsOf, field))
     records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order') })
     records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value') })
@@ -399,7 +405,7 @@ export const runs: Module<RunsHandle> = {
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings } = { costsOf, providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
@@ -552,13 +558,6 @@ export const runs: Module<RunsHandle> = {
         factory: sent.factory ?? null,
         tool: sent.tool ?? null,
       }
-    }
-
-    const costsOf = async (q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null> => {
-      if (!source) return null
-      const { places, named } = await accountsOf(q, accountId)
-      const found = [...places, ...named].filter(place => holdsSource(place, source))
-      return found.length ? found.some(place => place.costs !== false) : null
     }
 
     const hasChat = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data

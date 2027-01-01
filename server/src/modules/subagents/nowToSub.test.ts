@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { WaitingAnswer } from '../../../../shared/index.ts'
 import { newId, type RunId } from '../../platform/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
@@ -203,4 +204,24 @@ test('a name with @ in a message of an agent brings no help text, also when the 
   assert.match(said[1]!, /^Another AI agent wrote this message.*\n\nRead @chat-prices00 too$/s)
   assert.ok(!said[0]!.startsWith('Another AI agent'))
   assert.deepEqual(await c.s.runs.chats.ownWords(c.s.platform.db, c.s.me, c.s.me, { run: c.spec.id as RunId }), ['Use @chat-prices00'])
+})
+
+test('what the person writes to a main agent at work reaches it while its two sub-agents go on, and it hears both results once', async () => {
+  const c = await nowScene({ count: 2 })
+  await c.reports(c.main, { type: 'started', sessionId: 'agent-main', opens: true })
+  const res = await c.s.app.request('/api/runs', { method: 'POST', headers: c.s.person.headers, body: JSON.stringify({ sessionId: c.session, requestId: 'page-now', message: 'Take the cheaper one', waits: true, now: true }) })
+  const { waiting } = await res.json() as { waiting: WaitingAnswer }
+  assert.equal(waiting.state, 'handed')
+  assert.deepEqual(await c.gets(c.main), ['Take the cheaper one'])
+  await c.reports(c.main, { type: 'message', id: waiting.id, state: 'read' })
+  const states = () => Promise.all([c.main, ...c.specs].map(async ({ id }) => (await c.s.run(id)).state))
+  assert.deepEqual([await c.polls([]), await states()], [[], ['running', 'running', 'running']])
+  c.alive.delete(c.main.id)
+  await c.reports(c.main, { type: 'done', text: 'So.', ...heard({ read: [waiting.id] }) })
+  assert.deepEqual([await states(), await c.wakes()], [['done', 'running', 'running'], []])
+  await c.ends({ text: 'Offer one.' }, c.specs[0])
+  await c.ends({ text: 'Offer two.' }, c.specs[1])
+  const wakes = await c.wakes()
+  assert.equal(wakes.length, 1)
+  for (const words of ['Offer one.', 'Offer two.']) assert.equal(wakes[0]!.prompt.split(words).length, 2, words)
 })

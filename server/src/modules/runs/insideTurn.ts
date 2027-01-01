@@ -14,6 +14,7 @@ const MOST_UNREAD = 10
 const AT_ONCE = 200
 
 export type SaidInside = { accountId: AccountId; runId: RunId; sessionId: string; startedBy: AccountId; agent: AgentId; outside: boolean; web: boolean; message: string }
+export type CostsOf = (q: Queryable, accountId: AccountId, source: string | null) => Promise<boolean | null>
 export type AddsInside = (tx: Tx, said: SaidInside) => Promise<string | null>
 
 type Clock = Pick<Platform, 'clock'>
@@ -79,11 +80,14 @@ export async function handTo(tx: Tx, { clock }: Clock, accountId: AccountId, id:
 export type Giving = {
   adds: AddsInside
   givesLess(tx: Tx, run: RunId): Promise<boolean>
+  costs(tx: Tx, run: RunId): Promise<boolean>
   may(tx: Tx, messageId: string): Promise<boolean>
   ended(tx: Tx, messageId: string): Promise<void>
   hold(tx: Tx): Promise<unknown>
   show(tx: Tx, session: string): Promise<void>
 }
+
+const IS_FREE = `${IS_OWN} and (sent->>'costs')::boolean is false`
 
 const TO_SAY = `run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $2) and ($3 or told_at is not null)`
 
@@ -98,27 +102,30 @@ async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unk
   await tx.query('release savepoint giving')
 }
 
-async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, may, ended, hold, show }: Giving): Promise<string[]> {
-  const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
+async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, costs, may, ended, hold, show }: Giving): Promise<string[]> {
+  const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean; hasFree: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn", bool_or(${IS_FREE}) as "hasFree" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
   if (!toSay.length) return []
   await hold(tx)
-  const [less, unknown] = [new Set<RunId>(), new Set<RunId>()]
+  const [less, costly, unknown, shown] = [new Set<RunId>(), new Set<RunId>(), new Set<RunId>(), new Set<string>()]
   const warn = (about: object, error: unknown) => log.warn('runs.message_not_checked', { ...about, error: error instanceof Error ? error.message : String(error) })
-  for (const { run, hasOwn } of toSay) if (hasOwn) await guarded(tx, async () => {
+  for (const { run, hasOwn, hasFree } of toSay) if (hasOwn) await guarded(tx, async () => {
     if (await givesLess(tx, run)) less.add(run)
+    if (hasFree && await costs(tx, run)) costly.add(run)
   }, error => {
     unknown.add(run)
     warn({ run }, error)
   })
-  const { rows } = await tx.query<{ id: string; run: RunId; session: string; isOwn: boolean; isNew: boolean }>(
-    `select id, run_id as run, session_id as session, ${IS_OWN} as "isOwn", told_at is null as "isNew" from runs_waiting where ${TO_SAY} and taken_at is null order by handed_at, n for update`, [...which])
+  const { rows } = await tx.query<{ id: string; run: RunId; session: string; isOwn: boolean; isFree: boolean; isNew: boolean }>(
+    `select id, run_id as run, session_id as session, ${IS_OWN} as "isOwn", ${IS_FREE} as "isFree", told_at is null as "isNew" from runs_waiting where ${TO_SAY} and taken_at is null order by handed_at, n for update`, [...which])
   const left: string[] = []
-  for (const { id, run, isOwn, isNew } of rows) {
+  for (const { id, run, session, isOwn, isFree, isNew } of rows) {
+    const why: NotNow | null = isFree && costly.has(run) ? 'costs' : less.has(run) ? 'agent' : null
     if (isOwn && unknown.has(run)) left.push(id)
     else await guarded(tx, async () => {
-      if (isOwn ? !less.has(run) : await may(tx, id)) return
-      if (isNew) await tx.query(`update runs_waiting set ${BACK}, not_now = case when ${IS_OWN} then 'agent' end where id = $1`, [id, clock.now()])
-      else left.push(id)
+      if (isOwn ? !why : await may(tx, id)) return
+      if (!isNew) return void left.push(id)
+      await tx.query(`update runs_waiting set ${BACK}, not_now = $3 where id = $1`, [id, clock.now(), isOwn ? why : null])
+      if (isOwn) shown.add(session)
     }, async error => {
       const isRefused = error instanceof HttpError && error.status < 500
       if (isRefused && isNew) {
@@ -129,7 +136,7 @@ async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, wh
       if (!isRefused) warn({ message: id }, error)
     })
   }
-  for (const session of new Set(rows.flatMap(row => (row.isOwn && row.isNew && less.has(row.run) ? [row.session] : [])))) await show(tx, session)
+  for (const session of shown) await show(tx, session)
   return left
 }
 
