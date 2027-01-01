@@ -328,7 +328,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       }
       const isClosed = (await closedTo(runs, { accountId, person, documentId: null }, [row.run], { tx })).size > 0
       const words = end.state === 'done' ? end.text : end.state === 'failed' && !isRefused(end.reason) ? end.error : null
-      const isOutside = end.outside || (filesOf(row).length > 0 && (await chats.outsideNow(accountId, [row.run], { tx })).has(row.run))
+      const isOutside = end.outside || (await chats.outsideNow(accountId, [row.run], { tx })).has(row.run)
       const isHeld = !givesText({ outside, web }, { outside: isOutside })
       if (end.state === 'done' && !isClosed && isHeld) return withNote(heldText(name))
       const isGiven = !isClosed && (end.state === 'done' || (end.state === 'failed' && !isHeld))
