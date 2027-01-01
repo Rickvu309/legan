@@ -421,7 +421,7 @@ export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'wit
   const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.insteadOf && { insteadOf: [...insteadOf, ...reply.with.insteadOf] }) })
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.insteadOf && { insteadOf: [...new Set([...insteadOf, ...reply.with.insteadOf])] }) })
   if (reply.with?.sources?.length) keepExtras(box, joinedSources(reply.with, standingSources))
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
 }

@@ -60,6 +60,7 @@ async function finish(requestId: string, { session, insteadOf }: Edit, back: Wai
   if (back.text || back.sent.files?.length) {
     await putBackOnce('edit:' + requestId, [], {
       put: () => {
+        forgetEdit(requestId)
         putInBox(session, { ...back, insteadOf: [...insteadOf, requestId] })
         toast(`Your message was taken back. It is in the reply box now.${back.withoutQuotes ? ` ${LEFT_OUT}` : ''}`)
       },

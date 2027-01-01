@@ -8,7 +8,7 @@ const standIns = new Map([
   ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = text => { globalThis.said.push(text) }'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
-  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
+  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export { flushDrafts } from '${new URL('../../lib/remote/drafts.ts', import.meta.url).href}'; export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
   ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
@@ -23,10 +23,11 @@ const hooks = registerHooks({
 })
 const { getState, subscribe, update } = await import('../../lib/store.ts')
 const { ApiError } = await import('../../lib/remote/index.ts')
-const { replyDraftKey } = await import('./replies.ts')
+const { backToBox, replyDraftKey } = await import('./replies.ts')
 const { extrasOf } = await import('./keptExtras.ts')
 const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { scriptLocks } = await import('./sendLock.ts')
+const { endDrafts, keepDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { lineOf, readText, tendLine } = await import('./waitingLine.ts')
 after(() => hooks.deregister())
 
@@ -51,11 +52,11 @@ const said = globalThis as unknown as { said: string[] }
 function memory(): Map<string, string> & { as(name: 'localStorage' | 'sessionStorage'): void } {
   const kept = new Map<string, string>()
   return Object.assign(kept, { as: (name: string) => {
-    Object.defineProperty(globalThis, name, { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key), key: () => null, length: 0 } })
+    Object.defineProperty(globalThis, name, { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key), key: (at: number) => [...kept.keys()][at] ?? null, get length() { return kept.size } } })
   } })
 }
 
-function open(t: TestContext, own = '') {
+function open(t: TestContext, own = '', isKept = false) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const device = memory()
   const tab = memory()
@@ -64,7 +65,7 @@ function open(t: TestContext, own = '') {
   scriptLocks(null)
   scriptDraftOwner('mv')
   said.said = []
-  const stop = subscribe(() => { device.set('legan.drafts.mv', JSON.stringify({ composerDrafts: getState().composerDrafts })) })
+  const stop = isKept ? endDrafts : subscribe(() => { device.set('legan.drafts.mv', JSON.stringify({ composerDrafts: getState().composerDrafts })) })
   t.after(() => {
     stop()
     update({ composerDrafts: {}, agentSessions: [], waitingTexts: {}, linesUp: false })
@@ -84,7 +85,7 @@ function open(t: TestContext, own = '') {
     page.tendEdits(getState(), read)
     await rest()
   }
-  return { tab, asked, server, read, settle }
+  return { tab, device, asked, server, read, settle }
 }
 
 const rest = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
@@ -144,6 +145,38 @@ test('the wish lasts over a reload, for both answers', async t => {
       assert.equal(draft(), state === 'removed' ? WORDS : '')
     })
   }
+})
+
+test('a reload in the moment the words appear finds them once, with the wish gone and the mark set', async t => {
+  const { read, settle, tab, device } = open(t, 'See you there.', true)
+  const keep = () => keepDrafts({ store: { getState, subscribe, update: next => update(next as Parameters<typeof update>[0]) }, storage: localStorage, account: 'mv' })
+  keep()
+  const page = await openPage()
+  giveUp(page, read)
+  await settle(page, [])
+  assert.equal(draft(), `${WORDS}\n\nSee you there.`)
+  assert.deepEqual([tab.get('legan.edits'), device.get('legan.drafts.back')], ['{}', '["edit:req-1"]'])
+  endDrafts()
+  update({ composerDrafts: {} })
+  keep()
+  await settle(await openPage(), [])
+  assert.equal(draft(), `${WORDS}\n\nSee you there.`)
+  assert.deepEqual(extrasOf(replyDraftKey(ID)).insteadOf, ['req-1'])
+})
+
+test('a request that is already replaced is named once', t => {
+  open(t)
+  for (const insteadOf of [['req-0', 'req-1'], ['req-1']]) backToBox(ID, { text: WORDS, quote: null, with: { insteadOf } })
+  assert.deepEqual(extrasOf(replyDraftKey(ID)).insteadOf, ['req-0', 'req-1'])
+})
+
+test('Remove after Edit gave up means gone, so no words come back', async t => {
+  const { read, settle, asked } = open(t, 'See you there.')
+  const page = await openPage()
+  giveUp(page, read)
+  page.forgetEdit('req-1')
+  await settle(page, [])
+  assert.deepEqual([draft(), asked], ['See you there.', []])
 })
 
 test('only the window where Edit was pressed gets the words, and a copy of that window does not add them again', async t => {

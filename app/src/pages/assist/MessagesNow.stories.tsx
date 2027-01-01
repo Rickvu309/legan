@@ -282,6 +282,21 @@ export const EditEndsUnclear: Story = {
   },
 }
 
+export const RemovedAfterEdit: Story = {
+  ...open([HANDED]),
+  name: 'When Edit gives up and the person then chooses Remove, the text does not come back',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await named(c, `Edit: ${TRAIN}`))
+    await expect(await c.findByText('Taking it back…')).toBeVisible()
+    change(({ line = [], runs }) => ({ line: line.map(({ leaving: _leaving, ...item }) => item), runs: runs.map(run => ({ ...run, state: 'done', endedAt: at(9) })) }))
+    await userEvent.click(await c.findByRole('button', { name: `Remove: ${TRAIN}` }, { timeout: 8000 }))
+    await waitFor(() => expect(within(canvasElement).queryByRole('list', { name: 'Messages that wait' })).toBeNull())
+    await waitFor(() => expect(screen.getByText('Message removed')).toBeVisible())
+    await expect(await box(canvasElement)).toHaveValue('')
+  },
+}
+
 export const LostAfterAReload: Story = {
   ...open([{ ...HANDED, leaving: true }], 'lost'),
   name: 'After a reload a message that is being taken back from a lost computer says the same',
