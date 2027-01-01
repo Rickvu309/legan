@@ -39,22 +39,28 @@ function isAsked({ runs, activities }: Chat): boolean {
 
 const MAY_COME_BACK_MS = 60_000
 
-const comesBackBy = (chat: Chat): number => {
+type Work = { isGoing: boolean; lostAt?: string | null | undefined }
+
+const comesBackBy = ({ lostAt }: Pick<Work, 'lostAt'>): number => (lostAt ? Date.parse(lostAt) + MAY_COME_BACK_MS : 0)
+
+export const goesOn = (work: Work, now = Date.now()): boolean => work.isGoing || comesBackBy(work) > now
+
+const lostAtOf = (chat: Chat): string | undefined => {
   const run = latestRun(chat)
-  return run?.state === 'lost' && run.lostAt ? Date.parse(run.lostAt) + MAY_COME_BACK_MS : 0
+  return run?.state === 'lost' ? run.lostAt : undefined
 }
 
 const isGoing = (chat: Chat): boolean => isLive(latestRun(chat)) || sessionState(chat) === 'awaitingInput'
 
-export const stillWorks = (chat: Chat, now = Date.now()): boolean => isGoing(chat) || comesBackBy(chat) > now
+export const stillWorks = (chat: Chat, now = Date.now()): boolean => goesOn({ isGoing: isGoing(chat), lostAt: lostAtOf(chat) }, now)
 
 export function mayStop(chat: Chat, stops: Stops): boolean {
   const run = latestRun(chat)
   return isGoing(chat) || (run?.state === 'lost' && isStoppable(run, stops))
 }
 
-export function nextLost(subagents: readonly Chat[], now: number): number | null {
-  const ends = subagents.map(comesBackBy).filter(end => end > now)
+export function nextLost(subagents: readonly Chat[], now: number, builds: readonly Pick<Work, 'lostAt'>[] = []): number | null {
+  const ends = [...subagents.map(one => ({ lostAt: lostAtOf(one) })), ...builds].map(comesBackBy).filter(end => end > now)
   return ends.length ? Math.min(...ends) - now : null
 }
 
@@ -70,6 +76,8 @@ const SUBAGENTS: Words = { one: 'sub-agent', named: name => `“${name}”` }
 export const BUILDS: Words = { one: 'build', named: name => name }
 
 export const countOf = (n: number, { one } = SUBAGENTS): string => `${n} ${one}${n === 1 ? '' : 's'}`
+
+export const countBoth = (subagents: number, builds: number): string => [subagents && countOf(subagents), builds && countOf(builds, BUILDS)].filter(Boolean).join(' and ')
 
 export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>, words = SUBAGENTS): string => (asks ? `A ${words.one} needs your answer` : `Waiting for ${countOf(count, words)}`)
 
@@ -132,11 +140,12 @@ export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], i
   return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
 }
 
-export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number, words = SUBAGENTS): string {
+export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { subagent: { stoppedBy: string | null } } | null, subagents: number, builds = 0): string {
   if (run.interrupted === true) return 'Stopped before finishing.'
   if (read && 'subagent' in read) {
     if (read.subagent.stoppedBy === 'with_main') return 'Stopped together with its main chat.'
     if (read.subagent.stoppedBy === 'main_agent') return 'Its main chat stopped it.'
   }
-  return stopped ? `You stopped Legan and ${countOf(stopped, words)}.` : 'You stopped Legan.'
+  const both = countBoth(subagents, builds)
+  return both ? `You stopped Legan${subagents && builds ? ',' : ' and'} ${both}.` : 'You stopped Legan.'
 }
