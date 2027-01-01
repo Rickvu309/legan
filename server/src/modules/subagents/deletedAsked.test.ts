@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { ADDS_TURN, CHANGES_TURN } from '../runs/testing/turns.ts'
 import { answer, asker, askRun, asksOf, leaves, question, wakesOf } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
+import { points, reviewsOf, round, TEXT } from './testing/reviews.ts'
 import { beside, meetAtQuery, settle, type Other } from './testing/sideBySide.ts'
 import { scene } from './testing/waiting.ts'
 import { calm, give, news, PRICES, TO, working, workplace } from './testing/work.ts'
@@ -171,4 +172,16 @@ for (const restored of ['that asked', 'that was asked'] as const) test(`the chat
   await undone(s, restored === 'that asked' ? main.sessionId : TO)
   await calm(s)
   assert.deepEqual([await shown(main.sessionId), await shown(TO)], before)
+})
+
+for (const restored of ['that asked', 'that was asked'] as const) test(`the chat ${restored} is deleted and comes back before the deletion is handled: their open review goes on with the next round`, async () => {
+  const { s, main } = await workplace()
+  await round(s, main, TEXT, points(1))
+  const before = await reviewsOf(s, main.sessionId)
+  assert.equal(before.length, 1)
+  await undone(s, restored === 'that asked' ? main.sessionId : TO)
+  await calm(s)
+  assert.deepEqual(await reviewsOf(s, main.sessionId), before)
+  if (restored === 'that was asked') await s.done(await s.main({ sessionId: TO, message: 'Again' }))
+  assert.match((await round(s, main, 'The offer: 690, on 3 May.', points(2))).told, /Round 2 of/)
 })
