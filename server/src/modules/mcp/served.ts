@@ -15,7 +15,7 @@ export type Served = {
   sweep(): Promise<void>
 }
 
-const KEPT = "interval '24 hours'"
+const KEPT = "interval '48 hours'"
 
 function coversAll(spans: readonly Span[]): boolean {
   let end = 0
