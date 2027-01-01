@@ -1,4 +1,5 @@
 export const REPORT = {
+  sender: { process: 'a1b2c3', number: 7 },
   sharedComputer: true,
   sharedLinux: true,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet', problem: 'signed_out', settings: 'too_wide', models: ['big-model', 'small'], forks: true, takesMessages: true, messagesStay: true }],

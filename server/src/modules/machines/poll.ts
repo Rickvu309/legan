@@ -80,9 +80,12 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
+const senderSchema = z.object({ process: z.string().regex(/^[\w-]{1,64}$/), number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
+
 const silenceSchema = z.object({ why: z.enum(['asleep', 'restarted', 'not_running', 'no_internet']), agoMs: z.number().min(0) })
 
 export const pollBody = (loopback: boolean) => z.object({
+  sender: senderSchema.optional().catch(undefined),
   sharedComputer: z.literal(true).optional().catch(undefined),
   sharedLinux: z.boolean().optional().catch(undefined),
   agents: z.array(agentSchema).max(10),

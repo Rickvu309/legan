@@ -5029,6 +5029,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       commands.push(...said.commands)
       left.retryAt = Math.min(left.retryAt, now.getTime() + said.againMs)
       if (commands.length) await wake.notify(tx, poll.accountId)
+      poll.replaced.throwIfAborted()
       return { commands, lookAgain, left }
     })
   }
@@ -5038,7 +5039,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const commands: RunnerCommand[] = []
     const holds = await buildHolds.ask(poll.accountId)
     for (;;) {
-      const found = await work(poll, at, { sessions, given: commands, holds }).catch(error => {
+      const found = await work(poll, at, { sessions, given: commands, holds }).catch(async error => {
+        if (poll.replaced.aborted) await db.tx(tx => wake.notify(tx, poll.accountId))
         if (!commands.length) throw error
         platform.log.warn('runs.not_looked_again', { accountId: poll.accountId, error })
         return null

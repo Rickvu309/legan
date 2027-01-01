@@ -11,6 +11,7 @@
   "poll.ts pollBody": {
     "page": "your-computer/what-runs-where",
     "says": {
+      "sender": "a random mark for this start of the runner",
       "agents": "Which agents are installed",
       "agentsHeld": "Which agents are installed",
       "looked": "when the runner last checked them",
