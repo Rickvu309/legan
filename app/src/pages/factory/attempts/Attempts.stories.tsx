@@ -683,7 +683,7 @@ export const UnfinishedCodeNotFound: Story = {
 }
 
 export const AnsweredWithoutItsCode: Story = {
-  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { resumed: { why: 'commit_gone' } })] }),
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { resumed: { why: 'commit_gone' } })], steps: { 'run-1': { steps: ['Read server/jobs/schedule.ts'] } } }),
   play: async ({ canvasElement }) => {
     await expect((await card(canvasElement, 1)).getByText('After the answer, the build started again without the code from before, because Studio Mac no longer has it.')).toBeVisible()
   },
