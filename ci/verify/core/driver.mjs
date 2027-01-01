@@ -417,7 +417,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
       case 'sign-in': return signIn(step.email, step.list)
-      case 'open': await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`); return
+      case 'open': return { opened: await page.go(step.path === '{link}' ? linked() : `${site}${step.path}`) }
       case 'tab': return page.tab(step.name, { another: step.another })
       case 'close-tab': await page.closeTab(step.name); return
       case 'session-expires': await page.clearSession(site); return
@@ -524,7 +524,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'agent-finish': return ask('/agent/finish', {})
       case 'agent-reads': return ask('/agent/reads', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
-      case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
+      case 'reload': return { opened: await page.reload() }
       case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
       case 'offline': {
         cut = true

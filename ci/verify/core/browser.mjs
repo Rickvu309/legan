@@ -114,6 +114,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     let documentFrame
     const requests = new Map()
     const running = createRunning()
+    log.trace = []
+    for (const what of ['requestWillBeSent', 'responseReceived', 'loadingFinished', 'loadingFailed']) cdp.on(`Network.${what}`, event => log.trace.push({ at: Date.now(), what, id: event.requestId, call: event.request && `${event.request.method} ${event.request.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 70)}`, type: event.type }))
     requestCount.watchTab(cdp, target.id)
     cdp.on('Network.requestWillBeSent', ({ requestId, loaderId, request, type }) => {
       if (/^https?:/.test(request.url)) countRequests(request.url)
@@ -237,10 +239,33 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     }
   }
 
-  const go = async url => {
-    await cdp.send('Page.navigate', { url })
+  const opening = async start => {
+    const tab = now
+    const from = Date.now()
+    tab.log.trace.length = 0
+    await start()
+    let isOver = false
+    const seen = {}
+    const watch = (async () => {
+      while (!isOver) {
+        const look = await js(`(() => { const at = [...document.querySelectorAll('main input, main textarea, main [role=textbox]')].filter(one => !one.disabled && !one.readOnly && one.getClientRects().length); return { origin: performance.timeOrigin, now: performance.now(), frame: !!document.querySelector('#root .rail-ws'), text: (document.querySelector('main')?.innerText ?? '').length, field: at.length, title: at.some(one => /title/i.test(one.ariaLabel ?? '')) } })()`).catch(() => null)
+        if (look && look.origin > from - 50) {
+          const when = Math.round(look.origin + look.now - from)
+          for (const key of ['frame', 'field', 'title']) if (look[key]) seen[key] ??= when
+          if (look.text !== seen.words) { seen.words = look.text; (seen.changes ??= []).push([when, look.text]) }
+        }
+        await sleep(25)
+      }
+    })()
     await quiet(15_000)
+    const total = Date.now() - from
+    isOver = true
+    await watch
+    const calls = tab.log.trace.filter(line => line.what === 'requestWillBeSent').map(line => { const end = tab.log.trace.find(one => one.id === line.id && /loading/.test(one.what)); return [line.call, line.type, line.at - from, end ? end.at - from : null] })
+    return { total, seen, calls }
   }
+  const go = url => opening(() => cdp.send('Page.navigate', { url }))
+  const reload = () => opening(() => cdp.send('Page.reload'))
 
   const nodesNamed = async (role, name) => {
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
@@ -375,7 +400,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   }
 
   return {
-    cdp, get log() { return now.log }, tab, closeTab, peek, downloads, requestCount, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
+    cdp, get log() { return now.log }, tab, closeTab, peek, downloads, requestCount, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot, reload,
     boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, forgetCopies, close, sleep, resize, network,
   }
 }
