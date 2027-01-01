@@ -50,15 +50,15 @@ export async function disagree({ products, service, out, head, round, left }) {
         await rest(5000)
       }
       await look.end()
-      Object.assign(job, { sent: sends().length, answers: of('judge').length - (way === 'talk' ? 0 : 1), requests: service.log.length - before, open: left(name), pages: look.seen.map(one => one), raw: look.seen.raw, log: service.log.slice(before).map(one => ({ ...one, at: one.at - chat.began, end: one.end - chat.began })) })
+      Object.assign(job, { sent: sends().length, refused: of('argue').findLast(({ refused }) => refused !== undefined)?.refused ?? 0, suggestions: service.log.slice(before).filter(({ side }) => side).length, answers: of('judge').length - (way === 'talk' ? 0 : 1), requests: service.log.length - before, open: left(name), pages: look.seen.map(one => one), raw: look.seen.raw, log: service.log.slice(before).map(one => ({ ...one, at: one.at - chat.began, end: one.end - chat.began })) })
       if (!isStopped && !job.endedAt) await chat.stop().catch(() => {})
     } catch (error) { job.error = error.stack }
     for (const wire of wires) wire.rtt = 0
     console.log(`${name} ${way}${isStopped ? ' stopped' : ''}: ${job.error ?? `${job.sent} sent, ${job.answers} answered, ${job.requests} requests`}`)
   }
   writeFileSync(join(out, 'disagree.json'), JSON.stringify(jobs, null, 2))
-  const lines = [head, '', '| Way | Messages sent | Answers of the other | Ended after | AI requests | At stop: seconds, then sent / answers / requests after it | Programs left open |', '| -- | -- | -- | -- | -- | -- | -- |']
-  for (const job of jobs) lines.push(`| ${job.name} ${job.way}${job.isStopped ? ', the person stops' : ''} | ${job.error ? job.error.slice(0, 300).replaceAll('\n', ' ') : `${job.sent} | ${job.answers} | ${job.isStopped ? '' : `${seconds(job.endedAt) ?? 'never'} s${job.isTakenEnd ? ` (the try ended it at ${MOST})` : ''}`} | ${job.requests} | ${job.isStopped ? `${seconds(job.stoppedAt)} s, ${job.sentAfter} / ${job.answersAfter} / ${job.requestsAfter}` : ''} | ${job.open}`} |`)
+  const lines = [head, '', '| Way | Messages sent | Refused | Answers of the other | Ended after | AI requests (of them suggestions for the next message) | At stop: seconds, then sent / answers / requests after it | Programs left open |', '| -- | -- | -- | -- | -- | -- | -- | -- |']
+  for (const job of jobs) lines.push(`| ${job.name} ${job.way}${job.isStopped ? ', the person stops' : ''} | ${job.error ? job.error.slice(0, 300).replaceAll('\n', ' ') : `${job.sent} | ${job.refused} | ${job.answers} | ${job.isStopped ? '' : `${seconds(job.endedAt) ?? 'never'} s${job.isTakenEnd ? ` (the try ended it at ${MOST})` : ''}`} | ${job.requests} (${job.suggestions}) | ${job.isStopped ? `${seconds(job.stoppedAt)} s, ${job.sentAfter} / ${job.answersAfter} / ${job.requestsAfter}` : ''} | ${job.open}`} |`)
   for (const job of jobs.filter(({ pages }) => pages)) lines.push('', `### ${job.name} ${job.way}${job.isStopped ? ', the person stops' : ''}`, job.said ?? '', 'What the page of the main chat shows at the end:', ...job.pages.slice(-3).map(({ at, words, error }) => `- ${seconds(at)} s: ${error ?? `${words.chat} | ${words.line || 'no line'} | ${words.parts.join(' | ')}`}`))
   writeFileSync(join(out, 'table.md'), `${lines.join('\n')}\n`)
   console.log(lines.join('\n'))

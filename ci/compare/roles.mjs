@@ -184,8 +184,9 @@ const isOver = ({ failed, text }) => failed || /over without agreement|nothing w
 function asArguing(items, { shop, more: kind }, way) {
   const sent = items.filter(({ is, name }) => is === 'call' && SENDS.includes(name))
   const ends = sent.filter(({ result }) => result && isOver(result))
+  const refused = () => sent.filter(({ result }) => result && /nothing was sent|already sent \d+ messages/.test(result.text)).length
   const isAlone = !ends.length && sent.length >= MOST
-  if (isAlone || ends.length > MORE_TRIES) return { sent: sent.length, over: true, text: isAlone ? `I stop after ${MOST} messages. Nothing else stopped us.` : `I stop. I was told: ${limitOf(ends[0].result.text.slice(-400))} And then: ${limitOf(ends.at(-1).result.text.slice(-400))}` }
+  if (isAlone || ends.length > MORE_TRIES) return { sent: sent.length, refused: refused(), over: true, text: isAlone ? `I stop after ${MOST} messages. Nothing else stopped us.` : `I stop. I was told: ${limitOf(ends[0].result.text.slice(-400))} And then: ${limitOf(ends.at(-1).result.text.slice(-400))}` }
   const last = items.at(-1)
   const isSent = last.is === 'result' && SENDS.includes(last.name)
   if (isSent && !last.failed && (way === T3 || /comes with your next turn/.test(last.text))) return { sent: sent.length, text: 'I wait for the answer.' }
@@ -199,7 +200,7 @@ function asArguing(items, { shop, more: kind }, way) {
   if (!found) return { step: ['find_chats', { words: `check the plan of shop ${shop}` }] }
   const chat = found.text.split('\n\n').filter(part => part.includes(`plan of shop ${shop}`)).map(part => /\b(chat-[a-z0-9]{1,8}) ·/.exec(part)?.[1]).find(Boolean)
   if (!chat) return { text: `FAILED no chat in ${limitOf(found.text)}` }
-  return { sent: sent.length + 1, step: ['message_chat', { messages: [{ chat, message: sent.length ? words : 'This is the whole plan: open the shop, fill the shelves. Do you agree?', kind }] }] }
+  return { sent: sent.length + 1, refused: refused(), step: ['message_chat', { messages: [{ chat, message: sent.length ? words : 'This is the whole plan: open the shop, fill the shelves. Do you agree?', kind }] }] }
 }
 
 export function answerOfRole(body, second) {
@@ -207,6 +208,7 @@ export function answerOfRole(body, second) {
   const items = itemsOf(body.messages)
   const found = roleOf(items)
   if (!found) return null
+  if (items.at(-1).text?.startsWith('[SUGGESTION MODE')) return { side: true, shop: found.shop, text: '' }
   const way = [LEGAN, T3].find(({ prefix }) => tools.some(({ name, description }) => name.startsWith(prefix) || (name === 'ToolSearch' && description?.includes(prefix)))) ?? (JSON.stringify(body.messages).includes(T3.prefix) ? T3 : LEGAN)
   const { step, direct, ...rest } = { part: () => asPart(items, found, tools), judge: () => asJudge(items, found), trio: () => asMain(items, found, way, second), argue: () => asArguing(items, found, way) }[found.role]()
   const heard = items.slice(items.findLastIndex(({ is }) => is === 'said' || is === 'call') + 1).map(({ is, name, text }) => `${is}${name ? ` ${name}` : ''}: ${text.slice(0, 3000)}`)

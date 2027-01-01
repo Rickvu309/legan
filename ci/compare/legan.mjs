@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { latestRun, sessionState } from '../../app/src/lib/agent/agentSession.ts'
 import { goesOnLine, stateWords, subagentsOf, waitsFor } from '../../app/src/pages/assist/subagents.ts'
+import { messagesUsedLine } from '../../app/src/pages/assist/messagesUsed.ts'
 import { mailbox } from '../acceptance/local.mjs'
 import { startLegan } from '../verify/core/legan.mjs'
 import { client, cookieHeader } from '../verify/core/session.mjs'
@@ -14,6 +15,7 @@ import { PLACE } from './service.mjs'
 import { putClaude, until, withoutOwn } from './shared.mjs'
 import { openWire } from './wire.mjs'
 
+const { talkFacts, talksOf } = await import('../../app/src/pages/assist/talks.ts').catch(() => ({ talksOf: () => [] }))
 const NAMES = { here: 'First computer', there: PLACE }
 const id = () => `compare-${randomBytes(6).toString('hex')}`
 
@@ -110,11 +112,11 @@ export async function openLegan({ work, real, service, stops }) {
         const all = await sessions()
         const main = all.find(one => one.id === sessionId)
         const parts = subagentsOf(all, sessionId)
-        const answer = await call('GET', `/subagents/chats/${sessionId}`)
+        const answer = await call('GET', `/subagents/chats/${sessionId}`).catch(() => null)
         const read = answer && 'main' in answer ? answer.main : null
         const waits = waitsFor(main, parts)
         const line = goesOnLine(read, waits, parts.filter(one => read?.subagents.find(({ session }) => session === one.id)?.state === 'asks_you').map(one => ({ id: one.id, name: one.title })))
-        return { chat: sessionState(main), line: [line?.lead, line?.text].filter(Boolean).join(' '), parts: parts.map(one => `${one.title}: ${stateWords(one, null, read?.subagents.find(({ session }) => session === one.id))}`), raw: { main, parts, read } }
+        return { chat: sessionState(main), line: [line?.lead, line?.text, answer?.messagesUsed && messagesUsedLine(answer.messagesUsed)].filter(Boolean).join(' '), parts: parts.map(one => `${one.title}: ${stateWords(one, null, read?.subagents.find(({ session }) => session === one.id))}`).concat(talksOf(answer).map(talk => `Talk: ${talkFacts(talk, 'Claude Code', talk.needsYou).join(' · ')}`)), raw: { main, parts, answer } }
       }
       const stop = async () => {
         const main = (await sessions()).find(one => one.id === sessionId)
