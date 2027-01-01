@@ -1,0 +1,166 @@
+sign-in
+subagents-on
+grok-on
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-second-computer
+in dialog Add computer: find listitem Claude Code: Ready
+in dialog Add computer: find listitem Codex: Ready
+in dialog Add computer: find listitem Grok Build: Ready
+click button Done
+go /settings/agents
+drawn
+click switch Let agents start sub-agents
+find switch ~Codex,
+find switch ~Grok Build,
+go /router
+drawn
+click button Sub-agents: Let the agent choose
+click menuitemradio ~Grok Build
+find dialog Use Grok Build?
+in dialog Use Grok Build?: click button Use Grok Build
+find button ~Sub-agents: Grok Build
+note Stop in the chat that was asked: the open round ends and no further round comes, and in a second talk the work that waits for this chat never starts
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:keeps} An offer for the shop corner needs a price and a day.
+press Enter
+url /work/
+see I keep both in mind.
+fill textbox Reply = {stand-in:until-told} Count the stock of the shop corner
+press Enter
+agents-working 0 here, 1 there
+copy-link
+tab B
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:stopped} Let my chat about the shop corner review the offer.
+press Enter
+url /work/
+agents-working 0 here, 3 there
+in region Talks with other chats: find button ~Stop the talk with
+in region Talks with other chats: find link ~An offer for the shop corner
+see Waiting for its answer
+tab A
+see Asked this chat for a review, round 1 of 5
+see Waiting for the answer of this chat
+shot asked-for-a-review of region Talks with other chats
+in region Talks with other chats: click button ~Stop the talk with
+see You stopped the talk
+agents-working 0 here, 1 there
+find button Stop responding
+tab B
+see You stopped the talk
+see-after First: = Then: message_chat: The person stopped your talk
+in region Talks with other chats: find-no button ~Stop the talk with
+shot stopped-in-both of region Talks with other chats
+jobs-started 0 here, 4 there
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:queues} Let my chat about the shop corner write a card, and review it.
+press Enter
+url /work/
+agents-working 0 here, 3 there
+see Waiting for its answer
+tab A
+see Waiting for the answer of this chat
+in region Talks with other chats: click button ~Stop the talk with
+see-no Waiting for the answer of this chat
+in region Talks with other chats: find-no button ~Stop the talk with
+agents-working 0 here, 1 there
+find button Stop responding
+tab B
+see You stopped the talk
+see-after First: = Then: message_chat: The person stopped your talk
+see I heard: chat-
+see because the person stopped this talk
+jobs-started 0 here, 7 there
+tab A
+agent-finish
+agents-working 0 here, 0 there
+jobs-started 0 here, 7 there
+note Two rounds: Codex leaves two points open, Grok Build changes the offer, and Codex agrees
+go /work?home=work
+click button ~Model:
+click menuitemradio ~Codex default
+find button Model: Codex default
+click textbox Message Legan
+type {stand-in:talk:keeps} An offer for the shop lake needs a price and a day.
+press Enter
+url /work/
+see I keep both in mind.
+copy-link
+tab B
+go /work?home=work
+click button ~Model:
+click menuitemradio ~Grok Build default
+click textbox Message Legan
+type {stand-in:talk:reviews} Let my chat about the shop lake review the offer.
+press Enter
+url /work/
+see We agree: The offer for the shop lake: forty boxes of tea. The price is 700. The day is 3 May.
+see Agreed after 2 rounds
+in region Talks with other chats: click button ~Show talk with
+see Round 1
+see-after Round 1 = The price is missing.
+see-after The price is missing. = The day is missing.
+see-after The day is missing. = Round 2
+see-after Round 2 = The offer has all that it needs.
+in region Talks with other chats: find link ~An offer for the shop lake
+see Round 1 This chat Grok Build
+see-after Round 1 This chat Grok Build = needs a pr… Codex
+see Round 2 This chat Grok Build
+see-after Round 2 This chat Grok Build = needs a pr… Codex
+see-once The offer has all that it needs.
+see-no Write in “
+shot agreed-asking-chat of region Talks with other chats
+tab A
+open {link}
+see Agreed after 2 rounds
+in region Talks with other chats: click button ~Show talk with
+see-after Round 1 = The price is missing.
+see-after Round 2 = The offer has all that it needs.
+see Round 1 This chat Codex
+see shop lake rev… Grok Build
+in region Talks with other chats: find link ~Write in “
+see-once The offer has all that it needs.
+see-once The price is missing.
+shot agreed-asked-chat of region Talks with other chats
+jobs-started 0 here, 11 there
+note No agreement: Grok Build leaves the same point open twice, and the person decides
+go /work?home=work
+click button ~Model:
+click menuitemradio ~Grok Build default
+click textbox Message Legan
+type {stand-in:talk:keeps} An offer for the shop hill needs a price.
+press Enter
+url /work/
+see I keep both in mind.
+tab B
+go /work?home=work
+click button ~Model:
+click menuitemradio ~Codex default
+find button Model: Codex default
+click textbox Message Legan
+type {stand-in:talk:insists} Let my chat about the shop hill review the offer.
+press Enter
+url /work/
+see We don’t agree. You decide.
+see Not agreed: you decide
+in navigation Chats: find link ~Needs input
+in region Talks with other chats: click button ~Show talk with
+see-after What is still open = The price is missing.
+see Write below what this chat should do.
+see-after What this chat says = No price, because the shop asks us first.
+shot you-decide of region Talks with other chats
+jobs-started 0 here, 15 there
+fill textbox Reply = {stand-in:talk:reviews} Put the price in, and let my chat about the shop hill review the offer again.
+press Enter
+see We agree: The offer for the shop hill: forty boxes of tea. The price is 700.
+see-no Not agreed: you decide
+in navigation Chats: find-no link ~Needs input
+see Agreed after 2 rounds
+jobs-started 0 here, 18 there
+agents-working 0 here, 0 there

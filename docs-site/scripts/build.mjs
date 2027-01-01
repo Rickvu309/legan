@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import mdx from '@mdx-js/rollup'
 import remarkFrontmatter from 'remark-frontmatter'
@@ -18,6 +18,7 @@ import { checkLinks } from './links.mjs'
 import { groupOf, writeLlms } from './llms.mjs'
 import { writeOgImages } from './og.mjs'
 import { checkPageFiles, writeSeo } from './seo.mjs'
+import { waitingShots } from './waiting-shots.mjs'
 import { indexSearch } from './search.mjs'
 import { headersFile } from './routing.mjs'
 import { HEADER_RULES } from '../worker/headers.js'
@@ -143,7 +144,8 @@ export async function buildSite({ quiet = false, kit = false, open = OPEN } = {}
   }
   writeFileSync(join(dist, '404.html'), renderNotFound({ tabs: tree.tabs, assets, origin: ORIGIN }))
 
-  for (const dir of publicDirs) if (existsSync(dir)) cpSync(dir, dist, { recursive: true })
+  const waiting = waitingShots(contentDir, tree.pages.map(page => page.file), open)
+  for (const dir of publicDirs) if (existsSync(dir)) cpSync(dir, dist, { recursive: true, filter: from => !waiting.has(basename(from)) })
   if (!existsSync(join(dist, 'favicon.svg'))) {
     writeFileSync(join(dist, 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`)
   }
