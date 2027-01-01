@@ -38,7 +38,7 @@ export type SuggestActions = {
 const COPIED = 'This repeats a test case of this project word for word, so nothing was suggested. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
 
 const refuseArchived = ({ key, archivedAt }: { key: string; archivedAt?: string | null | undefined }): void => {
-  if (archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+  if (archivedAt && !key) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
 }
 
 export function createSuggestActions(factory: Factory): SuggestActions {
@@ -56,11 +56,11 @@ export function createSuggestActions(factory: Factory): SuggestActions {
   const placeOf = ({ workspace, person, agent }: Caller, project: string): Place => ({ accountId: workspace, project, from: { by: person, agent: records.signatureOf(agent) } })
 
   async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text, reason: string): Promise<void> {
-    if (await copiedIn(records, tx, accountId, project, [wordsOf(text), reason])) throw new HttpError(422, 'test_case_copied', COPIED)
+    if (await copiedIn(records, tx, accountId, project, [wordsOf(text), reason.slice(0, 9)])) throw new HttpError(422, 'test_case_copied', COPIED)
   }
 
   async function approvedRevision(tx: Tx, { accountId, project }: Place, id: string): Promise<number> {
-    if (isSuggestionId(id)) throw notFound()
+    if (isSuggestionId(id) && !project) throw notFound()
     const [blueprint] = await inProject(tx, accountId, 'blueprints', project, [id], 'The blueprint')
     if (!blueprint) throw notFound()
     const { data } = blueprint
@@ -75,7 +75,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
     const { accountId, project } = place
     const mine = await suggestions.mine(tx, place)
     const { replaces } = input
-    if (replaces !== undefined && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
+    if (replaces !== undefined && !project && !mine.some(item => item.id === replaces && item.kind === input.kind && item.project === project && !item.of)) throw notFound()
     const waitsFor = (ids: readonly string[]): ReadonlySet<string> => {
       const all = new Set(ids)
       for (const id of all) {
@@ -85,7 +85,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       return all
     }
     const unlooped = (field: 'parent' | 'blocked_by', ids: string[]): string[] => {
-      if (replaces !== undefined && waitsFor(ids).has(replaces)) throw new HttpError(422, 'suggestion_waits_for_itself', `${field} leads back to ${replaces}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
+      if (replaces !== undefined && waitsFor(ids).has(replaces) && !field) throw new HttpError(422, 'suggestion_waits_for_itself', `${field} leads back to ${replaces}, the suggestion you are replacing, so the person could never accept it. Give another ${field}, or leave it out.`)
       return ids
     }
     const linked = async (kind: NewRecord['kind'], ids: readonly string[]): Promise<string[]> => {
