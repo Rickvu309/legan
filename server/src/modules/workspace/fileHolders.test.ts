@@ -10,7 +10,7 @@ import { PLACE_FIELDS } from './recordAccess.ts'
 
 const both = (isOpen: boolean) => [{ kind: 'feedback', id: 'f', isOpen }, { kind: 'testResult', id: 't', isOpen }]
 
-test('customer feedback and test results hold their files, and open for nobody but a person alone', async t => {
+test('customer feedback and test results hold their files, and are readable by the Owner of an open project', async t => {
   const { app, platform } = await testApp([identity, workspace])
   t.after(() => platform.close())
   const { db } = platform
@@ -18,7 +18,9 @@ test('customer feedback and test results hold their files, and open for nobody b
   const { accountId: owner, headers } = await testSignIn(app, platform)
   assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
   const { accountId: member } = await testSignIn(app, platform)
-  await db.query(`insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'feedback', 'f', $2, 1), ($1, 'testResults', 't', $2, 1)`, [owner, JSON.stringify({ files: [{ fileId: 'file_7' }] })])
+  await db.query(`insert into workspace_records (account_id, collection, id, data, rev)
+    values ($1, 'projects', 'p', '{"team":null}', 1)`, [owner])
+  await db.query(`insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'feedback', 'f', $2, 1), ($1, 'testResults', 't', $2, 1)`, [owner, JSON.stringify({ project: 'p', files: [{ fileId: 'file_7' }] })])
   const held = async (person: AccountId) => (await db.tx(tx => fileHoldersIn(tx, { workspace: owner, person }, people, ['file_7', 'file_8'])))
   const found = async (person: AccountId) => (await held(person)).get('file_7')?.toSorted((a, b) => a.kind.localeCompare(b.kind))
   assert.deepEqual(await found(owner), both(true))
@@ -26,7 +28,7 @@ test('customer feedback and test results hold their files, and open for nobody b
   const members = membersFor(db, owner)
   await members.allowSeveral()
   await members.join(member, 'Admin')
-  assert.deepEqual([await found(owner), await found(member)], [both(false), both(false)])
+  assert.deepEqual([await found(owner), await found(member)], [both(true), both(false)])
 })
 
 test('who holds a file is found by the index of files', async t => {

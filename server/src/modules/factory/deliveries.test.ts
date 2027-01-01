@@ -14,7 +14,7 @@ test('an accepted attempt is delivered once GitHub’s pull request comes back, 
   assert.equal((await t.order()).stage, 'accepted')
   const preview = await t.preview()
   const { status, body } = await t.deliver('d1')
-  assert.deepEqual([status, body.delivery.state, body.delivery.n, (await t.order()).stage], [200, 'queued', 1, 'delivering'])
+  assert.deepEqual([status, body.delivery.state, body.delivery.n, body.delivery.project, (await t.order()).stage], [200, 'queued', 1, 'portal', 'delivering'])
   const run = await t.claimed()
   assert.deepEqual(run.work, {
     action: 'deliver', order: t.id, key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: preview.title, body: preview.body, pullRequest: null,
