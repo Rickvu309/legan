@@ -8,7 +8,8 @@ import { nextChange } from './waitingSend.ts'
 import type { Sent } from './ownLine.ts'
 import type { RunRow } from './store.ts'
 
-const TOLD_AGAIN_MS = 10_000
+const TOLD_AGAIN_MS = 2000
+const ASKED_BACK_AGAIN_MS = 10_000
 const LOOK_AGAIN_MS = 250
 const MOST_UNREAD = 10
 const AT_ONCE = 200
@@ -89,7 +90,9 @@ export type Giving = {
 
 const IS_FREE = `${IS_OWN} and (sent->>'costs')::boolean is false`
 
-const TO_SAY = `run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and (told_at is null or told_at < leaves_at or told_at <= $2) and ($3 or told_at is not null)`
+const isDue = (before: string): string => `(told_at is null or told_at < leaves_at or told_at <= ${before}::timestamptz - case when taken_at is null then interval '0' else interval '${ASKED_BACK_AGAIN_MS - TOLD_AGAIN_MS} milliseconds' end)`
+
+const TO_SAY = `run_id = any($1) and state = 'handed' and (taken_at is null or leaves_at is not null) and ${isDue('$2')} and ($3 or told_at is not null)`
 
 async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unknown) => unknown): Promise<void> {
   await tx.query('savepoint giving')
@@ -145,12 +148,13 @@ async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, wh
 export async function sayTo(tx: Tx, platform: Clock & Pick<Platform, 'log'>, isOn: boolean, accountId: AccountId, machineId: MachineId, running: readonly RunId[], giving: Giving): Promise<{ commands: RunnerCommand[]; againMs: number }> {
   if (!running.length) return { commands: [], againMs: Infinity }
   const now = platform.clock.now()
-  const { rows: waiting } = await tx.query<{ run: RunId; due: boolean }>(
-    `select w.run_id as run, bool_or(w.told_at is null or w.told_at < w.leaves_at or w.told_at <= $4) as due from runs_waiting w join runs_runs r on r.id = w.run_id
+  const { rows: waiting } = await tx.query<{ run: RunId; due: boolean; isOpen: boolean }>(
+    `select w.run_id as run, bool_or(${isDue('$4')}) as due, bool_or(w.taken_at is null) as "isOpen" from runs_waiting w join runs_runs r on r.id = w.run_id
      where w.account_id = $1 and w.run_id = any($3) and w.state = 'handed' and (w.taken_at is null or w.leaves_at is not null) and r.claimed_by = $2 and r.state = 'running' group by w.run_id`,
     [accountId, machineId, running, new Date(now.getTime() - TOLD_AGAIN_MS)])
   const due = waiting.filter(one => one.due).map(one => one.run)
-  if (!due.length) return { commands: [], againMs: waiting.length ? TOLD_AGAIN_MS : Infinity }
+  const againMs = !waiting.length ? Infinity : waiting.some(one => one.isOpen) ? TOLD_AGAIN_MS : ASKED_BACK_AGAIN_MS
+  if (!due.length) return { commands: [], againMs }
   const { rows: held } = await tx.query<Omit<SaidInside, 'accountId' | 'message'> & { id: RunId }>(
     `select id, id as "runId", session_id as "sessionId", coalesce(started_by, account_id) as "startedBy", agent, mode is distinct from 'work' as outside, web and read is null as web from runs_runs where id = any($1) and state = 'running' for update skip locked`, [due])
   const which = [held.map(one => one.id), new Date(now.getTime() - TOLD_AGAIN_MS), isOn] as const
@@ -167,7 +171,7 @@ export async function sayTo(tx: Tx, platform: Clock & Pick<Platform, 'log'>, isO
     if (!keeps) commands.push({ type: 'say', runId: run, message: id, text: byChat ? saidByChat(message, outside) : [message, await giving.adds(tx, { accountId, message, ...turns.get(run)! })].filter(Boolean).join('\n\n') })
     if (leaves) commands.push({ type: 'unsay', runId: run, message: id })
   }
-  return { commands, againMs: held.length < due.length ? LOOK_AGAIN_MS : TOLD_AGAIN_MS }
+  return { commands, againMs: held.length < due.length ? LOOK_AGAIN_MS : againMs }
 }
 
 const wordsIn = (value: unknown): string[] => (Array.isArray(value) ? value.filter(id => typeof id === 'string') : [])

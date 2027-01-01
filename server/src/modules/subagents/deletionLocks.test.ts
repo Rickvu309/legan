@@ -18,6 +18,7 @@ const writes = async (c: NowScene, message: string, more: object = {}, is: strin
   return waiting.id
 }
 const shownLine = async (c: NowScene) => ((await c.s.records.get(c.s.me, 'agentSessions', c.session))!.data as unknown as AgentSession).line!
+const confirms = async (c: NowScene) => c.reports(c.spec, { type: 'message', id: (await c.ids())[0], state: 'taken' })
 const ends = (chat: Act['chat'], event: object): Act => ({ chat, does: async (c, by) => (await c.tell(chat === 'sub' ? c.spec : c.main, [{ ...event, ...heard() }], by)).status })
 
 const SILENT_MS = 120_000
@@ -50,6 +51,7 @@ const ACTS: Record<string, Act> = {
   'its computer begins a turn that takes no messages after all': {
     chat: 'main',
     ready: async c => {
+      await confirms(c)
       const next = await c.nextTurn()
       await writes(c, 'Now this')
       assert.deepEqual(await c.gets(next), ['Now this'])
@@ -88,6 +90,7 @@ const ACTS: Record<string, Act> = {
   'its silent computer loses a turn that never began': {
     chat: 'main',
     ready: async c => {
+      await confirms(c)
       const next = await c.nextTurn()
       await writes(c, 'Now this')
       assert.deepEqual(await c.gets(next), ['Now this'])
