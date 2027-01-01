@@ -134,7 +134,7 @@ test('two connections cannot both replace the same review', async t => {
   assert.equal((await d.records.everyId(d.place, 'workReviews')).length, 1)
 })
 
-test('a delivery returns before the computer runs, wait reports failure and a fresh request can retry without merging', async t => {
+async function finished(t: TestContext) {
   const s = await builtFrom({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const d = await factoryDesk(t, { studio: s })
   const order = await s.add()
@@ -148,16 +148,37 @@ test('a delivery returns before the computer runs, wait reports failure and a fr
   const build = await claim()
   assert.equal(await s.built(build), 200)
   const attempt = await d.records.get(s.person.accountId, 'workAttempts', id)
-  const patch = attempt?.data?.evidence?.patch
-  assert.ok(patch)
+  const proof = attempt?.data?.evidence
+  assert.ok(proof?.patch)
+  return { s, d, id, claim, proof }
+}
+
+test('delivery refuses a possible key even after the person accepted the change', async t => {
+  const { s, d, id, proof } = await finished(t)
+  await d.save('patch', 'workAttempts', id, { evidence: { ...proof, redacted: true } })
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true })
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  refused(await d.full.use('deliver_work', { id, review }), /looks like a key/)
+  assert.deepEqual(await s.desk.claim(), [])
+})
+
+test('a delivery returns before the computer runs, wait reports failure and a fresh request can retry without merging', async t => {
+  const { s, d, id, claim, proof: { patch } } = await finished(t)
   await d.readOne(id)
   await d.readOne(id, `patch.1.${patch}`)
   const review = factOf(await d.full.use('review_work', { ...accept, id, criteria: verdicts.slice(0, 1) }))['id']
   const deliver = (request_id: string) => d.full.use('deliver_work', { id, review, request_id })
   refused(await deliver('unread'), /results/)
   await d.readOne(id)
+  d.halfway.reached = async () => d.full.narrow({ repositories: [] })
+  refused(await deliver('withdrawn'), /repository/)
+  await d.full.narrow({ repositories: 'all' })
+  d.halfway.reached = async () => {}
   const first = await deliver('first')
   const delivery = factOf(first)['id']
+  const queued = await d.records.get(s.person.accountId, 'workDeliveries', String(delivery))
+  assert.deepEqual(queued?.data?.startedBy, { by: s.person.accountId, agent: { id: d.full.id, name: 'Stand-in' } })
   const wait = async (one: unknown) => (await d.full.use('wait', { id: one })).content[0].text
   assert.match(await wait(delivery), /queued/)
   const run = await claim()
@@ -171,4 +192,37 @@ test('a delivery returns before the computer runs, wait reports failure and a fr
   assert.equal(await s.opened(await claim(), 'open'), 200)
   assert.match(await wait(second), /github.com\/Kestrel\/client-portal\/pull\/7/i)
   assert.deepEqual(await s.desk.claim(), [])
+})
+
+test('the same patch on a newer attempt needs its own reading', async t => {
+  const d = await desk(t)
+  await d.read()
+  const id = `${d.order.id}:2`
+  const first = await d.records.get(d.place, 'workAttempts', d.id)
+  assert.ok(first?.data)
+  await d.save('put', 'workAttempts', id, { ...first.data, id, n: 2 })
+  await d.save('patch', 'workOrders', d.order.id, { latestAttempt: id, attempts: 2 })
+  await d.readOne(id)
+  refused(await d.review({ id }), /page 1/)
+  refused(await d.review(), /newer/)
+})
+
+test('refusals leave hidden steps, expected results and other projects out', async t => {
+  const d = await desk(t)
+  await d.read()
+  await d.save('patch', 'workOrders', d.order.id, { tests: { how: 'included', cases: ['tcs_hidden'] } })
+  await d.save('patch', 'workAttempts', d.id, { criteria: [{ id: 'c1', text: 'Open the saffron door' }, { id: 'c2', text: 'The violet lamp is lit' }] })
+  const result = await d.review({ criteria: verdicts.map(one => ({ ...one, verdict: 'unmet' })) })
+  refused(result, /left out/)
+  assert.doesNotMatch(JSON.stringify(result), /saffron|violet|hidden/)
+  await d.full.narrow({ projects: ['later'] })
+  assert.deepEqual(await d.review(), await d.review({ id: 'WO-9:1' }))
+})
+
+test('a connection checks the repository of the attempt even if the order is allowed', async t => {
+  const d = await desk(t)
+  await d.read()
+  await d.full.narrow({ repositories: [d.shown.repository] })
+  await d.save('patch', 'workAttempts', d.id, { repository: 'github.com/kestrel/other' })
+  refused(await d.review(), /repository/)
 })

@@ -42,7 +42,7 @@ export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp' | 'ever
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
-    person, records, platform, blueprint, desk, pick, sync, orderOf, marks,
+    person, records, platform: { ...platform, files: first.files }, blueprint, desk, pick, sync, orderOf, marks,
     id: firstOrder, add, claimed, attemptOf, post, turn, mayBuild,
     async atOnce(n) {
       const answer = await call(person, 'PUT', `/machines/${desk.machineId}/at-once`, { atOnce: n })
