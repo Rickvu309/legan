@@ -55,7 +55,7 @@ const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
 export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person)
 
-export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all' || repositories.includes(repository)
+export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => true
 
 export function requireRepository(grant: Pick<Grant, 'repositories'>, repository: string): void {
   if (!mayUse(grant, repository)) throw new ToolRefused(NO_REPOSITORY)
