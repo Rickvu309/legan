@@ -31,7 +31,7 @@ const wish = (id: string, fields: Partial<SubagentsWish> = {}): SubagentsWish =>
 
 let asked: Asked[] = []
 
-function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false }: { answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
+function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng' }: { title?: string; answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
   return page('/work', {
     beforeEach: () => {
       const before = { ...subagentCalls }
@@ -43,7 +43,7 @@ function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) 
     setup: () => {
       update(s => ({
         subagentsHere: true, ...(others && { workspace: { ...s.workspace, isShared: true } }),
-        agentSessions: [chat(MAIN, 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', { wishes: later ? [] : wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
+        agentSessions: [chat(MAIN, title, { wishes: later ? [] : wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
       }))
       return '/work/' + MAIN
     },
@@ -125,6 +125,11 @@ export const Review: Story = {
     await userEvent.click(c.getByRole('button', { name: `Send: ${REVIEW}` }))
     await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'yes']]))
   },
+}
+
+export const ReviewStill: Story = {
+  ...open([wish('wish-1', { review: true, text: 'Please check the hotel part of this plan until you agree.' })], { title: 'Plan the business trip to Đà Nẵng' }),
+  name: 'An agent wants a review from another chat, still',
 }
 
 export const EachKind: Story = {

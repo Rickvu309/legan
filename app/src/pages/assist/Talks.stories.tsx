@@ -60,7 +60,7 @@ const showTalks = (talks: readonly SubagentsTalk[], rev: number, others: NonNull
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === MAIN ? { ...one, talks: [...others, ...talks.map(({ id, needsYou }) => ({ id, rev, ...(needsYou && { needsYou }) }))] } : one)) }))
 }
 
-function open(talks: readonly SubagentsTalk[], { read = async () => text(talks[0]!), stop, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', shared = false, here = true, earlier, earlierTalks }: { here?: boolean; earlier?: typeof subagentCalls.earlier; earlierTalks?: number;  read?: (id: string, before: string | null) => Promise<SubagentsTalkText>; stop?: () => Promise<{ stopped: number }>; title?: string; shared?: boolean } = {}) {
+function open(talks: readonly SubagentsTalk[], { read = async () => text(talks[0]!), stop, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', hotels = LONG_NAME, shared = false, here = true, earlier, earlierTalks }: { here?: boolean; earlier?: typeof subagentCalls.earlier; earlierTalks?: number;  read?: (id: string, before: string | null) => Promise<SubagentsTalkText>; stop?: () => Promise<{ stopped: number }>; title?: string; hotels?: string; shared?: boolean } = {}) {
   return page('/work', {
     beforeEach: () => {
       const before = { ...subagentCalls }
@@ -85,7 +85,7 @@ function open(talks: readonly SubagentsTalk[], { read = async () => text(talks[0
     setup: () => {
       update(s => ({
         subagentsHere: here, ...(shared && { workspace: { ...s.workspace, isShared: true } }),
-        agentSessions: [chat(MAIN, title), chat(CONTRACT, 'Check the contract'), chat(HOTELS, LONG_NAME), chat(SLIDES, 'Slides for the client')].map(one => ({ ...one, creator: s.session.me })),
+        agentSessions: [chat(MAIN, title), chat(CONTRACT, 'Check the contract'), chat(HOTELS, hotels), chat(SLIDES, 'Slides for the client')].map(one => ({ ...one, creator: s.session.me })),
       }))
       showTalks(talks, 1)
       return '/work/' + MAIN
@@ -337,6 +337,11 @@ export const ManyTalks: Story = {
 }
 
 export const ManyTalksStill: Story = { ...open([talk('waits'), talk('agreed', { id: 'now', chat: HOTELS })], { earlierTalks: 12 }), name: 'Earlier talks are folded, still' }
+
+export const AgreedStill: Story = {
+  ...open([talk('waits', { id: 'talk-2', chat: HOTELS, agent: 'grok' }), talk('agreed')], { title: 'Plan the business trip to Đà Nẵng', hotels: 'Compare the hotel offers' }),
+  name: 'One review goes on and one agreed, still',
+}
 
 export const StaysInView: Story = {
   ...open([UNDECIDED]),
