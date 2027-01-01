@@ -110,10 +110,12 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     if (isTurning) await holdLater(tx, machineId)
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
+    const personal = row.audience === 'person'
+    const data = next && (personal ? next : { ...next, sharedComputer: true })
     const [result] = await workspace.mutate(
       row.account_id,
       'server:machines',
-      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: row.audience === 'person' ? row.owner : null, data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
+      [data ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: personal ? row.owner : null, data } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
       { tx },
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {

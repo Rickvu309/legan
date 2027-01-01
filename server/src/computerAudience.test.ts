@@ -74,6 +74,8 @@ test('a computer follows its team into lists, snapshots and work targets', async
   for (const who of [guest, stranger]) assert.equal(await canPick(who), false)
   const memberSnapshot = await snapshot(member)
   assert.deepEqual(Object.keys(memberSnapshot.records.find(one => one.collection === 'computers' && one.id === id)!.data).toSorted(), ['agents', 'commands', 'name', 'status'])
+  const managerCopy = (await snapshot(owner)).records.find(one => one.collection === 'computers' && one.id === id)?.data
+  assert.ok(managerCopy && 'lastSeenAt' in managerCopy && !('sharedComputer' in managerCopy))
   assert.ok(!JSON.stringify(memberSnapshot).includes('100.64.0.9'))
   assert.ok(!memberSnapshot.records.some(one => one.collection === 'agentAccounts' && one.id === account))
   assert.deepEqual(await member.ok('GET', '/runs/order/accounts'), { accounts: [] })

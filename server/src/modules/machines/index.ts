@@ -202,18 +202,24 @@ export const machines: Module<MachinesHandle> = {
     records.policy(COLLECTION, {
       owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS,
       async whenRead(tx, reader, rows) {
+        const visible = new Map()
+        const shared = rows.filter(row => row.deleted || row.data?.['sharedComputer'] === true)
+        if (reader.person === reader.workspace) {
+          for (const row of rows) if (!row.deleted && row.data && row.data['sharedComputer'] !== true) visible.set(row, row.data)
+        }
+        if (!shared.length) return visible
         const { rows: computers } = await tx.query<{ id: string; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
           `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
            from machines_computers c where account_id = $1 and id = any($2)`,
-          [reader.workspace, [...new Set(rows.map(row => row.id))]],
+          [reader.workspace, [...new Set(shared.map(row => row.id))]],
         )
         const known = new Map(computers.map(computer => [computer.id, computer]))
-        const visible = new Map()
-        for (const row of rows) {
+        for (const row of shared) {
           const computer = known.get(row.id)
           if (!computer) continue
-          if (computer.owner === reader.person) visible.set(row, row.data ?? {})
-          else if (mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.data ? workView(row.data) : {})
+          const { sharedComputer: _shared, ...data } = row.data ?? {}
+          if (computer.owner === reader.person) visible.set(row, data)
+          else if (mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : workView(data))
         }
         return visible
       },
