@@ -26,6 +26,19 @@ export function schemaSince(root, from, to) {
   })
 }
 
+const FUNCTION_BODY = /(\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\b[^;$]*)(\$\w*\$)[\s\S]*?\2/gi
+const LOSSES = [
+  { name: 'deletes rows', test: s => /\bdelete\s+from\b|\btruncate\b/.test(s) },
+  { name: 'changes the type of a column', test: s => /^alter\s+table\b.*\balter\s+(?:column\s+)?\S+\s+(?:set\s+data\s+)?type\b/.test(s) },
+  { name: 'runs generated SQL', test: s => /\bexecute\s+(?!function\b|procedure\b|on\b)/.test(s) },
+  { name: 'adds a required column with no default', test: requiredColumn },
+]
+
+export function losses(sql) {
+  const flat = sql.replace(FUNCTION_BODY, '$1').replace(/'(?:[^']|'')*'/g, "''").replace(/\b(?:begin|then|else|loop)\b/gi, ';')
+  return [...destructive(flat), ...LOSSES.filter(rule => statements(flat).some(rule.test)).map(rule => rule.name)]
+}
+
 export function backupProblem(name, now, reason) {
   if (!name) return `${reason}: take one with node ci/ops.mjs backup db, then pass --backup-taken <the dump name it printed>`
   const m = name.match(DUMP)

@@ -1,14 +1,18 @@
 name: Production
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '13,43 * * * *'
   workflow_dispatch:
     inputs:
       operation:
         type: choice
-        options: [plan, rehearse, verify, pause, resume, approve, rollback]
+        options: [plan, rehearse, verify, release, pause, resume, approve, rollback]
         required: true
-        description: Resume deploys the newest green commit. Approval deploys the reviewed commit. Rollback leaves releases paused.
+        description: Release deploys the newest green commit now unless releases are paused. Resume does it and ends a pause. Approval deploys the reviewed commit. Rollback leaves releases paused.
       component:
         type: choice
         options: [product, docs]
@@ -27,7 +31,9 @@ jobs:
     if: >-
       github.repository == 'Rickvu309/legan' && github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'schedule' && vars.LEGAN_AUTO_DEPLOY == 'on'))
+      (vars.LEGAN_AUTO_DEPLOY == 'on' && (github.event_name == 'schedule' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))))
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +41,11 @@ jobs:
     concurrency:
       group: production-${{ matrix.component }}
       cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     uses: ./.github/workflows/release-component.yml
     with:
       component: ${{ matrix.component }}
