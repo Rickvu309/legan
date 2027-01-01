@@ -12,7 +12,7 @@ import { accountOptions, readTarget, usualChoice, waitsForChoice } from '../targ
 import { useTargetFacts } from '../target/useTarget.ts'
 import { ownAccount } from './ownAccount.ts'
 import { repositoryLines } from './places.ts'
-import { pointAt } from './pointAt.ts'
+import { pointAt } from '../../../lib/pointAt.ts'
 
 const NONE: never[] = []
 const NO_PICKER = ['choose_computer', 'choose_account'] as const

@@ -75,6 +75,7 @@ go /settings/workspace
 find link Members
 see-no Available on Enterprise
 go /settings/members
+url /members
 find button Export CSV
 see-no Last seen
 go /members
