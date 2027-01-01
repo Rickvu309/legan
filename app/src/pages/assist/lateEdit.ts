@@ -2,7 +2,8 @@ import type { WaitingText } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
 import { ApiError, flushDrafts } from '../../lib/remote/index.ts'
 import { getState, type AppState } from '../../lib/store.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { TOGETHER } from './joinChoices.ts'
+import { extrasOf } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { backToBox, replyDraftKey } from './replies.ts'
 import { hasRun } from './waitingLine.ts'
@@ -45,16 +46,16 @@ export function leaveEdit(requestId: string, read: Read): void {
 }
 
 export function putInBox(session: string, { text, sent, insteadOf }: Pick<WaitingText, 'text' | 'sent'> & { insteadOf: string[] }): void {
-  backToBox(session, {
+  const { pick, agent, model, machineId, issueId, documentId, projectId } = sent
+  const original = { ...(pick && { pick }), ...(agent && { agent }), ...(model !== undefined && { model }), ...(machineId !== undefined && { machineId }), ...(issueId !== undefined && { issueId }), ...(documentId !== undefined && { documentId }), ...(projectId !== undefined && { projectId }) }
+  const isOtherAi = backToBox(session, {
     text, quote: null,
     with: {
       quoted: (sent.quote ?? []).map(({ run, document }) => ({ ...(run && { runId: run }), ...(document && { documentId: document }) })),
-      sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf,
+      sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf, original,
     },
   })
-  const { pick, agent, model, machineId, issueId, documentId, projectId } = sent
-  const original = { ...(pick && { pick }), ...(agent && { agent }), ...(model !== undefined && { model }), ...(machineId !== undefined && { machineId }), ...(issueId !== undefined && { issueId }), ...(documentId !== undefined && { documentId }), ...(projectId !== undefined && { projectId }) }
-  keepExtras(replyDraftKey(session), { original })
+  if (isOtherAi) toast(TOGETHER)
 }
 
 export async function editWaiting(session: string, item: Pick<WaitingText, 'id' | 'requestId'>, read: Read, remove: Read, focus: () => void): Promise<void> {
@@ -64,6 +65,7 @@ export async function editWaiting(session: string, item: Pick<WaitingText, 'id' 
     toast(message ? 'This message has changed. Check the chat before editing it.' : 'Legan couldn’t load the message. Try again.')
     return
   }
+  forgetEdit(requestId)
   const before = getState().waitingTexts?.[requestId]?.insteadOf ?? []
   if (!extrasOf(replyDraftKey(session)).insteadOf?.includes(requestId)) putInBox(session, { ...message, insteadOf: [...before, requestId] })
   focus()

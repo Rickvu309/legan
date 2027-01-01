@@ -55,7 +55,7 @@ export function previewOf(original: Original, { chosen, refused }: SourceAnswer,
   const agent = sent.agent ?? sent.pick?.agent
   const model = sent.model ?? sent.pick?.model
   if (!known && retry) return { original: sent, problem: 'Legan couldn’t check the account. Checking again. Please try once more.', retry }
-  const problem = known ? refused?.text ?? null : 'Legan is checking which account to use. Try again in a moment.'
+  const problem = known ? refused?.text ?? null : 'Legan is checking which account to use. Press Send again in a moment.'
   if (!sent.pick?.model || !model || modelStill(target, agent, model)) return { original: sent, problem }
   return { original: { ...sent, model: null, ...(sent.pick && { pick: { ...sent.pick, model: null } }) }, problem }
 }
