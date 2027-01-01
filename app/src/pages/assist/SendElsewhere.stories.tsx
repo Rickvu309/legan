@@ -220,6 +220,17 @@ export const SendHubJobElsewhere: Story = {
   },
 }
 
+export const LeavesHubWithModel: Story = {
+  ...page('/work', { setup: hubEnded, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'Send to another account, the menu says which model a job takes when it leaves a hub',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await userEvent.click(await t.findByRole('button', { name: ACTION }))
+    await expect(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /o…e@kestrel/ })).toHaveTextContent(/With .*Opus/)
+  },
+}
+
 const shareHub = () => {
   localStorage.removeItem('legan.hubs.agreed')
   update({ hubUses: [{ id: OFFICE.id, machine: OFFICE.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] })
