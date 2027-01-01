@@ -3601,7 +3601,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (byPerson && await sourceClosed(tx, inserted)) throw notFound()
       const isWork = input.writtenBy?.by === 'agent' && !await rules.brings?.isSubagent(tx, accountId, input.sessionId)
       await passOnChats(tx, accountId, id, { carries: input.carries ?? [], quotes: (input.quote ?? []).map(place => place.run), isWork })
-      if (latest?.state === 'waiting_input' && earlier.some(turn => turn.written)) await rules.brings?.answered?.(tx, accountId, input.sessionId)
+      if ((latest?.state === 'waiting_input' || input.repeats === latest?.id) && earlier.some(turn => turn.written)) await rules.brings?.answered?.(tx, accountId, input.sessionId)
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
       await requireSwitchedOn()
