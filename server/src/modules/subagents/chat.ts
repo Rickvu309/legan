@@ -9,7 +9,7 @@ import type { createStop } from './stop.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import type { MoveSuggestions } from './moveSuggestions.ts'
 import { firstRequest } from './mayWrite.ts'
-import { messagesOf } from './next.ts'
+import { messagesOf } from './requestUsage.ts'
 import { requestIn } from './request.ts'
 import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
@@ -54,7 +54,7 @@ export function createChatRoutes({ moves, platform: { db }, accounts, store, run
     const last = (await runs.chats.newest(db, workspace, [session])).get(session)
     if (!last) return null
     const { run: request } = await firstRequest(db, runs.chats, workspace, last.runId)
-    return await messagesOf(db, { store, runs }, workspace, request) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
+    return await messagesOf(db, runs.line, workspace, request) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
   }
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
