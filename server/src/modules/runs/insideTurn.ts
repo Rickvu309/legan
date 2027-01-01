@@ -2,6 +2,7 @@ import type { AgentId, NotNow } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunnerCommand } from '../machines/index.ts'
 import { quoteSpans } from './outsideText.ts'
+import { nextChange } from './waitingSend.ts'
 import type { Sent } from './ownLine.ts'
 import type { RunRow } from './store.ts'
 
@@ -18,9 +19,11 @@ type Event = { type: string } & Record<string, unknown>
 type Turn = Pick<RunRow, 'id' | 'state' | 'takes_messages' | 'agent' | 'model' | 'agent_model' | 'source' | 'machine_id' | 'claimed_by' | 'issue_id' | 'document_id' | 'project_id' | 'sources'>
 type List = Record<'read' | 'unread' | 'unclear', ReadonlySet<string>> & { isWhole: boolean }
 
-const BACK = `run_id = null, handed_at = null, told_at = null, taken_at = null, starts_after = null, leaves_at = null,
+const backInLineFields = (late = false) => `run_id = null, handed_at = null, told_at = null, taken_at = null, starts_after = null, leaves_at = null,
   state = case when leaves_at is not null then 'stopped' else 'own_waiting' end,
-  reason = case when leaves_at is not null then 'taken_back' end, ended_at = case when leaves_at is not null then $2::timestamptz end`
+  reason = case when leaves_at is not null then 'taken_back' ${late ? "else 'late_report'" : ''} end, ended_at = case when leaves_at is not null then $2::timestamptz end${late ? `, paused_at = ${nextChange('$2')}` : ''}`
+
+const BACK = backInLineFields()
 
 const UNCLEAR = `state = 'unclear', ended_at = null, sent = coalesce(sent, '{}')`
 
@@ -51,7 +54,7 @@ export async function whyNotNow(tx: Tx, isOn: boolean, accountId: AccountId, run
 
 export async function handTo(tx: Tx, { clock }: Clock, accountId: AccountId, id: string, run: RunId): Promise<void> {
   await tx.query(
-    `update runs_waiting set state = 'handed', run_id = $3, handed_at = $4, let_go_at = $4, told_at = null, taken_at = null, leaves_at = null, not_now = null, reason = null, starts_after = null, paused_at = null
+    `update runs_waiting set state = 'handed', run_id = $3, handed_at = $4, let_go_at = ${nextChange('$4')}, told_at = null, taken_at = null, leaves_at = null, not_now = null, reason = null, starts_after = null, paused_at = null
      where account_id = $1 and id = $2 and state = 'own_waiting' and from_session is null`, [accountId, id, run, clock.now()])
 }
 
@@ -101,7 +104,7 @@ async function byList(tx: Tx, run: RunId, list: List, now: Date, isLate: boolean
   const unread = rows.flatMap(({ id, state }) => (list.unread.has(id) || (list.isWhole && state !== 'read' && !list.read.has(id) && !list.unclear.has(id)) ? [id] : []))
   const read = await set(tx, run, ids.filter(id => list.read.has(id)), ['handed', 'unclear'], READ.replace('$2', 'taken_at, told_at, $2'), now)
   const unclear = await set(tx, run, ids.filter(id => list.unclear.has(id)), ['handed', 'read'], UNCLEAR, now)
-  return read + unclear + await set(tx, run, unread, ['handed', 'read', 'unclear'], `${BACK}${isLate ? ', paused_at = $2' : ''}`, now)
+  return read + unclear + await set(tx, run, unread, ['handed', 'read', 'unclear'], backInLineFields(isLate), now)
 }
 
 export async function heardMessages(tx: Tx, { clock }: Clock, run: RunId, events: readonly Event[], isLate = false): Promise<boolean> {

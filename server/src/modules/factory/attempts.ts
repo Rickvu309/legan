@@ -19,6 +19,7 @@ import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
+import { checkCode, type MoveCode } from './moveCode.ts'
 import { isOnTheMove } from './moving.ts'
 import { goesOnFrom, unfinishedFor } from './unfinished.ts'
 import { createSwitch, requireOn } from './switch.ts'
@@ -69,7 +70,7 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
   run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
 })
 
-export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'> & { moves?: true }
+export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'> & { moves?: true; moveCode?: MoveCode | null }
 
 type Written = { bodies: Block[][]; texts: string[] }
 export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
@@ -118,11 +119,11 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return null
   }
 
-  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<{ earlier: Earlier; gone: boolean; here: boolean; machine: string; computer: string; commit: string | null } | null> => {
+  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>, code?: MoveCode | null): Promise<{ earlier: Earlier; gone: boolean; here: boolean; machine: string; computer: string; commit: string | null } | null> => {
     const last = await lastReviewed(tx, accountId, order)
     if (!last) return null
     const { attempt, review, gone } = last
-    const commit = attempt.evidence?.head ?? null
+    const commit = code && !code.unfinished ? code.commit : attempt.evidence?.head ?? null
     const here = attempt.target.machine === target.machine || (await machines.followed(tx, accountId, person, attempt.target)).machine === target.machine
     const accepted = review.decision === 'accepted'
     const earlier = { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: here && !gone ? commit : null }
@@ -198,9 +199,9 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
-    const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
-    const before = found && asked.from === 'default_branch' ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
-    const goesOn = asked.from === 'unfinished' ? await unfinishedFor({ records, platform, machines }, tx, accountId, person, order, target.machine) : null
+    const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
+    const before = found && (asked.from === 'default_branch' || asked.moveCode === null) ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
+    const goesOn = asked.from === 'unfinished' || asked.moveCode?.unfinished ? await unfinishedFor({ records, platform, machines, runs }, tx, accountId, person, order, target.machine, asked.moveCode) : null
     const earlier = before && (goesOn ? { ...before.earlier, head: null } : before.earlier)
     const from = earlier?.head ?? null
     const written = prepared?.written
@@ -219,6 +220,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }), account: target.account, proxy: null },
     })
+    if (asked.moveCode !== undefined) checkCode(asked.moveCode, run.work)
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),

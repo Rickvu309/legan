@@ -115,3 +115,12 @@ test('Undo leaves a sent answer, a newer draft and another account alone', () =>
   changed()
   assert.equal(getState().composerDrafts[key], undefined)
 })
+
+test('a move retries one press and gives the next press a new request', async () => {
+  let n = 0
+  const requests = createRequests(() => String(++n))
+  const move = 'move:order:1:laptop:account:model'
+  await assert.rejects(requests.send(move, async id => { throw new Error(id) }), /1/)
+  assert.equal(await requests.send(move, async id => id), '1')
+  assert.equal(await requests.send(move, async id => id), '2')
+})

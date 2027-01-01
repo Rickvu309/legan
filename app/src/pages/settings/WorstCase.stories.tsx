@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AgentRun, AiSource, Computer, Team } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = { title: 'Pages/Router worst case', id: 'pages-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -43,7 +44,7 @@ const shows = ({ computers, accounts = [], addresses = [], runs = [], pairingCod
 const region = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 const openChoice = async (canvasElement: HTMLElement, name: RegExp) => userEvent.click((await region(canvasElement, 'What goes where')).getByRole('button', { name }))
 const openAdd = async (canvasElement: HTMLElement) => {
-  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add computer' }))
+  await userEvent.click(await within(await pageMain(canvasElement)).findByRole('button', { name: 'Add computer' }))
   return screen.findByRole('dialog', { name: 'Add computer' })
 }
 const canBeRead = async (label: HTMLElement) => {

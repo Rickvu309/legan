@@ -23,7 +23,7 @@
 .doc-gutter .doc-accept { color: var(--accent-text); }
 .doc-review .fac-crit[data-change]:hover { background: none; }
 
-.doc-dock { container: doc-dock / inline-size; position: absolute; inset-inline: 0; inset-block-end: max(var(--space-4), env(safe-area-inset-bottom)); z-index: var(--z-sticky); display: flex; justify-content: center; padding-inline: var(--space-3); pointer-events: none; }
+.doc-dock { container: doc-dock / inline-size; position: absolute; inset-inline: 0; inset-block-end: var(--space-4); z-index: var(--z-sticky); display: flex; justify-content: center; padding-inline: var(--space-3); pointer-events: none; }
 .doc-bar { display: flex; align-items: center; gap: var(--space-0-5); height: 40px; padding: var(--space-1-5); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--shadow-command); white-space: nowrap; pointer-events: auto; }
 .doc-bar > i { flex: none; width: 1px; height: var(--space-5); margin-inline: var(--space-1-5); background: var(--separator); }
 .doc-bar-at { min-width: 44px; font-size: var(--text-sm); color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }

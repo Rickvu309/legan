@@ -161,7 +161,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
           const now = await allowed(tx, accountId, ask)
           if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
-          await ai.check(tx, accountId, chosen, { main: now.main, usual: now.usual, message })
+          await ai.check(tx, accountId, chosen, { session: ask.to ?? null, main: now.main, usual: now.usual, message })
         },
         also: async (tx, run) => {
           number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun: first, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })
