@@ -5,7 +5,8 @@ import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { standIn } from '../api.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
+import { factoryApi, standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { sampleOrder } from '../work-orders/samples.ts'
@@ -731,6 +732,27 @@ export const MoveWithoutTheFiles: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
     await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes, because Legan on one of the two computers is too old\./)).toBeVisible())
     await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).not.toHaveAttribute('aria-disabled'))
+  },
+}
+
+export const MoveAsWorkBegins: Story = {
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued', { target: THERE })], steps: { 'run-1': { claimed: null } } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    const move = await dialog.findByRole('button', { name: 'Move to Workstation' })
+    await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
+    const api = factoryApi()
+    const { moveAttempt } = api
+    try {
+      api.moveAttempt = async () => { throw new ApiError({ code: 'code_stays', status: 409, message: 'The agent has started work.' }) }
+      await userEvent.click(move)
+      await expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).toBeVisible()
+      await expect(dialog.getByText('What the agent has written can be lost')).toBeVisible()
+      await expect(dialog.queryByText(/^Nothing has started/)).toBeNull()
+    } finally {
+      api.moveAttempt = moveAttempt
+    }
   },
 }
 
