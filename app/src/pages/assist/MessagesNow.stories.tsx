@@ -226,6 +226,7 @@ export const Lost: Story = {
 }
 
 const MAYBE = 'Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.'
+const TOO_LATE = 'You took this back, but Legan may have read it first.'
 const IS_BACK = 'Your message was taken back. It is in the reply box now.'
 const isLost = () => change(({ runs }) => ({ runs: runs.map(run => ({ ...run, state: 'lost', lostAt: at(9) })) }))
 
@@ -266,15 +267,18 @@ export const LostWhileTakenBack: Story = {
 
 export const EditEndsUnclear: Story = {
   ...open([HANDED]),
-  name: 'When nobody can say if a message was read, Edit leaves the choice to the person and adds nothing to the reply box',
+  name: 'When nobody can say if a message was read, Edit says so, adds nothing to the reply box and offers only Remove',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await userEvent.click(await named(c, `Edit: ${TRAIN}`))
     await expect(await c.findByText('Taking it back…')).toBeVisible()
-    change(chat => ({ line: (chat.line ?? []).map(({ leaving: _leaving, ...item }) => ({ ...item, state: 'unclear' as const })) }))
-    await named(c, `Send again: ${TRAIN}`)
+    change(chat => ({ line: (chat.line ?? []).map(item => ({ ...item, state: 'unclear' as const })) }))
+    await expect(await c.findByText(TOO_LATE)).toBeVisible()
+    await expect(c.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([`Remove: ${TRAIN}`])
     await expect(await box(canvasElement)).toHaveValue('')
     await expect(await box(canvasElement)).toHaveFocus()
+    await userEvent.click(await named(c, `Remove: ${TRAIN}`))
+    await waitFor(() => expect(within(canvasElement).queryByRole('list', { name: 'Messages that wait' })).toBeNull())
   },
 }
 
@@ -285,9 +289,10 @@ export const LostAfterAReload: Story = {
     const c = await list(canvasElement)
     await expect(await c.findByText(MAYBE)).toBeVisible()
     await expect(c.queryByRole('button')).toBeNull()
-    change(chat => ({ line: (chat.line ?? []).map(({ leaving: _leaving, ...item }) => ({ ...item, state: 'unclear' as const })) }))
-    await named(c, `Send again: ${TRAIN}`)
+    change(chat => ({ line: (chat.line ?? []).map(item => ({ ...item, state: 'unclear' as const })) }))
+    await expect(await c.findByText(TOO_LATE)).toBeVisible()
     await named(c, `Remove: ${TRAIN}`)
+    await expect(c.queryByRole('button', { name: /^Send/ })).toBeNull()
   },
 }
 

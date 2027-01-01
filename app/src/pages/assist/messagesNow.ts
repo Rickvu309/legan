@@ -39,6 +39,7 @@ export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: bool
     if (leaving) return { text: 'Taking it back…', canEdit: false, canRemove: false }
     return { text: 'Waits for Legan’s next step.', canEdit: true, canRemove: true }
   }
+  if (state === 'unclear' && leaving) return { text: 'You took this back, but Legan may have read it first.', canEdit: false, canRemove: true }
   if (state === 'unclear') return { text: 'Legan may have read this. It is sent again only if you choose to.', way: 'again', canEdit: false, canRemove: true }
   if (state !== 'waiting' || !isLive(latestRun({ runs })) || notNow === 'agent') return null
   if (notNow) return { text: WHY[notNow], ...(notNow === 'full' && takes && { way: 'now' as const }), canEdit: true, canRemove: true }
@@ -49,7 +50,7 @@ export function insideAloud({ runs, activities }: Pick<AgentSession, 'runs' | 'a
   return [
     ...line.flatMap(item => {
       const inside = insideTurn(item, { runs }, false)
-      return inside && (!item.leaving || isLost(item, runs)) ? [{ key: `${item.requestId}\n${inside.text}`, text: inside.text.replace(/^Waits/, 'Your message waits') }] : []
+      return inside && (item.state !== 'handed' || !item.leaving || isLost(item, runs)) ? [{ key: `${item.requestId}\n${inside.text}`, text: inside.text.replace(/^Waits/, 'Your message waits').replace(/^You took this/, 'You took your message') }] : []
     }),
     ...activities.flatMap(({ id, inside, by }) => (inside && !by ? [{ key: `${id}\nread`, text: 'Legan read your message.' }] : [])),
   ]
