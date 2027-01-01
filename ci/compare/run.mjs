@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { asks } from './asks.mjs'
+import { disagree } from './disagree.mjs'
+import { faults } from './faults.mjs'
 import { openPrograms } from './open.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
@@ -42,6 +44,11 @@ async function main() {
       console.log(`${name} is not ready: ${error.stack}`)
     }
   }
+  const left = name => openPrograms(work, NAMES).filter(one => one.product === name && one.isFirst).length
+  const head = `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim()}. Round ${tries}. Seconds from the message of the person.`
+  if (['faults', 'disagree'].includes(row) && Object.keys(products).length < NAMES.length) throw new Error('Not every product is ready.')
+  if (row === 'faults') return faults({ products, service, out, head, left, round: tries, calm: Number(only ?? 2), full: 1 })
+  if (row === 'disagree') return disagree({ products, service, out, head, left, round: tries })
   if (row === 'gone') return asks({ products: Object.fromEntries(tries % 2 ? Object.entries(products) : Object.entries(products).toReversed()), service, tries: 0, out, head: `Claude Code ${claude}, T3 Code ${VERSION}. Try ${tries}: ${Object.keys(products).length} products.` })
   if (row === 'asks') return asks({ products, service, tries, out, head: `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell.` })
   const own = putClaude(join(work, 'alone/bin'), { real, service: service.url, email: 'person@compare.test' })
@@ -120,7 +127,8 @@ async function main() {
   if (wrong.length || Object.keys(products).length < NAMES.length) process.exitCode = 1
 }
 
-const limit = setTimeout(() => { console.log('Stopped after 25 minutes.'); process.exit(1) }, 25 * 60_000)
+const MINUTES = ['faults', 'disagree'].includes(row) ? 50 : 25
+const limit = setTimeout(() => { console.log(`Stopped after ${MINUTES} minutes.`); process.exit(1) }, MINUTES * 60_000)
 await main().finally(async () => {
   clearTimeout(limit)
   for (const stop of stops.toReversed()) await Promise.race([stop(), new Promise(done => setTimeout(done, 5000))])

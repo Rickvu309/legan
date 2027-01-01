@@ -46,5 +46,6 @@ export async function openWire({ name, to, opening, stops, host = '127.0.0.1' })
   await once(server, 'listening')
   stops.push(() => { for (const one of sockets) one.destroy(); server.close() })
   wire.port = server.address().port
+  wire.cut = () => { for (const one of sockets) one.destroy() }
   return wire
 }

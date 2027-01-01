@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { endAll } from './open.mjs'
 import { PLACE } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
 import { openWire } from './wire.mjs'
@@ -78,12 +79,15 @@ export async function openT3({ work, real, service, stops, out }) {
     writeFileSync(join(project, 'README.md'), '# Shop\n')
     for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=Person', '-c', 'user.email=person@compare.test', 'commit', '-qm', 'Start']]) await output('git', args, { cwd: project, env })
     const log = openSync(join(out, `t3-${place}.txt`), 'a')
-    const child = spawn(program, ['serve', '--host', '127.0.0.1', '--port', String(port), '--base-dir', base], { env, cwd: project, stdio: ['ignore', log, log], detached: true })
-    stops.push(() => child.kill('SIGTERM'))
+    const turnOn = () => {
+      const child = spawn(program, ['serve', '--host', '127.0.0.1', '--port', String(port), '--base-dir', base], { env, cwd: project, stdio: ['ignore', log, log], detached: true })
+      stops.push(() => child.kill('SIGTERM'))
+    }
+    turnOn()
     await until(() => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) }).then(res => res.status < 500, () => false), `T3 on ${port}`)
     await t3('environment', 'name', place === 'here' ? 'First computer' : PLACE, '--base-dir', base)
     console.log((await t3('project', 'add', project, '--base-dir', base)).trim())
-    side[place] = { base, t3, port, child }
+    side[place] = { base, t3, port, home, turnOn }
   }
   const host = 'fd7a:115c:a1e0::1053'
   await output('sudo', ['ip', '-6', 'address', 'add', `${host}/128`, 'dev', 'lo'])
@@ -128,7 +132,12 @@ export async function openT3({ work, real, service, stops, out }) {
     wires: [wire],
     turnOff() {
       wire.isDead = true
-      process.kill(-side.there.child.pid, 'SIGKILL')
+      return endAll(side.there.home)
+    },
+    turnOn() {
+      wire.cut()
+      wire.isDead = false
+      side.there.turnOn()
     },
     async isOff() {
       const { links } = await side.here.use('t3_environment_links', {})
@@ -143,6 +152,14 @@ export async function openT3({ work, real, service, stops, out }) {
       return {
         began,
         shown,
+        async page() {
+          const raw = await page.ask('orchestration.getThreadProjection', { threadId, fields: ['runs', 'turnItems', 'subagents', 'messages'], acceptPrunedOffWindowMessages: true })
+          const items = raw.turnItems.filter(({ type }) => type === 'subagent')
+          const active = items.filter(({ status }) => ['pending', 'running', 'waiting'].includes(status))
+          const count = new Set(active.map(({ id, remoteChild }) => remoteChild ? `${remoteChild.environmentId}:${remoteChild.threadId}` : id)).size
+          return { chat: raw.runs.at(-1)?.status, line: count ? `Waiting on ${count === 1 ? 'a subagent' : `${count} subagents`}` : '', parts: items.map(({ title, status }) => `${title}: ${status}`), raw }
+        },
+        stop: () => page.ask('orchestration.dispatchCommand', { type: 'thread.stop', commandId: randomUUID(), threadId }),
         more: text => use('t3_thread_send', { threadId, message: text }),
         async isDone() {
           const { status, timedOut } = await use('t3_thread_wait', { threadId, timeoutMs: 20_000 })

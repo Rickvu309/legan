@@ -2,6 +2,19 @@ import { readdirSync, readFileSync } from 'node:fs'
 
 const read = file => { try { return readFileSync(file, 'utf8') } catch { return '' } }
 
+export function endAll(place) {
+  const ended = []
+  for (let round = 0; round < 10; round++) {
+    const mine = readdirSync('/proc').filter(name => /^\d+$/.test(name) && Number(name) !== process.pid && !/^\S+ \(.*\) Z/.test(read(`/proc/${name}/stat`)) && read(`/proc/${name}/environ`).split('\0').some(one => one.startsWith('HOME=') && `${one.slice(5)}/`.startsWith(`${place}/`)))
+    if (!mine.length) return ended
+    for (const pid of mine) {
+      ended.push(read(`/proc/${pid}/cmdline`).replaceAll('\0', ' ').slice(0, 120))
+      try { process.kill(Number(pid), 'SIGKILL') } catch {}
+    }
+  }
+  throw new Error(`Programs of ${place} do not end.`)
+}
+
 export function openPrograms(work, names) {
   const seconds = Number(read('/proc/uptime').split(' ')[0])
   const found = readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {

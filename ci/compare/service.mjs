@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { answerOfRole } from './roles.mjs'
 
 const MARK = /\[(told|find|read|ask|copy|work|question) (\w+)(?: (here|there))?\]/
 const FACT = shop => new RegExp(`tea of shop ${shop} is in box (\\d+)`)
@@ -91,6 +92,8 @@ export function answerTo(body) {
   const all = body.messages.flatMap(blocksOf)
   const words = all.map(({ text }) => text ?? '').join('\n')
   if (!tools.some(({ name }) => name === 'Read') && !/\[question \w+\]/.test(words)) return { side: true, text: 'ok' }
+  const ofRole = answerOfRole(body, PLACE)
+  if (ofRole) return ofRole
   const isCopy = /This is a copy of your conversation|asks this copy of your conversation|asks something about the conversation below/.test(words)
   const workAt = isCopy ? -1 : all.findLastIndex(({ text }) => /\[work \w+\]/.test(text ?? ''))
   if (workAt >= 0) {
@@ -146,18 +149,27 @@ export async function startService(logFile) {
       return say(path.endsWith('/models') ? { data: [] } : {})
     }
     const body = JSON.parse(Buffer.concat(parts).toString())
-    const { side = false, task, shop, place, product, call, text, results, wait = 0, say: spoken = null, sawQuestion, knowsWork } = answerTo(body)
-    if (wait) await new Promise(done => setTimeout(done, wait))
-    const entry = { at, side, task, shop, place, product, ...(call ? { call: call.name, input: call.input } : { text }), model: body.model, tools: body.tools?.length ?? 0, ...(sawQuestion && { sawQuestion }), ...(knowsWork !== undefined && { knowsWork }) }
+    const { side = false, task, shop, place, product, call, text, results, wait = 0, say: spoken = null, sawQuestion, knowsWork, ...own } = answerTo(body)
+    const entry = { at, side, task, shop, place, product, ...own, ...(call ? { call: call.name, input: call.input } : { text }), model: body.model, tools: body.tools?.length ?? 0, ...(sawQuestion && { sawQuestion }), ...(knowsWork !== undefined && { knowsWork }) }
     if (results?.length) entry.last = results.at(-1)
-    const block = call ? { type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: call.name, input: call.input } : { type: 'text', text }
-    const blocks = [...(spoken ? [{ type: 'text', text: spoken }] : []), block]
-    const [id, stop] = [`msg_${randomUUID()}`, call ? 'tool_use' : 'end_turn']
-    res.on('finish', () => {
+    const keep = () => {
       entry.end = Date.now()
       log.push(entry)
       appendFileSync(logFile, `${JSON.stringify(entry)}\n`)
-    })
+    }
+    res.on('close', () => { if (!res.writableFinished) { entry.isCut = true; keep() } })
+    res.on('finish', keep)
+    if (wait) await new Promise(done => setTimeout(done, wait))
+    if (res.destroyed) return
+    if (own.isFull) {
+      const resets = Math.floor(Date.now() / 1000) + 3 * 86_400
+      const unified = { status: 'rejected', reset: resets, 'representative-claim': 'seven_day_opus', 'overage-status': 'rejected', '5h-status': 'allowed', '5h-reset': resets, '5h-utilization': '0.2', '7d-status': 'allowed', '7d-reset': resets, '7d-utilization': '0.4', '7d_opus-status': 'rejected', '7d_opus-reset': resets, '7d_opus-utilization': '1' }
+      res.writeHead(429, { 'content-type': 'application/json', 'x-should-retry': 'false', ...Object.fromEntries(Object.entries(unified).map(([name, value]) => [`anthropic-ratelimit-unified-${name}`, `${value}`])) })
+      return res.end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed your account\'s rate limit. Please try again later.' } }))
+    }
+    const block = call ? { type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: call.name, input: call.input } : { type: 'text', text }
+    const blocks = [...(spoken ? [{ type: 'text', text: spoken }] : []), block]
+    const [id, stop] = [`msg_${randomUUID()}`, call ? 'tool_use' : 'end_turn']
     if (!body.stream) return say({ id, type: 'message', role: 'assistant', model: body.model, content: blocks, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } })
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const named = event => res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
