@@ -35,6 +35,7 @@ export async function outsideAgent(page, { site, server }, name, project) {
   const callback = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
     if (url.pathname === '/callback') returned = url.searchParams
+    if (returned && url.pathname === '/callback') return res.writeHead(303, { location: '/done' }).end()
     res.writeHead(200, { 'content-type': 'text/plain' }).end('Back in the app')
   })
   callback.listen(0, '127.0.0.1')
@@ -115,4 +116,72 @@ export async function outsideAgent(page, { site, server }, name, project) {
     },
     close: () => client.close(),
   }
+}
+
+export async function planOrder(agent, issue, repository, steps) {
+  const { title, project: { id: project } } = await agent.read(issue)
+  const criteria = [{ text: 'Items at or below their threshold are listed' }]
+  const requirement = await agent.use('save_record', { kind: 'requirement', project, title, criteria, text: 'List items to reorder each morning.' })
+  const blueprint = await agent.use('save_record', { kind: 'blueprint', project, title: 'Low stock list', requirements: [requirement.id], text: 'Add lowStock(items) to src/stock.mjs.' })
+  await agent.read(requirement.id)
+  await agent.read(blueprint.id)
+  await agent.use('approve_blueprint', { id: blueprint.id })
+  const order = await agent.use('save_record', { kind: 'work_order', project, title, blueprint: blueprint.id, criteria, repository, text: `[stand-in:work:${steps}] Add lowStock(items) to src/stock.mjs.` })
+  await agent.use('set_order', { id: order.id, revision: order.rev, action: 'ready' })
+  return order
+}
+
+export async function reached(agent, id, status) {
+  let cursor
+  return until(async () => {
+    const result = await agent.use('wait', { id, cursor })
+    cursor = result.cursor
+    if (result.status === status) return result
+    assert.ok(!['failed', 'lost', 'stopped', 'done', 'delivered'].includes(result.status), `${id} ended ${result.status} before ${status}`)
+  }, `${id} to be ${status}`, 60000)
+}
+
+export async function inspectBuild(agent, id, expected) {
+  const attempt = await agent.read(id)
+  assert.deepEqual(attempt.parts.filter(p => p.part === 'check').map(p => p.status), [expected])
+  let from = JSON.parse(attempt.change.match(/from (".*")$/)[1])
+  let patch = ''
+  for (let n = 1; from; n++) {
+    const part = await agent.read(id, from)
+    assert.equal(part.page, n)
+    assert.equal(Boolean(part.from), n < part.pages)
+    patch += part.text
+    from = part.from
+  }
+  assert.match(patch, /lowStock/)
+  const criteria = attempt.parts.filter(p => p.part === 'criterion').map(p => ({
+    id: p.text.match(/Id: (.+)$/)[1], verdict: 'met', reason: 'The stock list includes items at the threshold.',
+  }))
+  assert.equal(criteria.length, 1)
+  return { id, criteria, decision: 'accept' }
+}
+
+export async function finishIssue(agent, issue, repository) {
+  const order = await planOrder(agent, issue, repository, 'ask,good')
+  const kind = 'work_order'
+  const { started: [id] } = await agent.use('start_work', { kind, ids: [order.id], agent: 'claude', model: 'haiku' })
+  assert.ok(id, 'The build started')
+  await reached(agent, id, 'waiting_input')
+  assert.match((await agent.read(id)).parts.find(p => p.part === 'question').text, /threshold/)
+  await agent.use('answer_question', { kind, id, text: 'No, leave it out.' })
+  await reached(agent, id, 'done')
+  const review = await agent.use('review_work', await inspectBuild(agent, id, 'passed'))
+  assert.equal(review.decision, 'accepted')
+  await inspectBuild(agent, id, 'passed')
+  const delivery = await agent.use('deliver_work', { id, review: review.id })
+  await reached(agent, delivery.id, 'delivered')
+  const delivered = await agent.read(delivery.id)
+  const url = delivered.pull_request.text
+  assert.equal(delivered.pull_request_state, 'open')
+  await agent.use('comment', { issue, text: url })
+  const fresh = await agent.read(issue)
+  assert.ok(fresh.parts.some(p => p.part === 'comment' && p.text.includes(url)))
+  await agent.use('save_issue', { id: issue, expected: fresh.rev, status: 'done' })
+  assert.equal((await agent.read(issue)).status, 'done')
+  return { order, delivered, url }
 }

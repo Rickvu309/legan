@@ -1,10 +1,12 @@
+import { join } from 'node:path'
+import { finishIssue, outsideAgent, press } from './outsideAgent.mjs'
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
 import { request } from 'node:http'
 import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
-import { requestId, sleep, until } from './world.mjs'
+import { createWorld, requestId, sleep, until } from './world.mjs'
 import { FEEDBACK, LIST, fakeSecrets } from './work.mjs'
 
 const branches = w => git(w.bench.checkout, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n')
@@ -933,3 +935,52 @@ export const SCENARIOS = {
   },
 }
 
+
+const settings = (page, w) => page.go(`${w.state.site}/${w.person.slug}/settings/connected-agents`)
+
+async function disconnect(page, agent) {
+  await press(page, `~Disconnect ${agent.name}.`)
+  await press(page, 'Disconnect')
+  await until(async () => (await page.text()).includes('Disconnected'), 'the connection to end')
+}
+
+const OUTSIDE = {
+  async finish({ w, page, agent, issue }) {
+    const main = git(w.bench.remote, 'rev-parse', 'main')
+    const { order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
+    const [pull, ...others] = pulls(w)
+    assert.deepEqual(others, [])
+    assert.deepEqual([pull.state, pull.url, pull.headRefOid], ['OPEN', url, delivered.commit])
+    assert.equal(git(w.bench.remote, 'rev-parse', 'main'), main)
+    await page.go(`${w.state.site}/${w.person.slug}/work-order/${order.key}`)
+    const by = await until(async () => (await page.text()).match(/Kestrel for ([^\n,]+)/)?.[1], 'the agent and person on the order')
+    for (const name of [agent.name, by, w.person.email]) assert.ok(!`${pull.title} ${pull.body}`.includes(name))
+    await settings(page, w)
+    await press(page, `~Actions by ${agent.name}.`)
+    await until(async () => (await page.text()).includes('Recent actions'), 'the recent actions')
+    const history = await page.text()
+    for (const action of ['Approved a blueprint', 'Changed a work order', 'Started work', 'answer question', 'review work', 'deliver work', 'Added a comment', 'Changed an issue']) assert.ok(history.includes(action), action)
+    await disconnect(page, agent)
+    await agent.disconnected()
+  },
+}
+
+export async function outsideScenario(name, state, page, account) {
+  const signedIn = { email: account.email, slug: account.slug, token: account.session }
+  const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], signedIn })
+  const clients = []
+  const connect = async (name, project) => {
+    const agent = await outsideAgent(page, state, name, project)
+    clients.push(agent)
+    return agent
+  }
+  try {
+    const issue = (await w.all('issues')).find(row => row.data.title === 'Show what to reorder').id
+    await w.connect('build')
+    const agent = await connect('Kestrel')
+    assert.equal((await agent.use('status')).level, 'full')
+    await OUTSIDE[name]({ w, page, issue, agent, connect })
+  } finally {
+    await Promise.all([w.close(), ...clients.map(agent => agent.close())])
+  }
+}
