@@ -55,7 +55,7 @@
   --command-item-height: 36px;
   --command-empty-height: 46px;
   --command-current: var(--current);
-  --dock-inset: 0;
+  --dock-inset: 0px;
   --dock-edge: 1px solid var(--rule);
   --dock-surface: var(--panel);
   --dock-radius: 0;

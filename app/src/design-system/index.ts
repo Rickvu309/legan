@@ -107,7 +107,7 @@ export { DiffView } from './layout/DiffView/DiffView.tsx'
 export { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, LeadMark as WorkSessionMark, ApprovalCard } from './layout/WorkSession/WorkSession.tsx'
 export { Timeline, TimelineRow, TimelineBar, MilestoneMarker } from './layout/Timeline/Timeline.tsx'
 
-export { Popover, usePopover, place } from './overlays/Popover/Popover.tsx'
+export { Popover, usePopover, place, safeInsets } from './overlays/Popover/Popover.tsx'
 export { Menu } from './overlays/Menu/Menu.tsx'
 export { ActionMenu } from './overlays/ActionMenu/ActionMenu.tsx'
 export { ContextMenu } from './overlays/ContextMenu/ContextMenu.tsx'
