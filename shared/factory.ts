@@ -322,6 +322,7 @@ export type WorkSpec =
     proxy: WorkProxy | null
     byOrder?: ByOrder
     noneWith?: string
+    modelChosen?: true
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode

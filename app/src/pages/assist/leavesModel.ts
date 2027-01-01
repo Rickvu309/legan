@@ -21,8 +21,8 @@ export function modelAfterLeaving(run: Leaves | undefined, to: To, { computers =
     const computer = computers.find(({ id }) => id === one.machine)
     return computer ? [agentOf({ agents: recordAgents(computer) }, to.agent).models] : []
   })
-  const { models, reports } = AGENTS[to.agent]
-  const among = (model: string) => reports ? lists.map(list => !!list?.includes(model)) : [models.some(({ value }) => value === model)]
+  const { models, reports, begins } = AGENTS[to.agent]
+  const among = (model: string) => reports ? lists.map(list => !!list?.includes(model)) : [models.some(({ value }) => value === model) || (!!begins && model.startsWith(begins))]
   if (chosen && among(chosen).some(Boolean)) return called(chosen)
   const model = usual?.[to.agent]
   return model && model !== 'default' && (!reports || (lists.length > 0 && among(model).every(Boolean))) ? called(model) : DEFAULT

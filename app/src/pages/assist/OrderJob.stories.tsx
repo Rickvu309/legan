@@ -104,11 +104,11 @@ export const AllRest: Story = {
 }
 
 export const WaitsForModel: Story = {
-  ...shows('/work', job({ state: 'queued', queuedCause: 'plan_limit', queuedReason: 'No other account has Opus.', requestedModel: 'opus', choice: { ...CHOICE, source: HOME.source, label: HOME.label, modelChosen: true, order: { skipped: SKIPPED, until: at(16), without: 'Opus' } } })),
+  ...shows('/work', job({ state: 'queued', queuedCause: 'plan_limit', queuedReason: 'No other account in your order has Opus.', requestedModel: 'opus', choice: { ...CHOICE, source: HOME.source, label: HOME.label, modelChosen: true, order: { skipped: SKIPPED, until: at(16), without: 'Opus' } } })),
   name: 'A job whose chosen model no other account has says so, when it begins, and how to choose another model',
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
-    await expect(await thread.findByText('No other account has Opus. The work begins when this account is back from its limit, at 4:00 PM. Edit the message to choose another model.')).toBeVisible()
+    await expect(await thread.findByText('No other account in your order has Opus. The work begins when this account is back from its limit, at 4:00 PM. Edit the message to choose another model.')).toBeVisible()
   },
 }
 const ONLY_LAPTOP = 'Only “Laptop” has GPT-6 Luna, and it is offline. Wake it up. If it’s on already, start Legan again there, and the work begins. Edit the message to choose another model.'
@@ -191,7 +191,7 @@ export const NoneWithModel: Story = {
   name: 'A job that stopped at a limit says that no other account has the chosen model',
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
-    await expect(await thread.findByText('No other account has Opus. To go on now, choose another model for your next message.')).toBeVisible()
+    await expect(await thread.findByText('No other account in your order has Opus. To go on now, choose another model for your next message.')).toBeVisible()
     await expect(thread.queryByRole('button', { name: /^Go on with/ })).toBeNull()
   },
 }

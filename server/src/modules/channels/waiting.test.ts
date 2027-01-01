@@ -570,3 +570,9 @@ for (const [when, answer] of [['with a message', 'write again'], ['alone', 'repl
   const [next] = await computer.claim()
   assert.match(next?.prompt ?? '', /Their words[\s\S]*Go on$/)
 })
+
+test('a message that waits for its chosen model says in a channel where the model can be changed', () => {
+  const queuedReason = 'No other account in your order has Opus. The work begins when this account is back from its limit. Edit the message to choose another model.'
+  const run = { state: 'queued', agent: 'claude', mode: 'work', queuedCause: 'plan_limit', queuedReason } as RunView
+  assert.equal(untilItStarts(run), 'No other account in your order has Opus. The work begins when this account is back from its limit. To choose another model, open this chat in Legan and edit the message.')
+})

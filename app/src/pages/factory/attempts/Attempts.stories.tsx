@@ -567,7 +567,7 @@ export const FailedWithNoOtherAccount: Story = {
   name: 'A build that stopped at its limit says that no other account has the chosen model',
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('No other account has Opus, so this build stayed at its own. To go on now, choose another model, then build again.')).toBeVisible()
+    await expect(one.getByText('No other account in your order has Opus. To go on now, choose another model, then build again.')).toBeVisible()
   },
 }
 export const FailedOnTheModelOnAPhone: Story = phone('failed-on-the-model')

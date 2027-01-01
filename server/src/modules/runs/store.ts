@@ -698,7 +698,7 @@ function view(row: RunRow): RunView {
     requestedModel: row.model,
     machineId: row.state === 'queued' ? null : row.claimed_by,
     requestedMachineId: row.machine_id,
-    choice: row.kind && { kind: row.kind, source: row.source, label: row.source_label, reason: row.source_reason, computer: row.computer_reason, ...(row.bound?.hubBecause && isHubKey(row.source) && row.source_reason !== 'continues' && { hubBecause: row.bound.hubBecause }), ...(row.bound?.model !== undefined && { modelChosen: true as const }), ...(row.work?.action === 'build' && row.work.byOrder?.skipped.length ? { order: row.work.byOrder } : orderIn(row.bound)), ...(row.work?.action === 'build' && row.work.noneWith !== undefined && { noneWith: row.work.noneWith }) },
+    choice: row.kind && { kind: row.kind, source: row.source, label: row.source_label, reason: row.source_reason, computer: row.computer_reason, ...(row.bound?.hubBecause && isHubKey(row.source) && row.source_reason !== 'continues' && { hubBecause: row.bound.hubBecause }), ...((row.bound?.model !== undefined || keptModel(row)) && { modelChosen: true as const }), ...(row.work?.action === 'build' && row.work.byOrder?.skipped.length ? { order: row.work.byOrder } : orderIn(row.bound)), ...(row.work?.action === 'build' && row.work.noneWith !== undefined && { noneWith: row.work.noneWith }) },
     startedFrom: row.started_from,
     message: row.message,
     writtenBy: row.written_by,
@@ -960,8 +960,11 @@ async function turnTextBefore(tx: Queryable, runId: RunId, after: number): Promi
 
 const OWN_DEFAULT = 'default'
 
-export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'> & Partial<Pick<RunRow, 'bound'>>, agents: readonly ComputerAgent[]): string | null {
-  if (listedAgent(row.agent)?.models === 'any' || row.model === null || usesOwn(row) || row.bound?.model === row.model) return row.model
+const keptModel = ({ bound, work, model }: Partial<Pick<RunRow, 'bound' | 'work'>> & Pick<RunRow, 'model'>): boolean =>
+  model !== null && (bound?.model === model || (work?.action === 'build' && !!work.modelChosen))
+
+export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'> & Partial<Pick<RunRow, 'bound' | 'work'>>, agents: readonly ComputerAgent[]): string | null {
+  if (listedAgent(row.agent)?.models === 'any' || row.model === null || usesOwn(row) || keptModel(row)) return row.model
   return agents.find(a => a.id === row.agent)?.models?.includes(row.model) ? row.model : null
 }
 
@@ -1032,7 +1035,7 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
 
 function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
   if (work.action !== 'build') return work
-  const { byOrder: _byOrder, noneWith: _noneWith, resumed: _resumed, ...told } = work
+  const { byOrder: _byOrder, noneWith: _noneWith, modelChosen: _modelChosen, resumed: _resumed, ...told } = work
   return told
 }
 
@@ -1162,7 +1165,7 @@ const lockSessions = async (tx: Tx, accountId: AccountId, sessionIds: readonly s
   const { rows } = await tx.query<{ id: string }>('select distinct id from unnest($1::text[]) id order by id', [sessionIds])
   for (const { id } of rows) await lockSession(tx, accountId, id)
 }
-const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: isHubKey(row.source) && isHubKey(row.bound?.source) ? row.bound.source : row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row), ...(row.bound?.model !== undefined && row.bound.model === row.model && { modelChosen: true }) })
+const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at' | 'work'>>): Before => ({ source: isHubKey(row.source) && isHubKey(row.bound?.source) ? row.bound.source : row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row), ...(keptModel(row) && { modelChosen: true }) })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const sessionsFree = `select s.id from unnest($2::text[]) s(id) where not exists (select 1 from runs_runs r where r.account_id = $1 and r.session_id = s.id and r.turn is null
@@ -3772,7 +3775,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
     if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
     const chosen = known && choose(
-      { kind, starter: input.startedBy, pick: sharedAddress ? { source: sharedAddress.source, machine: input.machineId, model: input.model, ...withUsual(input.model, answered ? !known.places.some(place => place.source === sharedAddress.source && place.custom?.model) : !!pick && namedModel(pick) !== undefined) } : answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: sharing || answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known), ...sharedRuns.sharedJob(input.work) },
+      { kind, starter: input.startedBy, pick: sharedAddress ? { source: sharedAddress.source, machine: input.machineId, model: input.model, ...withUsual(input.model, answered ? (answered.work?.action === 'build' && !!answered.work.modelChosen) || !known.places.some(place => place.source === sharedAddress.source && place.custom?.model) : !!pick && namedModel(pick) !== undefined) } : answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: sharing || answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known), ...sharedRuns.sharedJob(input.work) },
       known,
     )
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
@@ -3796,7 +3799,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
          kind, source, source_label, source_reason, computer_reason, bound, started_by, other_prompt, rev, shown_at, picked_account)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $14, $24) returning ${COLUMNS}`,
       [id, accountId, input.sessionId, input.requestId, input.projectId, agent, model, input.message, input.prompt,
-        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }), ...(chosen?.bound?.noneWith !== undefined && { noneWith: chosen.bound.noneWith }) }), kind, sharedAddress?.source ?? source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
+        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }), ...(chosen?.bound?.noneWith !== undefined && { noneWith: chosen.bound.noneWith }), ...(kind === 'build' && model !== null && chosen?.bound?.model === model && { modelChosen: true }) }), kind, sharedAddress?.source ?? source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
     )
     if (!inserted) throw new Error('A work run was not written.')
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
@@ -3867,13 +3870,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function takeUp(tx: Tx, row: RunRow, without: string | null): Promise<void> {
     if (row.work?.action !== 'build' || !row.machine_id) return
-    const { account, byOrder, noneWith } = row.work
+    const { account, byOrder, noneWith, modelChosen } = row.work
     const runs = (await attemptRuns(tx, row)).filter(run => run.id !== row.id)
     const place = await codeOn(tx, row.account_id, row.machine_id, row.work.onto?.resolve)
     if (row.work.onto?.resolve && place.old) return
     const next = resumeFrom(runs, row.message, { ...place, now: clock.now(), without }, row.work.resumed)
-    const { byOrder: _byOrder, noneWith: _noneWith, ...start } = next.work
-    Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }), ...(noneWith !== undefined && { noneWith }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
+    const { byOrder: _byOrder, noneWith: _noneWith, modelChosen: _modelChosen, ...start } = next.work
+    Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }), ...(noneWith !== undefined && { noneWith }), ...(modelChosen && { modelChosen }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
     await tx.query('update runs_runs set work = $2, prompt = $3, other_prompt = $4 where id = $1', [row.id, JSON.stringify(row.work), row.prompt, row.other_prompt])
   }
 
