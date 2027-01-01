@@ -19,6 +19,8 @@ const CHANGED = /^REQ-1 changed since you read it, so nothing was suggested\. Re
 
 const copied = (place: string) => `${place} a test case of this project word for word, so nothing was suggested. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.`
 
+const wasEdited = (named: string) => new RegExp(`^${named} was edited after revision 1 of BP-1 was approved`)
+
 const outOfPlace = (named: string) => `${named} is not in this project. Choose another one.`
 
 const nothing = async () => {}
@@ -239,7 +241,7 @@ test('new records of a connection build on each other and on an approved bluepri
   assert.deepEqual([cut.pins?.blueprint, cut.blockedBy, cut.outOfScope, cut.criteria], [{ id: blueprint.id, revision: 1 }, [order.id], 'The stamp.', [{ ...CRITERIA[0], id: `c1-${first}` }]])
 
   await d.save('patch', 'blueprints', blueprint.id, { title: 'Edited' })
-  refused(await askNew(one, 'work_order', { blueprint: 'BP-1' }), /^BP-1 was edited after revision 1 of BP-1 was approved/)
+  refused(await askNew(one, 'work_order', { blueprint: 'BP-1' }), wasEdited('BP-1'))
   refused(await askNew(one, 'work_order', { blueprint: 'BP-2' }), /^BP-2 is not approved yet/)
 })
 
@@ -309,9 +311,8 @@ test('an edited blueprint is named only with a requirement that the connection c
   const d = await desk(t)
   const { requirement } = await d.plan('launch')
   await d.edit(requirement.id, { title: 'Edited', project: 'later' })
-  const said = (named: string) => new RegExp(`^${named} was edited after revision 1 of BP-1 was approved`)
-  refused(await askNew(d.full, 'work_order', { blueprint: 'BP-1' }), said('REQ-1'))
-  refused(await askNew(d.near, 'work_order', { blueprint: 'BP-1' }), said('A requirement'))
+  refused(await askNew(d.full, 'work_order', { blueprint: 'BP-1' }), wasEdited('REQ-1'))
+  refused(await askNew(d.near, 'work_order', { blueprint: 'BP-1' }), wasEdited('A requirement'))
 })
 
 test('the id of a suggestion by another connection or a chat, or of the wrong kind, is answered like one that is not there, in every field', async t => {

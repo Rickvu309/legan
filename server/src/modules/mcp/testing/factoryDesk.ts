@@ -43,16 +43,16 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
   let stored: FilesHandle | undefined
   const outside = AsyncLocalStorage.snapshot()
   const halfway = { reached: async () => {} }
+  const reaching = <T extends object>(acts: T) => Object.fromEntries(Object.entries(acts).map(([name, act]) => [name, async (...given: never[]) => {
+    await outside(() => halfway.reached())
+    return (act as (...asked: never[]) => Promise<unknown>)(...given)
+  }])) as T
   const b = await bench(t, {
     modules: [needs],
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const reaching = <T extends object>(acts: T) => Object.fromEntries(Object.entries(acts).map(([name, act]) => [name, async (...given: never[]) => {
-        await outside(() => halfway.reached())
-        return (act as (...asked: never[]) => Promise<unknown>)(...given)
-      }])) as T
       const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan: reaching(line.plan), suggest: reaching(line.suggest) }, needs: use(needs), served } as unknown as Parts)
       const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
       return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts), ...suggestTools(parts)]
