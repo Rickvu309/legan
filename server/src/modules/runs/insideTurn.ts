@@ -103,9 +103,10 @@ async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unk
 }
 
 async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, costs, may, ended, hold, show }: Giving): Promise<string[]> {
-  const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean; hasFree: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn", bool_or(${IS_FREE}) as "hasFree" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
-  if (!toSay.length) return []
+  const { rowCount } = await tx.query(`select 1 from runs_waiting where ${TO_SAY} and taken_at is null limit 1`, [...which])
+  if (!rowCount) return []
   await hold(tx)
+  const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean; hasFree: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn", bool_or(${IS_FREE}) as "hasFree" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
   const [less, costly, unknown, shown] = [new Set<RunId>(), new Set<RunId>(), new Set<RunId>(), new Set<string>()]
   const warn = (about: object, error: unknown) => log.warn('runs.message_not_checked', { ...about, error: error instanceof Error ? error.message : String(error) })
   for (const { run, hasOwn, hasFree } of toSay) if (hasOwn) await guarded(tx, async () => {
@@ -220,8 +221,14 @@ export async function noListBefore(tx: Tx, platform: Clock, accountId: AccountId
   return rows.length > 0 && noList(tx, platform, rows.map(({ id }) => id))
 }
 
+const HAS_OLD_REASON = "account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and not_now not in ('file', 'quote')"
+
+export async function hasOldReasons(tx: Tx, accountId: AccountId, session: string): Promise<boolean> {
+  return !!(await tx.query(`select 1 from runs_waiting where ${HAS_OLD_REASON} limit 1`, [accountId, session])).rowCount
+}
+
 export async function forgetReasons(tx: Tx, accountId: AccountId, session: string): Promise<boolean> {
-  return !!(await tx.query("update runs_waiting set not_now = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and not_now not in ('file', 'quote')", [accountId, session])).rowCount
+  return !!(await tx.query(`update runs_waiting set not_now = null where ${HAS_OLD_REASON}`, [accountId, session])).rowCount
 }
 
 export async function backInLine(tx: Tx, { clock }: Clock, run: RunId): Promise<boolean> {

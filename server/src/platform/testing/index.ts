@@ -25,6 +25,7 @@ export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
+export { deadlocksIn, meetAtWrite } from './meeting.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, emptyRows, eraseAccount, keptTables, ownsAddress, rehearseAccount, type EraseOptions } from '../erase.ts'
 
