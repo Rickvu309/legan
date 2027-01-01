@@ -211,6 +211,7 @@
     "wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId)": []
   },
   "workspace/index.ts": {
+    "'workspace:update-health:' + newId('mut', now.getTime())": [],
     "`workspace:web:${requestId}`": ["requestId"],
     "person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`": ["requestId"]
   },

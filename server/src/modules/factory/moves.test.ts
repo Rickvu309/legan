@@ -609,7 +609,7 @@ test('two servers move two orders together, each starting once with the conversa
   }
 })
 
-test('a move checks the open builds again after locking their conversations', async () => {
+test('a move starts in the newest session when an earlier read named another one', async () => {
   const s = await bench()
   await s.press('one')
   const { buildSessions } = s.runs

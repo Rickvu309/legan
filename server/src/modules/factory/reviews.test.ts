@@ -56,7 +56,7 @@ test('a defect goes to the next attempt as feedback, and the first attempt, its 
   const t = await built()
   const first = await t.attempt({ evidence: evidenceOf({ checks: [check('failed')] }) })
   const asked = await t.review(first.id, { decision: 'changes_requested', note: 'Email cũng phải gửi vào cuối tuần.', criteria: [{ id: 'c1', verdict: 'unmet', note: 'It sent two.' }] })
-  assert.deepEqual([asked.status, asked.body.review.n, asked.body.review.findings], [200, 1, ['defect']])
+  assert.deepEqual([asked.status, asked.body.review.n, asked.body.review.findings, asked.body.review.project], [200, 1, ['defect'], 'portal'])
   assert.equal((await t.order()).stage, 'changes_requested')
   const before = await t.saved<WorkAttempt>('workAttempts', first.id)
   assert.deepEqual({ ...before, review: null }, first)
