@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Computer, PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
+import { publicTitle } from './githubText.ts'
+import { pullRequestTitle } from './pullRequest.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
 import { gapsOf } from './gaps.ts'
 import { HEAD, REPO, evidence, setupBuilds } from './testing/builds.ts'
@@ -436,4 +438,11 @@ test('a check added after the build is not denied in the pull request', async ()
   assert.equal(status, 200)
   assert.match(body.pullRequest.body, /## Accepted without proof\n\n- No check ran in this build\./)
   assert.match(body.pullRequest.body, /## Checks\n\nNo check ran in this build\./)
+})
+
+test('the reviewed title includes the full commit subject', () => {
+  const title = 'Ordinary title '.repeat(13) + 'Done'
+  const subject = publicTitle(title)
+  const reviewed = pullRequestTitle({ key: 'WO-1', title })
+  assert.ok(reviewed.endsWith(subject), JSON.stringify({ reviewed, subject }))
 })

@@ -318,3 +318,93 @@ test('the person can still accept and deliver the same title on the page', async
   const { work } = await claim()
   assert.ok(work?.action === 'deliver' && work.title.endsWith(sample))
 })
+test('reading history on a finished attempt without evidence', async t => {
+  const d = await desk(t)
+  await d.save('patch', 'workAttempts', d.id, { evidence: null })
+  refused(await d.review(), /read/i)
+  const result = await d.review(changes)
+  const rows = await d.records.everyId(d.place, 'workReviews')
+  assert.deepEqual([result.isError, rows.length], [true, 0])
+})
+
+test('a person decides on an attempt without evidence', async t => {
+  const { s, d, id } = await finished(t)
+  await d.save('patch', 'workAttempts', id, { evidence: null })
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true })
+  refused(await d.full.use('deliver_work', { id, review }), /nothing to deliver/)
+})
+
+test('each criterion is read as it stands', async t => {
+  const d = await desk(t)
+  await d.read()
+  await d.save('patch', 'workAttempts', d.id, { criteria: CRITERIA.map(one => ({ ...one, text: 'New wording' })) })
+  refused(await d.review(), /read/i)
+})
+
+test('each review has its own reading', async t => {
+  const d = await desk(t)
+  await d.read()
+  const first = factOf(await d.review(changes))['id']
+  await d.readOne(d.id)
+  const after = factOf(await d.review({ ...changes, after: first, note: 'Again' }))['id']
+  refused(await d.review({ after }), /read/i)
+})
+
+test('reads expire and reasons have a bound', async t => {
+  const d = await desk(t)
+  await d.read()
+  refused(await d.review({ criteria: verdicts.map(one => ({ ...one, reason: 'x'.repeat(2001) })) }), /./)
+  await d.c.db.query("update mcp_served set served_at = served_at - interval '25 hours' where record_id = $1", [d.id])
+  refused(await d.review(), /page 1/)
+})
+
+for (const place of ['title', 'outOfScope', 'files', 'reason', 'patch', 'pages', 'lines']) test(`review of ${place}`, async t => {
+  const d = await desk(t)
+  const content = place === 'pages' ? '+'.repeat(15990) + sample : place === 'lines' ? sample.slice(0, 10) + '\n+' + sample.slice(10) : '+' + sample
+  const patch = ['patch', 'pages', 'lines'].includes(place) ? await d.upload(content) : d.shown.patch
+  const files = place === 'files' ? [{ path: sample, added: 1, removed: 0, change: 'added' }] : d.shown.files
+  await d.save('patch', 'workAttempts', d.id, { evidence: { ...d.shown, patch, files }, ...(['title', 'outOfScope'].includes(place) && { [place]: sample }) })
+  await d.readOne(d.id)
+  for (let page = 1; page <= 3; page++) await d.full.use('read', { ids: [d.id], from: `patch.${page}.${patch}` })
+  refused(await d.review(place === 'reason' ? { criteria: verdicts.map(one => ({ ...one, reason: sample })) } : {}), /key|page/i)
+})
+
+for (const place of ['title', 'outOfScope', 'files', 'again', 'unproved']) test(`delivery of ${place}`, async t => {
+  const { s, d, id, proof, claim } = await finished(t)
+  const files = place === 'files' ? [{ path: sample, added: 1, removed: 0, change: 'added' }] : proof.files
+  await d.save('patch', 'workAttempts', id, { evidence: { ...proof, files }, ...(['title', 'outOfScope'].includes(place) && { [place === 'agent' ? 'title' : place]: sample }) })
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, criteria: place === 'unproved' ? [] : [{ id: 'c1', verdict: 'met' }] })
+  if (place === 'again') await d.save('patch', 'workAttempts', id, { evidence: { ...proof, again: { at: AT } } })
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  const sent = await d.full.use('deliver_work', { id, review })
+  if (place === 'again' || place === 'unproved') return refused(sent, /read|proved/i)
+  if (sent.isError) return refused(sent, /key/i)
+  const work = (await claim()).work
+  assert.ok(work?.action === 'deliver')
+  assert.equal((work.title + work.body).replaceAll('\\', '').includes(sample), false)
+})
+
+for (const field of ['outOfScope', 'title', 'evidence', 'verdict']) test(`review after changing ${field} alone`, async t => {
+  const d = await desk(t)
+  await d.read()
+  if (field === 'verdict') {
+    const after = String(factOf(await d.review(changes))['id'])
+    await d.readOne(d.id)
+    await d.save('patch', 'workReviews', after, { criteria: verdicts.map(({ id, reason }) => ({ id, note: reason, verdict: 'unclear' })) })
+    refused(await d.review({ after }), /read/i)
+  } else {
+    await d.save('patch', 'workAttempts', d.id, { [field]: field === 'evidence' ? { ...d.shown, again: { at: AT } } : 'Changed' })
+    refused(await d.review(), /read/i)
+  }
+})
+
+test('the delivery checks the latest title at the write', async t => {
+  const { s, d, id, proof } = await finished(t)
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, criteria: [{ id: 'c1', verdict: 'met' }] })
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  d.halfway.reached = () => d.save('patch', 'workAttempts', id, { title: 'Changed' })
+  refused(await d.full.use('deliver_work', { id, review }), /read/i)
+  assert.deepEqual(await s.desk.claim(), [])
+})
