@@ -445,9 +445,13 @@ export const machines: Module<MachinesHandle> = {
         }
       }
       const { runnerHost } = platform.config
-      const mode = !isBehind(body.version ?? null, SHARED_FROM) && (alive !== 'person' || body.sharedComputer) ? { computerMode: alive === 'person' ? 'personal' : 'shared' } : {}
-      const hint = { ...mode, ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() })
+      const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
+      const answerOf = (commands: RunnerCommand[]) => {
+        const offered = commands.find(command => command.type === 'run')
+        const shared = offered ? !!offered.run.work?.shared : alive !== 'person'
+        const mode = !isBehind(body.version ?? null, SHARED_FROM) && (shared || alive !== 'person' || body.sharedComputer) ? { computerMode: shared ? 'shared' : 'personal' } : {}
+        return { commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...mode, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() }
+      }
       const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks(true))] : commands))
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
