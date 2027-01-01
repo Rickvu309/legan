@@ -3,13 +3,14 @@ import { choicesFor, isAddress, namesApart, type Account } from '../../lib/accou
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { accountFor, restOf } from '../../lib/order/order.ts'
 import { AGENTS, isWindows, modelsOf, recordAgents } from '../../lib/agent/computer.ts'
+import { untilText } from '../../lib/when.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'>
 type Known = { computers?: readonly Computer[] | undefined; agentAccounts?: AppState['agentAccounts']; aiSources?: readonly AiSource[] | undefined }
-type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; limited?: boolean }
+type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; notice?: string; limited?: boolean }
 export type MovePlace = { id: string; name: string; accounts: MoveAccount[] }
-type Limits = { accounts: readonly OrderAccount[]; at: Date }
+export type Limits = { stale?: boolean; accounts: readonly OrderAccount[]; at: Date }
 
 export const suggestedName = (offer: MoveSuggestion, computers: readonly Computer[] = []): string => namesApart(computers).get(offer.machine) ?? offer.computer
 
@@ -24,15 +25,10 @@ export function moveModelLabel(run: Pick<AgentRun, 'agent' | 'choice' | 'request
   return keep ? 'Keep the current model' : 'Your usual model'
 }
 
-function limitLabel(until: string, now: Date): string {
-  const at = new Date(until)
-  const day = at.toDateString() !== now.toDateString()
-  return `limit until ${at.toLocaleString('en-GB', { ...(day && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' })}`
-}
-
 export function movePlaces(run: Moves | undefined, accounts: readonly Account[], { computers = [], agentAccounts = [], aiSources = [] }: Known, limits?: Limits): MovePlace[] {
   if (!run || run.work || !run.machine || (run.state !== 'running' && run.state !== 'lost')) return []
-  const runningPaid = accounts.some(one => one.source === run.choice?.source && one.paid)
+  const source = run.choice?.source
+  const runningPaid = !!source && !isHubSource(source) && !!limits && !limits.stale && accountFor(limits.accounts, { source })?.costs === true
   const names = namesApart(computers)
   const choices = choicesFor(run.choice?.kind ?? 'chat', accounts).filter(({ disabled }) => !disabled)
   return computers.flatMap(one => {
@@ -41,17 +37,22 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
     const held = new Set([...agentAccounts, ...aiSources].flatMap(({ machine, agent, source, state }) => (machine === one.id && source && state === 'ready' && works(agent) ? [source] : [])))
     const there = choices.flatMap(({ value, label }) => {
       const account = held.has(value) && accounts.find(({ source }) => source === value)
-      if (!account) return []
+      if (!account || isHubSource(value)) return []
       const plan = limits && accountFor(limits.accounts, account)
       const until = plan && limits && restOf(plan, limits.at)
-      const name = [label, account.paid && account.cost, until && limitLabel(until, limits.at)].filter(Boolean).join(' · ')
-      return [{ value, label: name, agent: account.agent, needsChoice: account.paid && !runningPaid, limited: !!until }]
+      const costs = (limits?.stale ? undefined : plan?.costs) ?? !account.onPlan
+      const local = aiSources.some(one => one.source === value && one.kind === 'local')
+      const charge = costs ? (local ? null : account.cost) ?? 'Legan can’t see whether it costs money per use' : ''
+      const reset = until && untilText(until, limits.at)
+      const name = [label, charge, reset && `limit until ${reset}`].filter(Boolean).join(' · ')
+      const notice = [charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
+      return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, notice }]
     })
     return there.length ? [{ id: one.id, name: names.get(one.id) ?? one.name, accounts: there }] : []
   })
 }
 
-type Destination = { machine: string; source: string | null; agent: Account['agent'] | null; model: string; preferred: string | null; suggested: boolean; explicit?: boolean }
+type Destination = { computerChosen?: boolean; held?: string; machine: string; source: string | null; agent: Account['agent'] | null; model: string; preferred: string | null; suggested: boolean; explicit?: boolean }
 
 function available(accounts: MoveAccount[]) {
   const allowed = accounts.filter(one => !one.needsChoice)
@@ -67,23 +68,33 @@ export function atComputer(place: MovePlace | undefined, preferred?: string | nu
 }
 
 export function firstDestination(places: MovePlace[], source: string | null | undefined, suggestion?: MoveSuggestion): Destination | null {
+  if (suggestion) return checkDestination(places, { ...suggestion, preferred: suggestion.source, model: suggestion.model ?? '', suggested: true })
   const choices = available(places.flatMap(place => place.accounts))
-  if (suggestion) {
-    const place = places.find(one => one.id === suggestion.machine)
-    const account = place?.accounts.find(one => one.value === suggestion.source && one.agent === suggestion.agent)
-    if (account && !choices.includes(account)) return { machine: suggestion.machine, source: null, agent: null, preferred: source ?? null, model: '', suggested: true }
-    return { ...suggestion, preferred: suggestion.source, model: suggestion.model ?? '', suggested: true }
-  }
   const first = places.find(place => place.accounts.some(one => choices.includes(one)))
   return atComputer(first ?? places[0], source)
 }
 
+export function checkDestination(places: MovePlace[], choice: Destination | null) {
+  if (!choice?.source || choice.explicit) return choice
+  const place = places.find(one => one.id === choice.machine)
+  const account = place?.accounts.find(one => one.value === choice.source && one.agent === choice.agent)
+  if (!account || !place) return choice
+  const options = choice.computerChosen ? place.accounts : places.flatMap(one => one.accounts)
+  return available(options).includes(account) ? choice : { ...choice, held: choice.source, source: null }
+}
+
+export function chooseAccount(place: MovePlace, value: string, suggestion?: MoveSuggestion) {
+  const chosen = atComputer(place, value, true)
+  if (chosen && suggestion && suggestion.machine === place.id && suggestion.source === value && suggestion.agent === chosen.agent) return { ...chosen, model: suggestion.model ?? '' }
+  return chosen
+}
+
 export function destinationOf(places: MovePlace[], choice: Destination | null, { computers, aiSources }: Known) {
-  if (!choice) return null
+  if (!choice || !checkDestination(places, choice)?.source) return null
   const { machine, source, agent, model } = choice
   const place = places.find(one => one.id === machine)
   const account = place?.accounts.find(one => one.value === source && one.agent === agent)
-  if (!place || !account || !agent || !source || (account.needsChoice && !choice.explicit)) return null
+  if (!place || !account || !agent || !source) return null
   const address = aiSources?.find(one => one.machine === machine && one.source === source && one.agent === agent)
   const models = address
     ? address.model ? [{ value: address.model, label: address.model }] : []

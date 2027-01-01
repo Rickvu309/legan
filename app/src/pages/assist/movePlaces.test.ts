@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentRun, Computer, OrderAccount, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { atComputer, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { atComputer, checkDestination, chooseAccount, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -127,7 +127,10 @@ test('a sign-in or address charged per use needs a choice when the current accou
     const selected = atComputer(here, value, true)
     assert.equal(destinationOf(options, selected, facts)?.pick.source, value)
   }
-  const alreadyPaid = movePlaces({ ...works, choice: { source: 'claude/mark/key', kind: 'chat', label: 'Key', reason: 'picked', computer: 'your_default' } }, accounts, facts)
+  const paid = { source: 'claude/mark/key', agent: 'claude', costs: true, restsUntil: null, label: 'Key', computers: ['Studio'], state: 'ready' } as const
+  const run = { ...works, choice: { source: paid.source, kind: 'chat', label: 'Key', reason: 'picked', computer: 'your_default' } } as const
+  const alreadyPaid = movePlaces(run, accounts, facts, { accounts: [{ ...paid, computers: ['Studio'] }], at: new Date() })
+  assert.equal(firstDestination(movePlaces(run, accounts, facts), paid.source)?.source, null)
   assert.equal(firstDestination(alreadyPaid, 'claude/mark/key')?.source, 'claude/mark/key')
 })
 
@@ -138,7 +141,7 @@ test('the dialog prefers a free plan across computers and on the computer the pe
   const facts = { computers: [studio, office], agentAccounts: both }
   const options = movePlaces(works, accountsOf(facts), facts, limits)
   const full = options[0]!
-  assert.match(full.accounts[0]!.label, /limit until 14:10/)
+  assert.match(full.accounts[0]!.label, /limit until 2:10 PM/)
   assert.equal(firstDestination(options, other.value)?.source, other.value)
   const free = { id: 'laptop', name: 'Laptop', accounts: [plan] }
   const mixed = { ...full, accounts: [...full.accounts, plan] }
@@ -162,3 +165,51 @@ test('changing computers does not repeat a paid choice or hide the preferred acc
   assert.equal(atComputer(mixed, manual.preferred)?.source, other.value)
   assert.equal(destinationOf([mixed], atComputer(places[0], plan.value), {}), null)
 })
+
+const billing = (source: string, costs: boolean): OrderAccount => ({ source, costs, agent: 'claude', label: 'Account', state: 'ready', computers: ['Office'], restsUntil: null })
+
+test('only a confirmed charge to this person permits a paid destination by default', () => {
+  const key = 'claude/mark/key'
+  const facts = { computers: [studio, office], agentAccounts: [signIn('office', { source: key, method: 'api_key' })] }
+  for (const source of ['claude/hub/A', 'claude/hub/guest_abc', 'asrc_local/1']) {
+    const run = { ...works, agent: 'claude', requestedModel: 'opus', choice: { source, kind: 'chat', label: 'Here', reason: 'picked', computer: 'your_default' } } as const
+    assert.equal(moveModelLabel(run, other, [], 'haiku'), 'Your usual model')
+    const limits = { at: new Date(), accounts: [billing(source, true), billing(key, true)] }
+    const options = movePlaces(run, accountsOf(facts), facts, limits)
+    assert.equal(firstDestination(options, source)?.source, source.startsWith('asrc_') ? key : null)
+    assert.equal(firstDestination(movePlaces(run, accountsOf(facts), facts, { ...limits, stale: true }), source)?.source, null)
+  }
+})
+
+test('unknown provider charges require a choice unless the server confirms there is no charge', () => {
+  for (const details of [{ method: 'own_provider' }, { method: 'api_key', address: { host: 'ai.example', custom: true } }, { method: 'oauth_token', address: { host: 'ai.example', custom: true } }]) {
+    const facts = { computers: [studio, office], agentAccounts: [signIn('office', details)] }
+    for (const costs of [true, false, undefined]) {
+      const limits = { at: new Date(), accounts: costs === undefined ? [] : [billing(other.value, costs)] }
+      const options = movePlaces(works, accountsOf(facts), facts, limits)
+      assert.equal(firstDestination(options, other.value)?.source, costs === false ? other.value : null)
+      if (costs !== false) assert.match(options[0]!.accounts[0]!.label, /can’t see whether it costs money per use/)
+    }
+  }
+})
+
+test('a limit after midnight uses the day and local time', () => {
+  const facts = { computers: [studio, office], agentAccounts: both }
+  const limits = { at: new Date(2027, 0, 1, 14), accounts: [{ ...billing(other.value, false), restsUntil: new Date(2027, 0, 2, 13, 5).toISOString() }] }
+  assert.match(movePlaces(works, accountsOf(facts), facts, limits)[0]!.accounts[0]!.label, /limit until tomorrow at 1:05 PM/)
+})
+
+for (const news of [{ limited: true }, { needsChoice: true }]) {
+  test(`a new ${news.limited ? 'limit' : 'charge'} clears only automatic choices and preserves the suggested model`, () => {
+    const changed = [{ ...places[0]!, accounts: [other, { ...plan, ...news }] }]
+    const initial = firstDestination(places, plan.value, offer)!
+    const held = checkDestination(changed, initial)!
+    assert.equal(held.source, null)
+    assert.equal(checkDestination(places, held)?.source, null)
+    assert.equal(destinationOf(changed, initial, inventory(['luna'])), null)
+    assert.equal(firstDestination(changed, other.value, offer)?.held, plan.value)
+    const picked = chooseAccount(changed[0]!, plan.value, offer)
+    assert.deepEqual(destinationOf(changed, checkDestination(changed, picked), inventory(['luna']))?.pick, { machine: 'office', source: plan.value, model: 'luna' })
+    assert.equal(destinationOf(changed, picked, inventory([])), null)
+  })
+}

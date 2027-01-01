@@ -3,17 +3,17 @@ import type { AgentSession, MoveSuggestion } from '../../../../shared/index.ts'
 import { Button, Callout, Dialog, Field, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
-import { useOrder, type OrderRead } from '../../lib/order/useOrder.ts'
+import { useFreshAccounts } from '../../lib/order/useOrder.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { keepFocus } from './keepFocus.ts'
-import { atComputer, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { atComputer, checkDestination, chooseAccount, destinationOf, type Limits, firstDestination, mayHaveActed, moveModelLabel, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
 import { canMove, cancelMove, moveWork } from './sessions.ts'
 import { stillWorks, subagentsOf } from './subagents.ts'
 
 type Asked = { session: string; run: string; activities?: AgentSession['activities'] | undefined }
 
-function usePlaces(run: string, limits?: OrderRead) {
+function usePlaces(run: string, limits?: Limits) {
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
   const accounts = useAccounts()
   const computers = useStore(s => s.computers)
@@ -34,25 +34,28 @@ export function MoveWork({ session, run, activities }: Asked) {
 
 type MoveProps = Asked & { suggestion?: MoveSuggestion; close: () => void; onMoved: () => void }
 
-export function MoveDialog(props: MoveProps) {
-  const limits = useOrder()
-  if (limits.known && !limits.read && !limits.failed) return <Dialog title="Move to another computer" width={520} onClose={props.close}><p className="dialog-body" role="status">Checking accounts…</p></Dialog>
-  return <MoveForm {...props} limits={limits} />
-}
-
-function MoveForm({ session, run, activities, suggestion, close, onMoved, limits }: MoveProps & { limits: OrderRead }) {
+export function MoveDialog({ session, run, activities, suggestion, close, onMoved }: MoveProps) {
+  const limits = useFreshAccounts()
   const { record, computers, aiSources, places, from } = usePlaces(run, limits)
   const usual = useStore(s => s.computer.models)
   const stored = useStore(s => s.agentSessions.find(({ id }) => id === session)?.activities)
   const working = useStore(s => subagentsOf(s.agentSessions, session).filter(one => stillWorks(one)).length)
-  const [choice, setChoice] = useState(() => firstDestination(places, record?.choice?.source, suggestion))
+  const [saved, setChoice] = useState<ReturnType<typeof firstDestination>>()
+  const choice = saved === undefined
+    ? limits.checking ? null : firstDestination(places, record?.choice?.source, suggestion)
+    : checkDestination(places, saved)
+  if (!limits.checking && choice !== saved) setChoice(choice)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const destination = destinationOf(places, choice, { computers, aiSources })
   const { account, models } = destination ?? {}
   const place = destination?.place ?? (choice?.source === null ? places.find(one => one.id === choice.machine) : undefined)
+  const held = place?.accounts.find(one => one.value === choice?.held && one.agent === choice?.agent)
   const options = places.map(({ id, name }) => ({ value: id, label: name }))
-  const choose = (value: string) => setChoice(atComputer(places.find(one => one.id === value), choice?.preferred))
+  const choose = (value: string) => {
+    const next = atComputer(places.find(one => one.id === value), choice?.preferred)
+    setChoice(next && { ...next, computerChosen: true })
+  }
   const old = from?.name ?? 'its computer'
   const isGone = record?.state === 'lost'
   const send = () => {
@@ -66,12 +69,14 @@ function MoveForm({ session, run, activities, suggestion, close, onMoved, limits
   }
   return (
     <Dialog title="Move to another computer" width={520} onClose={close}
-      footer={places.length ? <><Button kind="ghost" onClick={close}>{suggestion ? 'Cancel' : 'Not now'}</Button><Button kind="primary" disabled={busy || !destination} onClick={send}>{busy ? 'Moving…' : destination ? `Move to ${destination.place.name}` : 'Move'}</Button></> : <Button onClick={close}>Close</Button>}>
+      footer={limits.checking ? null : places.length ? <><Button kind="ghost" onClick={close}>{suggestion ? 'Cancel' : 'Not now'}</Button><Button kind="primary" disabled={busy || !destination} onClick={send}>{busy ? 'Moving…' : destination ? `Move to ${destination.place.name}` : 'Move'}</Button></> : <Button onClick={close}>Close</Button>}>
       <div className="dialog-body ses-move">
-        {choice && place ? <>
+        {limits.checking ? <p role="status">Checking accounts…</p> : choice && place ? <>
           <div className="ses-move-to">
             <Field label="Computer"><Select variant="field" value={place.id} onChange={choose} options={options} /></Field>
-            <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(atComputer(place, value, true))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
+            <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(chooseAccount(place, value, suggestion))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
+            {held && <p role="status">{choice.suggested ? `The agent suggested ${AGENT_NAME[held.agent]} on ${place.name}. ` : ''}{held.notice} Choose an account.</p>}
+            {account?.notice && <p role="status">{account.notice}</p>}
             {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false })} options={[{ value: '', label: moveModelLabel(record, account, models, usual?.[account.agent]) }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
           </div>
           {account && <>

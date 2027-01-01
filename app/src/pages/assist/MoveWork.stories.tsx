@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer, MoveSuggestion, RunMove } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Computer, MoveSuggestion, OrderAccount, RunMove } from '../../../../shared/index.ts'
+import { askAccountsAgain, orderCalls } from '../../lib/order/useOrder.ts'
 import { orderServer } from '../../lib/order/testing/orderServer.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -77,28 +78,32 @@ const MOVE = 'Move to another computer'
 async function open(canvasElement: HTMLElement) {
   const t = await threadOf(canvasElement)
   await userEvent.click(await t.findByRole('button', { name: MOVE }))
-  return within(await screen.findByRole('dialog', { name: MOVE }))
+  const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+  await dialog.findByLabelText('Computer')
+  return dialog
 }
 
 const SUGGESTED = 'Move to Office desktop…'
 let dismissed: string[] = []
 
-function suggested(which: 'open' | 'gone' | 'replaced' | 'confirmed' = 'open') {
-  const offer: MoveSuggestion = { id: 'offer-' + which, run: RUN, machine: which === 'gone' ? 'removed' : OFFICE.id, computer: OFFICE.name, source: 'codex/mark/four', agent: 'codex' }
+function suggested(which: 'open' | 'gone' | 'replaced' | 'confirmed' | 'limited' = 'open') {
+  const offer: MoveSuggestion = { id: 'offer-' + which, run: RUN, machine: which === 'gone' ? 'removed' : OFFICE.id, computer: OFFICE.name, source: 'codex/mark/four', agent: 'codex', ...(which === 'limited' && { model: 'gpt-6-luna' }) }
   return page('/work', {
     setup: () => {
       const path = scene({})
+      if (which === 'limited') update(s => ({ computers: s.computers!.map(one => one.id === OFFICE.id ? { ...one, agents: one.agents.map(agent => ({ ...agent, models: ['gpt-6-luna'] })) } : one) }))
       update(s => ({ subagentsHere: true, computer: { ...s.computer, subagents: { on: true } }, agentSessions: s.agentSessions.map(one => one.id === ID ? { ...one, moveSuggestion: { id: offer.id, run: offer.run } } : one) }))
       return path
     },
     beforeEach: () => {
       const restore = taking(which === 'confirmed' ? () => Promise.resolve() : never)()
+      const reset = which === 'limited' ? orderServer({ accounts: [limit('codex/mark/four', 'codex')] }).install() : null
       const before = { ...subagentCalls }
       dismissed = []
       let reads = 0
       subagentCalls.read = async () => ({ moveSuggestion: which === 'replaced' && reads++ > 0 ? { ...offer, id: 'later' } : offer })
       subagentCalls.dismissMove = async (session, id) => { dismissed.push(session, id); return { dismissed: true } }
-      return () => { restore(); Object.assign(subagentCalls, before) }
+      return () => { reset?.(); restore(); Object.assign(subagentCalls, before) }
     },
   })
 }
@@ -243,7 +248,7 @@ export const MovePaid: Story = {
       const path = scene({})
       update(() => ({
         agentAccounts: ACCOUNTS.filter(one => one.machine !== OFFICE.id),
-        aiSources: [{ id: 'gateway', machine: OFFICE.id, agent: 'claude', name: 'My gateway', source: 'asrc_gateway/1', kind: 'key', host: 'gateway.example', state: 'ready', model: 'big-model' }],
+        aiSources: [{ id: 'gateway', machine: OFFICE.id, agent: 'claude', name: 'My gateway for the whole team across all of the office computers', source: 'asrc_gateway/1', kind: 'key', host: 'gateway.example', state: 'ready', model: 'big-model' }],
       }))
       return path
     },
@@ -257,6 +262,7 @@ export const MovePaid: Story = {
     await userEvent.click(dialog.getByLabelText('Agent and account'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /My gateway.*Charged per use/ }))
     await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Charged per use'))
+    await expect(dialog.getByText('Charged per use.')).toBeVisible()
     await expect(dialog.getByLabelText('Model')).toHaveTextContent('Use the model set for this address')
     await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
     await expect(sent).toEqual([])
@@ -276,7 +282,7 @@ export const MoveAtLimit: Story = {
     await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Codex'))
     await userEvent.click(dialog.getByLabelText('Agent and account'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /limit until/ }))
-    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent(/limit until .*\d\d:\d\d/))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent(/limit until .*\d:\d\d/))
     await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
     await expect(sent).toEqual([])
   },
@@ -459,5 +465,127 @@ export const MoveFromLost: Story = {
     const dialog = await open(canvasElement)
     await expect(dialog.getByText(/If the agent on Studio Mac is still working, Legan doesn’t use what it does/)).toBeVisible()
     await expect(dialog.getByText(/Legan can’t see what it did after contact was lost\./)).toBeVisible()
+  },
+}
+
+function limit(source = 'claude/mark/one', agent: OrderAccount['agent'] = 'claude'): OrderAccount {
+  return { source, agent, label: 'Plan', computers: [OFFICE.name], state: 'ready', costs: false, restsUntil: ago(-60) }
+}
+
+export const SuggestedAtLimit: Story = {
+  ...suggested('limited'),
+  name: 'Choosing a suggested account at its limit keeps the suggested model',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    await waitFor(() => expect(dialog.getByText(/The agent suggested Codex on Office desktop. Its plan is used up until/)).toBeVisible())
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent(/Luna/))
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id, model: 'gpt-6-luna' }]]))
+  },
+}
+
+const orders = orderServer()
+let reply: (rows: OrderAccount[]) => void
+const pending = () => {
+  orders.calls.read = () => null
+  orders.calls.accounts = () => new Promise(resolve => { reply = resolve })
+  return orders.install()
+}
+
+export const LateAccounts: Story = {
+  ...page('/work', { setup: () => scene({}), beforeEach: [taking(never), pending] }),
+  name: 'The same dialog opens without settings and asks again if a late answer rules out its choice',
+  play: async ({ canvasElement }) => {
+    const button = await within(canvasElement).findByRole('button', { name: MOVE })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    const frame = await screen.findByRole('dialog', { name: MOVE })
+    const dialog = within(frame)
+    await expect(await dialog.findByText('Checking accounts…')).toBeVisible()
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Claude'), { timeout: 5000 })
+    reply([limit()])
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Choose an account'))
+    await expect(dialog.getByText(/Its plan is used up until/)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(button).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    const again = within(await screen.findByRole('dialog', { name: MOVE }))
+    await expect(await again.findByText('Checking accounts…')).toBeVisible()
+    reply([])
+    await waitFor(() => expect(again.getByLabelText('Agent and account')).toHaveTextContent('Claude'))
+    await userEvent.click(again.getByRole('button', { name: 'Not now' }))
+    await waitFor(() => expect(button).toHaveFocus())
+  },
+}
+
+export const FreshAccounts: Story = {
+  ...page('/work', { setup: () => scene({}), beforeEach: [taking(never), () => {
+    let reads = 0
+    const server = orderServer()
+    server.calls.accounts = async () => {
+      if (++reads === 1) throw new Error('Unavailable')
+      return reads === 2 ? [limit()] : []
+    }
+    return server.install()
+  }] }),
+  name: 'Reopening checks the plan again after a failure and after a successful read',
+  play: async ({ canvasElement }) => {
+    for (const name of ['Claude', 'Codex', 'Claude']) {
+      const dialog = await open(canvasElement)
+      await expect(dialog.getByLabelText('Agent and account')).toHaveTextContent(name)
+      await userEvent.click(dialog.getByRole('button', { name: 'Not now' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: MOVE })).toBeNull())
+    }
+  },
+}
+
+export const ChosenBeforeLimit: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      update(s => ({ computers: s.computers!.map(one => ({ ...one, agents: one.agents.map(agent => ({ ...agent, models: ['gpt-6-luna'] })) })) }))
+      return path
+    },
+    beforeEach: [taking(never), pending],
+  }),
+  name: 'Settings and a new limit leave the person’s account and model in place',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: MOVE }))
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    await expect(await dialog.findByText('Checking accounts…')).toBeVisible()
+    reply([])
+    await userEvent.click(await dialog.findByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Codex'))
+    await userEvent.click(dialog.getByLabelText('Model'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Luna/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent('Luna'))
+    orderCalls.read = orders.saved
+    orders.otherTab({})
+    update(s => ({ computer: { ...s.computer, models: { ...s.computer.models, codex: 'default' } } }))
+    askAccountsAgain()
+    reply([limit('codex/mark/four', 'codex')])
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent(/Codex.*limit until/))
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+    await expect(dialog.getByLabelText('Model')).toHaveTextContent('Luna')
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id, model: 'gpt-6-luna' }]]))
+  },
+}
+
+export const ChargeOnPhone: Story = {
+  ...inFrame('pages-move--move-paid', 320, 'An address with a long name on a phone'),
+  name: 'The charge fits below a long account name on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-move--move-paid', found => found.querySelector('.ses-move-to p'))
+    const charge = within(doc.body).getByText('Charged per use.')
+    await expect(charge).toBeVisible()
+    await expect(charge.scrollWidth).toBeLessThanOrEqual(charge.clientWidth)
+    await expect(charge.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
   },
 }
