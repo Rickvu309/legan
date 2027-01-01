@@ -150,7 +150,7 @@ test('the input that an agent sees has a required request_id on a write tool, an
   assert.deepEqual([save?.required, look?.required], [['title', 'request_id'], ['title']])
   const shown = save?.properties?.['request_id'] as { type: string; pattern: string; description: string }
   assert.deepEqual([shown.type, shown.pattern], ['string', '^[A-Za-z0-9_.:-]{1,64}$'])
-  assert.match(shown.description, /^New for every change, the same when you repeat a call/)
+  assert.match(shown.description, /^New for each change, the same on a repeat/)
 })
 
 test('a read tool answers, and what it served is noted only after its answer is made', async () => {

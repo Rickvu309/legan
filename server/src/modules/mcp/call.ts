@@ -27,7 +27,7 @@ const NAMED = 10
 const requestId = z
   .string()
   .regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
-  .describe('New for every change, the same when you repeat a call.')
+  .describe('New for each change, the same on a repeat.')
 
 const writeInput = (tool: Extract<AgentTool, { writes: true }>) => z.strictObject({ ...tool.input, request_id: requestId })
 export const inputOf = (tool: AgentTool): z.ZodObject => (tool.writes ? writeInput(tool) : z.strictObject(tool.input))

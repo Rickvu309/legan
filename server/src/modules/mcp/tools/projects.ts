@@ -177,7 +177,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
 
   const saveProject: WriteTool<typeof input> = {
     name: 'save_project', title: 'Create or change a project', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true, input, facts,
-    words: 'Create a project, or change the one whose id you give: only what you give is changed, and null empties a field. People see what you did, and your text is marked as outside text.',
+    words: 'Create a project, or change the one whose id you give: only what you give is changed, and null empties a field. People see that you wrote it.',
     async write(given, call) {
       const { id, expected, name, description, update } = given
       if (id === undefined && [expected, update, given.add_members, given.remove_members, given.add_labels, given.remove_labels].some(one => one !== undefined)) throw new ToolRefused(NEEDS_ID)

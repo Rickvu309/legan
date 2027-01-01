@@ -46,7 +46,7 @@ export function documentsTools({ platform: { db }, records, documents: { forAgen
   const save: WriteTool<typeof input> = {
     name: 'save_document',
     title: 'Create or change a document',
-    words: 'Make a document in a project or on an issue, or change one. Every save is a version that people see with your name and can restore. Parts you don’t change keep their comments, pictures and tables. It can’t change decks, files or template fields.',
+    words: 'Make a document in a project or on an issue, or change one. Every save is a version with your name that people can restore. Parts you don’t change keep their comments, pictures and tables. It can’t change decks, files or template fields.',
     app: 'office', level: 'act', writes: true, destructive: false, idempotent: true,
     input, facts,
 

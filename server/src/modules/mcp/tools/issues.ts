@@ -171,7 +171,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
 
   const saveIssue: WriteTool<typeof issueInput> = {
     name: 'save_issue', title: 'Create or change an issue', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: issueInput, facts: issueFacts,
-    words: 'Create an issue, or change the one whose id you give: only what you give is changed, and null empties a field. A connection that may only suggest can create issues in triage, but can’t change one. People see what you did, and your text is marked as outside text.',
+    words: 'Create an issue, or change the one whose id you give: only what you give is changed, and null empties a field. A connection that may only suggest can create issues in triage, but can’t change one. People see that you wrote it.',
     write: ({ id, ...given }, call) => call.save((tx, scope) => (id === undefined ? created(tx, scope, call, given) : changed(tx, scope, call, id, given))),
     answer: (outcome, call) => db.tx(async tx => {
       const id = madeIn(outcome)

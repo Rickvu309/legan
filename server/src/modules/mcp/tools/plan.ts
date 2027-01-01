@@ -264,7 +264,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
   const saveRecord: WriteTool<typeof recordInput> = {
     name: 'save_record',
     title: 'Create or change a requirement, blueprint or work order',
-    words: 'Make a requirement, blueprint or work order of the Factory, or change one: only what you give is changed. A blueprint answers requirements, and a person approves it before a work order can be cut from it. A new work order is a draft: set_order makes it ready. Never copy the steps of a test case into a record.',
+    words: 'Create a requirement, blueprint or work order, or change one: only what you give is changed. A blueprint answers requirements. Once it is approved, a work order can be cut from it, as a draft: set_order makes it ready. Never copy the steps of a test case into a record.',
     app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true,
     input: recordInput, facts: droppedFacts,
     async write(asked, call) {
