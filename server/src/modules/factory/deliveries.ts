@@ -112,7 +112,7 @@ export function createDeliveries(factory: Factory): Lane {
     }
   }
 
-  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest' | 'options'>; title: string; body: string; base: string }, quiet = false, onto?: { number: number; head: string }) => {
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest' | 'options'>; title: string; body: string; base: string }, quiet = false, onto?: WorkAttempt['onto']) => {
     const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
     return runs.start(accountId, {
       startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
@@ -139,14 +139,16 @@ export function createDeliveries(factory: Factory): Lane {
       const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
       if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
-      const onto = attempt.onto
+      if (last?.attempt === attemptId && last.reason === 'target_rewritten') throw new HttpError(409, 'target_rewritten', 'The target branch was rewritten. Resolve again.')
+      const target = ready.attempt.evidence?.resolution?.target
+      const onto = attempt.onto && { ...attempt.onto, ...(target && { target }) }
       const known = onto && last?.pullRequest?.number === onto.number ? { ...last.pullRequest, pushed: landedHead(last.pullRequest, last) } : null
       if (onto && known?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${known.number} was merged. Make a new work order for more changes.`)
       if (onto && known?.state === 'closed') throw new HttpError(409, 'pull_request_closed', `Pull request #${known.number} was closed. Open it again on GitHub, or make a new work order.`)
       if (onto) {
         const { machine } = await factory.machines.followed(tx, accountId, person, attempt.target)
         const computer = await records.get(accountId, 'computers', machine, { tx })
-        const old = factory.machines.tooOldToFollow(computer?.data?.name || attempt.target.machineName, computer?.data)
+        const old = factory.machines.tooOldToFollow(computer?.data?.name || attempt.target.machineName, computer?.data, false, onto.resolve)
         if (old) throw new HttpError(409, 'runner_outdated', old)
       }
       const now = clock.now()
@@ -223,16 +225,16 @@ export function createDeliveries(factory: Factory): Lane {
 
   const learnBuild = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
-    if (work?.action !== 'build' || !work.onto || run.state !== 'failed' || run.reason !== 'pull_request_moved') return
+    if (work?.action !== 'build' || !work.onto || run.state !== 'failed' || (run.reason !== 'pull_request_moved' && !(work.onto.resolve && (run.reason === 'no_conflicts' || run.reason === 'pull_request_closed')))) return
     await db.tx(async tx => {
       const order = await orders.lock(tx, accountId, work.order)
       const attempt = await fact(accountId, 'workAttempts', idOfAttempt(work.order, work.attempt), tx)
       const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
-      if (!attempt?.onto || attempt.reason !== 'pull_request_moved' || !delivery?.pullRequest || delivery.pullRequest.state !== 'open') return
+      if (!attempt?.onto || attempt.reason !== run.reason || !delivery?.pullRequest || delivery.pullRequest.state !== 'open') return
       if (delivery.pullRequest.number !== attempt.onto.number || delivery.pullRequest.head !== attempt.onto.head) return
       const watching = await pullOf(tx, accountId, order.id)
-      if (watching?.run) return
-      if (!watching && run.machineId) await pulls.delivered(tx, accountId, order, delivery, run.machineId)
+      if (watching?.delivery === delivery.id && watching.run) return
+      if (watching?.delivery !== delivery.id && run.machineId) await pulls.delivered(tx, accountId, order, delivery, run.machineId)
       await learnHead(tx, accountId, delivery)
     })
   }

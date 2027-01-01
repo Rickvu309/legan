@@ -51,7 +51,15 @@ A new work order starts from the default branch. A merge into another branch lea
 
 If you deliver again, Legan links an existing pull request as it is. It checks for requested and completed reviews without asking anyone again. If you see a warning about a missing or unconfirmed request, check GitHub. Change its target, draft status or reviewers on GitHub.
 
-On this work order, while the pull request is open, **Request changes** builds the next attempt on the pull request’s files, including commits other people added. If you send the follow-up back before delivery, the next build keeps those edits when it can get them and the pull request hasn’t changed. **Update pull request** adds one commit to the same pull request. Legan doesn’t resolve conflicts.
+On this work order, while the pull request is open, **Request changes** builds the next attempt on the pull request’s files, including commits other people added. If you send the follow-up back before delivery, the next build keeps those edits when it can get them and the pull request hasn’t changed. **Update pull request** adds one commit to the same pull request.
+
+## Resolve conflicts
+
+Open the work order from **Needs you** and select **Resolve conflicts**. Legan combines the pull request with the target branch in a separate folder. The agent works on the conflicted files. If the conflict is already gone, the build stops without changing the pull request.
+
+Under **Files that had conflicts**, select each file to compare the pull request, the target branch and the result. Check for changes that would be lost, even if the result matches the target exactly. You see the pull request’s changes against the exact target branch commit used for the build. Accept the result, then select **Update pull request**. Legan adds a merge commit that keeps both histories. Your team still merges the pull request on GitHub.
+
+If someone pushes to the pull request, check GitHub and build again. If the target branch advances, GitHub checks for new conflicts after the update. If that history was rewritten, select **Resolve again** to start with the current branches. If the pull request points to a different branch, build again for that branch or restore its target on GitHub. For files with custom merge rules, binary files, conflicting renames or deletions, or changes to file permissions, resolve the conflict in Git. This step needs Git 2.38 or later.
 
 If the pull request closes during an update, reopen it on GitHub and select **Check GitHub**. Once it shows as open, select **Deliver again**.
 

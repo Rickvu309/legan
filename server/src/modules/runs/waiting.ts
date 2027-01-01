@@ -114,22 +114,23 @@ const wasStopped = ({ state, reason, moving, stop_requested_at: asked }: Ended):
 const ENDS_INSIDE = `reason = $3, state = case when told_at is null then 'stopped' else state end, run_id = case when told_at is null then null else run_id end,
   ended_at = case when told_at is null then $4::timestamptz end, leaves_at = case when told_at is null then leaves_at else coalesce(leaves_at, $4) end`
 
-async function endInside(tx: Tx, { clock }: Pick<Told, 'clock'>, which: string, [accountId, one, reason]: [AccountId, string | readonly string[], string]): Promise<{ id: string; from: string | null; isOver: boolean }[]> {
-  const { rows } = await tx.query<{ id: string; from: string | null; isOver: boolean }>(
-    `update runs_waiting set ${ENDS_INSIDE} where ${which} and state = 'handed' and from_session is not null returning id, from_session as "from", state = 'stopped' as "isOver"`, [accountId, one, reason, clock.now()])
+async function endInside(tx: Tx, { clock }: Pick<Told, 'clock'>, which: string, [accountId, one, reason]: [AccountId, string | readonly string[], string]): Promise<{ id: string; session: string; isOver: boolean }[]> {
+  const { rows } = await tx.query<{ id: string; session: string; isOver: boolean }>(
+    `update runs_waiting set ${ENDS_INSIDE} where ${which} and state = 'handed' and from_session is not null returning id, session_id as session, state = 'stopped' as "isOver"`, [accountId, one, reason, clock.now()])
   return rows
 }
 
-async function endAgents(tx: Tx, platform: Told, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>, reason: string): Promise<void> {
+async function endAgents(tx: Tx, platform: Told, show: ShowLine, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>, reason: string): Promise<void> {
   const { rows } = await tx.query<{ from: string | null }>(
     `update runs_waiting set state = 'stopped', reason = $4, ended_at = $3 where account_id = $1 and session_id = $2 and state = 'waiting' and from_session is not null returning from_session as "from"`, [accountId, session, platform.clock.now(), reason])
-  await endInside(tx, platform, `account_id = $1 and session_id = $2`, [accountId, session, reason])
+  const inside = await endInside(tx, platform, `account_id = $1 and session_id = $2`, [accountId, session, reason])
+  if (rows.length || inside.length) await show(tx, accountId, session, true)
   await tell(tx, platform, accountId, `${id}:stopped`, rows)
 }
 
 export async function lineAfter(tx: Tx, platform: Told, show: ShowLine, row: Ended, unread: string | null): Promise<void> {
   if (row.state === 'done' || wasStopped(row)) await addNext(tx, platform, show, row.account_id, row.session_id, row.id)
-  else if (unread) await endAgents(tx, platform, row, unread)
+  else if (unread) await endAgents(tx, platform, show, row, unread)
   await tellWriters(tx, platform, row)
 }
 
@@ -140,17 +141,18 @@ async function leaveLine(tx: Tx, platform: Told, accountId: AccountId, session: 
 
 export async function stopLine(tx: Tx, platform: Told, show: ShowLine, row: Pick<Ended, 'id' | 'account_id' | 'session_id'>, keepsMessages: boolean, at: Date): Promise<void> {
   await holdForStop(tx, row.account_id, row.session_id, at)
-  if (!keepsMessages) await endAgents(tx, platform, row, 'chat_stopped')
+  if (!keepsMessages) await endAgents(tx, platform, show, row, 'chat_stopped')
   if (await pauseOwn(tx, platform, row.account_id, row.session_id)) await show(tx, row.account_id, row.session_id)
 }
 
-export async function forgetLine(tx: Tx, platform: Told, accountId: AccountId, sessions: readonly string[]): Promise<void> {
-  const { rows } = await tx.query<{ id: string; from: string | null }>(
+export async function forgetLine(tx: Tx, platform: Told, show: ShowLine, accountId: AccountId, sessions: readonly string[]): Promise<void> {
+  const { rows } = await tx.query<{ id: string; session: string; from: string | null }>(
     `update runs_waiting set message = case when state = 'read' then message else '' end, sent = null, said = null, reason = case when ${WAITS} or ${IN_TURN} or (session_id = any($2) and state <> 'read') then 'chat_deleted' else reason end, ended_at = coalesce(ended_at, $3),
        state = case when not (${WAITS} or ${IN_TURN}) then state when session_id = any($2) then 'refused' else 'stopped' end
-     where account_id = $1 and (session_id = any($2) or from_session = any($2)) returning id, from_session as "from"`,
+     where account_id = $1 and (session_id = any($2) or from_session = any($2)) returning id, session_id as session, from_session as "from"`,
     [accountId, sessions, platform.clock.now()],
   )
+  for (const session of new Set(rows.map(row => row.session))) if (!sessions.includes(session)) await show(tx, accountId, session, true)
   if (rows[0]) await tell(tx, platform, accountId, `${rows[0].id}:gone`, rows.filter(({ from }) => from && !sessions.includes(from)))
 }
 
@@ -238,7 +240,9 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
       const { rows: [known] } = added ? { rows: [added] } : await tx.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and request_key = $2`, [accountId, key])
       if (!known || known.person !== person || known.session !== session) throw new HttpError(404, 'not_found', 'Not found.')
       if (known.state === 'waiting') await goesOn(tx, accountId, session, last, besideLost)
-      return { message: known, isNew: !!added, isInside: now && !!added && await giveNow(tx, accountId, added, last) }
+      const isInside = now && !!added && await giveNow(tx, accountId, added, last)
+      if (added) await show(tx, accountId, session, true)
+      return { message: known, isNew: !!added, isInside }
     },
 
     async held(q, accountId, sessions) {
@@ -287,13 +291,16 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
       for (const { session } of sessions) await lock(tx, accountId, session)
       await holdWorkspace(tx, accountId)
       const { rows } = await tx.query<{ id: string }>("update runs_waiting set state = 'stopped', reason = $3, ended_at = $4 where account_id = $1 and id = any($2) and state = 'waiting' returning id", [accountId, ids, reason, clock.now()])
+      for (const { session } of sessions) await show(tx, accountId, session, true)
       return rows.map(({ id }) => id)
     },
 
     async stopInside(tx, accountId, ids, reason) {
       if (!ids.length) return []
       await holdWorkspace(tx, accountId)
-      return (await endInside(tx, platform, 'account_id = $1 and id = any($2)', [accountId, ids, reason])).flatMap(({ id, isOver }) => (isOver ? [id] : []))
+      const ended = await endInside(tx, platform, 'account_id = $1 and id = any($2)', [accountId, ids, reason])
+      for (const session of new Set(ended.map(one => one.session))) await show(tx, accountId, session, true)
+      return ended.flatMap(({ id, isOver }) => (isOver ? [id] : []))
     },
 
     async startsLeft() {
@@ -340,6 +347,7 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
               return show(tx, accountId, session)
             }
             for (const check of checks) await check(tx, accountId, one, run)
+            await show(tx, accountId, session, true)
           },
         })
       } catch (error) {
@@ -352,9 +360,10 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
         }
         await lookAgain(async tx => {
           const gone = await goneOf(tx, accountId, one)
-          if (gone.length) return forgetLine(tx, platform, accountId, gone)
+          if (gone.length) return forgetLine(tx, platform, show, accountId, gone)
           if (one.from === null) return (await head(tx, accountId, session))?.id === one.id ? own.refuse(tx, accountId, one, error) : undefined
           await tx.query("update runs_waiting set state = 'refused', reason = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, one.id, error.code, clock.now()])
+          await show(tx, accountId, session, true)
           await tell(tx, platform, accountId, `${one.id}:refused`, [one])
         })
         log.warn('runs.line_not_started', { message: one.id, code: error.code })

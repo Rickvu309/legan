@@ -64,7 +64,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         {latest && <UnsentAnswer attempt={attempt} />}
         {!finished && (attempt.builtOn?.why || (attempt.onto && attempt.builtOn?.how === 'summary')) && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
         {!finished && attempt.resumed && <p className="fac-at-quiet">{resumedLine(attempt)}</p>}
-        {attempt.onto && <p className="fac-at-quiet">Builds on pull request #{attempt.onto.number}. Changes other people made stay.</p>}
+        {attempt.onto && attempt.reason !== 'no_conflicts' && <p className="fac-at-quiet">{attempt.onto.resolve ? `Resolves conflicts on pull request #${attempt.onto.number}.` : `Builds on pull request #${attempt.onto.number}. Changes other people made stay.`}</p>}
         {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>

@@ -1,4 +1,4 @@
-import type { AgentId, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
+import type { AgentId, AgentSession, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type FileId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { backUntold, handTo, leftInside, noList, whyNotNow, type CostsOf } from './insideTurn.ts'
@@ -61,7 +61,7 @@ type Deps = {
 
 type Waiting = Words & Pick<Row, 'id' | 'session'>
 
-export type ShowLine = (tx: Tx, accountId: AccountId, session: string) => Promise<void>
+export type ShowLine = (tx: Tx, accountId: AccountId, session: string, onlyFromMain?: boolean) => Promise<void>
 
 export type OwnLine = {
   known(accountId: AccountId, person: AccountId, requestId: string): Promise<WaitingAnswer | null>
@@ -137,9 +137,24 @@ export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>
   return !!rowCount
 }
 
-export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock }: Pick<Platform, 'clock'>): ShowLine => async (tx, accountId, session) => {
-  if (!(await records.get(accountId, 'agentSessions', session, { tx }))?.data) return
-  await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { line: await ownItems(tx, accountId, session) } }], { tx })
+type FromMain = NonNullable<AgentSession['fromMain']>
+
+async function waitFromMain(q: Queryable, accountId: AccountId, session: string, main: unknown): Promise<FromMain | null> {
+  if (typeof main !== 'string') return null
+  const { rows: [count] } = await q.query<FromMain>(
+    `select count(*) filter (where state = 'waiting')::int as later, count(*) filter (where state = 'handed')::int as next from runs_waiting
+     where account_id = $1 and session_id = $2 and from_session = $3 and written_by->>'by' = 'agent' and leaves_at is null and state in ('waiting', 'handed')`, [accountId, session, main])
+  return count && count.later + count.next > 0 ? count : null
+}
+
+export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock }: Pick<Platform, 'clock'>): ShowLine => async (tx, accountId, session, onlyFromMain = false) => {
+  const data = (await records.get(accountId, 'agentSessions', session, { tx }))?.data
+  if (!data) return
+  const shown = (data['fromMain'] ?? null) as FromMain | null
+  const fromMain = await waitFromMain(tx, accountId, session, data['parent'])
+  const isShown = shown?.later === fromMain?.later && shown?.next === fromMain?.next
+  if (onlyFromMain && isShown) return
+  await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { ...(!onlyFromMain && { line: await ownItems(tx, accountId, session) }), ...(!isShown && { fromMain }) } }], { tx })
 }
 
 export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId, withFactory = false): Promise<void> {

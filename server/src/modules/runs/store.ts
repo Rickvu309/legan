@@ -304,7 +304,7 @@ export type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'moveSuggestion', 'wishes', 'line', 'talks'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'moveSuggestion', 'wishes', 'line', 'fromMain', 'talks'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -1126,7 +1126,7 @@ function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
-  if (event.type === 'code' && !row.stop_requested_at && lacksUnfinished(row)) return { seq: event.seq, type: 'failed', ...(goesOnFromOwn(row.work) ? STARTS_AGAIN : NOT_HERE) }
+  if (event.type === 'code' && !row.stop_requested_at && lacksUnfinished(row)) return { seq: event.seq, type: 'failed', ...(goesOnFromOwn(row.work) && row.work?.action === 'build' && !row.work.onto?.resolve ? STARTS_AGAIN : NOT_HERE) }
   if (row.factory && event.type === 'question') return withChoices(event)
   if (row.note && event.type === 'done') return { ...event, text: [str(event['text'], 199_000)?.trim(), row.note].filter(Boolean).join('\n\n') }
   return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
@@ -3092,8 +3092,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function earlierFiles(tx: Tx, run: { accountId: AccountId; sessionId: string; before: RunId | null; after?: RunId; inputs: readonly RunFile[]; without: readonly string[]; overflow?: () => void }, origins = new Map<RunFile, RunId>()): Promise<RunFile[]> {
-    const { rows } = await tx.query<{ id: RunId; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
-      `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
+    const { rows } = await tx.query<{ id: RunId; state: RunState; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
+      `select id, state, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
          and ($5::text is null or n > (select n from runs_runs where id = $5)) order by n desc`,
       [run.accountId, run.sessionId, run.before, run.without, run.after ?? null],
     )
@@ -3109,6 +3109,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       for (const file of [...row.result_files, ...row.inputs]) {
         if (isOfAnother(file)) continue
+        if (file.broughtBy && row.state !== 'done' && row.state !== 'waiting_input' && row.state !== 'lost') continue
         if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
         if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
         found.set(file.path, file)
@@ -3731,7 +3732,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const same = { ...last.work, ...at }
     const resume = async (latest: RunRow): Promise<Resumed> => {
       if (latest.work?.action === 'build') {
-        const next = resumeFrom(await attemptRuns(tx, latest), answer.text, { ...await codeOn(tx, accountId, machine), now: clock.now(), without: null })
+        const place = await codeOn(tx, accountId, machine, latest.work.onto?.resolve)
+        if (latest.work.onto?.resolve && place.old) throw new HttpError(409, 'runner_outdated', place.old)
+        const next = resumeFrom(await attemptRuns(tx, latest), answer.text, { ...place, now: clock.now(), without: null })
         return { ...next, work: { ...next.work, ...at } }
       }
       const talk = [{ question: latest.question ?? '', answer: answer.text }]
@@ -3743,10 +3746,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }, { ...from, resume })
   }
 
-  async function codeOn(tx: Tx, accountId: AccountId, machine: string): Promise<{ computer: string; carriesPull: boolean }> {
+  async function codeOn(tx: Tx, accountId: AccountId, machine: string, resolving = false) {
     const found = (await records.get(accountId, 'computers', machine, { tx }))?.data
     const computer = found?.name ?? 'The computer'
-    return { computer, carriesPull: !machines.tooOldToFollow(computer, found, true) }
+    const old = machines.tooOldToFollow(computer, found, true, resolving)
+    return { computer, old, carriesPull: !old }
   }
 
   async function answerAgain({ accountId, runId }: AnswerAgain): Promise<void> {
@@ -3771,7 +3775,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row.work?.action !== 'build' || !row.machine_id) return
     const { account, byOrder, noneWith } = row.work
     const runs = (await attemptRuns(tx, row)).filter(run => run.id !== row.id)
-    const next = resumeFrom(runs, row.message, { ...await codeOn(tx, row.account_id, row.machine_id), now: clock.now(), without }, row.work.resumed)
+    const place = await codeOn(tx, row.account_id, row.machine_id, row.work.onto?.resolve)
+    if (row.work.onto?.resolve && place.old) return
+    const next = resumeFrom(runs, row.message, { ...place, now: clock.now(), without }, row.work.resumed)
     const { byOrder: _byOrder, noneWith: _noneWith, ...start } = next.work
     Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }), ...(noneWith !== undefined && { noneWith }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
     await tx.query('update runs_runs set work = $2, prompt = $3, other_prompt = $4 where id = $1', [row.id, JSON.stringify(row.work), row.prompt, row.other_prompt])
