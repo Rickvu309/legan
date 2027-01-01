@@ -5,7 +5,7 @@ type Leads = readonly ['Owner', 'Admin']
 type Owner = readonly ['Owner']
 type Nobody = readonly []
 
-type Row = { by: 'role' | 'record' | 'person' | 'server'; create: Everybody | Leads | Owner | Nobody; change: Everybody | Leads | Owner | Nobody; delete: Everybody | Leads | Owner | Nobody }
+type Row = { by: 'role' | 'factory' | 'record' | 'person' | 'server'; create: Everybody | Leads | Owner | Nobody; change: Everybody | Leads | Owner | Nobody; delete: Everybody | Leads | Owner | Nobody }
 type Each<By extends Row['by'], Roles extends Row['create']> = { by: By; create: Roles; change: Roles; delete: Roles }
 type Part = 'subscriptions' | 'teamHome' | 'region'
 type Exactly<T> = Record<SyncedKey | Part, Row> & Record<Exclude<keyof T, SyncedKey | Part>, never>
@@ -85,8 +85,8 @@ export type Writers = Complete<{
   testCases: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
   testRuns: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
   testResults: { by: 'record'; create: Everybody; change: Nobody; delete: Everybody }
-  feedback: { by: 'role'; create: Nobody; change: Owner; delete: Nobody }
-  feedbackThemes: { by: 'role'; create: Nobody; change: Owner; delete: Nobody }
+  feedback: { by: 'factory'; create: Nobody; change: Everybody; delete: Nobody }
+  feedbackThemes: { by: 'factory'; create: Nobody; change: Everybody; delete: Nobody }
   agent: Each<'role', Owner>
   computer: Each<'role', Owner>
   channels: Each<'role', Owner>

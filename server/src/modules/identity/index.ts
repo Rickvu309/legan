@@ -9,7 +9,7 @@ import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugPro
 import { eraseLeaving } from './eraseLeaving.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { invitationService } from './invitations.ts'
-import { advanceReaders, hasFactory, holdAccount, type Departure } from './memberships.ts'
+import { advanceReaders, factoryOpenFor, hasFactory, holdAccount, type Departure } from './memberships.ts'
 import { CODE_TTL, MAIL_LIMITS, codeHash, newCode, retryAfter, tryCode } from './codes.ts'
 import { createConfirm } from './confirm.ts'
 import { createHandover, onward, startCountAgain } from './handover.ts'
@@ -571,7 +571,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     startCountAgain(c)
     const invites = connected && openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
     const factory = row.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, reader.workspace, { role: row.role, factory: row.factory === true })
-    const answer = { ...sessionBody(account), ...(invites && { invites: true }), ...(factory && { factory: true }) }
+    const factoryMembers = !!row.role && row.role !== 'Guest' && factoryOpenFor(platform.config.factoryMembersFor, reader.workspace)
+    const answer = { ...sessionBody(account), ...(invites && { invites: true }), ...(factory && { factory: true }), ...(factoryMembers && { factoryMembers: true }) }
     if (!page) return c.json(answer)
     const signIn = typeof rule === 'object' ? pageSession(made.mark, hash) : !answer.workspace && setupSession(hash)
     return c.json({ ...answer, alone: row.alone === true, ...(row.invited && { invited: true }), ...(signIn && { signIn }) })

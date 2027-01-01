@@ -3,13 +3,13 @@ import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../
 import { useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
-import { navigate } from '../../lib/router.ts'
+import { hrefTo, navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { Page, Val, setIn } from './kit.tsx'
 
 type FeatureId = keyof FeatureSettings
-type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpBeside?: string; type: 'toggle'; value: boolean; locked?: undefined }
+type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpBeside?: string; linkBeside?: { label: string; to: string }; type: 'toggle'; value: boolean; locked?: undefined }
 type SelectRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'select'; options: readonly string[]; value?: string; locked?: undefined }
 type InfoRow = { key?: undefined; local?: undefined; label: string; help?: string; type?: undefined; value?: string; locked?: boolean }
 type Row = ToggleRow | SelectRow | InfoRow
@@ -102,10 +102,15 @@ export const FEATURES: Record<FeatureId, Feature> = {
     open: { label: 'Open Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable software factory', help: 'Turns Factory on for the workspace, with a Factory tab in every project. Building is by invitation for now.', helpBeside: 'Turns Factory on for the workspace. The Owner and Admins always have it. You choose which Members have it in Members.', linkBeside: { label: 'Open Members', to: '/members' }, type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },
+}
+
+function describe(row: Row, beside: boolean) {
+  if (!beside || row.type !== 'toggle' || !row.helpBeside) return row.help
+  return row.linkBeside ? <>{row.helpBeside} <a href={hrefTo(row.linkBeside.to)}>{row.linkBeside.label}</a></> : row.helpBeside
 }
 
 export function FeaturePage({ id }: { id: FeatureId }) {
@@ -128,7 +133,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
-            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={(isBeside && 'helpBeside' in r && r.helpBeside) || r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={describe(r, isBeside)} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
           </SettingsCard>
         </SettingsSection>
       ))}
