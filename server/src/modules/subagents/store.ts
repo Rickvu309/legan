@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AskFile } from './askFiles.ts'
+import { NEXT, keepCounts } from './requestUsage.ts'
 import { MOST_TRIES } from './limits.ts'
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 
@@ -24,7 +25,6 @@ export type Store = {
   every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean; hasDeleted: boolean }>
   runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<RunId[]>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
-  ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean, without?: readonly string[]): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
   add(tx: Tx, accountId: AccountId, start: NewStart): Promise<number>
@@ -44,7 +44,6 @@ const FIELDS = 'session_id as session, run_id as run, title, number, main_run as
 
 export const SESSION = 'sub-'
 export const START = 'subagents:start:'
-const NEXT = 'subagents:next:'
 export const ASK = 'subagents:ask:'
 export const TALK = 'ask-'
 const ASKS_SHOWN = 60
@@ -118,10 +117,6 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) or exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
     return rows[0]?.is_main ? 'main' : rows[0]?.is_subagent ? 'subagent' : null
   },
-  async ofRequest(q, accountId, requestRun, isNext, without = []) {
-    const { rows } = await q.query<{ n: number }>('select ((select count(*) from subagents_starts where account_id = $1 and request_run = $2 and is_next = $3 and request_key <> all($4)) + (select count(*) from subagents_asks where $3 and account_id = $1 and request_run = $2))::int as n', [accountId, requestRun, isNext, without])
-    return rows[0]?.n ?? 0
-  },
   async isSubagent(q, accountId, session) {
     if (session.startsWith(SESSION)) return true
     const { rows } = await q.query('select 1 from subagents_starts where account_id = $1 and session_id = $2 limit 1', [accountId, session])
@@ -164,11 +159,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
       [accountId, mainSession, session ?? null],
     )
     if (!session) {
-      await tx.query('delete from subagents_asks where account_id = $1 and main_session = $2', [accountId, mainSession])
       await tx.query('delete from subagents_deleted where account_id = $1 and main_session = $2', [accountId, mainSession])
       await tx.query("update subagents_runs set calls = '{}' where account_id = $1 and session_id = $2", [accountId, mainSession])
     }
-    await tx.query('delete from subagents_starts where account_id = $1 and main_session = $2 and ($3::text is null or session_id = $3)', [accountId, mainSession, session ?? null])
+    await keepCounts(tx, accountId, mainSession, session)
   },
   async stopped(tx, accountId, runs, by) {
     await tx.query('update subagents_asks set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])

@@ -17,7 +17,7 @@ import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAK
 import { NotNow, NotStarted, RefusedFor } from './refused.ts'
 import { isRefused, MARK_UNSEEN } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
-import { messagesOf } from './next.ts'
+import { countBeforeSend } from './requestUsage.ts'
 import { requestAt } from './request.ts'
 import { addReview, forgetReviews, isStopped, reviewNotes, reviewNow, roundsOf } from './reviews.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
@@ -358,7 +358,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   async function mayAskMore(tx: Tx, { accountId, main }: Chat, request: RunId, rows: readonly AskRow[], asked: string, kind: Kind, unsent: AskRow | undefined): Promise<Turn | null> {
     const [name, pair] = [search.nameOf(asked), { accountId, main, asked, request }]
     if (await isStopped(tx, pair)) throw no(talkStoppedText(name))
-    if (await messagesOf(tx, { store, runs }, accountId, request) - Number(!!unsent) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    if (await countBeforeSend(tx, runs.line, accountId, request) - Number(!!unsent) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if ((await openOf(tx, accountId, rows.filter(row => row.asked === asked))).length) throw no(`Your last question to ${name} has no answer yet. Ask the next one after it.`)
     const now = await reviewNow(tx, { runs }, pair, rows, tx)
     if (now?.standing.is === 'undecided') throw no(undecidedText(name))
