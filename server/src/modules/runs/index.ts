@@ -31,6 +31,7 @@ import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { unfinishedBody } from './unfinished.ts'
+import { createHandOver } from './handOver.ts'
 import { BUILD_MOVE_TOPIC, type BuildMoves } from './buildMoves.ts'
 import { MOVE_TOPIC, type MoveAsked } from './moves.ts'
 import {
@@ -394,6 +395,7 @@ export const runs: Module<RunsHandle> = {
       const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
       return rows[0]?.source
     })
+    computers.grants.mayHandOver(createHandOver(records, () => rules.grants?.keeps))
     computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
     computers.limitEnds(limitEnds)
     computers.onPoll(poll => store.onPoll(poll))

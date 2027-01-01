@@ -95,6 +95,7 @@
   "POST /api/runner/grants/open": ["computer", "what a grant allows"],
   "POST /api/runner/grants/redeem": ["computer", "a session of a grant"],
   "POST /api/runner/grants/beat": ["computer", "the state of that session"],
+  "POST /api/runner/grants/handover": ["computer", "a yes to hand over the files of a stopped build"],
   "POST /api/runner/grants/finish": ["computer", "nothing (204)"],
   "GET /api/runner/runs/:id/inputs/:fileId": ["computer", "the bytes of a run's input"],
   "POST /api/runner/runs/:id/artifacts": ["computer", "a file's id"],

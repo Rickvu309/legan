@@ -1,13 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readCalls } from '../core/call-log.mjs'
-import { talk, talkStep } from './talk.mjs'
+import { ASKERS, talk, talkStep } from './talk.mjs'
 import { FOUND, PART } from './team.mjs'
 import { toolsAt } from './tools.mjs'
 
 const LOG = 'stand-in-grok.jsonl'
 
-async function standIn({ found, part, log, account }, { talk, talkStep, toolsAt }) {
+async function standIn({ found, part, log, account, askers }, { talk, talkStep, toolsAt }) {
   const [fs, path, readline] = ['node:fs', 'node:path', 'node:readline'].map(name => process.getBuiltinModule(name))
   const args = process.argv.slice(2)
   const home = process.env.GROK_HOME
@@ -65,7 +65,7 @@ async function standIn({ found, part, log, account }, { talk, talkStep, toolsAt 
 
   async function answerTo(prompt, talks, name, history) {
     const remembered = history.filter(({ type }) => type === 'user').map(({ content }) => content[0].text).join('\n')
-    if (talks) return talk(talks, { prompt, use: talks === 'asks' ? await openTools() : null, remembered })
+    if (talks) return talk(talks, { prompt, use: askers.includes(talks) ? await openTools() : null, remembered })
     if (Object.hasOwn(found, name)) return found[name]
     throw new Error('it answers only the parts of a team and chats that ask each other')
   }
@@ -108,7 +108,7 @@ async function standIn({ found, part, log, account }, { talk, talkStep, toolsAt 
 
 export function putGrok(home, person) {
   const [program, signIn] = [join(home, 'bin/grok'), join(home, '.grok/auth.json')]
-  const given = { found: FOUND, part: PART.source, log: LOG, account: { user: `made-up-${person}`, email: `${person}@stock-room.test` } }
+  const given = { found: FOUND, part: PART.source, log: LOG, askers: ASKERS, account: { user: `made-up-${person}`, email: `${person}@stock-room.test` } }
   writeFileSync(program, `#!${process.execPath}\n(${standIn})(${JSON.stringify(given)}, { talk: ${talk}, talkStep: ${talkStep}, toolsAt: ${toolsAt} })\n`)
   chmodSync(program, 0o755)
   mkdirSync(join(home, '.grok'), { recursive: true })

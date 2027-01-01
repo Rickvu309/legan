@@ -400,6 +400,34 @@ test('a build that works moves to another computer, and the agent there goes on 
   assert.equal(git(s.folder, { HOME: s.laptop.root }, 'show', `${built.evidence?.branch}:src/half.js`), 'export const half = 1')
 })
 
+test('a stopped build that used an account on another computer keeps its files, and “Go on” starts from them', POSIX, async t => {
+  const s = await setup(t)
+  const { accountId } = s.owner
+  const { post, order, path } = await ordered(s, 'Add the two numbers. HALFWAY')
+  const [account] = await s.computers.signIns(s.platform.db, accountId, s.id('mac'))
+  assert.ok(account)
+  const pick = { source: `${account.id}/${account.version}`, model: 'haiku', machine: s.id('laptop') }
+  const read = async (n: number) => {
+    await s.platform.outbox.drain()
+    return (await s.records.get(accountId, 'workAttempts', `${order}:${n}`))?.data
+  }
+  const { attempt } = await post<{ attempt: WorkAttempt }>(`${path}/attempts`, { requestId: 'build', pick })
+  const pid = await s.agentStarted()
+  await until(async () => (await read(1))?.state === 'running', 'the first attempt to run', s.output)
+  await s.runner.stop(accountId, attempt.run as RunView['id'])
+  await until(async () => (await read(1))?.state === 'stopped', 'the page to say that it stopped', s.output, 5_000)
+  await s.agentGone(pid)
+  const left = await until(async () => (await read(1))?.unfinished, 'the files to come back', s.output)
+  assert.equal('files' in left ? left.files : null, 1, JSON.stringify(left))
+  await post(`${path}/attempts`, { requestId: 'go-on', pick, from: 'unfinished' })
+  const built = await until(async () => {
+    const one = await read(2)
+    return one && ['done', 'failed', 'stopped'].includes(one.state) && one
+  }, 'the second attempt', s.output, 60_000)
+  assert.equal(built.state, 'done', built.error ?? s.output())
+  assert.deepEqual([built.builtOn?.unfinished, built.evidence?.files.map(({ path: file }) => file)], [true, ['src/half.js', 'src/sum.js']])
+})
+
 test('online checks use the built commit after the same computer is linked again', POSIX, async t => {
   const { s, post, read, attempt, head } = await linkedAgain(t)
   await post(`factory/attempts/${attempt.id}/checks`, { requestId: 'again' })

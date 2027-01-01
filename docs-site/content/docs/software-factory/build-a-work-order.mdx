@@ -83,7 +83,7 @@ Select **Stop**. The agent, its commands and the check that is running end, with
 
 Unfinished code is kept for seven days, and only for the next build. You can't review or deliver it, and no check runs on it. Files that Git ignores and files whose names can hold a secret, such as `.env`, are left out. If a change holds a key that is saved on that computer, Legan doesn't save the code, and the page says so.
 
-The same happens when a build fails or ends with a question. If the computer restarted or lost its connection, Legan saves the code once the computer is back. If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), the agent's files come back only when it finishes, so a stop before that keeps none.
+The same happens when a build fails or ends with a question. If the computer restarted or lost its connection, Legan saves the code once the computer is back. If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), Legan first brings the agent's files back from there, for at most a minute. The agent and its use of the account end at once. If the connection breaks, one of the two computers is paused or removed, or you delete the work order in that minute, no files come back, and the page says so. A build that you start for the same work order on that computer also ends the wait. If Legan on one of the two computers is too old for this, the files come back only when the agent finishes, so a stop keeps none.
 
 To stop everything in a project, open the **⋯** menu above the list of work orders and select **Stop all…**. Legan says how many builds stop. Work orders in line leave the line, and finished results stay. The menu is there only while something is being built or waits in line.
 
@@ -108,7 +108,7 @@ The move needs the same as going on from unfinished code: [the proxy](/software-
 
 A move that waits starts by itself when the code can come, for up to seven days. It never starts without the code by itself: select **Start fresh on** the new computer to leave it out, or **Stop** to end the move. If it still waits after about five minutes, or ends without starting, you get one message in your Inbox. If the software factory is turned off while it waits, the move ends. If the code doesn't arrive although the next attempt has started, that attempt stops and says why. The code stays on the first computer, and you can select **Go on from the unfinished code**.
 
-If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), the agent's files come back only when it finishes. A move before that can lose them, and the next attempt most likely starts from the beginning. Legan says so before you move it.
+If the build uses [an account on another computer](/software-factory/use-an-account-on-another-computer), Legan brings the agent's files back from there first. If Legan on one of the two computers is too old for that, a move can lose the files, and the next attempt most likely starts from the beginning. Legan says so before you move it.
 
 A build that waits for its turn moves at once. One that is done before it stops keeps its result, and nothing moves. If the agent asks you something, answer it first.
 
