@@ -3278,11 +3278,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const carries = [...new Set([...input.carries ?? [], ...rewrite?.row.read_runs ?? []])]
-    const passed = (await passedOn(accountId, carries)).filter(known => !rewrite?.removed.includes(known))
+    const taken = rewrite?.row.read_runs ?? []
+    const stays = (await passedOn(accountId, taken)).filter(known => rewrite?.row.given?.includes(known) && !rewrite.removed.includes(known))
+    const passed = [...new Set([...await passedOn(accountId, input.carries ?? []), ...stays])]
     const own = [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string')
     const noted = await records.withOrigins(accountId, [...passed, ...own])
-    const behind = passed.length ? await watchedIn(accountId, carries) : new Set<string>()
+    const behind = passed.length ? await watchedIn(accountId, [...input.carries ?? [], ...taken]) : new Set<string>()
     const watched = await withoutWatched(accountId, [...passed, ...own], new Set([...behind].filter(source => !own.includes(source))))
     const readAs = new Map<string, Set<SourceKind>>([...gathered.kinds].map(([source, as]) => [source, new Set(as)]))
     const names = (source: string | null | undefined, kind: SourceKind) => {
