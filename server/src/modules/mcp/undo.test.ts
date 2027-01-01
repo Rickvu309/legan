@@ -365,3 +365,202 @@ test('a missing label and a parent that would make a cycle are kept out', async 
   assert.deepEqual(factOf(await b.undo('move'))['skipped'], ['parent', 'labels'])
   assert.equal((await b.read())?.title, 'Original')
 })
+test('Replay a later choice stands even when it matches an earlier title', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.patch(b.place,'issues','ONE',{title:'Later',description:'Written'})
+  await b.patch(b.place,'issues','ONE',{title:'New'})
+  const result = factOf(await b.undo('edit'))
+  const now = await b.read()
+  assert.deepEqual([now?.title,now?.description,now?.priority,result['skipped']],['New','Written','low',['title','description']])
+})
+
+test('Replay a later team keeps its project rules', async t => {
+  const b = await setup(t)
+  factOf(await b.agent.use('save_issue',{id:'ONE',project:null,request_id:'move'}))
+  await b.patch(b.place,'issues','ONE',{team:'quiet'})
+  await b.undo('move')
+  assert.equal((await b.read())?.project,null)
+})
+
+test('Replay a project used by an initiative stays', async t => {
+  const b = await setup(t)
+  const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
+  await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
+  const result = await b.undo('plan')
+  assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
+})
+
+test('Replay the web choice stays personal across two restorations', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.records.allowWeb(b.place,'ONE',{requestId:'permit',allowed:true})
+  for (const request_id of ['one','two']) {
+    const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
+    factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
+    factOf(await b.undo(request_id,request_id+'back'))
+    assert.ok(!(await b.read())?.web)
+  }
+})
+
+test('Replay another favourite stays while a deleted issue returns', async t => {
+  const b = await setup(t)
+  await b.put(b.place,[['storeValues','favorites',{value:[{kind:'issue',id:'ONE'}]}]])
+  factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:1,request_id:'gone'}))
+  await b.patch(b.place,'storeValues','favorites',{value:[{kind:'issue',id:'TWO'}]})
+  const answer = await b.undo('gone')
+  assert.equal((await b.read())?.title,'Original',answer.content[0].text)
+})
+
+test('Replay the switch is respected during reversal',async t=>{
+  const b=await setup(t)
+  await b.save()
+  const agent=b.records.forAgents
+  const original=agent.compareAt
+  let ran=false
+  agent.compareAt=async (...args)=>{
+    ran=true
+    Object.assign(b.c.platform.config.mcp,{mode:'off'})
+    return original(...args)
+  }
+  const result=await b.c.page(b.owner,'POST',b.path+'/undo',{target:'edit'})
+  assert.ok(ran)
+  assert.equal((await b.c.page(b.owner,'GET',b.path+'/actions')).status,404)
+  assert.equal((await b.read())?.title,'New',JSON.stringify(result))
+})
+
+for (const mode of ['edit','delete','project']) test('Replay document permission after '+mode,async t=>{
+  const b=await setup(t)
+  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
+  factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
+  const response=await b.c.visit(b.owner,'POST','/documents/'+id+'/web',{allowed:true,requestId:'permit',seen:10})
+  assert.ok(response.status<300,JSON.stringify(response))
+  const get=()=>b.records.get(b.place,'documents',String(id))
+  const doc=await get()
+  const web=doc?.data?.web
+  assert.ok(web)
+  if(mode==='edit'){
+    factOf(await b.undo('doc'))
+    assert.deepEqual((await get())?.data?.web,web)
+  }else{
+    const target=mode==='delete'?{kind:'document',id,revision:doc?.rev}:{kind:'project',id:'launch',revision:1}
+    factOf(await b.agent.use('delete',{...target,request_id:'gone'}))
+    const before=(await get())?.data?.web
+    factOf(await b.undo('gone'))
+    assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
+  }
+})
+
+test('Replay a closed issue has no number in history',async t=>{
+  const b=await setup(t)
+  factOf(await b.agent.use('save_issue',{id:'ONE',expected:1,title:'Closed title',request_id:'edit-ONE'}))
+  await b.patch(b.place,'issues','ONE',{importedPrivate:true,project:null})
+  const list=await b.c.page(b.owner,'GET',b.path+'/actions')
+  assert.doesNotMatch(JSON.stringify(list.body),/Closed title|ONE/)
+})
+
+for(const order of ['first','last','again']) test('successive choices '+order,async t=>{
+ const b=await setup(t)
+ for(const [index,title] of (order==='again'?['First','Next','First']:['First','Next']).entries()) factOf(await b.agent.use('save_issue',{id:'ONE',title,expected:index+1,request_id:'edit'+index}))
+ if(order==='last') factOf(await b.undo('edit1','u1'))
+ const result=await b.undo('edit0','u0')
+ assert.deepEqual(factOf(result),{changed:0,skipped:['title']})
+ if(order==='first') factOf(await b.undo('edit1','u1'))
+ assert.equal((await b.read())?.title,'First')
+})
+
+test('the person writing during comparison keeps the final word',async t=>{
+ const b=await setup(t)
+ await b.save()
+ const agent=b.records.forAgents
+ const compare=agent.compareAt
+ let later:Promise<void>|undefined
+ agent.compareAt=async(...args)=>{
+   const found=await compare(...args)
+   later=b.patch(b.place,'issues','ONE',{title:'Final'})
+   await new Promise(r=>setTimeout(r,120))
+   return found
+ }
+ const answer=await b.undo('edit')
+ await later
+ assert.ok(later)
+ assert.equal((await b.read())?.title,'Final',answer.content[0].text)
+})
+
+test('a person restoring a document version keeps the body',async t=>{
+ const b=await setup(t)
+ const {id,rev}=factOf(await b.agent.use('save_document',{title:'Draft',project:'launch',text:'Before'}))
+ const {version,rev:baseRev}=factOf(await b.agent.use('save_document',{id,revision:rev,text:'New',request_id:'edit'}))
+ const post=async(path:string,data:object)=>{
+   const result=await b.c.visit(b.owner,'POST','/documents/'+id+path,data)
+   assert.equal(result.status,200,JSON.stringify(result.body))
+ }
+ await post('/save',{requestId:'later',baseRev,body:[{type:'p',id:'p',text:'Later'}],newVersion:true})
+ await post('/versions/'+version+'/restore',{requestId:'restore'})
+ const body=async()=>(await b.records.get(b.place,'documents',String(id)))?.data?.body
+ const before=await body()
+ assert.match(JSON.stringify(before),/New/)
+ assert.deepEqual(factOf(await b.undo('edit')),{changed:0,skipped:['body']})
+ assert.deepEqual(await body(),before)
+})
+
+test('a new permission after a restore survives a later edit reversal',async t=>{
+ const b=await setup(t)
+ await b.save()
+ factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:2,request_id:'gone'}))
+ factOf(await b.undo('gone'))
+ const expected=(await b.records.get(b.place,'issues','ONE'))!.rev
+ factOf(await b.agent.use('save_issue',{id:'ONE',title:'Other',expected,request_id:'other'}))
+ await b.records.allowWeb(b.place,'ONE',{requestId:'permission',allowed:true})
+ const web=(await b.read())?.web
+ assert.ok(web)
+ factOf(await b.undo('other','u2'))
+ assert.deepEqual((await b.read())?.web,web)
+})
+
+for(const collection of ['teams','storeValues','documents','drafts','updates','projects','agentSessions','runs','activity','issues','library']) test('a document used in '+collection+' stays',async t=>{
+ const b=await setup(t)
+ const id=String(factOf(await b.agent.use('save_document',{title:'Draft',project:'launch',text:'Before',request_id:'made'}))['id'])
+ const homeSections=[{id:'section',name:'Files',items:[{id:'entry',doc:id}]}]
+ const links=[{type:'doc',id}]
+ const data:Record<string,Record<string,unknown>>={
+ teams:{homeSections},storeValues:{value:{name:'Workspace',homeSections}},documents:{title:'Other',body:[{type:'doc',ref:id}]},drafts:{links},updates:{kind:'project',target:'launch',links},projects:{name:'More',descriptionBody:[{type:'doc',ref:id}]},agentSessions:{title:'Thread',documents:[id],activities:[],runs:[]},runs:{title:'Chat',sources:[id]},activity:{issue:'ONE',kind:'comment',document:id,text:'Note'},issues:issue('Other',{document:id}),library:{doc:id}}
+ const row=data[collection]!
+ if(collection==='teams') await b.patch(b.place,collection,'crew',row)
+ else if(['agentSessions','runs'].includes(collection)){
+   const [result]=await b.records.mutate<string>(b.place,'server:runs',[{mutationId:'runs:one',collection,id:'one',data:row,op:'put'}])
+   assert.equal(result?.status,'applied')
+ }else await b.put(b.place,[[collection,collection==='storeValues'?'workspace':'other',row]])
+ const answer=await b.undo('made')
+ assert.ok(await b.records.get(b.place,'documents',id),answer.content[0].text)
+})
+
+test('changes to several related rows are reported separately',async t=>{
+ const b=await setup(t)
+ await b.put(b.place,[['issues','left',issue('Left',{parent:'ONE'})],['issues','right',issue('Right',{parent:'ONE'})],['issues','other',issue('Other')],['storeValues','favorites',{value:[{kind:'issue',id:'ONE'}]}]])
+ factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:1,request_id:'gone'}))
+ await b.patch(b.place,'issues','left',{parent:'other'})
+ await b.patch(b.place,'issues','right',{title:'Later'})
+ await b.patch(b.place,'storeValues','favorites',{value:[{kind:'issue',id:'other'}]})
+ const result=await b.undo('gone')
+ factOf(result)
+ assert.equal((await b.records.get(b.place,'issues','left'))?.data?.parent,'other')
+ assert.equal((await b.records.get(b.place,'issues','right'))?.data?.title,'Later')
+ assert.equal((await b.records.get(b.place,'issues','right'))?.data?.parent,'ONE')
+ assert.match(result.content[0].text,/parent.*fav|fav.*parent/i)
+})
+
+test('moved issue distinguishes unavailable choices from later edits',async t=>{
+ const b=await setup(t)
+ await b.put(b.place,[['labels','old',{name:'Old'}],['issues','above',issue('Above',{team:'crew',project:'launch'})]])
+ await b.patch(b.place,'projects','launch',{milestones:[{id:'m',name:'Milestone'}]})
+ await b.patch(b.place,'issues','ONE',{labels:['old'],parent:'above'})
+ factOf(await b.agent.use('save_issue',{id:'ONE',expected:2,project:null,parent:null,remove_labels:['old'],request_id:'move'}))
+ await b.patch(b.place,'issues','ONE',{team:'quiet'})
+ await b.drop(b.place,'labels','old')
+ const result=await b.undo('move')
+ const now=await b.read()
+ assert.equal(now?.project,null)
+ assert.deepEqual(now?.labels,[])
+ assert.match(result.content[0].text,/unavailable|no longer|team/i)
+})
