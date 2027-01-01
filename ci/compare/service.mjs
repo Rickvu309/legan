@@ -138,6 +138,8 @@ export function answerTo(body) {
   return { ...turn, product: name, text: box ? `It is in box ${box}.` : `FAILED no box in ${results.map(({ name: one, text }) => `${one}: ${text}`).join(' | ').slice(0, 3000)}` }
 }
 
+const NAMED = { accounts: [{ id: 'made-up', account_id: 'made-up', account_user_id: 'made-up', user_id: 'made-up', name: null, structure: 'personal', plan_type: 'pro', is_default: true, role: 'account-owner', profile_picture_url: null, email: 'person@example.com', workspace_backend_origin: 'https://localhost:9', account_routing_override: 'NO_CONSTRAINT' }], account_ordering: ['made-up'], default_account_id: 'made-up' }
+
 export async function startService(logFile) {
   const log = []
   const server = createServer(async (req, res) => {
@@ -146,6 +148,7 @@ export async function startService(logFile) {
     for await (const part of req) parts.push(part)
     const path = req.url.split('?')[0]
     const say = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
+    if (path === '/codex/backend-api/wham/accounts/check') return say(NAMED)
     if (path.startsWith('/codex/')) {
       if (!path.endsWith('/responses') || req.method !== 'POST') {
         log.push({ at, other: `${req.method} ${path}` })

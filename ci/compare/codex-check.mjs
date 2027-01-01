@@ -16,14 +16,14 @@ const { watchAccounts } = await import('../../runner/accounts.mjs')
 const { legan } = await import('../../runner/home.mjs')
 const { askCodex } = await import('../../runner/codex-app.mjs')
 writeFileSync(join(own, 'auth.json'), await signedInCodex())
+const service = await startService(join(work, 'service.jsonl'))
 for (const [what, config] of Object.entries({ nothing: '', keyring: 'cli_auth_credentials_store = "keyring"\n', auto: 'cli_auth_credentials_store = "auto"\n', file: 'cli_auth_credentials_store = "file"\n', address: 'openai_base_url = "https://ai.example.com/v1"\n' })) {
-  writeFileSync(join(own, 'config.toml'), config)
+  writeFileSync(join(own, 'config.toml'), `chatgpt_base_url = "${service.url}/codex/backend-api"\n${config}`)
   const began = performance.now()
   const [account, read] = await askCodex(codex, work, ['account/read', { refreshToken: false }], ['config/read', { includeLayers: false }]) ?? []
   const shown = read?.config && Object.fromEntries(['cli_auth_credentials_store', 'model_provider', 'openai_base_url', 'chatgpt_base_url', 'profile', 'experimental_thread_config_endpoint'].map(key => [key, read.config[key]]))
   console.log(`CODEX CHECK ${name} ${version} ${what}: ${Math.round(performance.now() - began)} ms, account ${account?.account?.type}, config ${JSON.stringify(shown)}`)
 }
-const service = await startService(join(work, 'service.jsonl'))
 writeFileSync(join(own, 'config.toml'), `chatgpt_base_url = "${service.url}/codex/backend-api"\n`)
 const accounts = watchAccounts({ commands: { codex }, home: legan(join(work, 'home')), open: agent => agent === 'codex', versionOf: () => version })
 await accounts.check()

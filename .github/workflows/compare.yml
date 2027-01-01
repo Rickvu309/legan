@@ -12,30 +12,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: the new tests on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  compare:
+    name: ${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }} ${{ matrix.marks }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        include:
+          - { row: review, try: 1, more: 'claude', codex: 0.180.0, marks: 'before', legan: 69916345d7a4212a0743ffd73f6bbc61b62695c9 }
+          - { row: review, try: 1, more: 'claude', codex: 0.180.0, marks: 'after', legan: bface566a61008920cd247f3f08548284816dcdb }
+          - { row: review, try: 1, more: 'codex', codex: 0.180.0, marks: 'before', legan: 69916345d7a4212a0743ffd73f6bbc61b62695c9 }
+          - { row: review, try: 1, more: 'codex', codex: 0.180.0, marks: 'after', legan: bface566a61008920cd247f3f08548284816dcdb }
+          - { row: review, try: 2, more: 'claude', codex: 0.180.0, marks: 'before', legan: 69916345d7a4212a0743ffd73f6bbc61b62695c9 }
+          - { row: review, try: 2, more: 'claude', codex: 0.180.0, marks: 'after', legan: bface566a61008920cd247f3f08548284816dcdb }
+          - { row: review, try: 2, more: 'codex', codex: 0.180.0, marks: 'before', legan: 69916345d7a4212a0743ffd73f6bbc61b62695c9 }
+          - { row: review, try: 2, more: 'codex', codex: 0.180.0, marks: 'after', legan: bface566a61008920cd247f3f08548284816dcdb }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: d96675df61aa19346473417bd4c4b618195ff8aa
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - run: node --test runner/test/codex-sign-in.test.mjs runner/test/files-first.test.mjs runner/test/accounts.test.mjs runner/test/codex-app.test.mjs runner/test/sign-in.test.mjs runner/test/codex-address.test.mjs
-  names:
-    name: what ${{ matrix.version }} needs to name an account
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+      - env:
+          LEGAN_REF: ${{ matrix.legan }}
+        run: |
+          echo "legan $LEGAN_REF" > ci/compare/variants
+          mkdir "$RUNNER_TEMP/variants"
+          while read -r name ref; do
+            git fetch --quiet --depth 1 origin "$ref"
+            git worktree add --detach "$RUNNER_TEMP/variants/$name" FETCH_HEAD
+            node ci/compare/marks-now.mjs "$RUNNER_TEMP/variants/$name" ${{ matrix.marks == 'after' && 'stand-in' || '' }}
+            cp -r ci/compare "$RUNNER_TEMP/variants/$name/ci/compare"
+            for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
+          done < ci/compare/variants
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347 @openai/codex@${{ matrix.codex }}
+      - if: matrix.marks != ''
+        run: echo "ONLY_LEGAN=1" >> "$GITHUB_ENV" && echo "AGAIN=5" >> "$GITHUB_ENV"
+      - run: LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node "$RUNNER_TEMP/variants/legan/ci/compare/run.mjs" "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.row }}-${{ matrix.try }}-${{ matrix.more }}-${{ matrix.marks }}
+          path: compare-out
+          retention-days: 7
+  check:
+    name: the check of ${{ matrix.version }} ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        version: [0.177.3, 0.180.0]
+        version: [0.139.0, 0.177.3, 0.180.0]
+        os: [ubuntu-24.04]
+        name: [before, after]
+        include:
+          - { version: 0.180.0, os: macos-latest, name: after }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -45,7 +78,8 @@ jobs:
           cache-scope: app-server
       - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
       - run: |
-          git fetch --quiet --depth 1 origin d96675df61aa19346473417bd4c4b618195ff8aa
+          git fetch --quiet --depth 1 origin ${{ matrix.name == 'before' && '69916345d7a4212a0743ffd73f6bbc61b62695c9' || 'bface566a61008920cd247f3f08548284816dcdb' }}
           git worktree add --detach "$RUNNER_TEMP/one" FETCH_HEAD
           cp -r ci/compare "$RUNNER_TEMP/one/ci/compare"
-      - run: node "$RUNNER_TEMP/one/ci/compare/codex-names.mjs" "$RUNNER_TEMP/codex/node_modules/.bin/codex"
+          ${{ matrix.name == 'after' && 'node ci/compare/marks-now.mjs "$RUNNER_TEMP/one" only-rule' || 'true' }}
+      - run: node "$RUNNER_TEMP/one/ci/compare/codex-check.mjs" "$RUNNER_TEMP/codex/node_modules/.bin/codex" "${{ matrix.name }}"
