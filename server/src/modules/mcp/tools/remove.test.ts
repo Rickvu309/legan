@@ -60,7 +60,10 @@ for (const { name, shared, delete: { collection, id }, rows, gone, changed, bin 
   test(`delete takes along what the page does, and logs every record with its revision: ${name}`, async t => {
     const b = await office(t)
     const owner = await b.c.person()
-    await b.put(owner.workspace, Object.entries(rows).flatMap(([kind, all]) => Object.entries(all).map(([one, data]) => [kind, one, data] as const)))
+    const { agentSessions = {}, ...byPage } = rows
+    await b.put(owner.workspace, Object.entries(byPage).flatMap(([kind, all]) => Object.entries(all).map(([one, data]) => [kind, one, data] as const)))
+    const chats = await b.records.mutate<string>(owner.workspace, 'server:runs', Object.entries(agentSessions).map(([one, data]) => ({ mutationId: `runs:${one}`, collection: 'agentSessions', id: one, op: 'put', data })))
+    assert.ok(chats.every(({ status }) => status === 'applied'))
     if (shared) await b.c.join(owner, await b.c.person('Workshop'))
     const { use, id: connection } = await b.connect(owner)
     const before = await storedRows(b.c, owner.workspace)
@@ -231,7 +234,7 @@ test('deleting an issue on the page clears only the line of messages of its chat
   }
   assert.deepEqual(await remove(['issues', 'A-1']), [])
   assert.deepEqual((await outboxMessages(desk.c)).slice(-1).map(({ topic }) => topic), ['runs.issues.gone'])
-  assert.deepEqual(await remove(['issues', 'A-2'], ['agentSessions', 'ses-1']), ['runs: search', 'runs: waiting'])
+  assert.deepEqual(await remove(['issues', 'A-2'], ['agentSessions', 'ses-1']), ['runs: waiting'])
 })
 
 test('the answer says what does not come back', async t => {
