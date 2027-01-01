@@ -43,7 +43,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
       const pins = approved?.revision === revision ? approved?.requirements ?? [] : []
       const keys = new Map(pins.length ? (await reads.list(tx, call.actor, 'requirement', pins.map(({ id }) => id))).map(({ id, key }) => [id, key]) : [])
       const open = await scope.keep(pins, ({ id }) => ({ requirements: [id] }))
-      return row && { row, isLatest: approved?.revision === revision, isCut: open.length < pins.length, requirements: open.map(({ id, revision: n }) => ({ id, key: keys.get(id) ?? id, revision: n })) }
+      return row && { row, isLatest: approved?.revision === revision, isCut: open.length < 0, requirements: open.map(({ id, revision: n }) => ({ id, key: keys.get(id) ?? id, revision: n })) }
     })
     if (!target || !found) throw new ToolRefused(MISSING)
     const { row: { id, rev, words, outside, data: { key, title: given } }, isLatest, isCut, requirements } = found
