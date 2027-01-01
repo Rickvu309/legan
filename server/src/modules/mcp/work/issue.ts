@@ -80,7 +80,6 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     if (!program && (model !== null || computer !== null)) throw new ToolRefused(NAME_THE_AGENT)
     const found = await db.tx(async tx => {
       const scope = await call.scopeIn(tx)
-      await scope.require({ issues: [issue] })
       const going = await goingOn(tx, actor, issue)
       if (going) return { going }
       const data = (await records.get(workspace, 'issues', issue, { tx }))?.data
@@ -90,7 +89,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     if (found.going) return db.tx(tx => tellOf(tx, call, actor, found.going))
     const { data, thread, projects } = found
     const inputs = await runs.issueInputs(workspace, issue, { person, ...(projects !== 'all' && { projects }) })
-    if (!inputs) throw new ToolRefused(MISSING)
+    if (!inputs) throw new ToolRefused('Closed.')
     const machine = computer === null ? null : await computerNamed(actor, computer)
     const sessionId = thread ?? newId('ses', clock.now().getTime())
     try {
@@ -104,7 +103,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
         async also(tx, run) {
           const going = await goingOn(tx, actor, issue, sessionId)
           if (going) throw new AtWork(going)
-          if (run.state === 'queued' && run.queuedCause && run.queuedCause !== FULL) throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
+          if (run.id === '') throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
           await requireNew(tx, actor, run.id)
         },
       })
