@@ -61,7 +61,7 @@ const CHANGED: Record<Kind, readonly Field[]> = {
   blueprint: ['title', 'text', 'edits', 'section', 'requirements'],
   work_order: ['title', 'text', 'edits', 'criteria', 'out_of_scope', 'repository'],
 }
-const SECTIONS = { requirement: ['overview', 'features'], blueprint: ['containers', 'components', 'features'] } as const
+export const SECTIONS = { requirement: ['overview', 'features'], blueprint: ['containers', 'components', 'features'] } as const
 const HELD: readonly Field[] = ['text', 'edits', 'criteria', 'out_of_scope']
 const HOLDS_STEPS = 'This work order holds steps of a test case, so its text, its criteria and what is out of scope are not given to this connection, and it can’t change them. Nothing was saved. Its title, its repository, its links and its stage can change. A person can change the rest on its page.'
 
@@ -95,14 +95,14 @@ function requireOrderFields(asked: OrderAsked): void {
   if (asked.action === 'blueprint' && asked.blueprint_revision === undefined) throw new ToolRefused('Read the blueprint first, then give its approved revision in blueprint_revision.')
 }
 
-function sectionIn<S extends string>(all: readonly S[], asked: string | undefined): { section?: S } {
+export function sectionIn<S extends string>(all: readonly S[], asked: string | undefined): { section?: S } {
   if (asked === undefined) return {}
   const section = all.find(one => one === asked)
   if (section === undefined) throw new ToolRefused(`Give one of these as section here: ${all.join(', ')}.`)
   return { section }
 }
 
-async function inWords<T>(change: Promise<T>): Promise<T> {
+export async function inWords<T>(change: Promise<T>): Promise<T> {
   try {
     return await change
   } catch (error) {

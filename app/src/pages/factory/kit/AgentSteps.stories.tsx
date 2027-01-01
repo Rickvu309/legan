@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
 import type { AgentStep, Blueprint, FactorySuggestion, SpecRevision, SpecVersionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { getState, patch, reset, update, useStore } from '../../../lib/store.ts'
@@ -230,6 +230,80 @@ export const NewRecord: Story = {
   beforeEach: cleared,
   render: () => <main><p>One suggestion waits.</p><NewRecordDialog suggestion={suggested()} decide={() => {}} close={() => {}} /></main>,
   play: async () => seesRows(document, [{ says: `Suggested by ${LONG_AGENT} for ${nameHere('hp')}` }]),
+}
+
+const waitingFor = (project: string, kind: FactorySuggestion['kind'], ...names: AgentStep[]) => () => update({
+  factorySuggestions: names.map((from, n): FactorySuggestion => ({
+    ...suggested(), id: `sug-${n}`, project, kind, from,
+    record: { title: ['Stop reminders for paid invoices', 'Say who sent a reminder'][n] ?? `Send reminder ${n} to clients in the language they wrote to us in`, body: [{ id: 'p', type: 'p', text: 'Nobody gets a reminder after paying.' }], criteria: [] },
+  })),
+})
+
+const boxOf = (doc: Document, by: string) => within(doc.body).getByRole('region', { name: `Suggestions from ${by}` })
+
+export const NewInTheList: Story = {
+  ...page('/requirement/REQ-1', { setup: () => { smallProject(); waitingFor('invoices', 'requirement', claude('mv'), claude('mv'))() } }),
+  name: 'New requirements that a connected agent suggested wait above the list, and are opened, created and rejected there',
+  play: async () => {
+    const box = await waitFor(() => boxOf(document, 'Claude Code'))
+    await expect(within(box).getByRole('button', { name: '2 suggestions from Claude Code' })).toBeVisible()
+    await userEvent.click(within(box).getByRole('button', { name: /^Stop reminders for paid invoices/ }))
+    const dialog = await waitFor(() => within(document.body).getByRole('dialog'))
+    await expect(dialog.textContent.replaceAll(/\s+/g, ' ')).toContain(`Suggested by Claude Code for ${nameHere('mv')}`)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create requirement' }))
+    await waitFor(() => expect(getState().requirements!.map(({ title }) => title)).toContain('Stop reminders for paid invoices'))
+    await userEvent.click(await waitFor(() => within(boxOf(document, 'Claude Code')).getByRole('button', { name: 'Reject new requirement Say who sent a reminder' })))
+    await waitFor(() => expect(within(document.body).queryByRole('region', { name: /^Suggestions from/ })).toBeNull())
+    await expect(getState().factorySuggestions!.map(({ state }) => state)).toEqual(['accepted', 'rejected'])
+  },
+}
+
+export const NewWaits: Story = {
+  ...page('/requirement/REQ-1', { setup: () => { smallProject(); waitingFor('invoices', 'requirement', claude('mv'), claude('mv'))() } }),
+  name: 'Two new requirements by one agent wait above the list',
+  play: async () => { await waitFor(() => expect(boxOf(document, 'Claude Code')).toBeVisible()) },
+}
+
+export const NewInAnEmptyList: Story = {
+  ...page('/factory/onboarding/requirements', { setup: waitingFor('onboarding', 'requirement', long('hp')) }),
+  name: 'A new requirement by an agent waits where there are no requirements yet',
+  play: async () => { await waitFor(() => expect(boxOf(document, LONG_AGENT)).toBeVisible()) },
+}
+
+export const NewWorkOrders: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => { smallProject(); waitingFor('invoices', 'workOrder', claude('mv'), long('hp'))() } }),
+  name: 'New work orders by two agents wait above the work orders',
+  play: async () => { await waitFor(() => expect(boxOf(document, 'agents')).toBeVisible()) },
+}
+
+export const NewOnAPhone: Story = {
+  ...inFrame('pages-factory-agent-steps--new-in-an-empty-list', 390, 'A new requirement by an agent on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--new-in-an-empty-list', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
+    const [bounds, frame] = [boxOf(doc, LONG_AGENT).getBoundingClientRect(), doc.documentElement.clientWidth]
+    await expect(bounds.right, 'a long name stays inside the box').toBeLessThanOrEqual(frame)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(frame)
+  },
+}
+
+export const EightWait: Story = {
+  ...page('/factory/invoices/requirements', { setup: () => { smallProject(); waitingFor('invoices', 'requirement', ...Array.from({ length: 8 }, () => long('hp')))() } }),
+  name: 'Eight new requirements by an agent wait above the list',
+  play: async () => { await waitFor(() => expect(boxOf(document, LONG_AGENT)).toBeVisible()) },
+}
+
+export const EightOnAPhone: Story = {
+  ...inFrame('pages-factory-agent-steps--eight-wait', 390, 'Eight new requirements by an agent on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--eight-wait', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
+    const box = boxOf(doc, LONG_AGENT)
+    const list = within(box).getByRole('list')
+    await expect(list.scrollHeight, 'the list is long enough to scroll').toBeGreaterThan(list.clientHeight)
+    const edge = list.getBoundingClientRect().left + list.clientWidth
+    const out = [...list.querySelectorAll<HTMLElement>('*')].filter(one => one.getBoundingClientRect().right > edge).map(one => `${one.tagName} ${one.getAttribute('class')} ${one.getBoundingClientRect().right - edge}`)
+    await expect([list.scrollWidth - list.clientWidth, out]).toEqual([0, []])
+    await expect(box.getBoundingClientRect().top - doc.querySelector('.panel-head')!.getBoundingClientRect().bottom, 'the box stands clear of the header').toBeGreaterThanOrEqual(8)
+  },
 }
 
 function ChecksAndReview() {

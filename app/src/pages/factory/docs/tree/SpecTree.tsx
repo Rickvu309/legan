@@ -5,6 +5,7 @@ import { recordMenu } from '../../kit/recordMenu.ts'
 import { tooLong } from '../../kit/limits.ts'
 import { editRecord } from '../../kit/useEdits.ts'
 import type { DocKind } from '../../kit/spec.ts'
+import { FromAgents } from '../../suggest/SuggestionBox.tsx'
 import { addSpec } from './addSpec.ts'
 import { archiveSpec } from './archiveSpec.ts'
 import { moveSpec } from './moveSpec.ts'
@@ -53,7 +54,8 @@ export function SpecTree({ kind, project, current = null }: SpecTreeProps) {
     archiveSpec(kind, record, { open: record.key === current, next: next?.key ?? null, inside: records.filter(one => one.parent === record.id).length })
   }
 
-  return (
+  return <>
+    <FromAgents project={project} kind={kind} />
     <Tree id={`factory.${project}.${kind}`} label={KINDS[kind].plural} sections={drawn} selected={records.find(one => one.key === current)?.id ?? null}
       onAdd={({ section, parent }) => void addSpec({ kind, project, section, parent })}
       onRename={rename} renaming={renaming} onRenamingChange={setRenaming}
@@ -70,5 +72,5 @@ export function SpecTree({ kind, project, current = null }: SpecTreeProps) {
           ],
         })
       }} />
-  )
+  </>
 }
