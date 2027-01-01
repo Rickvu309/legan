@@ -11,6 +11,7 @@ import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { letSandboxStart } from '../../../runner/install/let-sandbox-start.mjs'
 import { SHARED_PATH } from '../../../runner/shared.mjs'
 import { PROTOCOLS } from '../../../runner/source.mjs'
+import { AGENTS } from '../../../runner/agents.mjs'
 import { WALL_PATH } from '../../../runner/grok-wall.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
@@ -248,7 +249,7 @@ async function main() {
         child.kill('SIGTERM')
         if (alive(child)) await once(child, 'exit')
       }
-      if (existsSync(join(work, 'runner-home', 'runner.json'))) runnerCli(['start'], 'runner.log')
+      if (existsSync(join(work, 'runner-home', 'runner.json'))) runnerCli(['start'], 'runner.log', { env: { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls, STAND_IN_CLAUDE_VERSION: AGENTS.claude.sharedBuild.from } })
       return { on: true }
     },
     'GET /team-times': async () => teamTimes([...agentCalls(calls), ...secondCalls()]) ?? { error: 'no chat started sub-agents yet' },
