@@ -98,11 +98,6 @@ export async function nextMessages(q: Queryable, { line, chats }: Pick<RunsHandl
   }
 }
 
-export async function messagesOf(q: Queryable, { store, runs: { line } }: { store: Pick<Store, 'ofRequest'>; runs: Pick<RunsHandle, 'line'> }, accountId: AccountId, request: string): Promise<number> {
-  const waiting = (await line.notStarted(q, accountId, request)).filter(toSubagent).map(({ key }) => key)
-  return waiting.length + await store.ofRequest(q, accountId, request, true, waiting)
-}
-
 type FromMain = WaitingMessage & { from: string; writtenBy: { run: RunId } }
 const fromMain = (message: WaitingMessage): message is FromMain => toSubagent(message)
 

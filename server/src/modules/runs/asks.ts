@@ -22,6 +22,8 @@ export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId |
 export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null; outside: boolean }
 export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Promise<{ reason: string; error: string } | null>
 
+export type PersonWrote = 'inside' | 'in_line'
+
 export type Asks = {
   plan(accountId: AccountId, person: AccountId, where: AskWhere): Promise<AskPlan | AskRefusal>
   mayArrive(check: MayArrive): void
@@ -29,6 +31,7 @@ export type Asks = {
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
+  personWrites(accountId: AccountId, run: RunId, since: Date, signal: AbortSignal): Promise<PersonWrote | null>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
   endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }, until: string | null): Promise<void>
@@ -67,6 +70,7 @@ const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
+const TAKEN_MESSAGE_ENDS_WAITS_MS = 60_000
 const LONGEST_WAIT_MS = 30 * 60_000
 
 export const ASK_CLOSED = { reason: 'source_closed', error: 'Something in that chat was deleted or is private now, so it gave no answer.' }
@@ -226,6 +230,23 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
           listener.off()
         }
       }
+    },
+
+    async personWrites(accountId, run, since, signal) {
+      const isLive = await tailReady()
+      while (!signal.aborted) {
+        const listener = tail(run)
+        try {
+          const { rows: [message] } = await db.query<{ isInside: boolean }>(
+            `select state = 'handed' as "isInside" from runs_waiting where account_id = $1 and session_id = (select session_id from runs_runs where account_id = $1 and id = $2) and from_session is null
+               and ((state = 'handed' and run_id = $2 and taken_at > $4 and leaves_at is null) or (state = 'own_waiting' and paused_at is null and coalesce(let_go_at, sent_at) > $3)) order by 1 desc limit 1`, [accountId, run, since, new Date(clock.now().getTime() - TAKEN_MESSAGE_ENDS_WAITS_MS)])
+          if (message) return message.isInside ? 'inside' : 'in_line'
+          await heardOrDone(listener.heard, isLive ? signal : AbortSignal.any([signal, AbortSignal.timeout(LOOK_AGAIN_MS)]))
+        } finally {
+          listener.off()
+        }
+      }
+      return null
     },
 
     async stop(tx, accountId, runs, silentMs) {

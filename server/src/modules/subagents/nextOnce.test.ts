@@ -126,7 +126,7 @@ for (const [left, holds] of [[1, 'and the limit holds'], [2, 'and never twice']]
     const query = held.query.bind(held)
     held.query = (async (sql: string, values?: unknown[]) => {
       const result = await query(sql, values)
-      if (/counts_for = \$2 and state <> 'started'|is_next = \$3/.test(sql) && counted++ === 0) await other.runs.line.begin({ order: 'none', owner: s.me, session: spec.sessionId, after: spec.id as never })
+      if (/counts_for = \$2/.test(sql) && counted++ === 0) await other.runs.line.begin({ order: 'none', owner: s.me, session: spec.sessionId, after: spec.id as never })
       return result
     }) as typeof held.query
     return work(held)

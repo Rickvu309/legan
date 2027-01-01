@@ -8,7 +8,8 @@ import type { WaitingMessage } from './fromRuns.ts'
 import { openFiles } from './givenFiles.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, MOST_TRIES, PER_REQUEST, TITLE_LIMIT, WAITING_PER_SUBAGENT } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
-import { messagesOf, type Next, type NextMessages, type Over } from './next.ts'
+import { countBeforeSend } from './requestUsage.ts'
+import type { Next, NextMessages, Over } from './next.ts'
 import { requestAt } from './request.ts'
 import { NotStarted, refused, type RefusedStart } from './refused.ts'
 import { settingOf, type Setting } from './setting.ts'
@@ -101,7 +102,7 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     const chats: Pick<RunsHandle['chats'], 'asker'> = { asker: async (q, owner, one) => (one === run ? now : runs.chats.asker(q, owner, one)) }
     const requestRun = await requestAt(tx, chats, accountId, run)
     const { run: first } = await firstRequest(tx, chats, accountId, run)
-    const sent = to === undefined ? await store.ofRequest(tx, accountId, first, false) : await messagesOf(tx, { store, runs }, accountId, first)
+    const sent = await countBeforeSend(tx, runs.line, accountId, first, to === undefined ? 'start' : 'message')
     if (to !== undefined && place !== 'has_it' && place !== 'waits_already' && sent >= MESSAGES_PER_REQUEST) throw refused('too_many_messages', `This request of the person already sent ${MESSAGES_PER_REQUEST} next messages to its sub-agents, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if (to === undefined && sent >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} sub-agents, and that is the most for one request. Do the rest yourself, or ask the person to go on with a new message.`)
     return { main: now, chat: chat.data as Record<string, unknown>, requestRun, first, usual: setting, going, sent, place, over, latest: sentTo }
