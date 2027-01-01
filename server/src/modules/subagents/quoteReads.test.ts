@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { marksOf } from '../runs/testing/turns.ts'
+import { addGiven, marksOf } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import { open, type Now } from './testing/messagesNow.ts'
 import { CHAT } from './testing/ownLine.ts'
@@ -95,17 +95,21 @@ test('a message with a quote waits while the chat works, and then starts held to
   assert.deepEqual(started.map(({ sessionId, mode, web }) => [sessionId, mode, web]), [[CHAT, 'outside', false]])
 })
 
-for (const how of ['quotes', 'takes over'] as const) test(`a waiting message that ${how} a chat still counts the documents of that chat after another document of it was deleted`, async () => {
+for (const how of ['quotes', 'takes over'] as const) test(`a waiting message that ${how} a chat keeps what it notes of that chat when records of it are deleted`, async () => {
   const s = await quiet()
-  for (const id of ['PLAN', 'OWN']) await s.write('documents', id, { title: id, body: 'x' })
-  const old = await oldChat(s, OLD, undefined, { sources: ['PLAN'] })
-  const { id } = await s.runs.start(s.me, { sessionId: CHAT, requestId: 'waits', message: WORDS, startedBy: s.me, sources: ['OWN'], ...(how === 'quotes' ? { quote: [{ run: old.id, document: null }] } : { carries: [old.id as RunId] }) })
-  const noted = async () => Object.entries((await marksOf(s.platform.db, id)).kinds)
-  assert.deepEqual(await noted(), [['OWN', ['documents']], ['PLAN', ['documents']]])
+  for (const id of ['PLAN', 'OWN', 'LISTED']) await s.write('documents', id, { title: id, body: 'x' })
+  await s.write('issues', 'BOTH', { title: 'Both', description: 'x', project: null })
+  const old = await oldChat(s, OLD, undefined, { sources: ['PLAN', 'BOTH'] })
+  await addGiven(s.platform.db, old.id, 'LISTED', 'watched')
+  const { id } = await s.runs.start(s.me, { sessionId: CHAT, requestId: 'waits', message: WORDS, startedBy: s.me, sources: ['OWN', 'BOTH'], ...(how === 'quotes' ? { quote: [{ run: old.id, document: null }] } : { carries: [old.id as RunId] }) })
+  const noted = async () => (await marksOf(s.platform.db, id)).kinds
+  const kept = { PLAN: ['documents'], LISTED: ['documents', 'watched'] }
+  assert.deepEqual(await noted(), { ...kept, OWN: ['documents'], BOTH: ['issues'] })
   await s.write('documents', 'OWN', null)
+  await s.write('issues', 'BOTH', null)
   const taken: string[] = []
   for (let i = 0; i < 4 && !taken.length; i++) taken.push(...(await s.poll(s.desk)).map(spec => spec.id))
-  assert.deepEqual([taken, await noted()], [[id], [['PLAN', ['documents']]]])
+  assert.deepEqual([taken, await noted()], [[id], kept])
 })
 
 test('the answer about where a message would run counts the quote too', async () => {
