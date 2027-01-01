@@ -34,7 +34,7 @@ const refusedBy = (all: Choices, wanted: Parameters<typeof findAi>[1]): string =
 
 const checked = (over: Partial<Checked> = {}): string => checkedText([{ name: 'A1', title: null, titleOutside: null, asks: 'main', state: 'running', ai: 'Codex', computer: null, minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, ...over }]).split('\n\n')[0]!
 const part = (over: Partial<Part>): Part => ({ name: 'A1', title: '', isOwnTitle: true, what: 'done', stoppedBy: null, asksPerson: false, hears: 'words', run: { runId: 'run_1' as RunId, state: 'done', text: '', question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [] }, ...over })
-const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files })
+const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files, later: [] })
 
 const ONE: Record<string, (name: string) => string> = {
   'the title of a chat': titleLine,
@@ -107,6 +107,7 @@ function aiWith(places: readonly object[], computers: readonly object[] = []) {
   const runs = { resolve: async () => ({ chosen: null, waiting: null, refused: null }), chats: { limit: async () => null } }
   return createAi({ platform: { db: {}, clock: { now: () => new Date('2026-12-31T08:00:00.000Z') } }, machines, runs } as unknown as Parameters<typeof createAi>[0])
 }
+const chooses = async (ai: Ai, pick: Parameters<Ai['choose']>[1], message: string) => ai.choose(ME, pick, { ...asked, message }, await ai.known({} as Queryable, ME))
 const refusal = (work: Promise<unknown>): Promise<string> => work.then(() => assert.fail('It was not refused.'), (error: unknown) => {
   if (error instanceof NotStarted) return error.answer.text
   throw error
@@ -119,8 +120,8 @@ const REFUSED: Record<string, (name: string) => Promise<string>> = {
   'an account that costs money': name => refusal(aiWith([place(name)]).check({} as Queryable, ME, chosen, asked)),
   'an account that is turned off': name => refusal(aiWith([place(name, { off: true })]).check({} as Queryable, ME, chosen, asked)),
   'the account of another chat': name => refusal(aiWith([place(name)]).checkCosts({} as Queryable, ME, { source: 'asrc_1/1', account: null }, { ...asked, isNamed: false })),
-  'an account that a start asks for': name => refusal(aiWith([place(name, { off: true })]).choose(ME, { source: 'asrc_1/1' }, { ...asked, message: `Use ${name}` })),
-  'a computer that a start asks for': name => refusal(aiWith([], [{ id: 'mach_1', name, state: 'offline', owner: ME }]).choose(ME, { agent: 'claude', machine: 'mach_1' }, { ...asked, message: 'Use Claude Code' })),
+  'an account that a start asks for': name => refusal(chooses(aiWith([place(name, { off: true })]), { source: 'asrc_1/1' }, `Use ${name}`)),
+  'a computer that a start asks for': name => refusal(chooses(aiWith([], [{ id: 'mach_1', name, state: 'offline', owner: ME }]), { agent: 'claude', machine: 'mach_1' }, 'Use Claude Code')),
 }
 
 for (const [where, textOf] of Object.entries(REFUSED)) test(`${where} stays inside one pair of quotation marks when it is refused`, async () => {

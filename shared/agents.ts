@@ -1,5 +1,6 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { AccountOrder, RunChoice, SourcePick, SourceRoutes, WorkKind } from './router.ts'
+import type { SubagentsTalkSign } from './subagents.ts'
 import type { ActivityFile, ActivityLink, WebAnswer } from './work.ts'
 
 export type AgentId = 'claude' | 'codex' | 'grok'
@@ -111,6 +112,7 @@ export type SessionActivity = {
   reason?: string
   files?: string[]
   about?: 'result'
+  inside?: true
   attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink
@@ -183,6 +185,7 @@ export type AgentSession = {
   outside?: true
   brought?: true
   web?: WebAnswer | null
+  talks?: SubagentsTalkSign[]
   line?: WaitingItem[]
   seenAt?: string
   doneAt?: string | null
@@ -194,7 +197,7 @@ export type AgentSession = {
 
 export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused'; reason?: string; says?: string }
 
-export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'started' | 'removed' | 'question'; run?: string; reason?: string; says?: string }
+export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'handed' | 'read' | 'unclear' | 'started' | 'removed' | 'question'; run?: string; reason?: string; says?: string }
 
 export type WaitingText = WaitingAnswer & {
   text: string

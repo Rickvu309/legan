@@ -107,6 +107,10 @@
     "source": "src/pages/settings/Accounts.stories.tsx",
     "hash": "0797bd52576f7325"
   },
+  "pages-ask-first--review-still": {
+    "source": "src/pages/assist/AskFirst.stories.tsx",
+    "hash": "f4e91dec27ba7e15"
+  },
   "pages-attempts--ready": {
     "source": "src/pages/factory/attempts/Attempts.stories.tsx",
     "hash": "95e8f1423ba3c2a3"
@@ -202,6 +206,22 @@
   "pages-slide-editing--title-open": {
     "source": "src/pages/workspace/documents/SlideEditor.stories.tsx",
     "hash": "d7f815de767bac0d"
+  },
+  "pages-subagent-settings--three-ai-still": {
+    "source": "src/pages/settings/Subagents.stories.tsx",
+    "hash": "94dbed02fb04062b"
+  },
+  "pages-subagents--at-work-still": {
+    "source": "src/pages/assist/Subagents.stories.tsx",
+    "hash": "2198b16c65006662"
+  },
+  "pages-subagents--needs-your-answer-still": {
+    "source": "src/pages/assist/Subagents.stories.tsx",
+    "hash": "2198b16c65006662"
+  },
+  "pages-talks--agreed-still": {
+    "source": "src/pages/assist/Talks.stories.tsx",
+    "hash": "db514463d831f01d"
   },
   "pages-work-order-views--table": {
     "source": "src/pages/factory/work-orders/OrderViews.stories.tsx",

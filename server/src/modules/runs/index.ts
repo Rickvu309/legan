@@ -120,7 +120,7 @@ export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; q
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; also?: Also } & Judged): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; hasChecked?: boolean; also?: Also } & Judged): Promise<RunView>
   chats: Chats
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
@@ -386,7 +386,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...('talks' in last && { talks: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
@@ -463,7 +463,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; also?: Also } & Judged = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; hasChecked?: boolean; also?: Also } & Judged = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
@@ -499,7 +499,7 @@ export const runs: Module<RunsHandle> = {
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
-        ...(options.still && { still: options.still }),
+        ...(options.still && { still: options.still, hasChecked: !!options.hasChecked }),
         ...(options.done && { done: options.done }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
@@ -755,6 +755,10 @@ export const runs: Module<RunsHandle> = {
       if ((await records.get(accountId, SESSIONS_COLLECTION, sessionId, { tx }))?.data) await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:wishes:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { wishes: [...wishes] } }], { tx })
     }
 
+    const showTalks: Chats['showTalks'] = async (tx, accountId, sessionId, talks) => {
+      if ((await records.get(accountId, SESSIONS_COLLECTION, sessionId, { tx }))?.data) await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:talks:${newId('req')}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { talks: [...talks] } }], { tx })
+    }
+
     const latestForIssue = async (accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
@@ -777,7 +781,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes },
+      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showWishes, showTalks },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {

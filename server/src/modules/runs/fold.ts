@@ -23,6 +23,7 @@ export type Activity = {
   reason?: string
   files?: string[]
   about?: 'result'
+  inside?: true
   attach?: Array<{ fileId: string; name: string }>
   choices?: string[]
 }
@@ -216,6 +217,15 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
   return shownFold(fold, state, endedAt, lost)
 }
 
-export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[]): Activity[] {
-  return [...current.filter(a => a.runId !== runId || a.type === 'prompt'), ...folded, ...current.filter(a => a.runId === runId && a.about === 'result')]
+function between(steps: readonly Activity[], later: readonly Activity[]): Activity[] {
+  const placed = [...steps]
+  for (const message of later) {
+    const next = placed.findIndex(step => !step.inside && step.at > message.at)
+    placed.splice(next < 0 ? placed.length : next, 0, message)
+  }
+  return placed
+}
+
+export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[], later: readonly Activity[] = []): Activity[] {
+  return [...current.filter(a => a.runId !== runId || (a.type === 'prompt' && !a.inside)), ...between(folded, later), ...current.filter(a => a.runId === runId && a.about === 'result')]
 }

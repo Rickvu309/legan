@@ -181,6 +181,7 @@
     "`move:${runId}`": ["runId"],
     "`runs:${id}:refused:${platform.clock.now().getTime()}`": [],
     "`runs:document:${key}`": ["key"],
+    "`runs:talks:${newId('req')}`": [],
     "`runs:wishes:${key}`": []
   },
   "runs/ownLine.ts": {

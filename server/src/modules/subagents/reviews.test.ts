@@ -201,7 +201,7 @@ for (const isTold of [false, true]) test(`a round that failed${isTold ? ' and wa
   const { platform, runs } = t.s
   const [chatId, failed] = [t.main.sessionId, copy.id as RunId]
   if (isTold) await platform.db.tx(tx => tell(tx, t.s.me, chatId, t.main.id as RunId, [{ run: failed, what: 'failed', hasWords: true }], platform.clock.now()))
-  await createTalkStop({ platform, runs, store: createStore(platform), stillGoes: async () => true, lookLater: createLater(platform).add })({ accountId: t.s.me, sessionId: TO, runId: its.id as RunId })
+  await createTalkStop({ platform, runs, store: createStore(platform), stillGoes: async () => true, lookLater: createLater(platform).add }).afterAsked({ accountId: t.s.me, sessionId: TO, runId: its.id as RunId })
   await calm(t.s)
   assert.deepEqual((await asksOf(t.s, t.main)).map(({ run, tries, stopped }) => [run, tries, stopped]), [[copy.id, 1, isTold ? null : 'person']])
   assert.match(await refused(t), /The person stopped your talk/)

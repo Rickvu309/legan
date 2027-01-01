@@ -177,7 +177,7 @@ test('a long chat that comes with its name says that it is cut, and names the to
 
 test('a part never begins or ends with half a character', async () => {
   const { wordsIn } = (await desk()).runs.search
-  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
+  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: '', later: [], writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
   for (let shift = 0; shift < 8; shift++) {
     const answer = `${'a'.repeat(shift)} ${'😀👩‍👩‍👧'.repeat(700)} zebra ${'👩‍👩‍👧😀'.repeat(2000)}`
     isWhole(around(answer, hitsIn(answer, 'zebra', wordsIn), 500 + shift))

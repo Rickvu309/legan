@@ -128,6 +128,16 @@ export const StopByKeyboard: Story = {
 
 export const WaitingDark: Story = { ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1 }), name: 'A chat waits for its sub-agents, dark', globals: { theme: 'dark' } }
 
+const named = (chat: Made, title: string): Made => ({ ...chat, session: { ...chat.session, title } })
+const TRIP = named(main(), 'Plan the business trip to Đà Nẵng')
+
+export const AtWorkStill: Story = { ...open([TRIP, HOTELS, FLIGHTS, named(VISA, 'Check the visa rules')], { goesOn: 'when_done', ready: 1 }), name: 'Three sub-agents, still' }
+
+export const NeedsYourAnswerStill: Story = {
+  ...open([TRIP, HOTELS, FLIGHTS, sub('sub-visa', 'Check the visa rules', 'waiting_input', 'asks_you', { says: 'Which passport do you travel with?' })], { goesOn: 'when_done', ready: 1 }),
+  name: 'One of three sub-agents needs an answer, still',
+}
+
 export const WaitingPhone: Story = {
   ...inFrame('pages-subagents--waiting', 320, 'A chat with sub-agents on a phone'),
   name: 'On a phone nothing is cut',

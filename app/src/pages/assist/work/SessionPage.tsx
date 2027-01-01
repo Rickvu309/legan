@@ -15,6 +15,7 @@ import { modelRan, picksModel, runModel } from '../runModel.ts'
 import { AskFirst } from '../AskFirst.tsx'
 import { MessagesUsed } from '../MessagesUsed.tsx'
 import { SubagentsBlock } from '../SubagentsBlock.tsx'
+import { Talks } from '../Talks.tsx'
 import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
 import { useReadSubagents } from '../subagentsRead.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
@@ -305,6 +306,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             <AskFirst session={session} />
             <SubagentsBlock session={session} />
+            <Talks key={session.id} session={session} keepsPlace={follow.letGo} />
             <MessagesUsed session={session} />
             {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
             <SessionFiles session={session} />
