@@ -188,7 +188,6 @@ export function delegate(issue: Issue, sessionId: string): void {
   const s = getState()
   const changes = {
     ...(issue.delegate !== 'legan' && { delegate: 'legan' }),
-    ...(!issue.assignee && { assignee: s.session.me }),
     ...(UNSTARTED.includes(issue.status) && { status: STARTED }),
   }
   if (Object.keys(changes).length) patch('issues', issue.id, changes)

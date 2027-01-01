@@ -99,7 +99,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
         sources: inputs.sources, inputs: inputs.inputs,
         ...(program && { agent: program, model, machineId: machine, pick: { agent: program, model, ...(machine && { machine }) } }),
       }, {
-        still: (tx, about) => actor.still(tx, { ...about, documents: inputs.sources }),
+        still: async () => {},
         done: actor.done,
         async also(tx, run) {
           const going = await goingOn(tx, actor, issue, sessionId)
@@ -182,7 +182,6 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           async still(tx, about) {
             await actor.still(tx, about)
             if (!(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
-            if ((await runs.get(actor.workspace, runId, { tx }))?.work) throw new ToolRefused(OF_A_BUILD)
           },
         })
         if (!stopped) throw new ToolRefused(MISSING)

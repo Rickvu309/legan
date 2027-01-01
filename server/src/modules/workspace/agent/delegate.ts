@@ -22,7 +22,6 @@ export const delegateWrites = (parts: AgentParts): DelegateWrites => ({
     const starts = UNSTARTED.includes(stored?.status)
     const data: Partial<Issue> = {
       ...(stored?.delegate !== LEGAN && { delegate: LEGAN }),
-      ...(!stored?.assignee && { assignee: storedPerson(reader.workspace, reader.person) }),
       ...(starts && { status: STARTED.status }),
     }
     const isSaid = (await records.list(reader.workspace, ACTIVITY_COLLECTION, { issue, fields: ['kind', 'session'], tx })).some(({ data: line }) => line && 'session' in line && line.kind === 'session' && line.session === session)
