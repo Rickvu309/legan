@@ -342,3 +342,135 @@ test('a deletion that would change more records than one call can is refused', a
   await records.mutate(place, 'browser', [{ mutationId: 'one-less', collection: 'issues', id: 'A-0', op: 'delete' }])
   assert.equal(factOf(await use('delete', ask('project', 'launch')))['others'], 1_999)
 })
+test('personal pages stay recoverable beside others', async t => {
+  const { c, owner, place, put, connect } = await deskOf(t)
+  await put(place, [['documents', 'd-1', page('Mine', { visibility: 'Only you' })]])
+  await c.join(owner, await c.person('Workshop'))
+  const { use } = await connect(owner)
+  const sent = await use('delete', ask('document', 'd-1'))
+  assert.equal(factOf(sent)['in_bin'], false)
+  assert.match(sent.content[0].text, /It is not in a bin.*24 hours.*undo.*request_id/)
+})
+
+test('waiting text is accounted for beside others', async t => {
+  const { c, owner, place, connect, records, runs } = await withChat(t)
+  await c.join(owner, await c.person('Workshop'))
+  const { use } = await connect(owner)
+  const sent = await use('delete', ask('issue', 'A-2', (await records.get(place, 'issues', 'A-2'))?.rev))
+  factOf(sent)
+  const waiting = await runs.line.of(c.db, place, 'ses-2')
+  assert.ok(waiting.some(row => row.message === 'Count again') || LOST.test(sent.content[0].text), sent.content[0].text)
+})
+
+test('history stays with its issue', async t => {
+  const { owner, place, put, connect, say, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })], ['issues', 'B-1', issue('Later', { project: 'hidden' })]])
+  await say(place, 'A-1', { who: 'mv', issue: 'B-1', text: 'Other' })
+  const { use } = await connect(owner, { projects: ['launch'] })
+  await use('delete', ask('issue', 'A-1'))
+  assert.ok(await records.get<string>(place, 'activity', 'A-1'))
+})
+
+test('only one simultaneous removal succeeds', async t => {
+  const { owner, place, put, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move')]])
+  const clients = [await connect(owner), await connect(owner)]
+  const sent = await Promise.all(clients.map(({ use }) => use('delete', ask('issue', 'A-1'))))
+  assert.equal(sent.filter(one => !one.isError).length, 1)
+})
+test('closed children get the same answer at any size', async t => {
+  const { owner, place, put, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  const rows = Array.from({ length: 2_000 }, (_, at) => ['issues', `B-${at}`, issue('Step', { project: 'hidden', parent: 'A-1' })] as const)
+  const { use } = await connect(owner, { projects: ['launch'] })
+  await put(place, rows.slice(0, 1))
+  const first = said(await use('delete', ask('issue', 'A-1')))
+  for (let at = 1; at < rows.length; at += 500) await put(place, rows.slice(at, at + 500))
+  assert.equal(said(await use('delete', ask('issue', 'A-1'))), first)
+})
+
+test('a disconnect before the grant lock keeps the issue', async t => {
+  const { c, owner, place, put, records, connect } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move')]])
+  const { id, use, end } = await connect(owner)
+  await c.queued(id, [end, () => use('delete', ask('issue', 'A-1')).catch(() => null)])
+  assert.ok(await records.get(place, 'issues', 'A-1'))
+})
+
+for (const mode of ['start', 'reply', 'rerun', 'move'] as const) {
+  for (const change of ['detach', 'issue', 'twice'] as const) {
+    test(`${mode} checks the current place after ${change}`, { timeout: 30000 }, async t => {
+      const { c, owner, place, put, run, records, runs } = await deskOf(t)
+      await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })], ['projects', 'last', { name: 'Last', team: 'crew' }]])
+      const sessionId = 'ses-1'
+      const prior = mode === 'start' ? null : await run(sessionId, { issueId: 'A-1' })
+      if (prior) await runs.stop(place, prior)
+      const begin = async () => {
+        if (prior && (mode === 'rerun' || mode === 'move')) return runs.rerun(place, prior, { startedBy: owner.person, ...(mode === 'move' && { moved: { begun: null, also: async () => {} } }) })
+        return runs.start(place, { sessionId, agent: 'claude', message: 'Next', startedBy: owner.person, issueId: 'A-1' })
+      }
+      let starting: Promise<unknown> | undefined
+      await c.db.tx(async tx => {
+        await holdWorkspace(tx, place)
+        starting = begin().catch((error: unknown) => error)
+        await untilWaiting(c.platform, 1)
+        const results = await records.mutate<string>(place, 'browser', change === 'issue' ? [
+          { mutationId: 'delete-one', collection: 'issues', id: 'A-1', op: 'delete' },
+        ] : change === 'detach' ? [
+          { mutationId: 'delete-place', collection: 'projects', id: 'launch', op: 'delete' },
+          { mutationId: 'detach', collection: 'issues', id: 'A-1', op: 'patch', data: { project: null } },
+        ] : [
+          { mutationId: 'first', collection: 'issues', id: 'A-1', op: 'patch', data: { project: 'hidden' } },
+          { mutationId: 'second', collection: 'issues', id: 'A-1', op: 'patch', data: { project: 'last' } },
+        ], { tx })
+        assert.ok(results.every(row => row.status === 'applied'))
+      })
+      const result = await starting as { code?: string; id?: RunId }
+      if (change === 'issue') assert.equal(result.code, 'issue_gone')
+      else {
+        assert.ok(result.id, String(result))
+        const saved = await runs.get(place, result.id)
+        assert.deepEqual([saved?.state, saved?.projectId], ['queued', change === 'twice' ? 'last' : null])
+      }
+    })
+  }
+}
+
+test('legacy lists stay with their issue and explicit links take precedence', async t => {
+  const { owner, place, put, connect, records } = await deskOf(t)
+  const value = [{ id: 'c-1', kind: 'comment', who: 'mv', text: 'Other' }]
+  await put(place, [
+    ['issues', 'A-1', issue('Move', { project: 'launch' })], ['issues', 'B-1', issue('Later', { project: 'hidden' })],
+    ['activity', 'B-1', { value }], ['activity', 'A-1', { issue: 'B-1', value }],
+  ])
+  const { use } = await connect(owner, { projects: ['launch'] })
+  factOf(await use('delete', ask('issue', 'A-1')))
+  for (const id of ['A-1', 'B-1']) assert.ok(await records.get<string>(place, 'activity', id))
+})
+
+test('work and children give a consistent answer together', async t => {
+  const { owner, place, put, connect, runs, run, records } = await deskOf(t)
+  await put(place, [
+    ['issues', 'A-1', issue('Move', { project: 'launch' })], ['issues', 'B-1', issue('Later', { project: 'hidden', parent: 'A-1' })],
+  ])
+  await runs.stop(place, await run('ses-1', { issueId: 'A-1' }))
+  await run('ses-1', { issueId: 'B-1' })
+  await run('ses-2', { issueId: 'A-1' })
+  const { use } = await connect(owner, { projects: ['launch'] })
+  for (const rev of [999, (await records.get(place, 'issues', 'A-1'))?.rev]) {
+    assert.equal(said(await use('delete', ask('issue', 'A-1', rev))), OUT_OF_SIGHT)
+    for (const id of ['B-1', 'missing']) assert.equal(said(await use('delete', ask('issue', id, rev))), MISSING)
+  }
+})
+
+test('work in a project respects repository choice', async t => {
+  const { owner, place, plan, build, records, connect, near } = await factoryDesk(t)
+  const { order } = await plan('launch')
+  const { use } = await connect(owner, { repositories: [] })
+  const rev = (await records.get(place, 'projects', 'launch'))!.rev
+  const prior = said(await near.use('delete', ask('project', 'launch', rev)))
+  await build('launch', order, { state: 'waiting_input', shown: evidence() })
+  assert.equal(said(await near.use('delete', ask('project', 'launch', rev))), prior)
+  const read = factOf(await use('read', { ids: [order.id] }))['records'] as unknown[]
+  assert.equal(said(await use('delete', ask('project', 'launch', rev))), read.length ? WORKS : OUT_OF_SIGHT)
+})
