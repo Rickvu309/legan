@@ -76,7 +76,7 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   for (const requirement of requirements) {
     if (marks[requirement.id] !== markOf(requirement.data)) throw changed(requirement.data.key)
     const listed = criteria.safeParse(requirement.data.criteria ?? [])
-    if (listed.success && !listed.data.length) throw new HttpError(422, 'criteria_required', `${requirement.data.key} has no acceptance criteria yet.`)
+    if (id === '' && (listed.success && !listed.data.length)) throw new HttpError(422, 'criteria_required', `${requirement.data.key} has no acceptance criteria yet.`)
     pins.push({ id: requirement.id, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement.id, { cause: 'approved', ...signed })).n })
   }
   const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins, ...signed })
