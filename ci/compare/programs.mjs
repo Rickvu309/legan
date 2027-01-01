@@ -21,7 +21,7 @@ setInterval(() => {
     if (!old || (!old.kind && old.looks < 4)) {
       const args = read(`/proc/${pid}/cmdline`).split('\0')
       const isClaude = args.includes('stream-json')
-      const isCodex = /(^|\/)codex$/.test(args[0]) && !args[0].includes('node')
+      const isCodex = (/(^|\/)codex$/.test(args[0]) || /codex\.js$/.test(args[1] ?? ''))
       const kind = isClaude ? 'claude' : isCodex ? `codex ${args.find(one => ['exec', 'app-server', 'mcp', 'login', 'debug', '--version'].includes(one)) ?? ''}` : null
       const home = read(`/proc/${pid}/environ`).split('\0').find(one => one.startsWith('HOME='))?.slice(5) ?? ''
       known.set(key, { kind, looks: (old?.looks ?? 0) + 1, pid: Number(pid), parent: Number(fields[1]), home: home.split('/').slice(-2).join('/'), start: booted + offset + Number(fields[19]) * 10 })
