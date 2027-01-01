@@ -3,6 +3,9 @@ import type { PlanWindow } from '../../../../shared/index.ts'
 const NAMES: Partial<Record<string, string>> = { five_hour: 'the five-hour window', seven_day: 'the weekly window', seven_day_opus: 'the weekly Opus window', seven_day_sonnet: 'the weekly Sonnet window', seven_day_overage_included: 'the weekly window for some models' }
 const SHOWN_FIRST = Object.keys(NAMES)
 const MINUTES_A_DAY = 24 * 60
+const WHOLE_PLAN = /^(?:five_hour|seven_day|\d+_minutes)$/
+
+export const isWholePlan = (window: string): boolean => WHOLE_PLAN.test(window)
 
 function nameOf(window: string): string {
   const minutes = Number(/^(\d+)_minutes$/.exec(window)?.[1])

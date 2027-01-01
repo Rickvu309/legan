@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { GuidanceNote, PullRequest, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
@@ -35,7 +35,14 @@ type ReviewInput = z.infer<typeof reviewBody>
 const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   canceled: key => `${key} is canceled. Reopen it before you review it.`,
   delivering: key => `${key} is being delivered. Wait for it to end, then decide.`,
-  delivered: key => `${key} is already delivered. Make a new work order for more changes.`,
+}
+
+const deliveredRefusal = (key: string, pull: PullRequest | null, decision: ReviewInput['decision']): string => {
+  if (decision === 'accepted' || !pull) return `${key} is already delivered. Make a new work order for more changes.`
+  if (pull.state === 'merged') return `Pull request #${pull.number} was merged. Make a new work order for more changes.`
+  if (pull.state === 'closed') return `Pull request #${pull.number} was closed. Open it again on GitHub, or make a new work order.`
+  if (pull.lost) return `Pull request #${pull.number} has commits you did not accept. Make a new work order for more changes.`
+  return `${key} is already delivered. Make a new work order for more changes.`
 }
 
 const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
@@ -76,8 +83,15 @@ export function createReviews(factory: Factory): Lane {
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
     const order = await orders.lock(tx, accountId, orderId)
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
-    const closed = CLOSED[order.stage]
-    if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
+    const latest = order.latestDelivery ? await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }) : null
+    const pull = latest?.data?.pullRequest ?? null
+    const openPull = order.stage === 'delivered' && input.decision === 'changes_requested' && latest?.data?.attempt === attempt.id && pull?.state === 'open' && !pull.lost
+    if (order.stage === 'delivered') {
+      if (!openPull) throw new HttpError(409, 'work_order_delivered', deliveredRefusal(order.key, pull, input.decision))
+    } else {
+      const closed = CLOSED[order.stage]
+      if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
+    }
     if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
     if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)

@@ -297,7 +297,7 @@ export type WorkSpec =
     attempt: number
     title: string
     repository: string
-    from: string | null
+    from?: string | null
     account: string
     proxy: WorkProxy | null
     byOrder?: ByOrder
@@ -445,6 +445,7 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   startedBefore?: string[]
   builtOn: WorkBuiltOn | null
+  onto?: { number: number; head: string }
   evidence: WorkEvidence | null
   said?: WorkSaid
   summary: string | null

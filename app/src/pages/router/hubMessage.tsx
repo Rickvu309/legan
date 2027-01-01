@@ -5,7 +5,7 @@ import { failedText, hubCalls, type HubMessages } from './hubCalls.ts'
 const LABEL = 'Message me when my hub goes off'
 
 const whenText = ({ byMail }: HubMessages): string =>
-  `Legan writes to you in Telegram${byMail ? ', or by email if you haven’t connected it' : ''}, once the hub has been off for 10 minutes and at most once a day. It doesn’t write when you turned the hub off, and it keeps to your quiet hours.`
+  `You get a message in Telegram${byMail ? ', or by email if you haven’t connected it' : ''}, when the hub has been off for 10 minutes, at most once a day. Legan keeps to your quiet hours, and stays silent when you turned the hub off yourself.`
 
 export function HubMessage() {
   const [now, setNow] = useState<HubMessages | null>(null)

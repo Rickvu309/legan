@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Computer, PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
+import type { Computer, PullRequest, WorkAttempt, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
 import { gapsOf } from './gaps.ts'
 import { HEAD, REPO, evidence, setupBuilds } from './testing/builds.ts'
@@ -287,6 +287,23 @@ test('a pull request closed without a merge is a stage of its own, and Check Git
   await t.refresh(id, 'r2')
   await t.desk.report(await t.claimed(), closedRow({ state: 'open', seenAt: '2025-12-12T08:00:00.000Z' }))
   assert.equal((await t.order()).stage, 'delivered')
+})
+
+test('a closed work order can be reviewed, and building again opens a new pull request', async () => {
+  const t = await setupDeliveries()
+  const { id } = await t.deliverAs('d1')
+  await t.refresh(id, 'r1')
+  await t.desk.report(await t.claimed(), closedRow())
+  assert.equal((await t.order()).stage, 'closed')
+  const asked = await t.settle(t.call(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'ask-closed', after: 'review-1', decision: 'changes_requested', changesShown: true, note: 'One more.' }))
+  assert.equal(asked.status, 200, asked.body.error?.code)
+  assert.equal((await t.order()).stage, 'closed')
+  const pressed = await t.press('rebuild-closed')
+  assert.equal(pressed.status, 200, pressed.body.error?.code)
+  const spec = await t.claimed()
+  assert.equal(spec.work?.action === 'build' && spec.work.onto, undefined)
+  const stored = (await t.saved('workAttempts', `${t.id}:2`)) as WorkAttempt
+  assert.equal(stored.onto, undefined)
 })
 
 test('work whose pull request was closed can be built again, with a branch and a pull request of its own', async () => {

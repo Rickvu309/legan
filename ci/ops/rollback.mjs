@@ -1,3 +1,4 @@
+import { installAssets } from './release/assets.mjs'
 import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
 import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -373,7 +374,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const siteUsesBun = sha => hasFile(sha, 'app/bun.lock')
   const checksRouting = sha => hasFile(sha, `site/${ROUTING}`)
-  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && siteUsesBun(plans.site.target)]]) {
+  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && !env.LEGAN_PREBUILT && siteUsesBun(plans.site.target)]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
     if (problem) setup.push(problem)
@@ -385,7 +386,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   const steps = {
     site: sha => [
       `git worktree add --detach ${workdir(sha)} ${sha}`,
-      siteUsesBun(sha)
+      env.LEGAN_PREBUILT ? 'verify and publish the tested rollback artifact' : siteUsesBun(sha)
         ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun run --cwd site build, in the worktree'
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
@@ -472,7 +473,9 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       if (!dir) return false
       const runnerFile = join(dir, 'runner/package.json')
       const runnerVersion = runnerChanged && existsSync(runnerFile) ? JSON.parse(readFileSync(runnerFile, 'utf8')).version : null
-      if (siteUsesBun(sha)) {
+      if (env.LEGAN_PREBUILT) {
+        installAssets(env.LEGAN_PREBUILT, join(dir, 'site'), sha)
+      } else if (siteUsesBun(sha)) {
         if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await buildSite(dir, 'bun', ['run', '--cwd', 'site', 'build']))) return false

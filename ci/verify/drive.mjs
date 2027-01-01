@@ -122,7 +122,7 @@ export async function run(argv, io) {
     if (!comparing) {
       const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug, apps: appsOf(values.app), newEmail: values['new-email'] }) : localTarget(runId, { fresh: values.fresh })), agent, model: values.model ?? null, askCode: () => askCode() }
       const dir = newDriveDir(target.root)
-      const { passed, results, requests } = await driveSteps(target, steps, { dir, timeout, say })
+      const { passed, results, requests } = await driveSteps(target, steps, { dir, timeout, say, open: io.open })
       if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)
       if (values.json) io.out(JSON.stringify({ ok: passed, dir, steps: results, requests }))
       else io.out(`${passed ? 'passed' : 'failed'}: ${join(dir, 'steps.json')}`)

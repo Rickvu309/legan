@@ -77,9 +77,9 @@ const answering = async (run: (sent: number[]) => Promise<void>) => {
 
 export const NoAccount: Story = {
   ...shows(),
-  name: 'A hub with no account, and a sign-in that shows up by itself',
+  name: 'A hub with no account, and a sign-in that shows up on its own',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('A subscription, an API key or a model on Desktop')).toBeVisible()
+    await expect(await within(canvasElement).findByText('A subscription, an API key or a local model')).toBeVisible()
     const dialog = await add(canvasElement)
     await expect(dialog.getByRole('button', { name: /^Claude subscription/ })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan account login claude')).toBeVisible())

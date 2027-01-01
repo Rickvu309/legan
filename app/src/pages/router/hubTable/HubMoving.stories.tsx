@@ -71,7 +71,7 @@ const moves = ({ path = ON_STUDIO, computers = FOUR, from = {}, entries = [entry
 
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
 const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim()
-const STAYS = 'Changes when you move|Not moved yet'
+const STAYS = 'Switches when you move|Not moved yet'
 const mains = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('.hubt-row .btn.primary')].map(button => button.getAttribute('aria-label') ?? words(button))
 const others = async (canvasElement: HTMLElement) => [...(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).children].map(words)
 const part = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
@@ -108,15 +108,15 @@ export const Pick: Story = {
     await expect(c.getByText('Desktop stays the hub until you move.')).toBeVisible()
     await expect(c.queryByRole('radio', { name: /Desktop/ })).toBeNull()
     await userEvent.click(c.getByRole('radio', { name: /Studio/ }))
-    await expect(await c.findByText('Laptop and Mini change over with it.')).toBeVisible()
+    await expect(await c.findByText('Laptop and Mini switch with it.')).toBeVisible()
     await expect(c.getByText('Your keys and sign-ins don’t move, and Legan never sees them. You add them again on Studio.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = await dialog('Computers that use the hub on Studio')
-    await expect(all.getByText('Changes over when it’s back')).toBeVisible()
+    await expect(all.getByText('Switches when it’s back')).toBeVisible()
     await userEvent.click(all.getByRole('checkbox', { name: 'Mini uses the hub' }))
     await expect(all.getByText('Has no hub after the move')).toBeVisible()
     await userEvent.click(all.getByRole('button', { name: 'Done' }))
-    await expect(await c.findByText('Laptop changes over with it. Mini has no hub after the move.')).toBeVisible()
+    await expect(await c.findByText('Laptop switches with it. Mini has no hub after the move.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Set up Studio' }))
     await waitFor(() => expect(server.asked).toEqual([['plan', 'studio', ['laptop'], ['mini'], { from: 'desktop' }]]))
     await expect(getRoute().path).toBe(ON_STUDIO)
@@ -140,7 +140,7 @@ export const PickWhileOff: Story = {
   name: 'Moving the hub: choose while the old one is away',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Choose the new hub')
-    await expect(within(canvasElement).getByText('Your computers can change to a new hub without Desktop.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Your computers can switch to a new hub without Desktop.')).toBeVisible()
   },
 }
 
@@ -148,7 +148,7 @@ export const WayInWhenOff: Story = {
   ...moves({ path: '/router/hub/desktop', from: null, computers: OLD_AWAY, hubs: [{ ...OLD, on: false }] }),
   name: 'Moving the hub: the way in when the hub is away',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use another computer' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Move the hub' }))
     await heading(canvasElement, 'Choose the new hub')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Cancel' }))
     await heading(canvasElement, 'The hub on Desktop is off')
@@ -163,7 +163,7 @@ export const AccountsStep: Story = {
     const c = within(canvasElement)
     await expect(c.getByText('Desktop is still your hub.')).toBeVisible()
     await expect(await others(canvasElement)).toEqual([expect.stringMatching(`^Laptop(${STAYS})$`), expect.stringMatching(`^Mini(${STAYS})$`), 'DesktopYour hub now'])
-    const had = await part(canvasElement, 'What Desktop had')
+    const had = await part(canvasElement, 'Accounts from Desktop')
     await expect(had.getByText('0 of 2 on Studio')).toBeVisible()
     await expect(c.getByText('Work needs DeepSeek, and it isn’t on Studio. Laptop and Mini stay on Desktop until you add it.')).toBeVisible()
     await expect(c.getByText('Maya and Tom use Desktop and need a new code each for Studio.')).toBeVisible()
@@ -194,7 +194,7 @@ export const AccountsAllThere: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('2 of 2 on Studio')).toBeVisible()
     await expect(c.getByText('Turned off on Desktop.')).toBeVisible()
-    await expect(c.getByText('Laptop and Mini change to Studio. Then the hub on Desktop turns off.')).toBeVisible()
+    await expect(c.getByText('Laptop and Mini switch to Studio. Then the hub on Desktop turns off.')).toBeVisible()
   },
 }
 export const AccountsNone: Story = {
@@ -210,7 +210,7 @@ export const AccountsWhileOff: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText(/^As Desktop last said, /)).toBeVisible()
-    await expect(c.getByText('Laptop and Mini change to Studio. When Desktop is back, it turns off its hub by itself.')).toBeVisible()
+    await expect(c.getByText('Laptop and Mini switch to Studio. When Desktop is back, it turns off its hub.')).toBeVisible()
     await expect(c.queryByRole('button', { name: 'Stay on Desktop' })).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Choose another computer' }))
     await heading(canvasElement, 'Choose the new hub')
@@ -259,14 +259,14 @@ export const CostsTwice: Story = {
     await waitFor(() => expect(c.queryByRole('button', { name: first })).toBeNull())
     await expect(server.asked).toEqual([YES])
     await expect(c.getByRole('button', { name: second })).toBeEnabled()
-    await expect(c.getByText('“DeepSeek” costs money for each use. This is for work that names no account, also when Legan sends it to the hub by itself. If you don’t want the cost, remove “DeepSeek” from the hub on Studio.')).toBeVisible()
+    await expect(c.getByText('“DeepSeek” costs money for each use. This is about work that names no account, including when Legan sends it to the hub on its own. If you don’t want the cost, remove “DeepSeek” from the hub on Studio.')).toBeVisible()
   },
 }
 export const CostsPhone: Story = wholeOnPhone('costs-view', 'Moving the hub: free work can cost money, on a phone', 390)
 export const CostsBefore: Story = { ...COSTS_FIRST, name: 'Moving the hub: a yes to a cost before the move', play: ({ canvasElement }) => sayYes(canvasElement, 'What can cost money') }
 export const CostsMoving: Story = {
   ...moves({ from: { ...COSTING }, hubs: [OLD, { ...NEW, accounts: [NEW_DEEP] }] }),
-  name: 'Moving the hub: a yes to a cost while it moves', play: ({ canvasElement }) => sayYes(canvasElement, 'What still keeps Desktop on'),
+  name: 'Moving the hub: a yes to a cost while it moves', play: ({ canvasElement }) => sayYes(canvasElement, 'What keeps Desktop on'),
 }
 
 const READY = [OLD, { ...NEW, callers: [caller('laptop')], accounts: [NEW_DEEP, NEW_QWEN] }]
@@ -277,15 +277,15 @@ export const MovingByItself: Story = {
   name: 'Moving the hub: nothing to do',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Moving to Studio')
-    const keeps = await part(canvasElement, 'What still keeps Desktop on')
-    await expect(keeps.getByText('You don’t have to do anything.')).toBeVisible()
-    await expect(keeps.getByText('Mini hasn’t changed over')).toBeVisible()
+    const keeps = await part(canvasElement, 'What keeps Desktop on')
+    await expect(keeps.getByText('There’s nothing for you to do.')).toBeVisible()
+    await expect(keeps.getByText('Mini hasn’t switched yet')).toBeVisible()
     await expect(keeps.getByText('“Q3 board deck” still runs through Desktop')).toBeVisible()
-    await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'MiniChanges later', 'DesktopTurns off its hub last'])
+    await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'MiniSwitches when it’s back', 'DesktopTurns off its hub last'])
     await expect(mains(canvasElement)).toEqual([])
-    await userEvent.click(keeps.getByRole('button', { name: 'Leave it out: Mini hasn’t changed over' }))
+    await userEvent.click(keeps.getByRole('button', { name: 'Leave it out: Mini hasn’t switched yet' }))
     await waitFor(() => expect(server.asked).toEqual([['plan', 'studio', ['laptop'], ['mini']]]))
-    await waitFor(() => expect(keeps.queryByText('Mini hasn’t changed over')).toBeNull())
+    await waitFor(() => expect(keeps.queryByText('Mini hasn’t switched yet')).toBeNull())
     planMoves({ computers: [entry('laptop', 'joined')], from: fromOf({ state: 'off', endedAt: ago(0), accounts: PAIRS }) })
     await heading(canvasElement, 'Studio')
     await expect(within(canvasElement).getByText(/^Studio is your hub now\. Laptop uses it\. The hub on Desktop is off\. Mini has no hub\.$/)).toBeVisible()
@@ -302,14 +302,14 @@ export const EverythingOpen: Story = {
   ...ALL_OPEN,
   name: 'Moving the hub: every line at once',
   play: async ({ canvasElement }) => {
-    const keeps = await part(canvasElement, 'What still keeps Desktop on')
+    const keeps = await part(canvasElement, 'What keeps Desktop on')
     await expect(keeps.getAllByRole('listitem').map(item => words(item.querySelector('b')!))).toEqual([
-      'DeepSeek isn’t on Studio', 'Laptop can’t change over', 'Mini hasn’t changed over', 'Kitchen can’t change over', '“Q3 board deck” and “Pricing page” still run through Desktop', '2 jobs of teammates still run through Desktop', 'Desktop didn’t turn off its hub',
+      'DeepSeek isn’t on Studio', 'Laptop can’t switch', 'Mini hasn’t switched yet', 'Kitchen can’t switch', '“Q3 board deck” and “Pricing page” still run through Desktop', '2 jobs of teammates still run through Desktop', 'Desktop didn’t turn off its hub',
     ])
-    await expect(keeps.queryByText('You don’t have to do anything.')).toBeNull()
+    await expect(keeps.queryByText('There’s nothing for you to do.')).toBeNull()
     await expect(mains(canvasElement)).toEqual(['See the accounts: DeepSeek isn’t on Studio'])
     await userEvent.click(keeps.getByRole('button', { name: 'See the accounts: DeepSeek isn’t on Studio' }))
-    await expect(within(canvasElement).getByRole('heading', { name: 'What Desktop had' })).toHaveFocus()
+    await expect(within(canvasElement).getByRole('heading', { name: 'Accounts from Desktop' })).toHaveFocus()
     await userEvent.click(keeps.getByRole('button', { name: 'Try again: Desktop didn’t turn off its hub' }))
     await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
   },
@@ -333,7 +333,7 @@ export const TurnOffNow: Story = {
     const asks = await dialog('Turn off the hub on Desktop now?', 'alertdialog')
     await expect(asks.getByText('These jobs end: “Q3 board deck” and “Pricing page”.')).toBeVisible()
     await expect(asks.getByText('A job of a teammate ends.')).toBeVisible()
-    await expect(asks.getByText('Mini has no hub until it’s back. Then it changes to Studio by itself.')).toBeVisible()
+    await expect(asks.getByText('Mini has no hub until it’s back. Then it switches to Studio.')).toBeVisible()
     await userEvent.click(asks.getByRole('button', { name: 'Turn off now' }))
     await waitFor(() => expect(server.asked).toEqual([['now']]))
     await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: 'Turn off now' })).toBeNull())
@@ -390,7 +390,7 @@ export const WentBackThenAway: Story = {
   ...moves({ computers: OLD_AWAY, from: { ...MOVING, state: 'waits' }, hubs: [{ ...OLD, callers: [caller('mini')] }, READY[1]!], entries: [entry('laptop', 'joined'), entry('mini', 'left_out', 'other_hub')] }),
   name: 'Moving the hub: a computer went back, then the old hub went away',
   play: async ({ canvasElement }) => {
-    const open = await part(canvasElement, 'What is still open')
+    const open = await part(canvasElement, 'Still to do')
     await expect(open.getByText('Mini is set to use Desktop again')).toBeVisible()
     await userEvent.click(open.getByRole('button', { name: 'Leave it out: Mini is set to use Desktop again' }))
     await waitFor(() => expect(server.asked).toEqual([['plan', 'studio', ['laptop'], ['mini']]]))
@@ -411,7 +411,7 @@ export const StayOnOld: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stay on Desktop' }))
     const asks = await dialog('Stay on Desktop?')
-    await expect(asks.getByText('Laptop goes back to Desktop. Jobs that began on Studio end there first.')).toBeVisible()
+    await expect(asks.getByText('Laptop switches back to Desktop. Jobs that started on Studio finish there first.')).toBeVisible()
     await userEvent.click(asks.getByRole('button', { name: 'Stay on Desktop' }))
     await waitFor(() => expect([getRoute().path, server.asked]).toEqual(['/router/hub/desktop', [['end']]]))
   },
@@ -423,8 +423,8 @@ export const GoingBack: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Going back to Desktop')
     const c = within(canvasElement)
-    await expect(c.getByText('You don’t have to do anything.')).toBeVisible()
-    await expect(await others(canvasElement)).toEqual(['LaptopGoing back…', 'StudioStays a hub of its own', 'MiniLeft outAdd'])
+    await expect(c.getByText('There’s nothing for you to do.')).toBeVisible()
+    await expect(await others(canvasElement)).toEqual(['LaptopSwitching back…', 'StudioStays a hub of its own', 'MiniLeft outAdd'])
     await expect(c.queryByRole('button', { name: /^(?:Turn off now|Stay on|Leave it out)/ })).toBeNull()
   },
 }
@@ -468,7 +468,7 @@ export const EndedOldAway: Story = {
   ...moves({ path: '/router/hub', computers: OLD_AWAY, from: { ...ENDED, state: 'waits' }, hubs: AFTER_AWAY, entries: JOINED }),
   name: 'Moving the hub: the end while the old one is away',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/Desktop turns off its hub by itself when it’s back\.$/)).toBeVisible()
+    await expect(await within(canvasElement).findByText(/Desktop turns off its hub as soon as it’s back\.$/)).toBeVisible()
     await expect(getRoute().path).toBe(ON_STUDIO)
   },
 }
@@ -477,14 +477,14 @@ export const OldPageAway: Story = {
   name: 'Moving the hub: the page of the old one while it’s away',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('Desktop turns off its hub by itself when it’s back.')).toBeVisible()
+    await expect(await c.findByText('Desktop turns off its hub as soon as it’s back.')).toBeVisible()
     await expect(c.queryByText('Turning off…')).toBeNull()
   },
 }
 export const EndedTurnedOn: Story = {
   ...moves({ from: { ...ENDED, state: 'on', reason: 'turned_on_since' }, hubs: [{ ...AFTER[0]!, on: true }, AFTER[1]!], entries: JOINED }),
   name: 'Moving the hub: the old one was turned on again',
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText(/The hub on Desktop was turned on again there, or somebody let in a teammate or a device there\. So it stays on\.$/)).toBeVisible() },
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText(/The hub on Desktop was turned on again there, or someone let in a teammate or a device\. So it stays on\.$/)).toBeVisible() },
 }
 export const EndedLeftOut: Story = {
   ...moves({ from: { ...ENDED, state: 'off' }, hubs: [{ ...OLD, on: false, callers: [caller('mini')], guests: undefined, allowed: undefined }, { ...AFTER[1]!, callers: [caller('laptop')] }], entries: [entry('laptop', 'joined'), entry('mini', 'left_out', 'other_hub')] }),
@@ -492,7 +492,7 @@ export const EndedLeftOut: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Studio is your hub now. Laptop uses it. The hub on Desktop is off. Mini has no hub.')).toBeVisible()
-    await expect(c.getByText('Legan on Desktop is too old to say which teammates use its hub. Each of them needs a new code for Studio.')).toBeVisible()
+    await expect(c.getByText('Legan on Desktop needs an update to say which teammates use its hub. Each of them needs a new code for Studio.')).toBeVisible()
     await expect(await others(canvasElement)).toContain('MiniIts hub is offUse this hub')
     await expect(mains(canvasElement)).toEqual(['Done'])
   },
@@ -515,7 +515,7 @@ export const EndedCosts: Story = {
   name: 'Moving the hub: a yes to a cost after the move',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await sayYes(canvasElement, 'What is still open')
+    await sayYes(canvasElement, 'Still to do')
     await expect(c.getByRole('button', { name: 'Done' })).toBeEnabled()
   },
 }
@@ -529,11 +529,11 @@ export const KeptQuestion: Story = {
     const c = within(canvasElement)
     const asks = await part(canvasElement, 'What can cost money')
     await expect(c.getAllByText(CLAUDE_ASKS)).toHaveLength(1)
-    await expect(asks.getByText(/This is for work that names no account, also when Legan sends it to the hub by itself\./)).toBeVisible()
-    await expect(c.queryByText('What is still open')).toBeNull()
+    await expect(asks.getByText(/This is about work that names no account, including when Legan sends it to the hub on its own\./)).toBeVisible()
+    await expect(c.queryByText('Still to do')).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(c.queryByText(/^Studio is your hub now/)).toBeNull())
-    await expect(await asks.findByText(/This is for work that Legan sends to the hub by itself, also when you choose only the program or the computer for it\./)).toBeVisible()
+    await expect(await asks.findByText(/This is about work that Legan sends to the hub on its own, including when you pick only the program or the computer\./)).toBeVisible()
     await expect(asks.getByText(/New work like this waits until you decide\. If you don’t want the cost, remove “DeepSeek” from the hub on Studio\.$/)).toBeVisible()
     await userEvent.click(asks.getByRole('button', { name: `Use DeepSeek: ${CLAUDE_ASKS}` }))
     await waitFor(() => expect(c.queryByText(CLAUDE_ASKS)).toBeNull())
@@ -569,7 +569,7 @@ export const EndedStillSet: Story = {
   name: 'Moving the hub: the end names the work that is still set to the old hub',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const open = await part(canvasElement, 'What is still open')
+    const open = await part(canvasElement, 'Still to do')
     const says = '“Documents and decks” is still set to the hub on Desktop'
     await expect(open.getByText(says)).toBeVisible()
     await expect(open.getByText('The hub on Desktop is off. New work of this kind goes to another account once you choose one. A job that already waits has to be sent again, with “Send to another account” if it’s there.')).toBeVisible()

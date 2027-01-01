@@ -99,7 +99,7 @@ function unusedLine(account: AgentAccount, where: string, inList = false): strin
 export function accountView(computer: Seen & { inList?: boolean }, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
   const why = account && situation === 'unnamed' ? unusedLine(account, computer.name, computer.inList) : null
-  const byItself = situation === 'unchecked' ? `Legan checks the sign-in on ${computer.name} by itself.` : null
+  const byItself = situation === 'unchecked' ? `Legan checks the sign-in on ${computer.name} on its own.` : null
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
@@ -260,7 +260,7 @@ export function installedView(computer: Seen, id: AgentId, account: AgentAccount
 export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccountView {
   const { name } = computer
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }
-  if (computer.status !== 'online') return { line: `${name} is offline. Wake it, or start Legan on it again, and its accounts show here.`, agents: [] }
+  if (computer.status !== 'online') return { line: `${name} is offline. Wake it up, or start Legan there, and its accounts show here.`, agents: [] }
   const helped = (id: AgentId) => ({ id, help: accountView(computer, id, null).help })
   const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(helped)
   if (agents.every(a => a.help === 'fix_agent')) {

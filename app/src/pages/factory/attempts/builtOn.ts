@@ -44,11 +44,12 @@ export function withoutCode(attempt: Pick<WorkAttempt, 'builtOn' | 'target'>): {
   return { title: `The unfinished code${n ? ` of attempt ${n}` : ''} didn’t come`, text: `So this build didn’t start: ${whyNot(why ?? '', namesIn(attempt))}. ${text}` }
 }
 
-export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
+export function builtOnLine({ builtOn, target, onto }: Pick<WorkAttempt, 'builtOn' | 'target' | 'onto'>): string | null {
   if (!builtOn || builtOn.coming) return null
   const { attempt, how, why, unfinished, noReport } = builtOn
   if (unfinished && how === 'commit') return `Went on from the unfinished code of attempt ${attempt}.`
   if (how === 'commit') return `Built on what attempt ${attempt} changed.`
+  if (onto && !unfinished) return `This build doesn’t include the changes from attempt ${attempt}${why ? ` because ${whyNot(why, namesIn({ builtOn, target }))}` : ''}.`
   const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch${noReport ? '' : `, with attempt ${attempt}’s report`}`
   const end = noReport ? `. Attempt ${attempt}’s report was too long to pass on.` : '.'
   if (!why) return `${start}${end}`

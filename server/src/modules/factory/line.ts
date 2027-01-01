@@ -28,7 +28,14 @@ export async function unmergedOf({ records, store }: Pick<Factory, 'records' | '
   for (const id of order.blockedBy ?? []) {
     const blocker = (await store.read(accountId, 'workOrders', id, tx))?.data
     const delivery = blocker?.latestDelivery ? (await records.get(accountId, 'workDeliveries', blocker.latestDelivery, { tx }))?.data : null
-    if (delivery?.pullRequest?.state === 'merged') continue
+    let pull = delivery?.pullRequest ?? null
+    if (!pull && blocker) {
+      const earlier = (await records.list(accountId, 'workDeliveries', { tx, fields: ['order', 'n', 'pullRequest'] }))
+        .flatMap(({ data }) => data?.order === id && data.pullRequest ? [data] : [])
+        .toSorted((a, b) => b.n - a.n)[0]
+      pull = earlier?.pullRequest ?? null
+    }
+    if (pull?.state === 'merged') continue
     const closed = blocker?.stage === 'closed' || (blocker?.stage === 'delivery_failed' && delivery?.reason === 'pull_request_closed')
     unmerged.push({ id, key: blocker?.key ?? null, ended: !blocker || !!blocker.canceledAt || !!blocker.archivedAt || closed })
   }

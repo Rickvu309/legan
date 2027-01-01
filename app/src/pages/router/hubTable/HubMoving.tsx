@@ -67,9 +67,9 @@ export function MovePick({ from, choices, room, first }: { from: Hub; choices: r
   const decides: Decides = (hub, small) => <Movers key={hub.id} hub={hub} from={from} small={small} />
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
-      <Intro title="Choose the new hub" wide><p>{runs ? `${name} stays the hub until you move.` : `Your computers can change to a new hub without ${name}.`}</p></Intro>
+      <Intro title="Choose the new hub" wide><p>{runs ? `${name} stays the hub until you move.` : `Your computers can switch to a new hub without ${name}.`}</p></Intro>
       {choices.length ? <HubChoose choices={choices} room={room} first={first} decides={decides} />
-        : <div className="hubt-none"><p>You have no other computer yet. Connect the one that stays on, then choose it here.</p><Button onClick={() => navigate(hubPath(from.machine), { replace: true })}>Back to the hub</Button></div>}
+        : <div className="hubt-none"><p>You have no other computer yet. Add the one that’s always on, then choose it here.</p><Button onClick={() => navigate(hubPath(from.machine), { replace: true })}>Back to the hub</Button></div>}
     </div>
   )
 }
@@ -242,7 +242,7 @@ export function MoveEnd({ plan, main, onInvite }: { plan: MovePlan; main: boolea
   const paying = useAccountActs(plan, own ? heldOn(own) : NONE, own, to)
   const set = useStore(s => setToHub(s, plan.from.machine).join('\n'))
   const keeps = [...setKeeps(set ? set.split('\n') : [], old, old.name), ...endKeeps({ from: { ...plan.from, missing: notOnHub(plan.from.missing, own?.asks) } }, to, modelsOf(hub), paying.spare, paying.others)]
-  const open = keeps.length > 0 && <KeepsPart title="What is still open" keeps={keeps} nothing={false} main={false} trying={paying.asking} onAct={paying.act} onPay={(one, yes) => { void paying.pair(one.pair, one.to, yes) }} />
+  const open = keeps.length > 0 && <KeepsPart title="Still to do" keeps={keeps} nothing={false} main={false} trying={paying.asking} onAct={paying.act} onPay={(one, yes) => { void paying.pair(one.pair, one.to, yes) }} />
   return <><EndNote open={open} old={old.name} onOld={() => navigate(hubPath(plan.from.machine))} end={endOf({ plan, onOld: usersOf(hub), computers, old, to, uses: usesOf(hub), oldAccounts: hub?.accounts ?? NONE })} main={main} trying={asking} onInvite={onInvite} onDone={() => { void asking.ask(() => endPlan(plan.id), 'Legan couldn’t save this. Try again.') }} />{paying.dialog}</>
 }
 
