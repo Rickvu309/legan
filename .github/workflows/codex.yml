@@ -389,9 +389,28 @@ jobs:
           echo "LEGAN_CLAUDE=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/open-check.mjs
 
+  messages-later:
+    name: Chats and sub-agents without messages into working agents
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_CHECK_SUDO: '1'
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: 1.65.0
+          cache-scope: app-server
+      - run: node ci/journeys.mjs --without messages-now subagents chats-ask-each-other chats-review
+
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, codex-messages, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input]
+    needs: [stays-inside, codex-messages, tools, skills, words, sub-agents, reviews, grok-tools, setup, open-input, messages-later]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

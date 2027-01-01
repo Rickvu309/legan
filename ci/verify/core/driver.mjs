@@ -521,6 +521,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         }
         return { picked: `process ${now.pids}, server ${now.server}` }
       }
+      case 'delete-chat': {
+        const id = new URL(await page.js('location.href')).pathname.split('/work/')[1]
+        if (!id) throw new Error('delete-chat needs the page of a chat')
+        await write({ op: 'delete', collection: 'agentSessions', id })
+        return { picked: id }
+      }
       case 'agent-finish': return ask('/agent/finish', {})
       case 'agent-reads': return ask('/agent/reads', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
@@ -586,6 +592,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
+      case 'see-within': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page within ${step.seconds} seconds`, step.seconds * 1000); return
       case 'see-later': {
         const shows = async () => (await page.text()).includes(step.text)
         for (let looks = 1; looks < 7; looks++) {

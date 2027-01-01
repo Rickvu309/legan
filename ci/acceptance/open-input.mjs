@@ -6,6 +6,7 @@ export function hearLines({ stdin = process.stdin, out, session, onFirst, talks 
   const waiting = []
   let left = ''
   let begun = false
+  let onLate = null
 
   const read = message => {
     mkdirSync(talks, { recursive: true })
@@ -14,13 +15,17 @@ export function hearLines({ stdin = process.stdin, out, session, onFirst, talks 
     return message.message.content[0].text
   }
 
+  const take = () => waiting.splice(0).map(message => read(message).split('\n').at(-1))
+
   const hear = line => {
     const message = JSON.parse(line)
     if (message.type === 'user' && !begun) {
       begun = true
       onFirst(read(message))
-    } else if (message.type === 'user') waiting.push(message)
-    else {
+    } else if (message.type === 'user') {
+      waiting.push(message)
+      if (onLate) onLate(take())
+    } else {
       const at = waiting.findIndex(({ uuid }) => uuid === message.request.message_uuid)
       if (at >= 0) waiting.splice(at, 1)
       out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: { cancelled: at >= 0 } } })
@@ -34,5 +39,5 @@ export function hearLines({ stdin = process.stdin, out, session, onFirst, talks 
     for (const line of lines) hear(line)
   })
 
-  return { take: () => waiting.splice(0).map(message => read(message).split('\n').at(-1)) }
+  return { take, rest: later => { onLate = later } }
 }
