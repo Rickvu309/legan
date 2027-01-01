@@ -1,0 +1,132 @@
+sign-in colleague@verify-legan.test
+invitations-open
+tab B in another browser
+sign-in
+url /workspace
+feature factory on
+go /teams
+click button Create team
+find dialog New team
+fill textbox Team name = Quiet planning
+click button Private
+in dialog New team: click button Create team
+server teams has Quiet planning
+go /projects
+drawn
+click button New project
+fill textbox Project name = Payroll
+click button ~Team
+click menuitemcheckbox Quiet planning
+click button Create project
+url /project/
+drawn
+go /projects
+drawn
+click button New project
+fill textbox Project name = Friday planning
+click button Create project
+url /project/
+drawn
+go /members
+click button Invite
+fill textbox Your name = Taylor
+fill textbox Email addresses = colleague@verify-legan.test
+find switch Factory
+see Plans and builds in the projects they can open.
+click switch Factory
+click button Invite
+click button Done
+see Member with Factory
+shot invite-with-factory
+tab A
+open /app/invitations
+see Taylor invited you as a Member with Factory
+fill textbox Your name = Alex Birch
+click button Join
+url {path}
+go /members
+see Alex Birch
+find-no columnheader Factory
+go /projects
+drawn
+click cell Friday planning
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+click button New requirement
+fill textbox Requirement title = Keep Friday's agenda
+click button Create requirement
+find-no dialog New requirement
+server requirements has Keep Friday's agenda
+shot member-requirement
+go /projects
+drawn
+see-no Payroll
+server projects has no Payroll
+go /factory
+drawn
+see-no Payroll
+tab B
+go /members
+find columnheader Factory
+find switch Factory for Alex Birch
+shot members-factory
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+click textbox Title
+type Shared agenda
+click textbox Text
+type Topics for Friday
+server documents has Topics for Friday
+click button Share
+find dialog Share
+fill combobox Add people = Alex Birch
+click option ~Alex Birch
+see Shared with Alex Birch
+press Escape
+tab A
+go /documents
+drawn
+reload
+click link Shared agenda
+url /document/
+see Topics for Friday
+go /factory
+drawn
+click cell Friday planning
+drawn
+click link Documents
+see Shared agenda
+click link Shared agenda
+see Topics for Friday
+tab B
+go /factory
+drawn
+click cell Friday planning
+drawn
+click link Documents
+click link Shared agenda
+see Topics for Friday
+tab A
+go /requirement/REQ-1
+value textbox Requirement title = Keep Friday's agenda
+tab B
+go /members
+click switch Factory for Alex Birch
+see Their waiting and running Factory work stops.
+in alertdialog Turn off Factory for Alex Birch?: click button Turn off
+find-no alertdialog Turn off Factory for Alex Birch?
+tab A
+see-later You don’t have Factory
+see Ask the Owner or an Admin of
+url /requirement/REQ-1
+shot factory-turned-off
+go /projects
+drawn
+click cell Friday planning
+drawn
+find-no tab Factory
