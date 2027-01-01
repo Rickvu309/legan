@@ -3,6 +3,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Asking } from './ask.ts'
 import { once } from './calls.ts'
+import { endedBefore, endedByItsComputer } from './goesOn.ts'
 import type { Holding } from './keys.ts'
 import { stopWithMain } from './mainStop.ts'
 import type { Next } from './next.ts'
@@ -57,6 +58,15 @@ export function createStop({ platform, store, records, runs, next, others, keepI
     }, questions)
     await endMessages()
     const goesOn = by === 'main_agent' && !goes.length && ended.size > 0 && await runs.line.ownWaits(tx, accountId, ending[0]!.session) === 'goes'
+    const canceled = by !== 'with_main' && ending.find(({ message }) => ended.has(message.id))
+    if (canceled && !stopped.has(canceled.session)) {
+      const turns = await runs.chats.progress(tx, accountId, [canceled.session])
+      const last = turns.at(-1)
+      if (last && endedByItsComputer(last) && !endedBefore(last)) {
+        const { starts } = await store.every(tx, accountId, mainSession)
+        if (askedBy(starts, turns).has(last.runId)) stopped.add(canceled.session)
+      }
+    }
     const affected = rows.filter(row => stopped.has(row.session)).map(row => row.run)
     if (by === 'with_main') await stopWithMain(tx, accountId, mainRun ?? newest.get(mainSession)?.runId, rows.map(row => row.run), affected)
     else await store.stopped(tx, accountId, affected, by)
