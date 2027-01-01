@@ -140,6 +140,8 @@ export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Da
   await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])
 }
 
+export const keepsFreshStart = async (q: Queryable, run: string): Promise<boolean> => (await q.query('select 1 from runs_runs where id = $1 and fresh_prompt is not null', [run])).rowCount === 1
+
 export const whileTurnHeld = <T>(db: Db, run: string, act: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
   await tx.query('select id from runs_runs where id = $1 for update', [run])
   return act(tx)
@@ -226,6 +228,9 @@ export const GIVES_INSIDE = /set state = 'handed'/
 export const LOOKS_INSIDE = /select w\.run_id as run, bool_or\(w\.told_at is null/
 export const SAYS_INSIDE = /update runs_waiting set told_at/
 export const CHECKS_INSIDE = /told_at is null as "isNew" from runs_waiting/
+export const TAKES_TURNS = /from runs_runs[^]*for update/
+export const CHANGES_LINE = /update runs_waiting/
+export const HOLDS_WORKSPACE = /pg_advisory_xact_lock\(hashtextextended\('workspace:/
 export const FORGETS_LINE = /update runs_waiting set message = case when state = 'read'/
 export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case when told_at/
 

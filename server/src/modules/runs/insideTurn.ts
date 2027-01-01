@@ -103,9 +103,9 @@ async function guarded(tx: Tx, work: () => Promise<unknown>, failed: (error: unk
 }
 
 async function checked(tx: Tx, { clock, log }: Clock & Pick<Platform, 'log'>, which: readonly [readonly RunId[], Date, boolean], { givesLess, costs, may, ended, hold, show }: Giving): Promise<string[]> {
+  await hold(tx)
   const { rows: toSay } = await tx.query<{ run: RunId; hasOwn: boolean; hasFree: boolean }>(`select run_id as run, bool_or(${IS_OWN}) as "hasOwn", bool_or(${IS_FREE}) as "hasFree" from runs_waiting where ${TO_SAY} and taken_at is null group by run_id order by run_id`, [...which])
   if (!toSay.length) return []
-  await hold(tx)
   const [less, costly, unknown, shown] = [new Set<RunId>(), new Set<RunId>(), new Set<RunId>(), new Set<string>()]
   const warn = (about: object, error: unknown) => log.warn('runs.message_not_checked', { ...about, error: error instanceof Error ? error.message : String(error) })
   for (const { run, hasOwn, hasFree } of toSay) if (hasOwn) await guarded(tx, async () => {

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
-import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, newId, retryLocks, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -1749,7 +1749,7 @@ const conversationGone = (row: RunRow, [first, ...rest]: readonly IncomingEvent[
   row.resume_session_id !== null && first?.type === 'failed' && first['reason'] === CONVERSATION_GONE && !rest.length
 
 const hubTooOld = (row: RunRow, [first, ...rest]: readonly IncomingEvent[]): boolean =>
-  row.last_seq === 0 && !row.turn && !row.stop_requested_at && isHubKey(row.source) && first?.type === 'failed' && first['reason'] === HUB_OUTDATED && !rest.length
+  !row.turn && !row.stop_requested_at && isHubKey(row.source) && first?.type === 'failed' && first['reason'] === HUB_OUTDATED && !rest.length
 
 async function forgetConversation(tx: Tx, records: WorkspaceHandle, row: RunRow) {
   const dead = [row.account_id, row.session_id, row.resume_session_id]
@@ -1795,6 +1795,12 @@ async function takeFreshPrompt(tx: Tx, row: RunRow): Promise<boolean> {
   const { rows } = await tx.query<{ prompt: string }>('update runs_runs set prompt = fresh_prompt, fresh_prompt = null where id = $1 and fresh_prompt is not null returning prompt', [row.id])
   Object.assign(row, rows[0])
   return rows.length > 0
+}
+
+const isUnreadMessage = (event: IncomingEvent | StoredEvent): boolean => event.type === 'message' && ('data' in event ? (event as StoredEvent).data : event)['state'] !== 'read'
+
+async function heardOnlyUnread(tx: Tx, { id, last_seq: last }: RunRow): Promise<boolean> {
+  return last === 0 || !(await tx.query("select 1 from runs_events where run_id = $1 and (type <> 'message' or data->>'state' = 'read') limit 1", [id])).rowCount
 }
 
 const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set fresh_prompt = null where id = $1 and fresh_prompt is not null', [row.id])
@@ -2175,6 +2181,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
     }
     if (messages.length) {
+      await records.mutate(workspace, ORIGIN, [], { tx })
       const { rows } = await tx.query<{ session_id: string }>(
         `update runs_waiting set state = 'stopped', reason = $3, ended_at = $4, message = '', sent = null, said = null, starts_after = null
          where account_id = $1 and id = any($2) and state in ('own_waiting', 'handed', 'unclear') returning session_id`,
@@ -2270,23 +2277,24 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   function followFold(runId: RunId, events: readonly StoredEvent[]) {
     const first = events[0]?.seq
     const fold = folds.get(runId) ?? (first === 1 ? startFold(runId) : null)
-    if (!fold || first !== fold.seq + 1) return
+    if (!fold || first !== fold.seq + 1 || (!folds.has(runId) && events.every(isUnreadMessage))) return
     foldMore(fold, events)
     keepFold(runId, fold)
   }
 
   async function foldedRun(tx: Tx, row: RunRow): Promise<RunFold> {
     let fold = folds.get(row.id) ?? startFold(row.id)
-    folds.delete(row.id)
+    let isKept = folds.delete(row.id)
     if (fold.seq < row.last_seq) {
       let events = await readEvents(tx, row.id, fold.seq)
       if (fold.seq > 0 && events.length !== row.last_seq - fold.seq) {
         fold = startFold(row.id)
         events = await readEvents(tx, row.id, 0)
       }
+      isKept ||= !events.every(isUnreadMessage)
       foldMore(fold, events)
     }
-    tx.afterCommit(() => keepFold(row.id, fold))
+    if (isKept) tx.afterCommit(() => keepFold(row.id, fold))
     return fold
   }
 
@@ -2414,12 +2422,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const showLine = (tx: Tx, { account_id: accountId, session_id: session }: Pick<RunRow, 'account_id' | 'session_id'>) => lineIn(records, platform)(tx, accountId, session)
 
+  const holdWorkspace = (tx: Tx, { account_id: accountId }: Pick<RunRow, 'account_id'>) => records.mutate(accountId, ORIGIN, [], { tx })
+
   async function settle(tx: Tx, row: RunRow, announce = true) {
     unreadSince.delete(row.id)
     preparations.delete(row.id)
     oldHubs.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
-    if (!row.work && await noList(tx, platform, [row.id])) await showLine(tx, row)
+    if (!row.work) {
+      await holdWorkspace(tx, row)
+      if (await noList(tx, platform, [row.id])) await showLine(tx, row)
+    }
     if (row.reason === NOT_HERE.reason && row.work?.action === 'build') {
       const previous = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and moving->>'state' = 'moved' and moving->>'next' = $3 for update`, [row.account_id, row.session_id, row.id])
       if (previous?.moving) {
@@ -3930,7 +3943,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const startMoved = createMoved<RunRow>({ now: () => clock.now(), inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
 
-  async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
+  const stop = (...asked: Parameters<typeof stopOnce>): Promise<RunView | null> =>
+    retryLocks(2, () => stopOnce(...asked), () => new HttpError(503, 'database_busy', 'Legan is taking too long to answer. Try again in a minute.'))
+
+  async function stopOnce(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
     return db.tx(async tx => {
       await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
@@ -4583,6 +4599,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           continue
         }
         const taking = await takes(tx, row, poll)
+        await holdWorkspace(tx, row)
         if (taking.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
         if (await changedAtStart(tx, row, left)) {
           lookAgain = true
@@ -4900,30 +4917,34 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (heard.length) throw leaseLost()
         return {}
       }
-      const isChanged = !row.work && !row.turn && await heardMessages(tx, platform, row.id, heard)
       const started = heard.find(e => e.type === 'started')
-      const isClosed = !!row.takes_messages && !!started && started['opens'] !== true
-      if (isClosed) Object.assign(row, { takes_messages: false, messages_stay: null })
-      if ((isClosed && await backInLine(tx, platform, row.id)) || isChanged) await showLine(tx, row)
-      if (isChanged) await search.put(tx, row)
-      if (row.last_seq === 0 && !row.ask && conversationGone(row, heard)) {
+      const ends = heard.some(e => ENDS.has(e.type))
+      const tookMessages = !!row.takes_messages
+      const opening = heard.filter(event => !isUnreadMessage(event))
+      if (!row.ask && conversationGone(row, opening) && await heardOnlyUnread(tx, row)) {
         await forgetConversation(tx, records, row)
         if (!row.stop_requested_at && (await takeFreshPrompt(tx, row))) {
           Object.assign(row, { continued: true, lease_hash: null, lost_while: null, confirmed_at: null })
           log.info('runs.conversation_gone', {})
-          await requeue(tx, row)
+          await beginAgain(tx, row)
           return {}
         }
       }
-      if (hubTooOld(row, heard)) {
-        const text = str(heard[0]?.['error'], 1000) ?? ''
+      if (tookMessages && (started || ends || heard.some(e => e.type === 'message'))) await holdWorkspace(tx, row)
+      const isChanged = !row.work && !row.turn && await heardMessages(tx, platform, row.id, heard)
+      const isClosed = tookMessages && !!started && started['opens'] !== true
+      if (isClosed) Object.assign(row, { takes_messages: false, messages_stay: null })
+      if ((isClosed && await backInLine(tx, platform, row.id)) || isChanged) await showLine(tx, row)
+      if (isChanged) await search.put(tx, row)
+      if (hubTooOld(row, opening) && await heardOnlyUnread(tx, row)) {
+        const text = str(opening[0]?.['error'], 1000) ?? ''
         Object.assign(row, { lease_hash: null, lost_while: null, confirmed_at: null, queued_cause: 'chosen_not_ready', queued_reason: `${text} Then the work begins.` })
         oldHubs.set(row.id, { source: row.source, retryAt: now.getTime() + HUB_AGAIN_MS })
         log.info('runs.hub_outdated', {})
-        await requeue(tx, row)
+        await beginAgain(tx, row)
         return {}
       }
-      if (row.last_seq === 0 && heard.length) await dropFreshPrompt(tx, row)
+      if (opening.length && (row.last_seq === 0 || (tookMessages && (started || ends)))) await dropFreshPrompt(tx, row)
       const before = row.state
       if (row.state === 'lost') {
         Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null, unchecked: false })
@@ -5150,13 +5171,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (reader && wait && !await accessFor(reader, runId)) return null
       let row = await followed()
       if (!row) return null
-      let list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+      const since = async () => {
+        const events = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+        return after === 0 && events.every(isUnreadMessage) ? [] : events
+      }
+      let list = await since()
       if (listener && wait && !list.length && !isOver(row) && !wait.aborted) {
         const changed = leaving ? Promise.race([listener.heard, leaving.heard]) : listener.heard
         await heardOrDone(changed, heard ? wait : AbortSignal.any([wait, AbortSignal.timeout(UNHEARD_WAIT_MS)]))
         row = await followed()
         if (!row) return null
-        list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+        list = await since()
       }
       const read = list.slice(0, EVENTS_PAGE)
       const before = row.turn && after && rules.turns?.cleaner ? await turnTextBefore(db, runId, after) : []
@@ -5241,6 +5266,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     )
   }
 
+  async function beginAgain(tx: Tx, row: RunRow) {
+    if (row.last_seq > 0) await tx.query('delete from runs_events where run_id = $1', [row.id])
+    Object.assign(row, { last_seq: 0, shown_seq: 0 })
+    await requeue(tx, row)
+  }
+
   async function requeue(tx: Tx, row: RunRow) {
     if (row.state === 'stopping') {
       Object.assign(row, { state: 'stopped', ended_at: clock.now() })
@@ -5250,7 +5281,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }
     if (row.turn) return loseTurn(tx, row, row.turn)
     if (row.work) await rules.grants?.end(tx, row.id)
-    else if (await backInLine(tx, platform, row.id)) await showLine(tx, row)
+    else {
+      await holdWorkspace(tx, row)
+      if (await backInLine(tx, platform, row.id)) await showLine(tx, row)
+    }
     Object.assign(row, { state: 'queued', lease_expires_at: null, held_since: null })
     await show(tx, row, true)
     await notice(tx, row, `inbox-requeued-${row.rev}`)
@@ -5654,7 +5688,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (row.turn) await loseTurn(tx, row, row.turn)
       else if (untouched && !row.work && !row.stop_requested_at) await requeue(tx, row)
       else await endWithoutRunner(tx, row, ended)
-    } else if (revoked && await noList(tx, platform, [row.id])) await showLine(tx, row)
+    } else if (revoked) {
+      await holdWorkspace(tx, row)
+      if (await noList(tx, platform, [row.id])) await showLine(tx, row)
+    }
   }
 
   async function endLeaving(tx: Tx, row: RunRow, person: AccountId) {
