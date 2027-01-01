@@ -68,7 +68,7 @@ export function talkState({ asks, kind, state, round, openPoints, why }: Subagen
     case 'agreed': return `Agreed after ${counted(round, 'round')}`
     case 'undecided': return needsYou ? 'Not agreed: you decide' : 'Not agreed'
     case 'left': return openPoints ? `Ended with ${counted(openPoints, 'point')} open` : 'Ended before they agreed'
-    case 'stopped': return kind === 'review' ? 'You stopped the talk' : 'Stopped'
+    case 'stopped': return kind === 'review' ? (why && visibleText(why)) ?? 'You stopped the talk' : 'Stopped'
     case 'failed': return [kind === 'work' ? 'Failed.' : 'Couldn’t answer.', why && visibleText(why)].filter(Boolean).join(' ')
   }
 }

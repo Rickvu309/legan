@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
-import { ConfirmDialog, openDialog, toast } from '../../design-system/index.ts'
+import { ConfirmDialog, confirmDialog, openDialog, toast, Toggle } from '../../design-system/index.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
+import { personRole } from '../../lib/teamState.ts'
 import { leavingBehind, memberAction, membershipError } from './membership.ts'
 
 const changing = new Set<string>()
@@ -87,4 +88,31 @@ export function memberItems(person: Person) {
     { id: 'remove', label: leave ? 'Leave workspace' : 'Remove from workspace', icon: 'trash', danger: true,
       onSelect: () => openDialog(close => <Departure person={person} revision={revision} leave={leave} close={close} />) },
   ]
+}
+
+export const showsFactory = (state: ReturnType<typeof getState>) =>
+  state.workspaceInvites !== undefined && state.workspaceFactoryMembers === true && (state.workspace.role === 'Owner' || state.workspace.role === 'Admin')
+
+export function FactoryCell({ person, editable }: { person: Person; editable: boolean }) {
+  const [saving, setSaving] = useState<boolean | null>(null)
+  const role = personRole(person, true)
+  if (role === 'Owner' || role === 'Admin') return <span className="mem-muted">Always on</span>
+  if (role !== 'Member') return null
+  const on = saving ?? person.factory === true
+  const change = async (next: boolean) => {
+    if (saving !== null || !editable) return
+    const revision = revisionOf(person)
+    if (!next && !await confirmDialog({ title: `Turn off Factory for ${person.name}?`, body: 'Their waiting and running Factory work stops.', confirm: 'Turn off', tone: 'danger' })) return
+    setSaving(next)
+    try {
+      await api().members.setFactory(person.id, next, revision)
+    } catch (error) {
+      setSaving(null)
+      toast(membershipError(error))
+    }
+  }
+  return <span className="mem-factory" aria-busy={saving !== null || undefined} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+    <Toggle size="sm" checked={on} disabled={!editable || saving !== null} label={`Factory for ${person.name}`} onChange={next => void change(next)} />
+    {saving !== null && <span className="mem-muted" role="status">Saving…</span>}
+  </span>
 }

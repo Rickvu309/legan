@@ -17,8 +17,8 @@ const ONLY_ASKED = 'Files go along only with a question or a review for another 
 const asAskFile = ({ fileId: id, path: name, document }: RunFile): AskFile => ({ id, name, ...(document && { document }) })
 
 export function createFilesAlong({ db, runs: { chats, search }, askFiles, asking }: Deps): { open: OpenFiles; files: NamesFiles } {
-  const openTo: OpenFiles = async ({ workspace: accountId, person, session: main }, files) => {
-    const open = new Set((await askFiles.seen({ accountId, person, main }, files.map(asAskFile))).open.map(({ id }) => id))
+  const openTo: OpenFiles = async ({ workspace: accountId, person }, files) => {
+    const open = new Set((await askFiles.seen({ accountId, person }, files.map(asAskFile))).open.map(({ id }) => id))
     return files.filter(({ fileId }) => open.has(fileId))
   }
 
@@ -28,7 +28,7 @@ export function createFilesAlong({ db, runs: { chats, search }, askFiles, asking
     const [id] = (await db.tx(tx => search.named(tx, reader, [name]))).get(name) ?? []
     const isOfReview = kind === 'review' && !!id
     try {
-      await askFiles.check({ accountId: held.workspace, person: held.person, main: held.session }, isOfReview ? await asking.effective(held, id, kind, files) : files)
+      await askFiles.check({ accountId: held.workspace, person: held.person }, isOfReview ? (await asking.effective(held, id, kind, files)).open : files)
     } catch (error) {
       if (!id || (kind !== 'ask' && kind !== 'review') || !await asking.wasAsked(held, id, message, kind, files)) throw error
     }

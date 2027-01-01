@@ -166,6 +166,8 @@ export async function giveResults(db: Queryable, run: RunId, files: readonly { f
   await db.query('update runs_runs set result_files = $2 where id = $1', [run, JSON.stringify(files)])
 }
 
+export const allMadeIn = async (db: Queryable, run: RunId): Promise<void> => void await db.query('update runs_artifacts set run_id = $1', [run])
+
 export const givenOf = async (db: Queryable, run: RunId): Promise<string[]> => (await db.query<{ given: string[] }>('select given from runs_runs where id = $1', [run])).rows[0]!.given
 
 export async function markChatDeleted(q: Queryable, id: string): Promise<void> {

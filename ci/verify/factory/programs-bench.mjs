@@ -75,7 +75,15 @@ function putPrograms(home, { url, nowhere }) {
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true }))
   return {
     claude: put(join(home, 'own/claude'), [`case " $* " in *" auth status "*) echo ${quote(status)}; exit 0;; esac`, given({ ...nothingElse, ANTHROPIC_BASE_URL: url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }), `exec ${quote(REAL.claude)} "$@"`]),
-    codex: put(join(scope, 'legan-check/codex'), [given({ ...nothingElse, ...serviceOf.codex() }), `if [ "$1" = exec ]; then shift; case "$1" in resume|fork) goes=$1; shift;; *) goes=;; esac; exec ${quote(REAL.codex)} exec $goes ${provider(url).map(quote).join(' ')} "$@"; fi`, `exec ${quote(REAL.codex)} "$@"`]),
+    codex: put(join(scope, 'legan-check/codex'), [given({ ...nothingElse, ...serviceOf.codex() }), `if [ "$1" = exec ]; then
+  shift
+  folder=
+  if [ "$1" = -C ]; then folder=$2; shift 2; fi
+  case "$1" in resume|fork) goes=$1; shift;; *) goes=;; esac
+  set -- $goes ${provider(url).map(quote).join(' ')} "$@"
+  if [ -n "$folder" ]; then set -- -C "$folder" "$@"; fi
+  exec ${quote(REAL.codex)} exec "$@"
+fi`, `exec ${quote(REAL.codex)} "$@"`]),
     grok: put(join(home, 'own/grok'), [`case "$1" in models|agent) exec ${quote(signedIn)} "$@";; esac`, `exec ${quote(REAL.grok)} "$@"`]),
   }
 }
