@@ -27,6 +27,20 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   return { outside: rows.some(row => row.outside) || (await outsideNow(asked)).size > 0, usedWeb: rows.some(row => row.used_web) }
 }
 
+type Quoting = { sessionId: string; startedBy?: AccountId; quote?: readonly { run: string | null; carried?: true; wrote?: Writer }[] | null; carries?: readonly RunId[]; messageCarries?: readonly RunId[] }
+
+export async function withQuoted<T extends Quoting>(q: Queryable, accountId: AccountId, sent: T): Promise<T> {
+  const asked = (sent.quote ?? []).flatMap(({ run, carried, wrote }) => (run && !carried && !wrote ? [run] : []))
+  if (!asked.length) return sent
+  const { rows } = await q.query<{ id: RunId }>(
+    `select r.id from runs_runs r where r.account_id = $1 and r.id = any($2) and r.session_id <> $3 and (r.turn is null or r.ask is not null) and coalesce(r.started_by, r.account_id) = $4`,
+    [accountId, asked, sent.sessionId, sent.startedBy ?? accountId],
+  )
+  if (!rows.length) return sent
+  const carries = sent.carries ?? []
+  return { ...sent, messageCarries: sent.messageCarries ?? carries, carries: [...new Set([...carries, ...rows.map(({ id }) => id)])] }
+}
+
 export type Behind = { files: FileId[]; projects: string[] }
 
 type ReadTurn = { id: RunId; chat: string; without: RunId[]; project: string | null; files: FileId[] }

@@ -12,7 +12,7 @@ import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
-import { behindRead, carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
+import { behindRead, carriedBy, passOnChats, withQuoted, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
 import { chats as chatStore, planLimit, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -3045,7 +3045,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...(carries && { carries }), sources, inputs, chosen, quote, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
       wasBrought: !!latest && await rules.brings?.concerns(db, accountId, latest.session_id) === 'main',
     }
-    const [gathered, pages] = await Promise.all([gather(accountId, about), quotedPages(accountId, quote)])
+    const [gathered, pages] = await Promise.all([gather(accountId, await withQuoted(db, accountId, about)), quotedPages(accountId, quote)])
     if (gathered.denied) throw gathered.denied
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
   }
@@ -3397,7 +3397,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await db.tx(tx => factorySession(tx, reader, given.sessionId, given.projectId, !!given.factory))
     const to: BringTo = { accountId, sessionId: given.sessionId, person: given.startedBy, documentId: given.documentId, repeats: given.repeats ?? null }
     const brought = await rules.brings?.ready(to, how) ?? null
-    const sent = brought ? { ...given, brought, wasBrought: true, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
+    const unquoted = brought ? { ...given, brought, wasBrought: true, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
+    const sent = await withQuoted(db, accountId, unquoted)
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
@@ -3564,7 +3565,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }
       await notice(tx, inserted, 'inbox-start')
-      if (refusesOutside(inserted, holdsIn(accountId)) && input.carries?.length) throw notHeld(holdsIn(accountId))
+      if (refusesOutside(inserted, holdsIn(accountId)) && unquoted.carries?.length) throw notHeld(holdsIn(accountId))
       if (refusesOutside(inserted, holdsIn(accountId))) await endWithoutRunner(tx, inserted, notHeldBy(holdsIn(accountId)))
       else await wake.notify(tx, accountId)
       await input.also?.(tx, view(inserted))
@@ -5635,12 +5636,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const passes = (row.quote ?? []).flatMap(place => (place.carried && place.run && !withheld.includes(place.run as RunId) ? [place.run as RunId] : []))
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
-    const input: PrepareInput = {
+    const input = await withQuoted<PrepareInput>(db, account, {
       rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id, startedBy: row.started_by,
       sources, inputs, previous: null, quote: row.quote, factory: row.factory, chat: row.mode === 'chat', tool: row.tool, message: row.message,
       quoted: null, answer: null, ask: false, retry: !!row.repeats,
       brought: { parts, before, notes, files: [] }, wasBrought: again !== null, carries: [...new Set([...writers, ...passes, ...carries])], messageCarries: writers,
-    }
+    })
     try {
       const gathered = await gather(account, input)
       if (gathered.refused) return false
