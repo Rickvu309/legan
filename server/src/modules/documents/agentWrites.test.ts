@@ -142,7 +142,7 @@ test('a document that Legan can’t read as text is left to a person', async () 
   const s = await own()
   const strange = [para('one', 'Một'), { ...para('two', 'Hai'), begin: 2 }] as DocumentBody
   const seen = await s.open('doc', await s.make('doc', [para('one', 'Một')]))
-  await refused(s.documents.forAgents.draft(s.reader, { ...seen, body: strange, shown: strange }, { edits: [{ find: 'Một', replace: 'Ba' }] }), /^This document holds something Legan can’t read as text, so an agent can’t change it\./)
+  await refused(s.documents.forAgents.draft(s.reader, { ...seen, body: strange, shown: strange }, { edits: [{ find: 'Một', replace: 'Ba' }] }), /^There is something in this text that Legan can’t read, so an agent can’t change it\./)
 })
 
 test('the words of the Factory come back as they are stored, and it may rewrite text with a colour', async () => {
@@ -260,7 +260,7 @@ test('at most 200 KB of Markdown is taken, whole or after the edits, and more is
   const s = await own()
   const line = `${'a'.repeat(98)}\n\n`
   const seen = await s.open('doc', await s.make('doc', [para('one', 'Một')]))
-  await refused(s.put(seen, { text: `${line.repeat(2_000)}ắ` }), /^This text is 201 KB\. A document can take at most 200 KB/)
+  await refused(s.put(seen, { text: `${line.repeat(2_000)}ắ` }), /^This text is 201 KB\. An agent can save at most 200 KB/)
   await refused(s.put(seen, { edits: [{ find: 'Một', replace: 'a'.repeat(200_000) }] }), /^This text is 201 KB/)
   assert.equal((await s.put(seen, { text: line.repeat(2_000) })).change, 'changed')
 })
