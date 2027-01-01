@@ -67,7 +67,7 @@ export const askPrompt = ({ way, from, question, request, before, saved, review 
 ].filter(Boolean).join('\n\n')
 
 const LATER = 'Its answer comes with your next turn. Don’t ask again and don’t wait. Go on with what you can do without it, or end your turn: Legan starts your next turn when the answer is there.'
-const WROTE: Record<PersonWrote, string> = {
+export const WROTE: Record<PersonWrote, string> = {
   inside: 'This call stopped waiting because the person wrote meanwhile. If you have a new message of theirs, do what it says first.',
   in_line: 'This call stopped waiting because the person wrote meanwhile. A message of theirs may wait until this turn ends, so finish soon.',
 }

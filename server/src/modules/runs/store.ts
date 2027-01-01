@@ -2455,6 +2455,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function addLook(tx: Tx, row: RunRow, waits = false) {
     await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:${row.rev}`, { accountId: row.account_id, sessionId: row.session_id, ...(waits && { waits: { run: row.id, since: clock.now().toISOString() } }) } satisfies SubagentsLook)
+    await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, row.session_id])
   }
 
   async function tellGiven(tx: Tx, row: RunRow, given: Date) {

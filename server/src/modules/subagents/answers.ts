@@ -39,11 +39,11 @@ function startedLine(part: StartedPart): string {
   return [`${headOf(part)}: ${part.ai}${where}.`, part.waits, part.note].filter(Boolean).join(' ')
 }
 
-export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPart)[], each = false): string {
-  const lines = parts.map(part => ('refused' in part ? refusalLine(part) : 'state' in part ? knownLine(part) : startedLine(part))).join('\n')
+export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPart)[], each = false, isBack = false): string {
+  const lines = parts.map(part => ('refused' in part ? refusalLine(part) : 'state' in part ? knownLine(part) : startedLine(isBack ? { ...part, waits: null } : part))).join('\n')
   const started = parts.filter(part => 'ai' in part).length
   const going = started + parts.filter(part => 'state' in part && !ENDED[part.state]).length
-  return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && `${END} Legan starts your next turn ${wait(going, each && started > 0)}.`].filter(Boolean).join('\n\n')
+  return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && !isBack && `${END} Legan starts your next turn ${wait(going, each && started > 0)}.`].filter(Boolean).join('\n\n')
 }
 
 export function asItWasText(paths: readonly string[]): string {
@@ -118,13 +118,16 @@ export const saidBefore = (one: Who, told: string): string => (told.includes(END
 
 export const messagedAgainText = (one: Who): string => `${headOf(one)} has this message already, so nothing was sent twice. ${END} Legan starts your next turn ${wait(1)}.`
 
-export const nowText = (one: Who): string => `${headOf(one)} has your message and reads it at its next step. Its result comes with a later turn of yours. If this turn of it ends first, the message starts by itself as its next turn. If it fails or is stopped first, Legan tells you that the message wasn’t read. ${END} Don’t send the message again.`
+const NOW_LATER = 'Its result comes with a later turn of yours.'
+export const nowText = (one: Who): string => `${headOf(one)} has your message and reads it at its next step. ${NOW_LATER} If this turn of it ends first, the message starts by itself as its next turn. If it fails or is stopped first, Legan tells you that the message wasn’t read. ${END} Don’t send the message again.`
 
 const IN_LINE = `Your message starts by itself as its next turn, and Legan starts your next turn with the result. You also get what it wrote in the turn before. If it fails or is stopped first, Legan tells you that the message wasn’t read. ${END} Don’t send the message again.`
 
 export const waitsText = (one: Who): string => `${headOf(one)} still works, so your message waits for it. ${IN_LINE}`
 
 export const waitsAgainText = (one: Who): string => `This message waits for ${headOf(one)} already, so nothing was sent twice. ${IN_LINE}`
+
+export const sentAlone = (told: string): string => [IN_LINE, NOW_LATER, END].reduce((head, tail) => head.split(tail)[0]!, told).trim()
 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`
 
