@@ -451,7 +451,7 @@ export const GivenAfterAReview: Story = {
     const said = within(await dialog.findByRole('region', { name: 'What you said before' }))
     await waitFor(() => expect(said.getByText('Use the Vietnamese one')).toBeVisible())
     await expect(said.getByText('The agent asked in attempt 1: Which email template?')).toBeVisible()
-    await expect(said.getAllByText(/a connected agent, answered$/).map(line => line.textContent)).toEqual(['Claude Code, a connected agent, answered'])
+    await expect(said.getAllByText(/answered for you$/).map(line => line.textContent)).toEqual(['Claude Code answered for you'])
     await expect(said.getByText('Send only one reminder.')).toBeVisible()
   },
 }

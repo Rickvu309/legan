@@ -14,7 +14,7 @@ export function Answered({ answer: { attempt, question, answer, agent } }: { ans
   return (
     <div className="fac-at-asked">
       <p className="fac-at-caption">{question ? `The agent asked in attempt ${attempt}: ${question}` : `You wrote in attempt ${attempt}`}</p>
-      {agent && <p className="fac-at-caption">{agent.name}, a connected agent, answered</p>}
+      {agent && <p className="fac-at-caption">{agent.name} answered for you</p>}
       <p className="fac-at-typed">{answer}</p>
     </div>
   )
