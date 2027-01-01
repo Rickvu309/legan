@@ -8,6 +8,7 @@ import type { StartInput } from '../index.ts'
 import type { Holds } from '../../../platform/holders/holders.ts'
 import { notHeldBy } from '../reach.ts'
 import { setup } from './setup.ts'
+import { changedNothing } from './saved.ts'
 
 export const CLAUDE_ONLY: Holds = agent => agent === 'claude'
 export const NOT_HELD = notHeldBy(CLAUDE_ONLY)
@@ -49,8 +50,10 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     assert.ok(found)
     return found
   }
-  const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) =>
+  const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) => {
     assert.equal((await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...last }])).status, 200)
+    if ('type' in last && last.type === 'question') await changedNothing(s.platform.db, id)
+  }
   const post = async (path: string, body: object) => {
     const res = await s.request('POST', path, { headers: person.headers, body: { requestId: `http-${++n}`, ...body } })
     return { status: res.status, body: (await res.json()) as { run: Awaited<ReturnType<typeof run>>; error?: { code: string; message: string } } }
@@ -71,4 +74,22 @@ export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 
   await members.allowSeveral()
   await members.join(accountId, 'Member')
   return accountId
+}
+
+export async function joinedFactory(s: Awaited<ReturnType<typeof bench>>): Promise<AccountId> {
+  const workspace = s.person.accountId
+  s.platform.config.factoryMembersFor = new Set([workspace])
+  const person = await joined(s)
+  const changed = await s.request('PATCH', '/api/members/' + person, { headers: s.person.headers, body: { factory: true } })
+  assert.equal(changed.status, 200)
+  const reader = { workspace, person: workspace }
+  const [team] = await s.records.mutate<string>(reader, 'browser', [
+    { collection: 'teams', id: 'studio', mutationId: 'factory-team', op: 'put', data: { name: 'Studio', access: 'open', members: [workspace] } },
+  ])
+  assert.equal(team?.status, 'applied')
+  const [project] = await s.records.mutate<string>(reader, 'browser', [
+    { collection: 'projects', id: 'portal', mutationId: 'factory-project', op: 'put', data: { name: 'Portal', team: 'studio' } },
+  ])
+  assert.equal(project?.status, 'applied')
+  return person
 }

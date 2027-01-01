@@ -32,7 +32,7 @@ const versionText = async (t: AgentBench, n: number) => {
   return { title, body, criteria }
 }
 
-for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot start or continue Factory work through ordinary runs`, async () => {
+for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} needs Factory membership to start or continue Factory work`, async () => {
   const t = await setupAgent()
   const { accountId } = t.person
   const other = await t.someone('other@example.com')

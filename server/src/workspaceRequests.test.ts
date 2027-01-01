@@ -266,7 +266,7 @@ test('addresses without workspace checks refuse another workspace before doing t
   assert.equal((await needs(other.accountId)).status, 404)
 })
 
-test('every Factory action refuses another workspace before doing the work', async t => {
+test('every Factory action requires workspace access and Factory membership', async t => {
   const { app, platform } = await testApp(modules)
   t.after(() => platform.close())
   const owner = await testSignIn(app, platform)
@@ -286,7 +286,9 @@ test('every Factory action refuses another workspace before doing the work', asy
     const isStatus = method === 'GET' && path === '/api/factory'
     const isTools = method === 'ALL' && path === '/api/factory/tools'
     for (const who of [member, stranger]) {
+      const before = transactions.mock.callCount()
       const response = await app.request(url, { method: isTools ? 'POST' : method, headers: named(who), ...(method !== 'GET' && { body: '{}' }) })
+      assert.equal(transactions.mock.callCount() - before, who === member && !isTools ? 1 : 0)
       if (who === member && isStatus) {
         assert.equal(response.status, 200)
         assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -300,5 +302,4 @@ test('every Factory action refuses another workspace before doing the work', asy
       }
     }
   }
-  assert.equal(transactions.mock.callCount(), 1)
 })

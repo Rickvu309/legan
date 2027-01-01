@@ -34,6 +34,9 @@ test('edits to several server tests run just those files together, once each', (
   assert.deepEqual(step(run), shared(root, first, direct, platform))
   assert.equal(run.steps.find(s => s.name === 'ci tests').cmd, 'node --test ci/quick.test.mjs')
   assert.equal(step(plan('ci/quick.test.mjs')), undefined)
+  const timed = plan(first, direct, 'server/scripts/seconds.json')
+  assert.deepEqual(step(timed), shared(first, direct))
+  assert.equal(timed.steps.find(s => s.name === 'ci tests').cmd, 'node --test ci/server-parts.test.mjs')
 })
 
 test('editing runner tests alongside a server test keeps both focused on the edited files', () => {

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { SourcePick, WorkUnfinished, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
+import { STARTS_AGAIN } from './answered.ts'
 import { closed, mayStop, noteMove, refused, samePlace, type MoveWait, type Moving, type MovingRow, type Place } from './moves.ts'
 
 export const BUILD_MOVE_TOPIC = 'runs.build_moves'
@@ -39,6 +40,7 @@ type Deps<R extends Row, View> = {
   now(): Date
   read(tx: Tx, accountId: AccountId, runId: RunId): Promise<R | null>
   build(tx: Tx, accountId: AccountId, runId: RunId): Promise<R>
+  asked(tx: Tx, row: R): Promise<R | null>
   mayMove(row: R, person: AccountId): void
   endQueued(tx: Tx, row: R): Promise<void>
   settle(tx: Tx, row: R): Promise<void>
@@ -56,10 +58,10 @@ const stoodOn = ({ last_seq, moving, unfinished, work }: Row): Stood => ({
   initial: work?.action === 'build' ? { from: work.from, ...(work.code && { code: work.code }) } : { from: null },
 })
 
-export async function currentBuild<R extends Row & { started_by: AccountId }>(q: Queryable, columns: string, first: R, lock: boolean, runs: RunId[] = [first.id]): Promise<R | null> {
+export async function currentBuild<R extends Row & { started_by: AccountId; reason: string | null }>(q: Queryable, columns: string, first: R, lock: boolean, runs: RunId[] = [first.id]): Promise<R | null> {
   let row = first
   const seen = new Set(runs)
-  while (row.work?.action === 'build' && (row.moving?.next || row.state === 'waiting_input')) {
+  while (row.work?.action === 'build' && (row.moving?.next || row.state === 'waiting_input' || row.reason === STARTS_AGAIN.reason)) {
     const next = row.moving?.next
     const match = next ? 'id = $2' : `session_id = $2 and work->>'order' = $3 and work->>'attempt' = $4 and n > (select n from runs_runs where id = $5)`
     const { rows } = await q.query<R>(
@@ -76,10 +78,16 @@ export async function currentBuild<R extends Row & { started_by: AccountId }>(q:
   return row
 }
 
-export function createBuildMoves<R extends Row, View>({ db, now, read, build, mayMove, endQueued, settle, show, wake, ask, tell, view }: Deps<R, View>): BuildMoves<View> {
+export function createBuildMoves<R extends Row, View>({ db, now, read, build, asked: askedBy, mayMove, endQueued, settle, show, wake, ask, tell, view }: Deps<R, View>): BuildMoves<View> {
   const waitingRow = async (tx: Tx, { accountId, runId }: Asked): Promise<(R & { moving: Moving }) | null> => {
     const row = await build(tx, accountId, runId)
     return row.moving?.state === 'starting' ? row as R & { moving: Moving } : null
+  }
+
+  const standing = async (tx: Tx, row: R) => {
+    const asked = await askedBy(tx, row)
+    const from = asked ? { ...asked, moving: row.moving } : row
+    return { taken: from.claimed_by !== null, endedAt: from.ended_at ?? now(), stood: stoodOn(from) }
   }
 
   return {
@@ -112,9 +120,10 @@ export function createBuildMoves<R extends Row, View>({ db, now, read, build, ma
       const row = lock ? await build(tx, accountId, runId) : await read(tx, accountId, runId)
       if (row?.moving?.state !== 'starting' || row.work?.action !== 'build') return null
       const { pick, person, machine, account, picked, fresh } = row.moving
+      const { taken, endedAt, stood } = await standing(tx, row)
       return {
         session: row.session_id, order: row.work.order, attempt: row.work.attempt, pick, person, machine, ...(account && { account }), ...(picked && { picked }), ...(fresh && { fresh }),
-        taken: row.claimed_by !== null, ...stoodOn(row), endedAt: row.ended_at ?? now(),
+        taken, ...stood, endedAt,
       }
     },
 
@@ -141,7 +150,7 @@ export function createBuildMoves<R extends Row, View>({ db, now, read, build, ma
     async moved(tx, asked, { began, cut, unfinished, initial }, next) {
       const row = await waitingRow(tx, asked)
       if (!row) return 'over'
-      if (!isDeepStrictEqual(stoodOn(row), { began, ...(cut && { cut }), unfinished, initial })) return 'changed'
+      if (!isDeepStrictEqual((await standing(tx, row)).stood, { began, ...(cut && { cut }), unfinished, initial })) return 'changed'
       row.moving = closed(row.moving, 'moved', { next })
       await show(tx, row)
       return 'moved'

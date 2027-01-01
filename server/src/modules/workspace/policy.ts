@@ -48,7 +48,7 @@ export const inventory = Object.freeze({
   specProposals: 'place',
   guidanceNotes: 'place',
   workDeliveries: 'place',
-  checkTries: 'owner',
+  checkTries: 'place',
   agentAccounts: person,
   hubs: person,
   aiSources: person,
