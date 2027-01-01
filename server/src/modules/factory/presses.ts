@@ -49,6 +49,8 @@ const NOT_ALLOWED = 'connection_not_allowed'
 
 const hasEnded = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_ended', text: `${name} is no longer connected, so this was not built. To build it, press Build again.` })
 
+const SWITCHED_OFF = new Barred({ kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' })
+
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
 export type Connections = { act: ActAs | null }
@@ -303,6 +305,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     let isKnown = false
     try {
       await connections.act({ workspace: accountId, person: who, agent }, waiting.order, async by => {
+        if (by === 'switched_off') throw SWITCHED_OFF
         if (!by) throw hasEnded(agent)
         isKnown = true
         await takeFor({ ...heldTo(by), ...asked }, open, waiting)

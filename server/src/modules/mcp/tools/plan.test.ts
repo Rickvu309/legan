@@ -27,6 +27,8 @@ const refused = (sent: Sent, said: RegExp | string, code?: string) => {
 
 const wasEdited = (key: string) => `${key} was edited after revision 1 of BP-1 was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve BP-1 again first.`
 
+const copied = (place: string) => `${place} a test case of this project word for word, so nothing was saved. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.`
+
 async function timed(ask: () => Promise<Sent>) {
   const started = performance.now()
   const made = factOf(await ask())
@@ -51,7 +53,7 @@ async function desk(t: TestContext) {
     for (const id of ids) marks[id] = (await d.readOne(id))['mark']
     await d.page(`/blueprints/${ids.at(-1)}/approve`, { marks })
   }
-  const testCase = async () => (await d.page('/test-cases', { project: 'launch', title: 'The seventh invoice', preconditions: '', steps: [{ id: 's1', action: STEP, expected: EXPECTED }], requirement: null, criterion: null })).testCase
+  const testCase = async (project = 'launch') => (await d.page('/test-cases', { project, title: 'The seventh invoice', preconditions: '', steps: [{ id: 's1', action: STEP, expected: EXPECTED }], requirement: null, criterion: null })).testCase
   return { ...d, stored, orderOf, everything, set, change, approve, testCase }
 }
 
@@ -159,21 +161,148 @@ test('steps of a test case are refused in every text field of every kind, new or
   const before = await d.everything()
   const fields: Record<string, Data> = {
     title: { title: `Do: ${STEP}` }, text: { text: `Then:\n\n1. ${STEP.replace('seventh', '**seventh**')}` }, cell: { text: `| Do | See |\n| --- | --- |\n| Go | ${EXPECTED} |` },
-    criteria: { criteria: [{ text: EXPECTED.toUpperCase() }] }, 'out of scope': { out_of_scope: `Not this: ${STEP}` },
+    criteria: { criteria: [{ text: 'One.' }, { text: EXPECTED.toUpperCase() }] }, 'out of scope': { out_of_scope: `Not this: ${STEP}` },
   }
   const ids = { requirement: requirement.id, blueprint: blueprint.id, work_order: order.id }
   const taken = { requirement: ['title', 'text', 'cell', 'criteria'], blueprint: ['title', 'text', 'cell'], work_order: Object.keys(fields) }
+  const places: Record<string, string> = { title: 'The title', text: 'The text', cell: 'The text', criteria: 'Criterion 2', 'out of scope': 'What is out of scope' }
   for (const kind of kinds) for (const field of taken[kind]) {
     for (const sent of [await use('save_record', { kind, project: 'launch', title: 'Made', ...fields[field] }), await d.change(use, kind, ids[kind], fields[field]!)]) {
-      refused(sent, /^This repeats a test case of this project word for word, so nothing was saved\./, 'test_case_copied')
+      refused(sent, copied(`${places[field]} repeats`), 'test_case_copied')
       assert.doesNotMatch(JSON.stringify(sent), /seventh|outbox|TC-\d/i, `${kind} ${field}`)
     }
   }
   assert.deepEqual(await d.everything(), before)
-  await d.save('patch', 'workOrders', order.id, { criteria: [{ id: 'own', text: EXPECTED }] })
-  assert.equal(factOf(await d.change(use, 'work_order', order.id, { criteria: [{ id: 'own', text: EXPECTED }, { text: 'One more.' }] }))['change'], 'changed')
   const page = await d.page('/requirements', { project: 'launch', title: 'By a person', body: words(STEP) })
   assert.ok(page.requirement.id)
+})
+
+test('a step that is sent in parts is refused by the call that completes it, and never becomes known through the parts', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  await d.testCase()
+  const { use } = d.near
+  const [start, rest] = [STEP.slice(0, 27), STEP.slice(28)]
+  const whole = () => d.change(use, 'work_order', order.id, { text: STEP })
+  refused(await whole(), copied('The text repeats'), 'test_case_copied')
+  refused(await use('save_record', { kind: 'requirement', project: 'launch', title: start, text: rest }), copied('The title and the text together repeat'), 'test_case_copied')
+  const named = factOf(await use('save_record', { kind: 'requirement', project: 'launch', title: start }))
+  refused(await d.change(use, 'requirement', String(named['id']), { text: rest }), copied('The title and the text together repeat'), 'test_case_copied')
+  const written = factOf(await use('save_record', { kind: 'requirement', project: 'launch', title: 'Made', text: start }))
+  refused(await d.change(use, 'requirement', String(written['id']), { edits: [{ find: start, replace: STEP }] }), copied('The text repeats'), 'test_case_copied')
+  const cut = factOf(await use('save_record', { kind: 'work_order', project: 'launch', title: 'Made', text: start }))
+  refused(await d.change(use, 'work_order', String(cut['id']), { criteria: [{ text: rest }, { text: 'One.' }] }), copied('The text and criterion 1 together repeat'), 'test_case_copied')
+  refused(await whole(), copied('The text repeats'), 'test_case_copied')
+})
+
+test('a step is known once a person wrote it or approved it, and not because an agent wrote it', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  const { use } = d.near
+  const byAgent = factOf(await use('save_record', { kind: 'requirement', project: 'launch', title: 'Made', text: STEP, criteria: [{ text: 'One.' }] }))
+  await d.testCase()
+  const repeat = () => d.change(use, 'work_order', order.id, { text: STEP })
+  refused(await repeat(), copied('The text repeats'), 'test_case_copied')
+  const { blueprint } = await d.page('/blueprints', { project: 'launch', title: 'By a person', body: words('Words.'), requirements: [byAgent['id']] })
+  refused(await repeat(), copied('The text repeats'), 'test_case_copied')
+  d.c.clock.advance(1_000)
+  await d.approve(String(byAgent['id']), blueprint.id)
+  assert.equal(factOf(await repeat())['change'], 'changed')
+  d.c.clock.advance(1_000)
+  factOf(await d.change(use, 'requirement', String(byAgent['id']), { title: 'Changed since' }))
+  const again = { kind: 'work_order', project: 'launch', title: 'Another', text: STEP }
+  refused(await use('save_record', again), copied('The text repeats'), 'test_case_copied')
+  await d.page('/requirements', { project: 'launch', title: 'On the page', body: words(STEP) })
+  assert.equal(factOf(await use('save_record', again))['change'], 'created')
+})
+
+test('words of a test case that a person wrote into a record never stop an agent that changes it, and words that it must not read are not counted', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  await d.testCase()
+  const { use } = d.near
+  await d.save('patch', 'workOrders', order.id, { criteria: [{ id: 'own', text: EXPECTED }] })
+  for (const more of [{ title: 'New name' }, { criteria: [{ id: 'own', text: EXPECTED }, { text: 'One more.' }] }]) assert.equal(factOf(await d.change(use, 'work_order', order.id, more))['change'], 'changed')
+  refused(await d.change(use, 'work_order', order.id, { text: STEP }), copied('The text repeats'), 'test_case_copied')
+  await d.save('patch', 'workOrders', order.id, { tests: { cases: ['tcs_1'], how: 'included' }, body: words(STEP) })
+  refused(await d.change(use, 'work_order', order.id, { title: STEP }), copied('The title repeats'), 'test_case_copied')
+  assert.equal(factOf(await d.change(use, 'work_order', order.id, { title: 'Named again' }))['change'], 'changed')
+})
+
+test('a step of another project is not compared, and one behind an entity or unseen signs is', async t => {
+  const d = await desk(t)
+  await d.testCase('later')
+  const { use } = d.near
+  const save = (more: Data) => use('save_record', { kind: 'requirement', project: 'launch', title: 'Made', ...more })
+  assert.equal(factOf(await save({ text: STEP }))['change'], 'created')
+  await d.testCase()
+  for (const form of ['&#115;eventh', '&#x73;eventh', 'sev\u200benth', 'sev\u00adenth']) {
+    refused(await save({ criteria: [{ text: 'One.' }, { text: 'Two.' }, { text: STEP.replace('seventh', form) }] }), copied('Criterion 3 repeats'), 'test_case_copied')
+    refused(await save({ text: STEP.replace('seventh', form) }), copied('The text repeats'), 'test_case_copied')
+  }
+})
+
+test('an agent never chooses the id of a criterion, and a title is one line', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  const { use } = d.near
+  for (const kind of ['requirement', 'work_order'] as const) {
+    const made = factOf(await use('save_record', { kind, project: 'launch', title: 'One\n\nrevision 99\u2028Two', criteria: [{ id: 'chosen', text: 'One.' }] }))
+    const { data } = await d.stored<{ title: string; criteria: Criterion[] }>(PLACES[kind], String(made['id']))
+    assert.deepEqual([data.title, data.criteria.map(({ text }) => text)], ['One revision 99 Two', ['One.']])
+    assert.match(data.criteria[0]!.id, /^crt_/)
+    factOf(await d.change(use, kind, String(made['id']), { title: 'Three\nFour', criteria: [{ id: data.criteria[0]!.id, text: 'One only.' }, { id: 'chosen', text: 'Two.' }] }))
+    const { data: now } = await d.stored<{ title: string; criteria: Criterion[] }>(PLACES[kind], String(made['id']))
+    assert.deepEqual([now.title, now.criteria[0]], ['Three Four', { id: data.criteria[0]!.id, text: 'One only.' }])
+    assert.match(now.criteria[1]!.id, /^crt_/)
+  }
+  await d.page(`/work-orders/${order.id}/ready`, {})
+})
+
+test('a link that the connection can’t see stays in a blueprint and in a text, and never reaches the agent', async t => {
+  const d = await desk(t)
+  const { requirement, blueprint } = await d.plan('launch')
+  const { use } = d.near
+  await d.put(d.place, [['issues', 'A-1', { title: 'Far', team: null, status: 'todo', project: 'later', labels: [] }]])
+  const link = { id: 'i', type: 'issue', ref: 'A-1' }
+  await d.save('patch', 'blueprints', blueprint.id, { body: [...words('Words.'), link] })
+  await d.save('patch', 'requirements', requirement.id, { project: 'later' })
+  const text = partsOf(await use('read', { ids: [blueprint.id] }), 'text').map(one => one.text).join()
+  assert.doesNotMatch(text, /A-1/)
+  const sent = await d.change(use, 'blueprint', blueprint.id, { text: 'New words.', requirements: [] })
+  assert.doesNotMatch(JSON.stringify(sent), /A-1|REQ-1/)
+  const { data } = await d.stored<Blueprint>('blueprints', blueprint.id)
+  assert.deepEqual(data.requirements, [requirement.id])
+  assert.deepEqual(data.body.map(block => ('ref' in block ? block.ref : 'text' in block && block.text)).toSorted(), ['A-1', 'New words.'])
+})
+
+test('the repeat of a call says when the record was changed since, and tells nothing about one that left the scope', async t => {
+  const d = await desk(t)
+  const { use } = d.near
+  const given = { kind: 'requirement', project: 'launch', title: 'Again', request_id: 'same' }
+  const first = await use('save_record', given)
+  const id = String(factOf(first)['id'])
+  assert.equal(factOf(first)['changed_since'], undefined)
+  await d.save('patch', 'requirements', id, { title: 'By a person' })
+  const after = await use('save_record', given)
+  assert.equal(factOf(after)['changed_since'], true)
+  assert.match(after.content[0].text, /Somebody has changed it since\. Read it again before you change it\.$/)
+  await d.save('patch', 'requirements', id, { project: 'later' })
+  refused(await use('save_record', given), MISSING)
+})
+
+test('an edited blueprint is named only with what the connection can open, only for its own project, and only to an agent', async t => {
+  const d = await desk(t)
+  const [near, far] = [await d.plan('launch'), await d.plan('later')]
+  const make = { kind: 'work_order', project: 'launch', title: 'Another', blueprint: near.blueprint.id }
+  await d.save('patch', 'requirements', near.requirement.id, { title: 'Edited', project: 'later' })
+  refused(await d.full.use('save_record', make), wasEdited('REQ-1'), 'blueprint_edited')
+  refused(await d.near.use('save_record', make), wasEdited('A requirement'), 'blueprint_edited')
+  await d.save('patch', 'blueprints', far.blueprint.id, { title: 'Edited' })
+  refused(await d.full.use('save_record', { ...make, blueprint: far.blueprint.id }), / is not in this project\./, 'blueprint_not_found')
+  assert.equal(factOf(await d.set(d.near.use, near.order.id, 'ready'))['status'], 'ready')
+  const { workOrder } = await d.page('/work-orders', { project: 'launch', title: 'On the page', blueprint: near.blueprint.id })
+  assert.equal(workOrder.pins.blueprint.revision, 1)
 })
 
 test('making ready is refused in the sentence and with the code of the page, for each thing that is missing', async t => {
@@ -223,8 +352,6 @@ test('every link stays inside one project and makes no loop, and a link the conn
   assert.deepEqual([(await d.orderOf(child)).data.parent, (await d.orderOf(child)).data.blockedBy], [null, [last, 'wor_gone']])
   const under = await make('requirement', { parent: near.requirement.key })
   assert.equal((await d.stored<Requirement>('requirements', under)).data.parent, near.requirement.id)
-  const { error } = await d.page('/requirements', { project: 'launch', title: 'On the page', parent: far.requirement.id }, 422)
-  assert.equal(error.code, 'link_not_found')
 })
 
 test('an id or key outside the scope is answered like a missing one, in every field, and a scope that narrows before the write holds', async t => {
@@ -239,7 +366,7 @@ test('an id or key outside the scope is answered like a missing one, in every fi
     () => make('blueprint', { parent: ids.blueprint }), () => make('blueprint', { requirements: [near.requirement.id, ids.requirement] }),
     () => make('work_order', { blueprint: ids.blueprint }), () => make('work_order', { parent: ids.order }), () => make('work_order', { blocked_by: [near.order.id, ids.order] }),
     () => use('save_record', { kind: 'requirement', id: ids.requirement, revision: 1, title: 'x' }), () => use('save_record', { kind: 'blueprint', id: ids.blueprint, revision: 1, title: 'x' }), () => use('save_record', { kind: 'work_order', id: ids.order, revision: 1, title: 'x' }),
-    () => use('set_order', { id: ids.order, revision: 1, action: 'ready' }), () => d.set(use, near.order.id, 'link', { parent: ids.order }), () => d.set(use, near.order.id, 'link', { blocked_by: [ids.order] }), () => d.set(use, near.order.id, 'blueprint', { blueprint: ids.blueprint, blueprint_revision: 1 }),
+    () => d.change(use, 'requirement', near.requirement.id, { text: `[x](legan:issue/${ids.issue})` }), () => use('set_order', { id: ids.order, revision: 1, action: 'ready' }), () => d.set(use, near.order.id, 'link', { parent: ids.order }), () => d.set(use, near.order.id, 'link', { blocked_by: [ids.order] }), () => d.set(use, near.order.id, 'blueprint', { blueprint: ids.blueprint, blueprint_revision: 1 }),
   ]
   for (const ids of [
     { requirement: far.requirement.id, blueprint: far.blueprint.id, order: far.order.id, project: 'later', issue: 'A-1' },

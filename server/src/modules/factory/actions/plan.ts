@@ -1,14 +1,14 @@
 import type { z } from 'zod'
-import type { AgentStep, Blueprint, Requirement, WorkOrder } from '../../../../../shared/index.ts'
-import { HttpError, type Tx } from '../../../platform/index.ts'
-import type { Actor, Builder } from '../actor.ts'
+import type { AgentStep, Blueprint, Criterion, Requirement, WorkOrder } from '../../../../../shared/index.ts'
+import { HttpError, newId, type Tx } from '../../../platform/index.ts'
+import { isRefusal, type Actor, type Builder } from '../actor.ts'
 import { stepOf } from '../agentSteps.ts'
 import { approvalIn, approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn, editedWords } from '../blueprints.ts'
-import { copiedIn, tellsSteps, wordsOf, type Text } from '../caseWords.ts'
+import { repeatIn, tellsSteps, type Text } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
 import { archivedKind, archiveIn, archiveInput, blueprintEdit, changeBlueprintIn, changeRequirementIn, changeWorkOrderIn, COLLECTION, readAt, requirementEdit, workOrderEdit, type ArchivedKind } from '../edits.ts'
 import { createRequirementIn, requirementInput } from '../requirements.ts'
-import { idFrom, ORIGIN } from '../store.ts'
+import { idFrom, ORIGIN, within } from '../store.ts'
 import { stopAtOnce } from '../unwanted.ts'
 import { createWorkOrderIn, linkOrder, linksInput, moveInput, moveOrder, orderMove, pinOrder, pinsInput, workOrderInput, type OrderMove } from '../workOrders.ts'
 
@@ -30,12 +30,12 @@ export type PlanActions = {
 const createdBy = (step: AgentStep | undefined) => (step ? { createdBy: step } : {})
 const writtenBy = (step: AgentStep | undefined) => (step ? { createdBy: step, textBy: step } : {})
 
-const COPIED = 'This repeats a test case of this project word for word, so nothing was saved. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
+const COPIED = 'a test case of this project word for word, so nothing was saved. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
 
 type Told = 'requirements' | 'blueprints' | 'workOrders'
 
 export function createPlanActions(factory: Factory): PlanActions {
-  const { records, store } = factory
+  const { platform, records, store } = factory
 
   const about = async <T>(tx: Tx, { workspace }: Actor, collection: Told, id: string, make: () => Promise<T>): Promise<T> => {
     const made = await make()
@@ -49,23 +49,39 @@ export function createPlanActions(factory: Factory): PlanActions {
     return make()
   })
 
-  async function refuseCopied(tx: Tx, { workspace, agent }: Actor, project: string, text: Text, known?: string): Promise<void> {
-    if (agent && await copiedIn(records, tx, workspace, project, [wordsOf(text)], { known: known === undefined ? [] : [known] })) throw new HttpError(422, 'test_case_copied', COPIED)
+  async function refuseCopied(tx: Tx, { workspace: accountId, agent }: Actor, project: string, text: Text, before: Parameters<typeof repeatIn>[2] = null): Promise<void> {
+    const repeat = agent && await repeatIn({ records, tx, accountId, project }, text, before)
+    if (repeat) throw new HttpError(422, 'test_case_copied', `${repeat} ${COPIED}`)
   }
 
   async function refuseCopiedInto(tx: Tx, actor: Actor, collection: Told, id: string, text: Text): Promise<void> {
     if (!actor.agent) return
     const { data } = await store.require(actor.workspace, collection, id, tx)
-    await refuseCopied(tx, actor, data.project, text, tellsSteps(data) ? undefined : wordsOf(data))
+    await refuseCopied(tx, actor, data.project, text, { text: data, isKnown: !tellsSteps(data) })
   }
 
-  async function refuseEdited(tx: Tx, { workspace, agent }: Actor, project: string, id: string | null | undefined): Promise<void> {
+  async function refuseFarParent(tx: Tx, { workspace, agent }: Actor, collection: 'requirements' | 'blueprints', { project, parent }: { project: string; parent?: string | null | undefined }): Promise<void> {
+    if (!agent) return
+    await records.mutate(workspace, ORIGIN, [], { tx })
+    await within(store)(tx, workspace, collection, project, [parent], 'The parent')
+  }
+
+  const withFreshIds = <T extends { criteria?: Criterion[] | undefined }>({ agent }: Actor, fields: T): T =>
+    (agent && fields.criteria ? { ...fields, criteria: fields.criteria.map(({ text }) => ({ id: newId('crt', platform.clock.now().getTime()), text })) } : fields)
+
+  async function refuseEdited(tx: Tx, { workspace, agent, still }: Actor, project: string, id: string | null | undefined): Promise<void> {
     if (!agent || !id) return
     await records.mutate(workspace, ORIGIN, [], { tx })
     const blueprint = await store.read(workspace, 'blueprints', id, tx)
     if (blueprint?.data.project !== project) return
     const approval = await approvalIn(factory, tx, workspace, id, blueprint.data)
-    if (approval?.edited) throw new HttpError(409, 'blueprint_edited', editedWords(blueprint.data.key, approval.revision, approval.edited))
+    if (!approval?.edited) return
+    const { revision, edited } = approval
+    const isOpen = edited.id === id || await still(tx, { requirements: [edited.id] }).then(() => true, (error: unknown) => {
+      if (isRefusal(error)) return false
+      throw error
+    })
+    throw new HttpError(409, 'blueprint_edited', editedWords(blueprint.data.key, revision, isOpen ? edited.key : null))
   }
 
   const setArchived = (act: 'archive' | 'restore'): PlanActions['archive'] => async (actor, asked, given, input) => {
@@ -79,13 +95,15 @@ export function createPlanActions(factory: Factory): PlanActions {
     async createRequirement(actor, input) {
       const { requestId, ...fields } = requirementInput.parse(input)
       return store.once(actor, `requirement:${records.replayKey(actor, requestId)}`, async tx => {
+        await refuseFarParent(tx, actor, 'requirements', fields)
         await refuseCopied(tx, actor, fields.project, fields)
-        return createRequirementIn(factory, tx, actor.workspace, fields, writtenBy(stepOf(records, actor)))
+        return createRequirementIn(factory, tx, actor.workspace, withFreshIds(actor, fields), writtenBy(stepOf(records, actor)))
       }, { about: { projects: [fields.project], ...(fields.parent && { requirements: [fields.parent] }) } })
     },
     async createBlueprint(actor, input) {
       const { requestId, ...fields } = blueprintInput.parse(input)
       return store.once(actor, `blueprint:${records.replayKey(actor, requestId)}`, async tx => {
+        await refuseFarParent(tx, actor, 'blueprints', fields)
         await refuseCopied(tx, actor, fields.project, fields)
         return createBlueprintIn(factory, tx, actor.workspace, fields, writtenBy(stepOf(records, actor)))
       }, { about: { projects: [fields.project], ...(fields.parent && { blueprints: [fields.parent] }) } })
@@ -102,7 +120,7 @@ export function createPlanActions(factory: Factory): PlanActions {
         if (repository) await actor.mayBuild?.(tx, { order: null, project, repository })
         await refuseEdited(tx, actor, project, fields.blueprint)
         await refuseCopied(tx, actor, project, fields)
-        return createWorkOrderIn(factory, tx, actor.workspace, fields, createdBy(stepOf(records, actor)))
+        return createWorkOrderIn(factory, tx, actor.workspace, withFreshIds(actor, fields), createdBy(stepOf(records, actor)))
       }, { about: { projects: [project], ...(from && { workAttempts: [from.attempt] }), ...(phase && { factoryPhases: [phase] }) } })
     },
     async linkWorkOrder(actor, given, input) {

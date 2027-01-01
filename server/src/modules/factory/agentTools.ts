@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { tool, ToolRefused, type Tool, type Tx } from '../../platform/index.ts'
 import type { Block, CaseCheck, Criterion, FactoryKind, FactoryRecordKind, FactorySuggestion, KnownCases, SuggestedRecord } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
-import { editedWords } from './blueprints.ts'
+import { editedWords, type approvalIn } from './blueprints.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { PROOFS } from './caseLinks.ts'
 import { wordsOf, type copiedFrom } from './caseWords.ts'
@@ -19,7 +19,7 @@ export type ToolDesk = {
   version(tx: Tx, record: OpenRecord): Promise<string>
   uncovered(tx: Tx, requirement: OpenRecord): Promise<string>
   tests(tx: Tx, texts: readonly string[]): Promise<{ known: KnownCases | null; copied: ReturnType<typeof copiedFrom> }>
-  approval(tx: Tx, blueprint: OpenRecord): Promise<{ revision: number; edited: string | null } | null>
+  approval(tx: Tx, blueprint: OpenRecord): ReturnType<typeof approvalIn>
 }
 
 const KIND = { requirement: 'requirement', blueprint: 'blueprint', work_order: 'workOrder', test_case: 'testCase' } as const
@@ -189,7 +189,7 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         if (from?.kind !== 'blueprint') throw new ToolRefused(`${input.blueprint} is not a blueprint in this project.`)
         const approval = await desk.approval(tx, from)
         if (!approval) throw new ToolRefused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
-        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited))
+        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited.key))
         blueprint = { id: from.id, revision: approval.revision }
       }
       const checked: { requirement: OpenRecord; check: CaseCheck }[] = []

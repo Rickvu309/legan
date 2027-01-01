@@ -191,6 +191,30 @@ test('a step is found in a table, in a list and behind Markdown marks, and a tex
   }
 })
 
+test('a step is found in whatever signs it is written, in the text and in the case, and a text of the project in other signs is known', () => {
+  const quoted = 'Open the client’s “overdue” list — and count the seven reminders'
+  const first = 'Open the outbox of the client portal and count every letter'
+  const accented = 'Đánh dấu hoá đơn thứ bảy là đã thanh toán rồi chạy lại công việc'
+  for (const [what, text, action] of [
+    ['straight quotes', 'Open the client\'s "overdue" list -- and count the seven reminders', quoted],
+    ['other quotes', 'Open the client´s «overdue» list – and count the seven reminders', quoted],
+    ['primes and a minus', 'Open the client′s ″overdue″ list − and count the seven reminders', quoted],
+    ['entities', 'Open the client&rsquo;s &ldquo;overdue&#8221; list &mdash; and count the seven reminders', quoted],
+    ['full width letters', quoted.replace('seven', 'ｓｅｖｅｎ'), quoted],
+    ['a no-break space', quoted.replaceAll(' ', '\u00a0'), quoted],
+    ['a zero-width sign', quoted.replace('seven', 'se\u200bven'), quoted],
+    ['a soft hyphen', quoted.replace('seven', 'se\u00adven'), quoted],
+    ['accents apart', accented.normalize('NFD'), accented],
+    ['one line of a step with two', first, `1. Sign in.\n2. ${first}`],
+    ['two short lines without their marks', 'Open the outbox of the portal Count every letter there', '- Open the outbox of the portal\n- Count every letter there'],
+    ['two short lines as tasks', '\n- [ ] Open the outbox of the portal\n- [x] Count every letter there', '1. Open the outbox of the portal\n2. Count every letter there'],
+  ] as const) {
+    assert.equal(copiedFrom([`Before: ${text}`], inCase(action), [])?.name, 'TC-1', what)
+    assert.equal(copiedFrom([text], inCase(action), [action]), null, what)
+  }
+  assert.equal(copiedFrom([quoted.replace('seven', 'eight')], inCase(quoted), []), null)
+})
+
 test('a long text is compared with very many steps in one pass over it', () => {
   const cases = Array.from({ length: 40_000 }, (_, n) => ({ name: `TC-${n}`, steps: [{ id: 's1', action: `Step ${n} opens the outbox and counts every letter in it`, expected: '' }] }))
   const text = 'A client gets one reminder in the morning. '.repeat(10_000)

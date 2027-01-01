@@ -8,7 +8,7 @@ import type { Factory, Lane, WithActions } from './context.ts'
 import type { Made } from './requirements.ts'
 import { markOf } from './revisions.ts'
 import { blueprintApproval } from './specWords.ts'
-import { ORIGIN, idIn, notFound, within, type Draft } from './store.ts'
+import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
 export const blueprintInput = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional(), section: z.enum(['containers', 'components', 'features']).optional(), ...place })
@@ -34,10 +34,10 @@ export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountI
   return found
 }
 
-export const editedWords = (key: string, revision: number, edited: string): string =>
-  `${edited} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
+export const editedWords = (key: string, revision: number, edited: string | null): string =>
+  `${edited ?? 'A requirement'} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
 
-export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: string | null } | null> {
+export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: { id: string; key: string | null } | null } | null> {
   const { approved, key, project } = blueprint
   if (!approved) return null
   const read: (Draft<'requirements'> | null)[] = []
@@ -45,7 +45,8 @@ export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | '
   const pinned = read.filter(one => one !== null)
   const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
   const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, accountId, project) })
-  return { revision: approved.revision, edited: textChanged ? key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null }
+  const requirement = pinned.find(one => one.id === moved[0])
+  return { revision: approved.revision, edited: textChanged ? { id, key } : moved[0] === undefined ? null : { id: moved[0], key: requirement?.data.key ?? null } }
 }
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }
@@ -53,7 +54,6 @@ type NewBlueprint = { project: string; title: string; body?: Block[] | undefined
 export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint, made: Made = {}): Promise<Blueprint> {
   await factory.records.mutate(accountId, ORIGIN, [], { tx })
   await linked(factory, tx, accountId, input.project, requirements)
-  await within(factory.store)(tx, accountId, 'blueprints', input.project, [parent], 'The parent')
   return (await factory.store.create(tx, accountId, 'blueprint', { ...input, ...made, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Blueprint
 }
 

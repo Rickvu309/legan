@@ -8,6 +8,7 @@ export type Check = {
   check(token: string): Promise<Grant | null>
   look(tx: Tx, id: Grant['id']): Promise<Grant | null>
   hold(tx: Tx, id: Grant['id']): Promise<Grant | null>
+  isOpenIn(workspace: Grant['workspace']): boolean
 }
 
 export function createCheck({ platform: { config, db }, identity, store, address }: Pick<Parts, 'platform' | 'identity' | 'store' | 'address'>): Check {
@@ -20,5 +21,6 @@ export function createCheck({ platform: { config, db }, identity, store, address
     },
     look: async (tx, id) => open(tx, await readGrant(tx, id)),
     hold: async (tx, id) => open(tx, await lockGrant(tx, id)),
+    isOpenIn: workspace => isOpen(config.mcp, workspace),
   }
 }

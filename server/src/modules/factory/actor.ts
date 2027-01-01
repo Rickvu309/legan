@@ -28,7 +28,7 @@ export type AgentBuilder = AgentActor & { mayBuild: MayBuild }
 
 export type Builder = (AgentBuilder | (Exclude<Actor, AgentActor> & { mayBuild?: MayBuild })) & { askedBy?: RunId }
 
-export type ActAs = <T>(who: Caller, order: string, work: (by: AgentBuilder | null) => Promise<T>) => Promise<T>
+export type ActAs = <T>(who: Caller, order: string, work: (by: AgentBuilder | 'switched_off' | null) => Promise<T>) => Promise<T>
 
 export const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || (error instanceof HttpError && error.status < 500)
 

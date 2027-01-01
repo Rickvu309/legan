@@ -296,7 +296,7 @@ export function createAgentLane(factory: Factory): Lane {
     tests: async (tx, texts) => {
       const mine = await suggestions.mine(tx, place)
       const cases = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [{ name: `your test case “${record.title}”`, preconditions: record.preconditions, steps: record.steps }] : []))
-      return { known: await casesKnownTo(tx, place.accountId, place.session, mine), copied: await copiedIn(records, tx, place.accountId, place.project, texts, { cases }) }
+      return { known: await casesKnownTo(tx, place.accountId, place.session, mine), copied: await copiedIn({ records, tx, ...place }, texts, cases) }
     },
     approval: (tx, { id, data }) => approvalIn(factory, tx, place.accountId, id, data as unknown as Blueprint),
     version: async (tx, record) => versionOf(record, (await suggestions.mine(tx, place)).find(item => item.of === record.id && item.state === 'open') ?? null),

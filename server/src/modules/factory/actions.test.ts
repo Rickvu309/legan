@@ -88,13 +88,47 @@ test('a version that a move, a link or a pin names must be the one there is, and
   }
 })
 
-test('a parent of a new requirement or blueprint is in the same project', async t => {
+test('a parent that a connection gives a new requirement or blueprint is in the same project, and the page is not asked', async t => {
   const s = await connected(t)
   await s.sync(s.who, { mutationId: 'far', collection: 'projects', id: 'far', op: 'put', data: { id: 'far', name: 'Far' } })
   const far = [await s.plan.createRequirement(s.page, { ...spec('far-r'), project: 'far' }), await s.plan.createBlueprint(s.page, { ...spec('far-b'), project: 'far' })] as const
-  for (const parent of [far[0].id, 'nowhere']) await assert.rejects(s.plan.createRequirement(s.page, { ...spec(`r-${parent}`), parent }), { status: 422, code: 'link_not_found' })
-  for (const parent of [far[1].id, 'nowhere']) await assert.rejects(s.plan.createBlueprint(s.page, { ...spec(`b-${parent}`), parent }), { status: 422, code: 'link_not_found' })
-  assert.equal((await s.plan.createRequirement(s.page, { ...spec('near'), project: 'far', parent: far[0].id })).parent, far[0].id)
+  for (const parent of [far[0].id, 'nowhere']) await assert.rejects(s.plan.createRequirement(s.agent, { ...spec(`r-${parent}`), parent }), { status: 422, code: 'link_not_found' })
+  for (const parent of [far[1].id, 'nowhere']) await assert.rejects(s.plan.createBlueprint(s.agent, { ...spec(`b-${parent}`), parent }), { status: 422, code: 'link_not_found' })
+  assert.equal((await s.plan.createRequirement(s.agent, { ...spec('near'), project: 'far', parent: far[0].id })).parent, far[0].id)
+  assert.equal((await s.plan.createRequirement(s.page, { ...spec('page-r'), parent: 'nowhere' })).parent, 'nowhere')
+  assert.equal((await s.plan.createBlueprint(s.page, { ...spec('page-b'), parent: 'nowhere' })).parent, 'nowhere')
+})
+
+test('a person accepts an old suggestion whose parent is gone', async t => {
+  const s = await connected(t)
+  const at = s.platform.clock.now().toISOString()
+  for (const [kind, collection] of [['requirement', 'requirements'], ['blueprint', 'blueprints']] as const) {
+    const record = { title: 'Old', body: BODY, criteria: [], section: 'features', parent: 'gone' }
+    const [put] = await s.records.mutate<string>(s.who.accountId, 'server:factory', [{ mutationId: `factory:${kind}`, collection: 'factorySuggestions', id: `sug_${kind}`, op: 'put', data: { project: 'portal', session: null, run: null, kind, of: null, why: 'It was missing.', state: 'open', record, changes: [], made: null, at, updatedAt: at, decidedAt: null } }])
+    assert.equal(put?.status, 'applied')
+    const [answer] = await s.handle.suggest.accept(s.page, { requestId: `accept-${kind}`, items: [{ suggestion: `sug_${kind}` }] })
+    assert.equal(answer?.outcome, 'accepted', JSON.stringify(answer))
+    assert.equal((await s.record(s.who, collection, answer.record?.id ?? ''))?.data?.['parent'], 'gone')
+  }
+})
+
+test('the approval of an agent does not make the words of an agent known, and the approval of a person does', async t => {
+  const s = await connected(t)
+  const step = 'Mark the seventh invoice as paid, then run the job by hand.'
+  const body = [{ id: 'b', type: 'p' as const, text: step }]
+  const requirement = await s.plan.createRequirement(s.agent, { ...spec('r'), body, criteria: CRITERIA })
+  const blueprint = await s.plan.createBlueprint(s.page, { ...spec('b'), requirements: [requirement.id] })
+  assert.equal((await s.call(s.who, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'Seventh', preconditions: '', steps: [{ id: 's1', action: step, expected: '' }], requirement: null, criterion: null })).status, 200)
+  const approve = async (actor: Builder, requestId: string) => {
+    s.platform.clock.advance(1_000)
+    return s.plan.approveBlueprint(actor, blueprint.id, { requestId, marks: await s.marks(s.who, blueprint.id) })
+  }
+  const repeat = (requestId: string) => s.plan.createWorkOrder(s.agent, { ...spec(requestId), body })
+  await approve(s.agent, 'by-agent')
+  await assert.rejects(repeat('one'), { status: 422, code: 'test_case_copied' })
+  await change(s, s.who, blueprint.id, 'Second')
+  await approve(s.page, 'by-person')
+  assert.deepEqual((await repeat('two')).body, body)
 })
 
 test('a call from code meets the same rules for its input and the same switch as the page', async t => {
