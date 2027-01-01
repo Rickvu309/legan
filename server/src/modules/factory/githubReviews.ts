@@ -36,16 +36,13 @@ export async function keepPicks(factory: Factory, tx: Tx, accountId: AccountId, 
   const checks = feedback.checks.filter((_, i) => ids.has(`k${i}`))
   if (comments.length + checks.length !== pick.ids.length) throw invalid()
   const picked = { number, head: feedback.head, readAt: feedback.readAt, comments, checks }
-  await tx.query('insert into factory_github_reviews (account_id, review, picked, order_id, picked_by) values ($1, $2, $3, $4, $5)', [accountId, review, JSON.stringify(picked), attempt.order, person])
+  await tx.query('insert into factory_github_reviews (account_id, review, picked, order_id) values ($1, $2, $3, $4)', [accountId, review, JSON.stringify(picked), attempt.order])
   return pick.ids.length
 }
 
-export async function copies(tx: Tx, accountId: AccountId, reviews: string[], starter?: { person: AccountId; legacy: boolean }): Promise<Map<string, PullFeedback>> {
+export async function copies(tx: Tx, accountId: AccountId, reviews: string[]): Promise<Map<string, PullFeedback>> {
   if (!reviews.length) return new Map()
-  const { rows } = await tx.query<{ review: string; picked: PullFeedback }>(
-    'select review, picked from factory_github_reviews where account_id = $1 and review = any($2) and ($3::text is null or picked_by = $3 or ($4 and picked_by is null))',
-    [accountId, reviews, starter?.person ?? null, starter?.legacy ?? false],
-  )
+  const { rows } = await tx.query<{ review: string; picked: PullFeedback }>('select review, picked from factory_github_reviews where account_id = $1 and review = any($2)', [accountId, reviews])
   return new Map(rows.map(row => [row.review, row.picked]))
 }
 

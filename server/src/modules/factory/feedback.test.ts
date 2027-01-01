@@ -5,17 +5,26 @@ import type { CriterionVerdict, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { attemptsOf, feedbackFor } from './feedback.ts'
 
-type Review = Pick<WorkReview, 'n' | 'attempt' | 'order' | 'note' | 'criteria' | 'decision'>
+type Review = Pick<WorkReview, 'n' | 'attempt' | 'order' | 'note' | 'criteria' | 'decision'> & Partial<Pick<WorkReview, 'by' | 'githubCount'>>
 
 const review = (n: number, criteria: CriterionVerdict[], more: Partial<Review> = {}): Review =>
   ({ n, attempt: `att-${n}`, order: 'order', note: '', decision: 'changes_requested', criteria, ...more })
 
-function history(reviews: Review[]) {
+function history(reviews: Review[], starter?: AccountId) {
   const attempts = reviews.map(({ n, order }) => ({ id: `att-${n}`, data: { n, order, criteria: [{ id: 'mail', text: 'Send once' }, { id: 'log', text: 'Keep the log' }] } }))
   const records = reviews.map((data, i) => ({ id: `review-${i}`, data }))
   const list = (async (_: AccountId, collection: string) => collection === 'workAttempts' ? attempts : records) as unknown as WorkspaceHandle['list']
-  return feedbackFor({ list }, {} as Tx, 'acct_a' as AccountId, 'order')
+  return feedbackFor({ list }, {} as Tx, 'acct_a' as AccountId, 'order', starter)
 }
+
+test('a starter gets their own picked GitHub items and the team’s written feedback', async () => {
+  const { github, open } = await history([
+    review(1, [], { by: 'acct_a', githubCount: 1 }),
+    review(2, [], { by: 'acct_b', githubCount: 1, note: 'Use the fixture' }),
+  ], 'acct_a' as AccountId)
+  assert.deepEqual(github, ['review-0'])
+  assert.deepEqual(open, [{ attempt: 2, note: 'Use the fixture', unmet: [] }])
+})
 
 test('only later reviews on the same order settle earlier requests, leaving notes and the original order intact', async () => {
   const { asked, open } = await history([

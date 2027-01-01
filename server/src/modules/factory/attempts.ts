@@ -236,7 +236,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const onto = pull && { ...pull, ...(resolving && { resolve: true as const }) }
     if (asked.moves && resolving && (!latestAttempt?.onto?.resolve || !knownPull || !startsOn(latestAttempt.onto, knownPull))) throw new HttpError(409, 'pull_request_moved', 'The pull request changed. Build again to keep its new commits.')
     if (onto && stillReading(latestAttempt, lastDelivery, knownPull, await pullOf(tx, accountId, id))) throw new HttpError(409, 'pull_request_moved', reading(onto.number))
-    const { asked: feedback, open, github: requested = [] } = await feedbackFor(records, tx, accountId, order)
+    const { asked: feedback, open, github: requested = [] } = await feedbackFor(records, tx, accountId, order, person)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
     const fresh = asked.from === 'default_branch' || (lastDelivery?.reason === 'target_rewritten' && !!found && lastDelivery.attempt === attemptId(id, found.earlier.attempt))
@@ -265,7 +265,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const other = following ? null : goesOn
       ? { prompt: buildPrompt({ ...told, ...kept, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
       : earlier && code && promptIfFits({ ...told, ...(from ? fallback : kept), earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
-    const saved = await copies(tx, accountId, requested, { person, legacy: requested.length > 0 && person === accountId && await records.isAlone(tx, { workspace: accountId, person }) })
+    const saved = await copies(tx, accountId, requested)
     const ordered = new Map(requested.flatMap(reviewId => {
       const copy = saved.get(reviewId)
       return copy ? [[reviewId, copy] as const] : []
