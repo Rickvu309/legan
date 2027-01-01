@@ -13,7 +13,8 @@ export function migrationsBetween(root, from, to) {
 }
 
 const statements = sql => sql.replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, 'x').toLowerCase().split(';').map(s => s.trim().replace(/\s+/g, ' '))
-const requiredColumn = s => /^alter table\b/.test(s) && /\badd\b/.test(s) && /\bnot null\b/.test(s) && !/\bdefault\b/.test(s)
+const ADDED_COLUMN = /\badd (?!constraint\b|check\b)(.*?)(?=\b(?:add|alter|drop)\b|$)/g
+const requiredColumn = s => /^alter table\b/.test(s) && [...s.matchAll(ADDED_COLUMN)].some(([, column]) => /(?<!\bis )\bnot null\b/.test(column) && !/\b(?:default|generated)\b/.test(column))
 
 export function schemaSince(root, from, to) {
   const git = gitIn(root)
@@ -24,6 +25,19 @@ export function schemaSince(root, from, to) {
     const unsafe = [...(decided.has(path) ? ['is marked Destructive-migration'] : []), ...destructive(sql)]
     return { path, unsafe, requiredColumn: statements(sql).some(requiredColumn) }
   })
+}
+
+const FUNCTION_BODY = /(\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\b[^;$]*)(\$\w*\$)[\s\S]*?\2/gi
+const LOSSES = [
+  { name: 'deletes rows', test: s => /\bdelete\s+from\b|\btruncate\b/.test(s) },
+  { name: 'changes the type of a column', test: s => /^alter\s+table\b.*\balter\s+(?:column\s+)?\S+\s+(?:set\s+data\s+)?type\b/.test(s) },
+  { name: 'runs generated SQL', test: s => /\bexecute\s+(?!function\b|procedure\b|on\b)/.test(s) },
+  { name: 'adds a required column with no default', test: requiredColumn },
+]
+
+export function losses(sql) {
+  const flat = sql.replace(FUNCTION_BODY, '$1').replace(/'(?:[^']|'')*'/g, "''").replace(/\b(?:begin|then|else|loop)\b/gi, ';')
+  return [...destructive(flat), ...LOSSES.filter(rule => statements(flat).some(rule.test)).map(rule => rule.name)]
 }
 
 export function backupProblem(name, now, reason) {
