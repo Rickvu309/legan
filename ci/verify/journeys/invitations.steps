@@ -125,8 +125,12 @@ find heading Documents
 find-no switch Allow export
 go /settings/factory
 see Only the workspace owner can manage Software factory settings.
-click button ~Workspace menu for
-click menuitem ~Switch product
+move split
+session-expires
+open /login
+mail-later colleague@verify-legan.test
+sign-in-here colleague@verify-legan.test
+go /?choose
 find heading Choose a product
 find link ~Office
 find-no link ~Factory
@@ -136,7 +140,10 @@ go /factory
 find heading You don’t have Factory
 see only the Owner can use Factory for now.
 see-no Factory is off
-address office
+move off
+address site
+go /members
+find button ~Workspace menu for
 tab B
 server issues has Set an agenda
 server activity has Please add Friday’s topics.
