@@ -53,6 +53,7 @@ const ONE: Record<string, (name: string) => string> = {
   'what one said at its end': said => checked({ state: 'stopped', said }),
   'a file that went along as it was': path => asItWasText([path]),
   'the title of a stopped one': title => stoppedText({ name: 'A1', title }, { isStopped: true, unread: 0 }),
+  'the title of one that the person works with': title => stoppedText({ name: 'A1', title }, { isStopped: false, unread: 2, isPersons: true }),
   'the title of one that had ended': title => stoppedText({ name: 'A1', title }, { isStopped: false, unread: 0 }),
   'the title of one with a message': title => messagedText({ name: 'A1', title }),
   'the title of one with the same message': title => messagedAgainText({ name: 'A1', title }),

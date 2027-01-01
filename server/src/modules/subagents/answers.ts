@@ -92,7 +92,12 @@ export function checkedText(all: readonly Checked[], left = 0): string {
   return [...(from > 0 || left ? [older] : []), lines.slice(from).join('\n'), tail].join('\n\n')
 }
 
-export const stoppedText = (one: Who, { isStopped, unread }: { isStopped: boolean; unread: number }): string => (isStopped ? [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${unread === 1 ? 'your message that waited for it' : `your ${unread} messages that waited for it`}.`].filter(Boolean).join(' ') : `${headOf(one)} had ended before, so there was nothing to stop.`)
+export const stoppedText = (one: Who, { isStopped, unread, isPersons = false }: { isStopped: boolean; unread: number; isPersons?: boolean }): string => {
+  const its = unread === 1 ? 'your message that waited for it' : `your ${unread} messages that waited for it`
+  if (isPersons) return [`The person works with ${headOf(one)} in its own chat now, so you can’t stop it.`, unread > 0 && `But ${its} ${unread === 1 ? 'was' : 'were'} taken back, and it won’t read ${unread === 1 ? 'it' : 'them'}.`].filter(Boolean).join(' ')
+  if (!isStopped) return `${headOf(one)} had ended before, so there was nothing to stop.`
+  return [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${its}.`].filter(Boolean).join(' ')
+}
 
 export const messagedText = (one: Who, note: string | null = null): string => [`${headOf(one)} has its next task.`, note, END, `Legan starts your next turn ${wait(1)}.`].filter(Boolean).join(' ')
 

@@ -80,7 +80,7 @@ const unreadNews = (unread: Unread, told: Seen['told']): { progress: Progress; s
   return { progress, sub: { ...news, session: unread.last.session, isNewest: false, each: false, isReported: told.some(({ run, what }) => run === progress.runId && what === 'reported'), stoppedBy: unread.stoppedBy } }
 }
 
-function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]): Map<RunId, EveryStart> {
+export function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]): Map<RunId, EveryStart> {
   const byRun = new Map(starts.map(start => [start.run, start]))
   const asked = new Map<RunId, EveryStart>()
   for (const [i, run] of runs.entries()) {

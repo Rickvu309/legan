@@ -11,7 +11,7 @@ import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createNext } from './next.ts'
-import { createStop } from './stop.ts'
+import { createStop, type Stopped } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
@@ -28,7 +28,7 @@ export type SubagentsHandle = {
   start(accountId: AccountId, ask: StartAsk, done?: Done, call?: Call): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
   stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
-  stopFor(held: Holding, session: string, says: (ended: { isStopped: boolean; unread: number }) => string): Promise<string>
+  stopFor(held: Holding, session: string, says: (ended: Omit<Stopped, 'chats'> & { isStopped: boolean }) => string): Promise<string>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
   waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>
