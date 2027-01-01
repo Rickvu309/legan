@@ -16,7 +16,7 @@ export function fakeGrok(dir, planned = {}) {
   plant(planned)
   const command = fakeAgent(dir, 'grok', `const fs = require('node:fs')
 const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
-const before = fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map(line => JSON.parse(line)) : []
+const before = fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').split('\\n').slice(0, -1).map(line => JSON.parse(line)) : []
 const [first, second] = process.argv.slice(2)
 if (process.env.GROK_HOME && first !== '--version') { fs.mkdirSync(process.env.GROK_HOME + '/logs', { recursive: true }); for (const file of ['logs/unified.jsonl', 'experiments_remote.json']) fs.appendFileSync(process.env.GROK_HOME + '/' + file, JSON.stringify({ user_id: 'made-up-user', email: ${JSON.stringify(EMAIL)} }) + '\\n') }
 if (plan.rules && process.env.GROK_HOME && first !== '--version' && first === (plan.rulesWith ?? first)) fs.writeFileSync(process.env.GROK_HOME + '/' + plan.rules, 'made up')
