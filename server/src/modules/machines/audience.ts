@@ -17,5 +17,5 @@ export function mayUseComputerSql(computer: string, starter: string): string {
 
 export function audienceFactsSql(computer: string, workspace = `${computer}.account_id`): string {
   const owner = `coalesce(${computer}.owner_id, ${computer}.account_id)`
-  return `machines_audience_facts(${computer}.account_id, ${owner}, ${computer}.audience, ${computer}.audience_team, (select machines_workspace_roles(${workspace}))) as audience_facts`
+  return `machines_audience_facts(${computer}.account_id, ${owner}, ${computer}.audience, ${computer}.audience_team, (select identity_workspace_roles(${workspace}))) as audience_facts`
 }

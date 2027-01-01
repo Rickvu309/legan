@@ -733,12 +733,12 @@ test('a document that Legan was given and left as it was is named on the work it
 test('where work would run is told to a person without a word of a document that they may not open', async () => {
   const codex = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'c•••@e•••.com', fingerprint: 'c'.repeat(64), expiresAt: null }
   const claude = { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'g•••@e•••.com', fingerprint: 'd'.repeat(64), expiresAt: null }
-  const desk = await standInComputer(place, guest, 'Second desk', { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.99.0', model: 'gpt' }], accounts: [codex, claude] })
-  await ownedBy(platform.db, desk.machineId as MachineId, guest.accountId)
-  const held = await source('from-a-client', { title: 'Yafford', visibility: 'Restricted', access: [{ person: guest.accountId, role: 'Can view' }] })
+  const desk = await standInComputer(place, colleague, 'Second desk', { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.99.0', model: 'gpt' }], accounts: [codex, claude] })
+  await ownedBy(platform.db, desk.machineId as MachineId, colleague.accountId)
+  const held = await source('from-a-client', { title: 'Yafford', visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
   await records.mutate(owner.accountId, 'server:documents', [{ mutationId: `documents:${fresh()}`, collection: 'documents', id: held, op: 'patch', data: { outside: true } }])
   await owner.put('settings', 'computer', { agent: 'codex', models: {} })
-  const ask = async (work: Data) => JSON.stringify(await guest.ok('POST', '/runs/resolve', { kind: 'document', ...work }))
+  const ask = async (work: Data) => JSON.stringify(await colleague.ok('POST', '/runs/resolve', { kind: 'document', ...work }))
   const none = await ask({ documentId: 'not-there' })
   assert.notEqual(await ask({ documentId: held }), none, none)
   await change(member, held, { access: [] })

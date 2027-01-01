@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -602,6 +603,8 @@ test('an agreement that is taken back after the work failed takes the right to c
 
 async function anotherPerson({ s, accountId }: Awaited<ReturnType<typeof withDocuments>>) {
   const id = account()
+  await membersFor(s.platform.db, accountId).allowSeveral()
+  await fixtureMember(s.platform.db, accountId, id)
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = to => pair(to, id)
   const computer = await runner(s, accountId)

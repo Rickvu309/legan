@@ -139,7 +139,6 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (here) return blocked(here)
   if (!account || !accountComputer) return blocked(NO_ACCOUNT)
   const elsewhere = accountComputer.id !== computer.id
-  if (elsewhere && accountComputer.owner !== computer.owner) return blocked(NO_ACCOUNT)
   if (elsewhere && neverLends(account.agent) && can(account.agent, 'builds')) return blocked(onAccount('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet, so only builds on ${accountComputer.name} can use this account. Build there, or choose another account.`))
   const there = notForBuilds(account.agent) ?? (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)

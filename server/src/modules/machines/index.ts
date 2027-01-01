@@ -537,7 +537,9 @@ export const machines: Module<MachinesHandle> = {
         const detected = now ? accountOf(now) : null
         const holder = computers.find(c => c.id === detected?.machine)
         const own = holder?.owner === person
-        const account = detected && (own || ask.machine === holder?.id) ? own ? detected : { ...detected, label: nameOf(detected.agent) } : null
+        const caller = computers.find(c => c.id === ask.machine)
+        const mayBorrow = own && caller?.owner === person
+        const account = detected && (mayBorrow || caller && caller.id === holder?.id) ? own ? detected : { ...detected, label: nameOf(detected.agent) } : null
         if (account && !notByChoice(account.agent) && computers.some(({ id }) => id === account.machine) && !(await accounts.openAgents({ workspace: accountId, person }, tx))(account.agent)) {
           const closed = accounts.agentClosed(account.agent)
           throw new HttpError(409, closed.reason, closed.text)
@@ -593,7 +595,11 @@ export const machines: Module<MachinesHandle> = {
           const owned = computers.filter(({ owner }) => owner === reader.person)
           const mine = new Set<string>(owned.map(({ id }) => id))
           const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, owned)).filter(({ owner }) => owner === reader.person)
-          return c.json(await ownSources.targets(platform.db, reader.workspace, owned, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
+          const answer = workTargets(owned, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine)
+          const shared = workTargets(computers.filter(({ owner }) => owner !== reader.person), [], repository)
+          const targets = new Map([...answer.computers, ...shared.computers].map(computer => [computer.id, computer]))
+          const ordered = computers.flatMap(({ id }) => targets.get(id) ?? [])
+          return c.json(await ownSources.targets(platform.db, reader.workspace, owned, { ...answer, computers: ordered }, page.knows) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
