@@ -8,7 +8,7 @@ const workspace = newId('acct')
 const person = newId('acct')
 const owner = { workspace, person: workspace }
 const reader = { workspace, person }
-const membershipIn = async () => ({ role: 'Admin', sole: false, rightsRevision: '0' } as const)
+const membershipIn = async () => ({ role: 'Admin', sole: false, rightsRevision: '0', factory: false } as const)
 
 async function fixture(t: TestContext, run: (tx: Tx) => Promise<void>) {
   const platform = await testPlatform()
@@ -24,7 +24,7 @@ test('only a sole owner keeps the full workspace', t => fixture(t, async tx => {
   const only = await readingIn(tx, owner, async (current, who) => {
     assert.equal(current, tx)
     assert.deepEqual(who, owner)
-    return { role: 'Owner', sole: true, rightsRevision: '0' }
+    return { role: 'Owner', sole: true, rightsRevision: '0', factory: false }
   })
   assert.equal(only.sole, true)
   assert.equal(only.documentRole(doc), 'Owner')
@@ -35,14 +35,14 @@ test('only a sole owner keeps the full workspace', t => fixture(t, async tx => {
 }))
 
 test('workspace roles and document roles follow the current membership', t => fixture(t, async tx => {
-  const first = await readingIn(tx, reader, async () => ({ role: 'Member', sole: false, rightsRevision: '0' }))
+  const first = await readingIn(tx, reader, async () => ({ role: 'Member', sole: false, rightsRevision: '0', factory: false }))
   assert.equal(first.sole, false)
   assert.equal(first.role, 'Member')
   assert.equal(first.documentRole({ visibility: 'Workspace' }), 'Can view')
-  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0' }))
+  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0', factory: false }))
   assert.equal(lead.documentRole({}), 'Owner')
   assert.equal(lead.documentRole({ owner: person, draft: true }), null)
-  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0' }))
+  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0', factory: false }))
   assert.equal(guest.documentRole({ visibility: 'Workspace' }), null)
   assert.equal(guest.documentRole({ access: [{ person, role: 'Can edit' }] }), 'Can edit')
 }))
@@ -50,7 +50,7 @@ test('workspace roles and document roles follow the current membership', t => fi
 const STORED_OWNER = 'mv'
 const roles = async (tx: Tx, docs: readonly unknown[]) => {
   const ask = async (who: typeof reader, role: 'Owner' | 'Admin' | 'Member') => {
-    const { documentRole } = await readingIn(tx, who, async () => ({ role, sole: false, rightsRevision: '0' }))
+    const { documentRole } = await readingIn(tx, who, async () => ({ role, sole: false, rightsRevision: '0', factory: false }))
     return docs.map(doc => documentRole(doc))
   }
   return { owner: await ask(owner, 'Owner'), admin: await ask(reader, 'Admin'), member: await ask(reader, 'Member') }
@@ -73,7 +73,7 @@ test('the stored id of the owner and their account id name one person, and nobod
       { owner: another, visibility: 'Launch', project: 'launch' },
       { owner: another, visibility: 'Inner', project: 'inner' },
     ]
-    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit', null], docs.map(() => null)]
+    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit', null], [null, null, null, null, 'Can edit', null]]
     assert.deepEqual(await roles(tx, docs), isOwner ? { owner: open, admin: closed, member: closed } : { owner: closed, admin: open, member: open }, stored)
   }
 }))
@@ -93,14 +93,14 @@ test('a lead is in their team and project, whichever id names them, and an assig
     { owner: another, visibility: 'Launch', project: 'plain' },
     { owner: another, assignee: another, visibility: 'Restricted' },
   ]
-  const [open, closed] = [['Can edit', 'Can edit', 'Can edit', null], docs.map(() => null)]
+  const [open, closed] = [['Can edit', 'Can edit', 'Can edit', null], [null, null, 'Can edit', null]]
   for (const [lead, isOwner] of [[STORED_OWNER, true], [workspace, true], [person, false], [another, null], ['', null], [7, null], [null, null]] as const) {
     await tx.query('delete from workspace_records')
     await tx.query(`insert into workspace_records values
       ($1,'teams','board',jsonb_build_object('access','private','lead',$2::jsonb,'members','[]'::jsonb),false),
       ($1,'projects','launch',jsonb_build_object('team','board','lead',$2::jsonb,'members','[]'::jsonb),false),
       ($1,'projects','plain',jsonb_build_object('team',null,'lead',$2::jsonb),false)`, [workspace, JSON.stringify(lead)])
-    const forOwner = docs.map((doc, i) => isOwner && i < 3 ? 'Can edit' : null)
+    const forOwner = docs.map((doc, i) => (isOwner && i < 3) || i === 2 ? 'Can edit' : null)
     const expected = isOwner === null ? { owner: closed, admin: closed, member: closed } : isOwner ? { owner: forOwner, admin: closed, member: closed } : { owner: closed, admin: open, member: open }
     assert.deepEqual(await roles(tx, [...docs.slice(0, 3), { ...docs[3], assignee: lead }]), expected, String(lead))
   }
@@ -176,7 +176,7 @@ test('existing documents follow team ids, membership and the default open settin
   }
   const former = await readingIn(tx, reader, async () => null)
   assert.equal(former.documentRole({ team: 'member', visibility: 'Studio' }), null)
-  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0' }))
+  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0', factory: false }))
   assert.equal(guest.documentRole({ team: 'default', visibility: 'Studio' }), null)
 }))
 
@@ -203,6 +203,6 @@ test('a project whose team is missing or unreadable closes its documents, and on
     assert.equal(documentRole({ project, visibility: 'Launch', access: [{ person, role: 'Can view' }] }), 'Can view', project)
   }
   assert.equal(documentRole({ project: 'none', visibility: 'Restricted', access: [{ person, role: 'Can view' }] }), 'Can view')
-  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0' }))
+  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0', factory: false }))
   assert.deepEqual(['named', 'none', 'empty'].map(project => lead.documentRole({ project, visibility: 'Launch', owner: person })), [null, 'Can edit', null])
 }))

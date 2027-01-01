@@ -7,7 +7,7 @@ export type Who = { name: string; title: string | null }
 export type StartedPart = Who & { ai: string; computer: string | null; waits: string | null; note: string | null }
 export type KnownPart = Who & { state: RunState }
 export type RefusedPart = { title: string; refused: string; choices?: readonly string[] }
-export type Checked = Who & { titleOutside: string | null; state: RunState; ai: string; computer: string | null; minutes: number; waits: string | null; step: string | null; asks: 'main' | 'person' | null; question: string | null; ended: { reason: string | null; resetsAt: string | null }; said: string | null; isReadable: boolean; waiting: number }
+export type Checked = Who & { titleOutside: string | null; state: RunState; isStopAsked?: boolean; ai: string; computer: string | null; minutes: number; waits: string | null; step: string | null; asks: 'main' | 'person' | null; question: string | null; ended: { reason: string | null; resetsAt: string | null }; said: string | null; isReadable: boolean; waiting: number }
 
 const ROOM = 8_000
 const STEP = 200
@@ -54,7 +54,7 @@ export function asItWasText(paths: readonly string[]): string {
 const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`)
 
 function stateLine(one: Checked): string {
-  const { state, ai, computer, minutes, waits, step, asks, question, ended, said, isReadable } = one
+  const { state, ai, computer, minutes, waits, step, asks, question, ended, said, isReadable, isStopAsked } = one
   const at = computer ? `, on ${quoted(computer)}` : ''
   if (state === 'queued') return `waits to start, ${ai}${at}.${waits ? ` ${waits}` : ''}`
   if (state === 'running') return `works ${time(minutes)}, ${ai}${at}.${step ? ` Newest step: ${quoted(step, STEP)}` : ''}`
@@ -63,6 +63,7 @@ function stateLine(one: Checked): string {
     if (asks !== 'main') return 'asks something that only the person can answer. The person sees the question.'
     return question && isReadable ? `asks something. It asks: ${quoted(question, QUESTION)}. Answer with message_chat, only from what the person said or what is in the files.` : 'asks something. You get the question with your next turn.'
   }
+  if (state === 'lost' && isStopAsked) return `${ENDED.lost}. It was stopped, so it doesn’t go on when the computer is back.`
   if (state === 'lost') return `${ENDED.lost}. It may go on when the computer is back.`
   if (state === 'done') return `${ENDED.done}. What it wrote comes with your next turn${isReadable ? ', or read it with read_chat' : ''}.`
   return [state === 'failed' ? endInChat(ended) : `${ENDED[state]}.`, said && `It said: ${quoted(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
@@ -92,9 +93,10 @@ export function checkedText(all: readonly Checked[], left = 0): string {
   return [...(from > 0 || left ? [older] : []), lines.slice(from).join('\n'), tail].join('\n\n')
 }
 
-export const stoppedText = (one: Who, { isStopped, unread, isPersons = false }: { isStopped: boolean; unread: number; isPersons?: boolean }): string => {
+export const stoppedText = (one: Who, { isStopped, unread, isPersons = false, goesOn = false }: { isStopped: boolean; unread: number; isPersons?: boolean; goesOn?: boolean }): string => {
   const its = unread === 1 ? 'your message that waited for it' : `your ${unread} messages that waited for it`
   if (isPersons) return [`The person works with ${headOf(one)} in its own chat now, so you can’t stop it.`, unread > 0 && `But ${its} ${unread === 1 ? 'was' : 'were'} taken back, and it won’t read ${unread === 1 ? 'it' : 'them'}.`].filter(Boolean).join(' ')
+  if (goesOn) return `${unread === 1 ? 'Your message' : `Your ${unread} messages`} for ${headOf(one)} ${unread === 1 ? 'was' : 'were'} taken back, and it won’t read ${unread === 1 ? 'it' : 'them'}. It isn’t stopped: it goes on with a message of the person.`
   if (!isStopped) return `${headOf(one)} had ended before, so there was nothing to stop.`
   return [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${its}.`].filter(Boolean).join(' ')
 }

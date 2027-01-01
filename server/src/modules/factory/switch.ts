@@ -37,7 +37,7 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
-const mayUseFactory = (membership: { role: string }): boolean => membership.role === 'Owner'
+const mayUseFactory = (membership: { factory: boolean }): boolean => membership.factory
 
 export function createSwitchState({ platform, requireReader, membershipIn, records, buildGate }: Factory & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
   return {
