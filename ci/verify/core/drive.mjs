@@ -105,6 +105,8 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
         const out = await driver.run(step)
         const at = await page.js('location.pathname + location.search').catch(() => '')
         const result = { step: step.said, ok: true, ms: Date.now() - started, at, ...(out ? { out } : {}), calls: [...page.log.calls], errors: unique(page.log.errors), failed: unique(page.log.failed) }
+        if (/^click |: click |^fill /.test(step.said)) process.stderr.write(`CLICK ${result.ms}\n`)
+        if (/Waiting for 1 sub-agent/.test(step.said)) process.stderr.write(`STEP ${step.said}: ${result.ms} ms\n`)
         results.push(result)
         say(`ok   ${step.said}${out?.shot ? ` -> ${join(dir, out.shot)}` : ''}${out?.picked ? ` | ${out.picked}` : ''}${result.calls.length ? ` | ${result.calls.join(', ')}` : ''}${result.errors.length ? ` | errors: ${result.errors.join(' / ')}` : ''}`)
       } catch (error) {
