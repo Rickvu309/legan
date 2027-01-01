@@ -2,6 +2,8 @@ sign-in lan@verify-legan.test
 invitations-open
 shared-on
 note a Member asks to share a computer, the Owner allows it, a teammate builds there, and the Member makes it theirs alone again
+tab Binh in another browser
+sign-in binh@verify-legan.test
 tab Owner in another browser
 sign-in
 url /workspace
@@ -19,8 +21,7 @@ open /app/invitations
 fill textbox Your name = Lan Pham
 click button Join
 url /workspace
-tab Binh in another browser
-sign-in binh@verify-legan.test
+tab Binh
 open /app/invitations
 fill textbox Your name = Binh Tran
 click button Join
