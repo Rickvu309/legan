@@ -222,7 +222,7 @@ for (const first of ['comment', 'forward'] as const) for (const how of ['at the 
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
       assert.deepEqual((await lastTwo()).map(({ status, item }) => [status, item]), [['processed', `ISS-${n}`], ['processed', `ISS-${n}`]])
-      const prompts = [(await (first === 'comment' ? c.answeredNextLook(how === 'one after the other') : c.answered())).prompt]
+      const prompts = [(await (first === 'forward' && how === 'one after the other' ? c.answered() : c.answeredNextLook(how === 'one after the other'))).prompt]
       for (const more of await c.computer.claim()) {
         prompts.push(more.prompt)
         await c.computer.finish(more, 'Done.')

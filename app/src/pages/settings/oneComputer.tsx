@@ -12,6 +12,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, Settings
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { SlowEnd } from './slowEnd.tsx'
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
@@ -127,7 +128,7 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const fault = problem || notHereYet(computer, id) ? problemState(computer, id, problem ?? 'missing') : null
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={fault ? readiness(computer, id, through).text : installed.note}>
+      description={fault ? readiness(computer, id, through).text : <>{installed.note}<SlowEnd computer={computer} id={id} /></>}>
       {problem === 'signed_out' && through && !notHereYet(computer, id) ? <State tone="review">Ready</State> : fault
         ? <State tone={fault.tone}>{fault.state}</State>
         : <State tone={installed.tone}>{installed.state}</State>}

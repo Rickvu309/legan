@@ -289,6 +289,8 @@ export function createLine({ platform, inside, show, own: ownWith, input, lock, 
     },
 
     async stopInside(tx, accountId, ids, reason) {
+      if (!ids.length) return []
+      await holdWorkspace(tx, accountId)
       return (await endInside(tx, platform, 'account_id = $1 and id = any($2)', [accountId, ids, reason])).flatMap(({ id, isOver }) => (isOver ? [id] : []))
     },
 
