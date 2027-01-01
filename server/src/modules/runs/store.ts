@@ -22,7 +22,7 @@ import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
-import { chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
+import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
 import { BUILD_MOVE_TOPIC, createBuildMoves, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
@@ -5207,7 +5207,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function endOnComputer(tx: Tx, row: RunRow, ended: { reason: string; error: string }, revoked: boolean) {
-    if (revoked && chosenByHand(row) && (row.state === 'queued' || (!row.confirmed_at && !row.last_seq && !row.draft))) return endWithoutRunner(tx, row, removedPlace(row))
+    if (revoked && awaitingPickup(row)) return endWithoutRunner(tx, row, removedPlace(row))
     if (row.state === 'queued') {
       if (row.work) await endWithoutRunner(tx, row, ended)
     } else if (revoked && (row.state !== 'lost' || row.work)) {
@@ -5248,8 +5248,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function computerReplaced(tx: Tx, before: MachineRef, { machineId: to }: MachineRef) {
     const { accountId, machineId: from } = before
-    await holdOn(tx, before)
+    const held = await holdOn(tx, before)
     await tx.query(`select id from runs_runs where account_id = $1 and claimed_by = $2 and ${LATE_OPEN} order by n for update`, [accountId, from])
+    for (const row of held) {
+      if (!awaitingPickup(row) || row.machine_id !== from) continue
+      row.machine_id = to
+      if (row.bound) row.bound = { ...row.bound, only: to }
+      await show(tx, row, false)
+    }
     let settings = await records.get(accountId, 'settings', 'computer', { tx })
     for (let data; settings && (data = movedHub(settings.data, from, to));) {
       const [result] = await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:hub:${to}:${settings.rev}`, collection: 'settings', id: 'computer', op: 'patch', baseRev: settings.rev, data }], { tx })

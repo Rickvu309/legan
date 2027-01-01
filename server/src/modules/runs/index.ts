@@ -1037,7 +1037,7 @@ export const runs: Module<RunsHandle> = {
           if (!platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
           return c.json({ run: pageAgents(c).run(await store.moveWork(accountId, person, runParam(c), to)) })
         })
-        app.post('/runs/:id/move/cancel', takesUpTo(MAX_MESSAGE_BODY), async c => {
+        app.post('/runs/:id/move/cancel', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = await c.req.text()
           const { moveId } = z.object({ moveId: z.string().optional() }).parse(body ? JSON.parse(body) : {})

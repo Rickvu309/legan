@@ -1,5 +1,6 @@
 import type { RunId } from '../../platform/index.ts'
 import type { RunFile } from './context.ts'
+import type { RunRow } from './store.ts'
 
 export const DECK_CHECK_NOTE = 'legan-check-deck.md'
 
@@ -7,6 +8,9 @@ export const savedDraft = (draft?: RunFile | null) => draft ? { result_files: dr
 
 export const chosenByHand = (row: { work: unknown; source_reason: string | null; machine_id: string | null }) =>
   !row.work && row.source_reason === 'sent_by_hand' && row.machine_id !== null
+
+export const awaitingPickup = (row: RunRow) =>
+  chosenByHand(row) && (row.state === 'queued' || (row.state === 'running' && row.machine_id === row.claimed_by && !row.confirmed_at && !row.last_seq && !row.draft))
 
 export const removedPlace = ({ request_id }: { request_id: string | null }) => ({
   reason: 'machine_revoked',

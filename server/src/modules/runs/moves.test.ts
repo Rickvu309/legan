@@ -403,3 +403,20 @@ test('each part of a moved answer follows access to the run that wrote it', asyn
     assert.equal(await movedAnswer([first, second], first.id, undefined, [hidden], read), expected)
   }
 })
+
+test('a queued move follows the chosen computer when it is paired again', async () => {
+  const { s, desk, laptop, says, move, ends, next } = await working()
+  await says('First part')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const queued = await next()
+  s.platform.clock.advance(60 * 60_000)
+  const same = await s.computer('Laptop')
+  const joined = await s.request('POST', '/api/machines/' + same.machineId + '/same', { headers: s.person.headers, body: { earlier: laptop.machineId, same: true } })
+  assert.equal(joined.status, 204)
+  assert.equal((await next()).requestedMachineId, same.machineId)
+  await s.outbox()
+  assert.deepEqual(await s.claim(desk), [])
+  assert.deepEqual((await s.claim(same)).map(job => job.id), [queued.id])
+})
