@@ -1,5 +1,6 @@
 import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { AgentId, PlanLimit, SubagentsTalkSign } from '../../../../shared/index.ts'
+import type { MachinesHandle } from '../machines/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
@@ -32,7 +33,7 @@ export type Chats = {
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
-  limit(q: Queryable, accountId: AccountId, source: string, now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
+  limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
   progress: typeof progress
   endsOf: typeof endsOf
@@ -47,7 +48,29 @@ export type Chats = {
   showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 
-export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
+export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => async (q, accountId, source, asked, now) => {
+  const { rows } = await q.query<{ isLimit: boolean; plan_limit: PlanLimit | null; model: string | null }>(
+    `select "isLimit", plan_limit, model from (
+       select distinct on ("isLimit", part) * from (
+         select *, case when "isLimit" then plan_limit->>'window' else model end as part from (
+           select source, reason is not distinct from 'plan_limit' as "isLimit", plan_limit, coalesce(agent_model, model) as model, ended_at, state, claimed_by from runs_runs
+           where account_id = $1 and ended_at is not null order by ended_at desc limit $3) recent
+         where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input')) own
+       order by "isLimit", part, ended_at desc) newest
+     order by ended_at desc`,
+    [accountId, source, RECENT_RUNS],
+  )
+  const counts = (window: string) => (asked === 'every model' ? limits(window, null) : asked === null || limits(window, asked))
+  const worked: (string | null)[] = []
+  for (const { isLimit, plan_limit: limit, model } of rows) {
+    const window = limit?.window ?? ''
+    if (!isLimit) worked.push(model)
+    else if (limit?.resetsAt && new Date(limit.resetsAt) > now && counts(window) && !worked.some(one => asked === null || limits(window, one))) return { ...limit, resetsAt: limit.resetsAt }
+  }
+  return null
+}
+
+export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
@@ -91,17 +114,6 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'openChats' | 'show
       files.set(file.fileId, { fileId: file.fileId, path: file.path, ...(document && { document }) })
     }
     return [...files.values()]
-  },
-  async limit(q, accountId, source, now) {
-    const { rows: [last] } = await q.query<{ reason: string | null; plan_limit: PlanLimit | null }>(
-      `select reason, plan_limit from (
-         select source, reason, plan_limit, ended_at, state, claimed_by from runs_runs
-         where account_id = $1 and ended_at is not null order by ended_at desc limit $3) recent
-       where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') order by ended_at desc limit 1`,
-      [accountId, source, RECENT_RUNS],
-    )
-    const resetsAt = last?.reason === 'plan_limit' ? last.plan_limit?.resetsAt : undefined
-    return resetsAt && new Date(resetsAt) > now ? { ...last?.plan_limit, resetsAt } : null
   },
   holdOutside,
   progress,

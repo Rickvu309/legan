@@ -325,6 +325,18 @@ test('an account whose last run ended on its limit is refused too', async () => 
   assert.deepEqual([answer.reason, answer.until], ['plan_limit', RESETS])
 })
 
+test('a run that ended on the limit of one model stops only that model of the account', async () => {
+  const s = await bench()
+  const main = await s.main({ pick: { agent: 'codex', chosen: true } })
+  const sub = await s.started(main.id, { pick: { agent: 'claude', model: 'claude-opus-5-6' } })
+  await s.report(await s.works(sub.run), [{ type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'seven_day_opus', resetsAt: RESETS } }])
+  const answer = await s.refused(main.id, { pick: { agent: 'claude', model: 'claude-opus-5-6' } })
+  assert.deepEqual([answer.reason, answer.until], ['plan_limit', RESETS])
+  const shown = (await s.runs.choices(s.me, s.me, false)).flatMap(({ agents }) => agents).find(({ agent }) => agent === 'claude')
+  assert.equal(shown?.fullUntil, null)
+  await s.started(main.id, { pick: { agent: 'claude', model: 'claude-sonnet-5-6' } })
+})
+
 test('a default that can’t work is refused with why, and the agent’s own choice counts when it made one', async () => {
   const s = await bench()
   await s.settings({ agent: 'claude' })
