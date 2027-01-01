@@ -16,7 +16,7 @@ export function terminalText(raw) {
   return stripVTControlCharacters(parts.join('') + text.slice(from))
 }
 
-const MARKUP = /^ {0,3}(`{3,}|~{3,})|`+|<!--|-->|<(\/)?(script|style|iframe)(?=[\s/>])[^<>]*>/gim
+const MARKUP = /^ {0,3}(`{3,}|~{3,})|`+|<!--|--!?>|<(\/)?(script|style|iframe)(?=[\s/>])[^<>]*>/gim
 const INVISIBLE = /(?!\n|\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
 const JOINED = /\u200c|\u200d|\ufe0e|\ufe0f/gu
 const EMOJI_JOIN = /(?<=\p{Extended_Pictographic}[\ufe0e\ufe0f]?\p{Emoji_Modifier}?)\u200d(?=\p{Extended_Pictographic})/uy
@@ -49,7 +49,7 @@ export function hideHtml(text) {
     const end = at + token.length
     const name = tag?.toLowerCase()
     if (hidden) {
-      if (hidden.name === 'comment' ? token !== '-->' : !closing || hidden.name !== name || !/^<\/\w+\s*>$/.test(token)) continue
+      if (hidden.name === 'comment' ? !token.startsWith('--') : !closing || hidden.name !== name || !/^<\/\w+\s*>$/.test(token)) continue
       let before = hidden.at
       while (before > start && text[before - 1] === ' ') before--
       pieces.push(text.slice(start, before))

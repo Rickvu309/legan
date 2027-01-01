@@ -80,7 +80,7 @@ test('GitHub examples and unfinished tags stay visible, closed hidden blocks say
     'Unfinished <!-- still visible',
     'Unfinished <script>still visible',
   ]
-  const body = 'a<!--hide--><STYLE>css</style><iframe>hidden</iframe><script>code</script>b'
+  const body = 'a<!--hide--><!--hide--!><STYLE>css</style><iframe>hidden</iframe><script>code</script>b'
   hub.set(() => ({ graphql: { 42: answer({ ...issue, body, comments: { totalCount: items.length, nodes: items.map(text => ({ body: text })) } }) } }))
   const { issue: kept } = (await read(hub)).issueRead
   assert.deepEqual(kept.comments.map(one => one.text), items)
