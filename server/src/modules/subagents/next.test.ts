@@ -7,6 +7,7 @@ import { LOST_MS } from './decide.ts'
 import { MESSAGES_PER_REQUEST, WAITING_PER_SUBAGENT } from './limits.ts'
 import { office, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
+import { stillGoesOf } from './testing/sideBySide.ts'
 import { family, isWake } from './testing/turns.ts'
 import { calm } from './testing/work.ts'
 
@@ -213,7 +214,7 @@ test('a message after a stop waits until the stop is done, and then starts', asy
 })
 
 test('a stop of the main chat ends what waits, starts nothing, and the next turn of the person says it', async () => {
-  const { s, main, spec, says, own, line, wakes, write } = await scene()
+  const { s, main, session, spec, says, own, line, wakes, write } = await scene()
   await says('Second')
   await s.runs.stop(s.me, main.id as RunId)
   await s.report(main, [{ type: 'stopped' }])
@@ -221,6 +222,8 @@ test('a stop of the main chat ends what waits, starts nothing, and the next turn
   await s.report(spec, [{ type: 'stopped' }])
   await calm(s)
   assert.deepEqual([(await own()).length, await line(), await wakes()], [1, ['stopped: with_main'], []])
+  const about = { main: session, request: main.id, by: main.id as RunId }
+  assert.equal(await s.platform.db.tx(tx => stillGoesOf(s)(tx, s.me, about)), false)
   assert.match((await s.works((await write()).id)).prompt, /didn’t read the message that you sent while it worked, because it was stopped together with this chat\./)
 })
 
