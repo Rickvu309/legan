@@ -2,7 +2,6 @@ import { AGENT_IDS, AGENTS } from '../../../platform/agents/agentList.ts'
 import { HttpError, newId, parseId, ToolRefused, type MachineId, type RunId, type Tx } from '../../../platform/index.ts'
 import { factLine, lineOf, shownFact } from '../kinds/facts.ts'
 import { namedIn } from '../kinds/matching.ts'
-import { ONLY_NAMED } from '../kinds/runs.ts'
 import { oneLine } from '../names.ts'
 import { MISSING, type Scope, type WriteScope } from '../scope.ts'
 import type { Actor, JudgedActor, Outcome, Parts, WorkTarget, WriteCall, WritePart } from '../types.ts'
@@ -166,7 +165,6 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
           if (!run || !(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
           if (run.work) await actor.mayBuild(tx, run.work)
-          else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
         }
         try {
           await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
