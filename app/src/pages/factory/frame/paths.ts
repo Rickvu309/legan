@@ -14,7 +14,7 @@ export const agentPath = (project: string, chat = ''): string => modulePath(proj
 
 export const settingsPath = (project: string, page = 'general'): string => modulePath(project, 'settings', page === 'general' ? '' : page)
 
-const IN_ROUTER = /^(take|at-once|account|same)\b/
+const IN_ROUTER = /^(take|at-once|account|same|update)\b/
 
 export const inRouter = (back: string, computer: string | null = null, at = ''): string =>
   (computer ? `/router/computer/${encodeURIComponent(computer)}` : '/router') + `?${new URLSearchParams({ back, ...(at && { at }) }).toString()}`

@@ -6,10 +6,10 @@ import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { computersPath, inRouter, settingsPath } from '../frame/paths.ts'
-import { whenThere } from '../frame/whenThere.ts'
+import { whenThere } from '../../../lib/whenThere.ts'
 import { useBuildAccess } from '../target/mayBuild.ts'
 import { Ready } from './Ready.tsx'
-import { pointAt } from './pointAt.ts'
+import { pointAt } from '../../../lib/pointAt.ts'
 import { readySays } from './readySays.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']

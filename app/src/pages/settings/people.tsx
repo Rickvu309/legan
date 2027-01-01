@@ -6,8 +6,6 @@ import { Button, Icon, EmptyState, Select, SettingsSection, SettingsCard, Settin
 import { Page, Go, Val } from './kit.tsx'
 import { actions } from '../../shell/actions.ts'
 import { TeamPeople } from './teamPeople.tsx'
-import { changeVisibility } from '../org/teamVisibility.ts'
-import { openEditTeam } from '../org/Teams.tsx'
 import { inTriage } from '../../lib/triage.ts'
 import { mayOpen } from './entries.ts'
 import { useFeedingChannels } from './remoteChannelPages.tsx'
@@ -40,10 +38,10 @@ export function TeamSettings({ id }: { id: string }) {
       title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : privacy ? 'Accessible to all workspace members' : undefined}>
       {(rights.manage || !sharing) && <SettingsSection className="s-section">
         <SettingsCard flush>
-          {rights.manage && <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openEditTeam(team)}><Val>{team.key}</Val><Go /></SettingsRow>}
+          {rights.manage && <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => actions.editTeam?.(team)}><Val>{team.key}</Val><Go /></SettingsRow>}
           {!sharing && <SettingsRow icon="people" label="Members" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>}
           {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
-            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={value => changeVisibility(team, value)} ariaLabel="Visibility" />} />}
+            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={value => actions.teamVisibility?.(team, value)} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>}
       {sharing && <TeamPeople team={team} />}

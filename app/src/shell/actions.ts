@@ -156,6 +156,8 @@ type Actions = {
   teamItems?: ((team: Team) => MenuItems) | null
   TeamDoor?: ComponentType<{ id: string | undefined; children: ReactNode }> | null
   joinTeam?: ((team: Team) => void) | null
+  editTeam?: ((team: Team) => void) | null
+  teamVisibility?: ((team: Team, value: string) => void) | null
   toggleTeamFavorite?: ((team: Team) => void) | null
   help?: (() => void) | null
 }

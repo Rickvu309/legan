@@ -22,8 +22,8 @@ import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, usedHubPath } from './moved.ts'
 import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
-import { pointAt } from '../factory/settings/pointAt.ts'
-import { whenThere } from '../factory/frame/whenThere.ts'
+import { pointAt } from '../../lib/pointAt.ts'
+import { whenThere } from '../../lib/whenThere.ts'
 
 type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
 

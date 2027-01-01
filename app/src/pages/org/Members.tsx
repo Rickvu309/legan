@@ -20,7 +20,7 @@ import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
 import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
 import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
-import { accessSaved } from '../settings/formDrafts.ts'
+import { accessSaved } from './teamChanges.ts'
 import './members.css'
 
 type MemberRow = {

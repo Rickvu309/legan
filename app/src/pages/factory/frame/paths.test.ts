@@ -21,7 +21,7 @@ test('what belongs to the project opens in its Computers, and the computer itsel
   assert.equal(computersPath('p1', 'm1', 'repository:github.com/a/b'), '/factory/p1/settings/computers/m1?at=repository%3Agithub.com%2Fa%2Fb')
   assert.equal(computersPath('p1', 'm1', 'commands'), '/factory/p1/settings/computers/m1?at=commands')
   assert.equal(computersPath('p1', '', 'computer'), '/factory/p1/settings/computers?at=computer')
-  for (const at of ['take', 'at-once', 'account', 'account:claude']) {
+  for (const at of ['take', 'at-once', 'update', 'account', 'account:claude']) {
     const to = new URL(computersPath('p1', 'm1', at), 'https://x')
     assert.equal(to.pathname, '/router/computer/m1', at)
     assert.deepEqual(Object.fromEntries(to.searchParams), { back: '/factory/p1/settings/computers/m1', at }, at)

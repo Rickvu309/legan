@@ -1,4 +1,4 @@
-import type { DocumentTemplate, PageFormat, PageMargins, PersonRole, TemplateField } from '../../../../shared/index.ts'
+import type { DocumentTemplate, PageFormat, PageMargins, TemplateField } from '../../../../shared/index.ts'
 
 export type FieldsDraft = { edited: { from: TemplateField; to: TemplateField }[]; gone: TemplateField[]; added: TemplateField[] }
 export type TemplateDraft = {
@@ -47,21 +47,4 @@ export function templateSaved<T extends Omit<DocumentTemplate, 'id'>>(now: T, dr
   const words = Object.fromEntries(Object.entries(draft.words).map(([key, text]) => [key, text.trim()]))
   const next = templateNow(now, { ...draft, words })
   return { ...next, fields: next.fields.filter(field => field.label.trim()).map(field => ({ ...field, label: field.label.trim() })) }
-}
-
-type Switched = ReadonlyMap<string, boolean>
-type Access = { people: { id: string; role: PersonRole; teams?: string[] }[]; teams: { id: string; members?: string[] }[] }
-
-const listed = (list: readonly string[], id: string, isIn: boolean) => (list.includes(id) === isIn ? list : isIn ? [...list, id] : list.filter(one => one !== id))
-
-export function accessSaved<S extends Access>({ people, teams }: S, id: string, me: string, switched: Switched): Pick<S, 'people' | 'teams'> {
-  const known = new Set(teams.filter(team => team.members).map(team => team.id))
-  const inTeams = (own: readonly string[]) => [...switched].filter(([team]) => known.has(team)).reduce<readonly string[]>((list, [team, isIn]) => listed(list, team, isIn), own)
-  return {
-    people: people.map(person => (person.id === id ? { ...person, teams: inTeams(person.teams ?? []) } : person)),
-    teams: teams.map(team => {
-      const isIn = switched.get(team.id)
-      return isIn === undefined || !team.members ? team : { ...team, members: listed(team.members, id, isIn), ...(id === me && { joined: isIn }) }
-    }),
-  } as Pick<S, 'people' | 'teams'>
 }

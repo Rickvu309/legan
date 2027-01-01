@@ -12,8 +12,9 @@ import { availableTeam, teamRights, teamVisibility as visibility } from '../../l
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
+import { actions } from '../../shell/actions.ts'
 import { joinTeam, startTeam } from './teamChanges.ts'
-import { teamKey } from '../settings/teamKey.ts'
+import { teamKey } from './teamKey.ts'
 import { changeVisibility, staysOpen } from './teamVisibility.ts'
 
 type TeamColumn = ComponentProps<typeof DataTable<Team>>['columns'][number]
@@ -291,6 +292,8 @@ function EditTeam({ close, team }: { close: () => void; team: Team }) {
 }
 
 export const openEditTeam = (team: Team) => openDialog(c => <EditTeam close={c} team={team} />)
+actions.editTeam = openEditTeam
+actions.teamVisibility = changeVisibility
 
 const TEAM_COLORS = ['#26B5CE', '#F2994A', '#4CB782', '#8B7FE0', '#EB5757', '#E88BD6']
 
