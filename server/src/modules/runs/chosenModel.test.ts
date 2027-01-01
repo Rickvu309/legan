@@ -74,7 +74,7 @@ test('a message waits at its limit when no other account has its model, and says
   await s.limited(s.laptop)
   const run = await s.write(null)
   assert.deepEqual([run.state, run.choice?.source, run.requestedModel, run.queuedCause], ['queued', ONE, LUNA, 'plan_limit'])
-  assert.equal(run.queuedReason, 'No other account has GPT-6 Luna. The work begins when this account is back from its limit. Edit the message to choose another model.')
+  assert.equal(run.queuedReason, 'No other account in your order has GPT-6 Luna. The work begins when this account is back from its limit. Edit the message to choose another model.')
   assert.equal(run.choice?.order?.without, 'GPT-6 Luna')
   assert.ok(run.choice?.order?.until)
   assert.equal(await s.jobOf(run.id), null)
@@ -96,7 +96,7 @@ test('a message goes past the account without its model to the next one that has
 test('when several accounts have the model and all rest, the reason speaks of them', async () => {
   const s = await modelBench({ laptop: [LUNA], desktop: [ASTRA], studio: [LUNA] })
   await s.limited(s.laptop, s.studio!)
-  assert.match((await s.write(PICK)).queuedReason ?? '', /^Every account with GPT-6 Luna has reached its limit\. The work begins when the first one is back\./)
+  assert.match((await s.write(PICK)).queuedReason ?? '', /^Every account in your order with GPT-6 Luna has reached its limit\. The work begins when the first one is back\./)
 })
 
 test('the name of the model goes along to an account whose computer reported no list', async () => {

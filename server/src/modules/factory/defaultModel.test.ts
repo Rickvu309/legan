@@ -19,19 +19,19 @@ const WAYS: Ways = {
     const [row] = await s.pressRows()
     return seenIn((row?.waiting as { pick?: SourcePick }[] | undefined)?.[0]?.pick)
   },
-  'a build that is moved to another computer with the model it has': async isChosen => {
+  ...Object.fromEntries([undefined, true, false].map(says => [`a build that is moved with the model it has, when the page says ${says === undefined ? 'nothing' : says ? 'only the default' : 'chosen'}`, async (isChosen: boolean) => {
     const s = await setupBuilds()
     s.platform.config.router = true
     const laptop = await s.computer(s.person, 'Laptop')
     const { usualModel, model } = pickOf(isChosen)
     const on = ({ account, machineId: machine }: typeof laptop) => ({ source: `${account}/1`, machine, model })
     assert.equal((await s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: 'one', pick: { ...on(s.desk), ...(usualModel && { usualModel }) } })).status, 200)
-    const moved = await s.settle(s.call(s.person, 'POST', `/factory/attempts/${s.id}:1/move`, { requestId: 'move', pick: on(laptop) }))
+    const moved = await s.settle(s.call(s.person, 'POST', `/factory/attempts/${s.id}:1/move`, { requestId: 'move', pick: { ...on(laptop), ...(says !== undefined && { usualModel: says }) } }))
     assert.equal(moved.status, 200, JSON.stringify(moved.body))
     const { run } = await s.attempt(2)
     const view = await s.runs.get(s.person.accountId, run as RunId)
     return { model: view?.requestedModel ?? null, chosen: !!view?.choice?.modelChosen }
-  },
+  }])),
 }
 
 for (const [way, seen] of Object.entries(WAYS)) test(`${way}: a model counts as chosen only when the person chose it, and a default stays a default`, () => keepsDefault(seen))

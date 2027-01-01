@@ -86,7 +86,7 @@ test('an account that the person picked by hand is not passed over', async () =>
 test('away from the page, the reason says where the model can be changed', () => {
   const { text } = saysWaiting({ state: 'rests', computer: null, model: 'GPT-6 Luna' }, { kind: 'message', agent: 'codex', source: null, computers: [] })
   assert.match(text, /Edit the message to choose another model\.$/)
-  assert.match(awayFromPage(text), /^No other account has GPT-6 Luna\..* To choose another model, open this chat in Legan and edit the message\.$/)
+  assert.match(awayFromPage(text), /^No other account in your order has GPT-6 Luna\..* To choose another model, open this chat in Legan and edit the message\.$/)
   const lacks = { state: 'no_model', computer: 'Laptop', model: 'GPT-6 Luna' } as const
   const away = (more: { paid?: string; unpaid?: string }) => awayFromPage(saysWaiting({ ...lacks, ...more }, { kind: 'message', agent: 'codex', source: null, computers: [] }).text)
   const lead = 'The Codex account on “Laptop” doesn’t have GPT-6 Luna.'

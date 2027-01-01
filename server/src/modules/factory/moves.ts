@@ -179,8 +179,8 @@ export function createMoves(factory: Factory): Lane {
     const source = !input.pick && account && (await records.get(accountId, 'agentAccounts', account, { tx }))?.data?.source
     const before = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
     const named = source ? { source, machine, account, model: input.model, pickedAccount: true } : runs.readPick(input.pick)
-    const keeps = !!named?.model && named.model === before?.requestedModel && !before.choice?.modelChosen
-    const destination = named ? { ...input, pick: { ...named, ...(keeps && { usualModel: true }) } } : input
+    const isSame = !!named?.model && named.model === before?.requestedModel
+    const destination = named ? { ...input, pick: isSame ? { ...named, usualModel: !before.choice?.modelChosen } : named } : input
     const { pick, target, model } = await starts.place(own, attempt.project, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
     if (!input.pick) requireDestination(input, target)
     if (attempt.onto) {

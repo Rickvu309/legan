@@ -16,6 +16,8 @@ export async function seenOf(q: Queryable, run: string): Promise<Seen> {
   return { model: row?.model ?? null, chosen: !!row?.model && row.chosen === row.model }
 }
 
+export const asBeforeTheMark = (q: Queryable, run: string): Promise<unknown> => q.query(`update runs_runs set work = work - 'modelChosen' where id = $1`, [run])
+
 export async function keepsDefault(seen: Ways[string]): Promise<void> {
   assert.deepEqual([await seen(true), await seen(false)], [{ model: MODEL, chosen: true }, { model: MODEL, chosen: false }])
 }

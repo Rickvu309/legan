@@ -148,7 +148,7 @@ function saysState({ state, computer, version = null, unchecked, needsCommand, u
   }
   if (state === 'rests' && model && unpaid) return { cause: 'plan_limit', text: `“${unpaid}” in your order has ${model}, but you haven’t said yes to its cost. The work begins when you say yes to it, or when ${several ? 'the first account with this model' : 'this account'} is back from its limit. ${unsent ? 'To start now, you can also choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests' && model && others) return { cause: 'plan_limit', text: `${several ? 'These accounts have reached their limits. The work begins when the first one is back.' : 'This account has reached its limit. The work begins when it is back.'} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
-  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back.` : `No other account has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
+  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account in your order with ${model} has reached its limit. The work begins when the first one is back.` : `No other account in your order has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
   if (state === 'not_in_order' && hub) return {
     cause: 'agent_not_ready',
