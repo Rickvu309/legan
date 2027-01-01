@@ -1083,17 +1083,25 @@ const OUTSIDE = {
     assert.equal(await answer, 'Legan is restarting. Call again in a minute.')
     assert.equal((await agent.use('wait', { id })).status, 'ready')
   },
-  async failed({ w, agent }) {
-    const order = await w.order('bad')
+  async failed({ w, agent, page }) {
+    const order = await w.order('ask,fail,bad')
     const { key } = await w.read('workOrders', order)
-    const id = await startedBy(agent, order)
+    const first = await startedBy(agent, order)
+    await reached(agent, first, 'waiting_input')
+    await agent.use('answer_question', { kind: 'work_order', id: first, text: 'Leave it out.' })
+    await reached(agent, first, 'failed')
+    const { started: [id] } = await agent.use('start_work', buildWith([order]))
+    assert.equal(id, order + ':2')
     await reached(agent, id, 'done')
     const refused = await agent.call('review_work', await inspectBuild(agent, id, 'failed'))
     assert.ok(refused.isError)
-    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${key}/review?attempt=1`), refused.content[0].text)
+    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${key}/review?attempt=2`), refused.content[0].text)
     assert.equal(await w.stage(order), 'review')
     assert.deepEqual(pulls(w), [])
-    await w.accept(order)
+    await page.go(`${w.state.site}/${w.person.slug}/work-order/${key}`)
+    await press(page, 'See what it was given')
+    await until(async () => (await page.text()).includes('Kestrel answered for you'), 'the answer and its author', 8000)
+    await w.accept(order, 2)
     assert.equal(await w.stage(order), 'accepted')
   },
   async line({ w, page, agent }) {
@@ -1116,14 +1124,28 @@ const OUTSIDE = {
   },
   async finish({ w, page, agent, issue }) {
     const main = git(w.bench.remote, 'rev-parse', 'main')
-    const { order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
+    const { requirement, blueprint, order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
     const [pull, ...others] = pulls(w)
     assert.deepEqual(others, [])
     assert.deepEqual([pull.state, pull.url, pull.headRefOid], ['OPEN', url, delivered.commit])
     assert.equal(git(w.bench.remote, 'rev-parse', 'main'), main)
-    await page.go(`${w.state.site}/${w.person.slug}/work-order/${order.key}`)
-    const by = await until(async () => (await page.text()).match(/Kestrel for ([^\n,]+)/)?.[1], 'the agent and person on the order')
+    const open = path => page.go(`${w.state.site}/${w.person.slug}/${path}`)
+    const words = async () => (await page.text()).replace(/\s+/g, ' ')
+    await open('work-order/' + order.key)
+    const by = await until(async () => (await words()).match(/Kestrel for (.{1,100}?) created the work order/)?.[1], 'the agent and person on the order', 8000)
+    assert.notEqual(by, 'someone who left')
+    const signature = `${agent.name} for ${by}`
+    const attributed = async action => until(async () => (await words()).includes(`${signature} ${action}`), `${signature} ${action}`, 8000)
+    for (const action of ['made the work order ready', 'started attempt 1', 'accepted attempt 1', 'delivered attempt 1']) await attributed(action)
     for (const name of [agent.name, by, w.person.email]) assert.ok(!`${pull.title} ${pull.body}`.includes(name))
+    for (const [kind, record] of [['requirement', requirement], ['blueprint', blueprint]]) {
+      await open(kind + '/' + record.key)
+      await press(page, 'History')
+      await attributed('created the ' + kind)
+      if (kind === 'blueprint') await attributed('approved revision 1')
+    }
+    await open('issue/' + issue)
+    await until(async () => (await words()).split(signature).length >= 3, 'the agent on the comment and status change', 8000)
     await settings(page, w)
     await press(page, `~Actions by ${agent.name}.`)
     await until(async () => (await page.text()).includes('Recent actions'), 'the recent actions')
