@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { letSandboxStart } from '../../../runner/install/let-sandbox-start.mjs'
+import { SHARED_PATH } from '../../../runner/shared.mjs'
+import { PROTOCOLS } from '../../../runner/source.mjs'
 import { WALL_PATH } from '../../../runner/grok-wall.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
@@ -233,6 +235,16 @@ async function main() {
     'POST /grok': async () => {
       if (!options.switches?.includes('grok')) return { error: 'Grok Build is closed on this stack; start it with node ci/verify.mjs stack up --on grok' }
       return letSandboxStart({ path: WALL_PATH }).then(() => ({ on: true }), ({ message }) => ({ error: message }))
+    },
+    'POST /shared': async () => {
+      if (!options.switches?.includes('addresses')) return { error: 'no workspace may use AI addresses on this stack; start it with node ci/verify.mjs stack up --on addresses' }
+      try {
+        await letSandboxStart({ path: SHARED_PATH })
+      } catch ({ message }) {
+        return { error: message }
+      }
+      legan(join(work, 'runner-home')).writeSources({ 'verify-local': { name: 'Local model', agent: 'claude', protocol: PROTOCOLS.claude, address: 'http://127.0.0.1:8030', model: 'small' } })
+      return { on: true }
     },
     'GET /team-times': async () => teamTimes([...agentCalls(calls), ...secondCalls()]) ?? { error: 'no chat started sub-agents yet' },
     'GET /agents-working': async () => {

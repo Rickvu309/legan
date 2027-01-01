@@ -166,7 +166,7 @@ export const SharedForAdmin: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('For the Advisory team. Online.')).toBeVisible()
     await expect(c.getByRole('switch', { name: 'Take new work' })).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Jobs at once' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Jobs at once: / })).toBeVisible()
     await expect((await section(canvasElement)).getByRole('button', { name: 'Change' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Remove' })).toBeVisible()
     await expect(c.queryByText(/Accounts|Repositories|sign in/i)).toBeNull()
@@ -181,8 +181,8 @@ export const AdminChanges: Story = {
     const d = await dialog()
     await expect(d.queryByRole('radio', { name: 'Only you' })).toBeNull()
     await expect(d.queryByText(BUILDS_ONLY)).toBeNull()
-    await userEvent.click(d.getByRole('button', { name: 'Team' }))
-    await expect(await screen.findByRole('option', { name: LONG_TEAM })).toBeVisible()
+    await userEvent.click(d.getByRole('button', { name: /^Team/ }))
+    await expect((await screen.findAllByText(LONG_TEAM)).at(-1)).toBeVisible()
   },
 }
 
@@ -220,7 +220,7 @@ export const MemberConnectedShared: Story = {
     await expect(who.queryByRole('button', { name: 'Change' })).toBeNull()
     await userEvent.click(who.getByRole('button', { name: 'Use it only for me' }))
     await expect(await screen.findByText(/Work that other people started here ends now/)).toBeVisible()
-    await expect(c.queryByRole('button', { name: 'Jobs at once' })).toBeNull()
+    await expect(c.queryByRole('button', { name: /^Jobs at once: / })).toBeNull()
   },
 }
 
@@ -259,7 +259,7 @@ export const RouterList: Story = {
   name: 'Router, shared computers and a request for the Owner',
   play: async ({ canvasElement }) => {
     const shared = within(await within(canvasElement).findByRole('region', { name: 'Shared computers' }))
-    const rows = shared.getAllByRole('listitem')
+    const rows = [...within(canvasElement).getByRole('region', { name: 'Shared computers' }).querySelectorAll('.setlist-row')]
     await expect(rows[0]).toHaveTextContent('Lan Nguyễn wants to share Lan’s workstation with the Advisory team')
     await expect(shared.getByText('For the Advisory team. Claude Code, Codex.')).toBeVisible()
     await expect(shared.getByText('For everyone. Claude Code, Codex.')).toBeVisible()
