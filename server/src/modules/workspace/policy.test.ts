@@ -15,12 +15,12 @@ test('every synced key has a read policy and only known kinds can declare broade
     const kind = typeof reads === 'string' ? reads : reads.by
     counts.set(kind, (counts.get(kind) ?? 0) + 1)
   }
-  assert.deepEqual(Object.fromEntries(counts), { owner: 34, place: 12, workspace: 3, document: 4, sources: 26, projectFiles: 1, person: 6 })
-  for (const key of ['unknown', 'constructor', '__proto__', 'storeOrder', 'settings', 'invites', 'connections', 'reviewsPending']) assert.equal(readsFor(key), 'owner')
-  for (const key of ['people', 'teams', 'teamActivity', 'labels', 'labelGroups', 'labelMeta', 'issues', 'savedViews', 'orgViews', 'templates', 'automations', 'storeValues']) assert.equal(readsFor(key), 'place')
+  assert.deepEqual(Object.fromEntries(counts), { owner: 35, place: 30, workspace: 3, document: 4, sources: 7, projectFiles: 1, person: 6 })
+  for (const key of ['unknown', 'constructor', '__proto__', 'storeOrder', 'settings', 'invites', 'connections', 'reviewsPending', 'checkTries']) assert.equal(readsFor(key), 'owner')
+  for (const key of ['people', 'teams', 'teamActivity', 'labels', 'labelGroups', 'labelMeta', 'issues', 'savedViews', 'orgViews', 'templates', 'automations', 'storeValues', 'updates', 'workAttempts', 'workReviews', 'workDeliveries']) assert.equal(readsFor(key), 'place')
   for (const key of ['documentTemplates', 'documentGuidelines', 'deckTemplates']) assert.equal(readsFor(key), 'workspace')
   for (const key of ['documents', 'documentVersions', 'deletedDocuments', 'library']) assert.equal(readsFor(key), 'document')
-  for (const key of ['agentSessions', 'agentRuns', 'runs', 'activity', 'inbox', 'updates', 'channelMessages', 'reviews', 'workAttempts']) assert.equal(readsFor(key), 'sources')
+  for (const key of ['agentSessions', 'agentRuns', 'runs', 'activity', 'inbox', 'channelMessages', 'reviews']) assert.equal(readsFor(key), 'sources')
 })
 
 test('projects keep text and excerpts only on readable files', () => {
