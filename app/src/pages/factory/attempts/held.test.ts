@@ -32,10 +32,3 @@ test('a build that was let go no longer says what it waited for', () => {
   assert.equal(saidOf({ queuedCause: 'computer_full', queuedReason: 'Waiting for “Laptop”. This is next.' }), 'Waiting for “Laptop”. This is next.')
   assert.equal(saidOf(undefined), null)
 })
-
-test('a build that waits because its accounts are at their limit says so, and names the model it was asked for', () => {
-  const until = new Date(Date.now() + 3_600_000).toISOString()
-  const run = (order: object) => ({ queuedCause: 'plan_limit', queuedReason: 'The work waits.', agent: 'codex', work: { action: 'build', order: 'o', key: 'WO-1', attempt: 1 }, choice: { order: { skipped: [], until, ...order } } }) as unknown as Parameters<typeof saidOf>[0]
-  assert.match(saidOf(run({ without: 'GPT-6 Luna' }))!, /^No other account has GPT-6 Luna\. The work begins when this account is back from its limit, .+\. To use another model, stop this work, choose the model, then start it again\.$/)
-  assert.match(saidOf(run({}))!, /^Every account in your order for Codex has reached its limit\./)
-})

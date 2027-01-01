@@ -1,4 +1,4 @@
-import type { AgentId, AgentRun, ByOrder, OrderAccount, RunChoice, SourceState } from '../../../../shared/index.ts'
+import type { AgentId, ByOrder, OrderAccount, SourceState } from '../../../../shared/index.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
 import { untilText } from '../when.ts'
 import { keyFor, needsYes, restOf, type Named, type OrderRow } from './order.ts'
@@ -122,16 +122,9 @@ export function skippedLine({ skipped }: ByOrder, next: string | null, names: Re
   return `${list.format(said)}, and ${next} ${rests ? 'is' : 'was'} next in your order.`
 }
 
-const allRestLine = (agent: string, until: string, now: Date, model?: string, several = false, builds = false): string => model
-  ? `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back` : `No other account has ${model}. The work begins when this account is back from its limit`}, ${atText(until, now)}. ${builds ? 'To use another model, stop this work, choose the model, then start it again.' : 'Edit the message to choose another model.'}`
+export const allRestLine = (agent: string, until: string, now: Date, model?: string, several = false): string => model
+  ? `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back` : `No other account has ${model}. The work begins when this account is back from its limit`}, ${atText(until, now)}. Edit the message to choose another model.`
   : `Every account in your order for ${agent} has reached its limit. The work begins when the first one is back, ${atText(until, now)}.`
-
-type Resting = Partial<Pick<AgentRun, 'queuedCause' | 'work'>> & { choice?: Pick<RunChoice, 'order'> | null }
-
-export function restLine({ queuedCause, choice, work }: Resting, called: string, now = new Date()): string | null {
-  const order = queuedCause === 'plan_limit' ? choice?.order : null
-  return order?.until ? allRestLine(called, order.until, now, order.without, order.skipped.length > 1, !!work) : null
-}
 
 export const goesOnLine = (agent: AgentId, name: string): string =>
   `This conversation goes on at ${name}. The text of your messages and Legan’s answers went along. What ${AGENT_NAME[agent]} had read and done in between did not.`

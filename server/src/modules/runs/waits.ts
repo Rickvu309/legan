@@ -98,7 +98,6 @@ export function saysLine({ ahead, any, kept }: { ahead: number; any?: true; kept
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
 const EDIT_TO_CHOOSE = 'Edit the message to choose another model.'
-const STOP_TO_CHOOSE = 'To use another model, stop this work, choose the model, then start it again.'
 
 export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
@@ -130,7 +129,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
-  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back.` : `No other account has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : builds ? STOP_TO_CHOOSE : EDIT_TO_CHOOSE}` }
+  if (state === 'rests' && model) return { cause: 'plan_limit', text: `${several ? `Every account with ${model} has reached its limit. The work begins when the first one is back.` : `No other account has ${model}. The work begins when this account is back from its limit.`} ${unsent ? 'To start now, choose another model.' : EDIT_TO_CHOOSE}` }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
   if (state === 'not_in_order' && hub) return {
     cause: 'agent_not_ready',
