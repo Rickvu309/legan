@@ -1,4 +1,5 @@
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
+import { laterIn } from './laterMessages.ts'
 import type { Span } from './outsideText.ts'
 
 const LINE_END = /[\r\v\f\u0085\u2028\u2029]/
@@ -63,5 +64,6 @@ export const typedIn = (text: string): string => withoutAddresses(withoutCodeBlo
 
 export async function ownWords(q: Queryable, accountId: AccountId, person: AccountId, about: WordsIn): Promise<string[]> {
   const { rows } = await q.query<{ message: string; quoted: Span[] | null }>(SAID, [accountId, person, 'run' in about ? about.run : null, ...('chat' in about ? [about.chat, about.having] : [null, ''])])
-  return rows.map(({ message, quoted }) => typedIn(withoutSpans(message, quoted ?? [])))
+  const later = await laterIn(q, accountId, 'run' in about ? { attemptsOf: about.run } : about, { typedBy: person })
+  return [...rows.map(({ message, quoted }) => typedIn(withoutSpans(message, quoted ?? []))), ...later.map(({ message }) => typedIn(message))]
 }

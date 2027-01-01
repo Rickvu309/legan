@@ -5,7 +5,7 @@ import { placeRolesIn, placesOf, soleOwner } from './reading.ts'
 import { PLACED_BY_DATA } from './recordAccess.ts'
 
 type Data = Readonly<Record<string, unknown>>
-export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'>
+export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'> & { moved?: (tx: Tx, workspace: AccountId) => Promise<void> }
 type Row = { data: Data | null; deleted: boolean }
 type Entry = { collection: string; isNew: boolean; passed: Map<string, Data | null> }
 export type Touched = Map<string, Entry>
@@ -29,6 +29,7 @@ export function noteRights(workspace: AccountId, touched: Touched, key: string, 
 export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId, touched: Touched): Promise<void> {
   const changed = [...touched.values()].filter(isMoved)
   if (!changed.length) return
+  await rights.moved?.(tx, workspace)
   const { rows } = await tx.query<{ transaction_isolation: string }>('show transaction_isolation')
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
   const members = await rights.membersIn(tx, workspace)

@@ -59,6 +59,12 @@ test('a message that the person did not write names no skill for them', () => {
   assert.deepEqual(skillsFor(row(message, { mode: 'outside' }), around(message)), { noSkills: ['invoice'] })
 })
 
+test('a skill named in a message of theirs inside an earlier attempt is their word too', () => {
+  const [message, later] = ['Go on', 'Use $invoice']
+  const prompt = around(`${message}\n\n${later}`)
+  assert.deepEqual([skillsFor(row(message), prompt, [later]), skillsFor(row(message), prompt)], [KEPT, OFF])
+})
+
 test('a very long text takes no longer than its length', { timeout: 5000 }, () => {
   for (const part of ['$a ', '$', '[$a](', '$a']) skillsFor(row(part.repeat(50_000)), around(part.repeat(100_000)))
 })

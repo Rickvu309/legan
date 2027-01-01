@@ -27,4 +27,57 @@ export type SubagentsWishAnswer = { state: SubagentsWishState; refused?: { reaso
 
 export type MessagesUsed = { run: string; messages: number }
 
-export type SubagentsChat = { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed } | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed } | { messagesUsed: MessagesUsed } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }
+export type SubagentsTalkKind = 'review' | 'question' | 'work'
+
+export type SubagentsTalkState = 'waits' | 'answered' | 'waits_for_chat' | 'works' | 'done' | 'open' | 'agreed' | 'undecided' | 'left' | 'stopped' | 'failed'
+
+export type SubagentsTalk = {
+  id: string
+  chat: string | null
+  agent: AgentId
+  asks: 'this' | 'other'
+  kind: SubagentsTalkKind
+  state: SubagentsTalkState
+  round: number
+  mostRounds: number
+  openPoints: number
+  messages: number
+  needsYou: boolean
+  mayStop: boolean
+  why: string | null
+  at: string
+}
+
+export type SubagentsEarlierTalks = { talks: SubagentsTalk[]; before: string | null }
+
+export type SubagentsPoint = { number: number; text: string }
+
+export type SubagentsTalkMessage = {
+  id: string
+  chat: string | null
+  agent: AgentId
+  side: 'asks' | 'answers'
+  kind: SubagentsTalkKind
+  round: number | null
+  at: string
+  text: string | null
+  missing: 'deleted' | 'closed' | null
+  outside: boolean
+  end: { state: 'agreed' | 'open' | 'answered' | 'done' | 'failed' | 'stopped'; points: SubagentsPoint[]; why: string | null } | null
+}
+
+export type SubagentsTalkText = {
+  talk: SubagentsTalk
+  messages: SubagentsTalkMessage[]
+  before: string | null
+  open: { points: SubagentsPoint[]; answer: SubagentsTalkMessage; reply: SubagentsTalkMessage } | null
+}
+
+export type SubagentsTalkSign = { id: string; rev: number; needsYou?: true }
+
+export type SubagentsChat =
+  | { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { messagesUsed: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { talks: SubagentsTalk[]; earlierTalks?: number }
+  | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null }; talks?: SubagentsTalk[]; earlierTalks?: number }

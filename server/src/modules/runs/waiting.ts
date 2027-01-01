@@ -3,10 +3,10 @@ import type { PlanLimit } from '../../../../shared/index.ts'
 import { LOOK_TOPIC, WITHDRAWN, type SubagentsLook } from './brings.ts'
 import type { WrittenBy } from './carried.ts'
 import { stateIn } from './moves.ts'
-import { IN_ORDER, pauseBeforeStop, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
+import { IN_ORDER, IN_TURN, pauseBeforeStop, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
 import type { RunRow, RunView, StartInput } from './store.ts'
 
-export type WaitingState = 'waiting' | 'started' | 'refused' | 'stopped'
+export type WaitingState = 'waiting' | 'handed' | 'read' | 'unclear' | 'started' | 'refused' | 'stopped'
 export type WaitingMessage = {
   id: string; session: string; person: AccountId; from: string | null; writtenBy: WrittenBy | null; key: string; countsFor: string | null
   message: string; carries: RunId[]; sentAt: Date; state: WaitingState; run: RunId | null; reason: string | null; endedAt: Date | null
@@ -92,8 +92,8 @@ export async function stopLine(tx: Tx, platform: Told, show: ShowLine, { id, acc
 
 export async function forgetLine(tx: Tx, platform: Told, accountId: AccountId, sessions: readonly string[]): Promise<void> {
   const { rows } = await tx.query<{ id: string; from: string | null }>(
-    `update runs_waiting set message = '', sent = null, said = null, reason = case when ${WAITS} or session_id = any($2) then 'chat_deleted' else reason end, ended_at = coalesce(ended_at, $3),
-       state = case when not (${WAITS}) then state when session_id = any($2) then 'refused' else 'stopped' end
+    `update runs_waiting set message = case when state = 'read' then message else '' end, sent = null, said = null, reason = case when ${WAITS} or ${IN_TURN} or (session_id = any($2) and state <> 'read') then 'chat_deleted' else reason end, ended_at = coalesce(ended_at, $3),
+       state = case when not (${WAITS} or ${IN_TURN}) then state when session_id = any($2) then 'refused' else 'stopped' end
      where account_id = $1 and (session_id = any($2) or from_session = any($2)) returning id, from_session as "from"`,
     [accountId, sessions, platform.clock.now()],
   )

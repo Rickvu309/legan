@@ -103,6 +103,7 @@ test('no route, from a browser or a computer, reaches another person’s compute
       await refused('POST', '/runner/grants/redeem', device(machine), { ...redeem, grant }, 403)
     }
     await refused('POST', '/runner/grants/beat', device(machine), { session }, 403)
+    await refused('POST', '/runner/grants/handover', device(machine), { session }, 403)
     await refused('POST', '/runner/grants/finish', device(machine), { session }, 204)
   }
   await refused('GET', '/machines', browser, undefined, 200)
@@ -119,7 +120,7 @@ test('a device token is no browser sign-in, and a browser sign-in is no device t
   for (const [method, path, body] of forBrowsers) for (const headers of [device(mac), {}]) assert.equal((await ask(method, path, headers, body)).status, 401, `${method} ${path}`)
   const forDevices: Array<[string, string, unknown?]> = [
     ['POST', '/runner/poll', { agents: [], running: [] }], ['GET', '/runner/me'], ['DELETE', '/runner/me'], ['GET', '/runner/accounts'], ['DELETE', '/runner/accounts/claude'],
-    ...['open', 'redeem', 'beat', 'finish'].map((step): [string, string, unknown] => ['POST', `/runner/grants/${step}`, {}]),
+    ...['open', 'redeem', 'beat', 'handover', 'finish'].map((step): [string, string, unknown] => ['POST', `/runner/grants/${step}`, {}]),
   ]
   for (const [method, path, body] of forDevices) {
     assert.equal((await ask(method, path, owner.headers, body)).status, 401, `${method} ${path}`)

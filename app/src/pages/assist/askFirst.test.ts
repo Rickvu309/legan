@@ -7,6 +7,9 @@ const { startStore, update } = await import('../../lib/store.ts')
 const { alsoLine, askedAloud, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
 const { workList } = await import('./workList.ts')
 
+startStore([])
+update({ subagentsHere: true })
+
 const at = '2026-12-18T09:00:00.000Z'
 const chat = (state: RunState, fields: Partial<AgentSession> & { mine?: boolean } = {}): AgentSession => ({
   id: 'main', title: 'Plan the trip', issue: null, document: null, project: null, creator: 'me', createdAt: at, agent: 'claude', sessionId: 'main', plan: null,
@@ -31,7 +34,6 @@ test('only what the chat still holds open is shown, and only to the person whose
   assert.deepEqual(askedAloud(chat('done', { wishes: ['a', 'b'] })).map(({ key }) => key), ['a', 'b'])
   assert.deepEqual(askedAloud(chat('done')), [])
   assert.deepEqual(openWishes(chat('done', { wishes: ['a'] }), { subagent: { of: 'main', stoppedBy: null } }), [])
-  startStore([])
   update(s => ({ workspace: { ...s.workspace, isShared: true } }))
   try {
     const others = chat('done', { wishes: ['a'] })
@@ -49,6 +51,8 @@ test('each kind has its own words', () => {
   assert.equal(wantsLine(wish('a', { kind: 'work', agent: 'claude' })), 'Claude Code wants to give work to')
   assert.equal(wantsLine(wish('a', { kind: 'read' })), 'Codex wants to read')
   assert.match(alsoLine(wish('a')), /read that chat and write to it again/)
+  assert.equal(wantsLine(wish('a', { review: true })), 'Codex wants a review from')
+  assert.equal(alsoLine(wish('a', { review: true })), 'The two chats go on until they agree, for up to 5 rounds. Send also lets it read that chat and write to it again until this request is done.')
   assert.match(alsoLine(wish('a', { kind: 'work' })), /read that chat, write to it and give it more work/)
   assert.match(alsoLine(wish('a', { text: null })), /can’t be sent/)
   assert.match(alsoLine(wish('a', { kind: 'read', text: '' })), /^Allow lets it read/)

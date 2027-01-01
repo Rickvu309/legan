@@ -17,7 +17,7 @@ import { isStopped } from './reviews.ts'
 import { settingOf } from './setting.ts'
 import type { Agreed } from './wishes.ts'
 import { requestAt } from './request.ts'
-import type { AskRow, StoppedBy, Store } from './store.ts'
+import { talkOf, type AskRow, type StoppedBy, type Store } from './store.ts'
 import { tell, tellAnew } from './told.ts'
 import { closed, missing, namesIn } from './tools.ts'
 import { againText, heldBackText, noneWaitsText, refusedBecause, sentText, startsNowText, takenBackText, whyHeld } from './workText.ts'
@@ -31,7 +31,7 @@ type Deps = {
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
-export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null }
+export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
   check(held: Holding, asked: string, message: string): Promise<void>
@@ -48,8 +48,8 @@ const itself = { text: null, question: null, error: null, files: [], isClean: tr
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 
-export async function workItems(q: Queryable, { store, runs }: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line'> }, accountId: AccountId, main: string): Promise<WorkItem[]> {
-  const rows = await store.works(q, accountId, main)
+export async function workItems(q: Queryable, { store, runs }: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line'> }, accountId: AccountId, main: string, these?: readonly AskRow[]): Promise<WorkItem[]> {
+  const rows = these ?? await store.works(q, accountId, main)
   if (!rows.length) return []
   const lines = new Map((await runs.line.of(q, accountId, main)).map(line => [line.id, line]))
   const pairs = rows.flatMap(row => {
@@ -65,11 +65,11 @@ export async function workItems(q: Queryable, { store, runs }: { store: Pick<Sto
 export const synthetic = ({ id, session, person, sentAt }: Pick<WaitingMessage, 'id' | 'session' | 'person' | 'sentAt'>, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
   ...itself, files: [], runId: id as RunId, sessionId: session, person, createdAt: sentAt, endedAt: null, goesOn: false, cause: null, waits: null, reason: null, ...more,
 })
-const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null })
+const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null, refusal: reason })
 
 function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
   if (line.state === 'refused') return refusedItem(line, line.reason)
-  if (line.state === 'stopped') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
+  if (line.state === 'stopped') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt, reason: line.reason }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
   return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, ...(held && { heldSince: held.since }), stoppedBy: null }
 }
 
@@ -128,7 +128,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     const before = (await store.works(tx, accountId, main)).filter(row => row.asked === asked && row.mainRun === runId).length
     const key = createHash('sha256').update(JSON.stringify(['work', runId, asked, message, before])).digest('hex')
     const { message: put } = await line.put(tx, accountId, { session: asked, person, from: main, writtenBy: { by: 'agent', run: runId }, key: `subagents:work:${key}`, countsFor: request, message: message.trim(), carries: [] })
-    await store.addAsk(tx, accountId, { kind: 'work', mainSession: main, key, startedBy: person, mainRun: runId, requestRun: request, asked, talk: asked, run: put.id as RunId, at: clock.now() })
+    await store.addAsk(tx, accountId, { kind: 'work', mainSession: main, key, startedBy: person, mainRun: runId, requestRun: request, asked, talk: talkOf(main, asked), run: put.id as RunId, at: clock.now() })
     await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
     return put.id as RunId
   }
