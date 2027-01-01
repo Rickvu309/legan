@@ -96,7 +96,7 @@
 .home-resource > a { flex: 1; min-width: 0; padding-block: var(--space-2); }
 .home-resource-name, .home-resource small { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .home-resource small { flex-shrink: 0; max-width: 40%; }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .home-resource:not(:hover, :focus-within) .icon-btn:not([aria-expanded=true]) { opacity: 0; }
 }
 
