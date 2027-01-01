@@ -30,7 +30,8 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
 type Quoting = { sessionId: string; startedBy?: AccountId; quote?: readonly { run: string | null; carried?: true; wrote?: Writer }[] | null; carries?: readonly RunId[]; messageCarries?: readonly RunId[] }
 
 export async function withQuoted<T extends Quoting>(q: Queryable, accountId: AccountId, sent: T): Promise<T> {
-  const asked = (sent.quote ?? []).flatMap(({ run, carried, wrote }) => (run && !carried && !wrote ? [run] : []))
+  const places = (sent.quote ?? []).filter(({ carried, wrote }) => !carried && (!wrote || wrote.by === 'agent'))
+  const asked = places.flatMap(({ run }) => run ?? [])
   if (!asked.length) return sent
   const { rows } = await q.query<{ id: RunId }>(
     `select r.id from runs_runs r where r.account_id = $1 and r.id = any($2) and r.session_id <> $3 and (r.turn is null or r.ask is not null) and coalesce(r.started_by, r.account_id) = $4`,
@@ -38,7 +39,8 @@ export async function withQuoted<T extends Quoting>(q: Queryable, accountId: Acc
   )
   if (!rows.length) return sent
   const carries = sent.carries ?? []
-  return { ...sent, messageCarries: sent.messageCarries ?? carries, carries: [...new Set([...carries, ...rows.map(({ id }) => id)])] }
+  const writers = rows.flatMap(({ id }) => (places.some(({ run, wrote }) => wrote && run === id) ? [id] : []))
+  return { ...sent, messageCarries: [...sent.messageCarries ?? carries, ...writers], carries: [...new Set([...carries, ...rows.map(({ id }) => id)])] }
 }
 
 export type Behind = { files: FileId[]; projects: string[] }
