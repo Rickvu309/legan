@@ -7,7 +7,7 @@ const STAMPS = ['changedAt', AGENT_WORDS]
 export type ChangedSince = { rev: number; fields: readonly string[] | null }
 
 type Values = Record<string, unknown>
-type Past = { id: string; rev: string; earlier: Values; written: Values; current: Values }
+type Past = { id: string; rev: string; earlier: Values; written: Values; current: Values; later: string[] }
 
 export type ComparingWrites = {
   hasWork(tx: Tx, workspace: AccountId, collection: string, id: string): Promise<boolean>
@@ -16,6 +16,12 @@ export type ComparingWrites = {
 }
 
 const selected = (source: string) => `(select coalesce(jsonb_object_agg(field, ${source}.data -> field), '{}') from unnest($6::text[]) field where ${source}.data ? field)`
+
+export const changedAfter = (fields: string) => `array(
+  select distinct field from workspace_changes d cross join lateral ${fields} field
+  where d.account_id = r.account_id and d.collection = r.collection and d.id = r.id and d.rev > a.rev
+    and d.data -> field is distinct from a.data -> field
+)`
 
 export const comparingWrites = (): ComparingWrites => ({
   async hasWork(tx, workspace, collection, id) {
@@ -32,7 +38,7 @@ export const comparingWrites = (): ComparingWrites => ({
   async compareAt(tx, workspace, collection, changes, fields) {
     await lockAccount(tx, workspace)
     const { rows } = await tx.query<Past>(
-      `select r.id, r.rev, ${selected('b')} earlier, ${selected('a')} written, ${selected('r')} current
+      `select r.id, r.rev, ${selected('b')} earlier, ${selected('a')} written, ${selected('r')} current, ${changedAfter('unnest($6::text[])')} later
        from unnest($3::text[], $4::bigint[], $5::bigint[]) wanted(id, first_rev, last_rev)
        join workspace_records r on r.account_id = $1 and r.collection = $2 and r.id = wanted.id and not r.deleted
        join workspace_changes b on b.account_id = $1 and b.collection = $2 and b.id = r.id and b.rev = wanted.first_rev and b.data is not null
