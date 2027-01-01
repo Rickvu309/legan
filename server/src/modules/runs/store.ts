@@ -3265,10 +3265,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const passed = await passedOn(accountId, input.carries ?? [])
+    const carries = [...new Set([...input.carries ?? [], ...rewrite?.row.read_runs ?? []])]
+    const passed = (await passedOn(accountId, carries)).filter(known => !rewrite?.removed.includes(known))
     const own = [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string')
     const noted = await records.withOrigins(accountId, [...passed, ...own])
-    const behind = passed.length ? await watchedIn(accountId, input.carries ?? []) : new Set<string>()
+    const behind = passed.length ? await watchedIn(accountId, carries) : new Set<string>()
     const watched = await withoutWatched(accountId, [...passed, ...own], new Set([...behind].filter(source => !own.includes(source))))
     const readAs = new Map<string, Set<SourceKind>>([...gathered.kinds].map(([source, as]) => [source, new Set(as)]))
     const names = (source: string | null | undefined, kind: SourceKind) => {
@@ -5636,12 +5637,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const passes = (row.quote ?? []).flatMap(place => (place.carried && place.run && !withheld.includes(place.run as RunId) ? [place.run as RunId] : []))
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
-    const input = await withQuoted<PrepareInput>(db, account, {
+    const input: PrepareInput = {
       rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id, startedBy: row.started_by,
       sources, inputs, previous: null, quote: row.quote, factory: row.factory, chat: row.mode === 'chat', tool: row.tool, message: row.message,
       quoted: null, answer: null, ask: false, retry: !!row.repeats,
       brought: { parts, before, notes, files: [] }, wasBrought: again !== null, carries: [...new Set([...writers, ...passes, ...carries])], messageCarries: writers,
-    })
+    }
     try {
       const gathered = await gather(account, input)
       if (gathered.refused) return false

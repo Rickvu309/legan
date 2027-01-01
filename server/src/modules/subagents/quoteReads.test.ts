@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
 import { marksOf } from '../runs/testing/turns.ts'
 import { oldChat, send } from './testing/asks.ts'
 import { open, type Now } from './testing/messagesNow.ts'
@@ -92,6 +93,19 @@ test('a message with a quote waits while the chat works, and then starts held to
   await s.platform.outbox.drain()
   const started = (await s.polls([])).flatMap(command => (command.type === 'run' ? [command.run] : []))
   assert.deepEqual(started.map(({ sessionId, mode, web }) => [sessionId, mode, web]), [[CHAT, 'outside', false]])
+})
+
+for (const how of ['quotes', 'takes over'] as const) test(`a waiting message that ${how} a chat still counts the documents of that chat after another document of it was deleted`, async () => {
+  const s = await quiet()
+  for (const id of ['PLAN', 'OWN']) await s.write('documents', id, { title: id, body: 'x' })
+  const old = await oldChat(s, OLD, undefined, { sources: ['PLAN'] })
+  const { id } = await s.runs.start(s.me, { sessionId: CHAT, requestId: 'waits', message: WORDS, startedBy: s.me, sources: ['OWN'], ...(how === 'quotes' ? { quote: [{ run: old.id, document: null }] } : { carries: [old.id as RunId] }) })
+  const noted = async () => Object.entries((await marksOf(s.platform.db, id)).kinds)
+  assert.deepEqual(await noted(), [['OWN', ['documents']], ['PLAN', ['documents']]])
+  await s.write('documents', 'OWN', null)
+  const taken: string[] = []
+  for (let i = 0; i < 4 && !taken.length; i++) taken.push(...(await s.poll(s.desk)).map(spec => spec.id))
+  assert.deepEqual([taken, await noted()], [[id], [['PLAN', ['documents']]]])
 })
 
 test('the answer about where a message would run counts the quote too', async () => {
