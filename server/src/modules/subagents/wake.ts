@@ -19,7 +19,7 @@ import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
 import { originOf } from './request.ts'
 import { SESSION, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
-import { leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
+import { dropHad, leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { wishSays } from './consentText.ts'
 import { isNews, wishesOf, type Wish } from './wishes.ts'
 import { synthetic, workItems } from './work.ts'
@@ -28,7 +28,8 @@ import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, 
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line' | 'get'>; ai: Pick<Ai, 'check'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>; endOver: Next['endOver']; mayRead: Next['mayRead'] }
 type Chat = { accountId: AccountId; main: string }
 type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true; isDeleted?: true }
-type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; decision: Decision }
+type Said = ToldRow & { what: Exclude<ToldRow['what'], 'had_text'> }
+type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (Said & { isRead: boolean })[]; had: (ToldRow & { toldIn: RunId })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; decision: Decision }
 
 const IN_LINE = 'wait_'
 const CHAT_GONE = 'chat_deleted'
@@ -164,7 +165,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const parts = all.filter(({ sessionId }) => sessionId !== main).toSorted((a, b) => order.indexOf(a.sessionId) - order.indexOf(b.sessionId))
     const ended = new Set<RunId | null>(turns.flatMap(({ runId, state }) => (ENDED.has(state) ? [runId] : [])))
     const isStillToWrite = ({ run, hasWords, toldIn }: ToldRow) => isDeleted(run) && hasWords && ended.has(toldIn)
-    const written = (await toldOf(q, accountId, main)).filter(row => (!repeats || row.toldIn !== repeats) && !isStillToWrite(row))
+    const rows = await toldOf(q, accountId, main)
+    const written = rows.filter((row): row is Said => row.what !== 'had_text' && (!repeats || row.toldIn !== repeats) && !isStillToWrite(row))
     const ends = await runs.chats.endsOf(q, accountId, [...new Set(written.flatMap(({ toldIn }) => toldIn ?? []))])
     const countsIn = (run: RunId | null) => countsOf(run ? ends.get(run) : undefined)
     const told = written.filter(({ toldIn }) => !toldIn || !ends.get(toldIn)?.asksWhat).map(row => ({ ...row, isRead: countsIn(row.toldIn) === 'yes' }))
@@ -209,7 +211,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!person) return null
     const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { db, records, runs, store }, accountId, main, asks, tx)]
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
-    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, unclear: new Map([...Map.groupBy([...messages?.inside.values() ?? []].flat().filter(({ state }) => state === 'unclear'), ({ run }) => run)].map(([run, unknown]) => [run, unknown.length])), gone: new Set((messages?.ended ?? []).flatMap(({ last, reason }) => (reason === CHAT_GONE && last.state === 'refused' && last.run === null ? [last.session] : []))), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
+    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, had: rows.flatMap(({ toldIn, ...row }) => (row.what === 'had_text' && toldIn ? [{ ...row, toldIn }] : [])), resumed, unclear: new Map([...Map.groupBy([...messages?.inside.values() ?? []].flat().filter(({ state }) => state === 'unclear'), ({ run }) => run)].map(([run, unknown]) => [run, unknown.length])), gone: new Set((messages?.ended ?? []).flatMap(({ last, reason }) => (reason === CHAT_GONE && last.state === 'refused' && last.run === null ? [last.session] : []))), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }
 
   const goOn = createGoesOn({ platform, store, records, runs, ai, read })
@@ -262,7 +264,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       if (!found) return null
       const order = found.subs.map(sub => sub.run)
       const had = hadIn(found, run)
-      const rows = found.told.filter((row): row is typeof row & { what: Brought } => row.toldIn === run && found.at.has(row.run) && !['asked_person', 'waits', 'reported', 'long_wait'].includes(row.what)).toSorted((a, b) => order.indexOf(a.run) - order.indexOf(b.run))
+      const gone = found.had.filter(row => row.toldIn === run && found.at.has(row.run)).map(row => ({ ...row, what: 'stopped' as const }))
+      const told = found.told.filter((row): row is typeof row & { what: Brought } => row.toldIn === run && found.at.has(row.run) && !gone.some(one => one.run === row.run) && !['asked_person', 'waits', 'reported', 'long_wait'].includes(row.what))
+      const rows = [...told, ...gone].toSorted((a, b) => order.indexOf(a.run) - order.indexOf(b.run))
       const { seen, closed, hears: words } = await readable(found, [...rows.map(row => row.run), ...had], to)
       const files = filesFor(rows.map(({ run: sub, what, hasWords: some }) => ({ what: what === 'held' ? 'done' : what, name: seen.names.get(seen.at.get(sub)!.sessionId)!.name, run: seen.at.get(sub)!, hears: some ? 'words' : 'never' })))
       const parts = rows.flatMap(({ run: sub, what, hasWords: some }, i) => {
@@ -285,7 +289,11 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     mayGoOn: (tx, accountId, main, person) => isOpen(tx, { accountId, main }, person, tx),
     broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords && !isDeleted(row.run)).map(row => row.run),
     deletedIn: async (tx, accountId, main, run) => (await toldOf(tx, accountId, main)).filter(row => row.toldIn === run && row.hasWords && isDeleted(row.run)).map(row => row.run),
-    leftOut: leaveOut,
+    async leftOut(tx, accountId, main, run, runIds) {
+      await leaveOut(tx, accountId, main, run, runIds)
+      const gone = await dropHad(tx, accountId, main, [run], runIds)
+      await tell(tx, accountId, main, run, gone.map(one => ({ run: one, what: 'stopped', hasWords: false })), clock.now())
+    },
     unreadAfter,
     mayRead,
     async concerns(q, accountId, sessionId) {
@@ -376,6 +384,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       seen = await read(db, chat, { alsoAlone })
     }
     if (!seen) return
+    const over = seen.turns.flatMap(({ runId, state }) => (ENDED.has(state) && seen.had.some(({ toldIn }) => toldIn === runId) ? [runId] : []))
+    if (over.length) await db.tx(tx => dropHad(tx, accountId, chat.main, over))
     const { decision: { start, report: isOver, tellWait, askPerson, lookAt } } = seen
     if (lookAt) await db.tx(tx => later.add(tx, accountId, chat.main, lookAt))
     if (askPerson.length) await ask(chat)
@@ -434,7 +444,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const { seen: open } = await readable(seen, [], { accountId, person: start.startedBy, documentId: seen.turns.at(-1)?.documentId ?? null }, tx)
     const { title, isOwnTitle } = open.names.get(session)!
     await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), at: clock.now() })
-    const hasWords = turn?.state === 'queued' && its.some(({ run }) => inTurn.get(run)?.hasWords)
+    const hadText = its.some(({ run }) => inTurn.get(run)?.hasWords)
+    const hasWords = turn?.state === 'queued' && hadText
+    if (turn && hadText && !hasWords) await tell(tx, accountId, main, turn.runId, [{ run: goneRun(session), what: 'had_text', hasWords: true }], clock.now())
     if (turn && (hasWords || (!hadMessage && !its.some(isAwaited)))) await tell(tx, accountId, main, turn.runId, [{ run: goneRun(session), what: 'stopped', hasWords }], clock.now())
   }
 
