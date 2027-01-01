@@ -9,7 +9,7 @@ import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
-import { codexSignInNow, keepCodexSignIn, usesSignInFile } from './codex-sign-in.mjs'
+import { keepCodexSignIn, usesSignInFile } from './codex-sign-in.mjs'
 import { resolveCommand } from './launch.mjs'
 import { GROK_MISSING, grokAgain, grokLook, grokModelUnknown, grokProgram, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
 import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
@@ -382,8 +382,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   if (kept.codex?.account) kept.codex = { ...kept.codex, account: unaddressed(kept.codex.account) }
   let marked = markedAt(home)
-  const codexKept = keepCodexSignIn({ clock, ticks })
-  const codexNow = () => codexSignInNow({ command: commands.codex, version: versionOf('codex'), about: [key, markedAt(home)] })
+  const checks = new Map(Object.entries(AGENTS).filter(([, { signInNow }]) => signInNow).map(([agent]) => [agent, keepCodexSignIn({ clock, ticks })]))
+  const signInNowOf = agent => AGENTS[agent].signInNow({ command: commands[agent], version: versionOf(agent), about: [key, markedAt(home)] })
   let checking = null
   let doubted = false
   let settings = settingsStamp()
@@ -501,8 +501,10 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   function takeFound(found, began) {
     const before = said()
-    if (found.some(([agent]) => agent === 'codex')) codexKept.forget()
-    for (const [agent, seen] of found) heed(agent, seen)
+    for (const [agent, seen] of found) {
+      checks.get(agent)?.forget()
+      heed(agent, seen)
+    }
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])), before)
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
@@ -551,12 +553,13 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const closed = await shut(agent)
       if (closed) return { reason: closed.reason, error: closed.error }
       if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
-      const place = agent === 'codex' && !address ? codexNow() : null
-      const known = codexKept.known(place)
+      const check = address ? undefined : checks.get(agent)
+      const place = check ? signInNowOf(agent) : null
+      const known = check?.known(place)
       if (known && !signInDiffers(sent, known.account)) return null
-      const began = codexKept.begin()
+      const began = check?.begin()
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs, learnPlace: !!place })
-      if (place) codexKept.keep(seen, began, place, codexNow())
+      if (place) check.keep(seen, began, place, signInNowOf(agent))
       const before = said()
       heed(agent, seen)
       if (said() !== before) onChange()
@@ -586,7 +589,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     due: () => markedAt(home) !== marked || (open('grok') && (grokLook() !== looked || again())) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
-      if (agent === 'codex' && error !== null) codexKept.forget()
+      if (error !== null) checks.get(agent)?.forget()
       if (error === null) {
         const { refusedAt, ...accepted } = now ?? {}
         if (refusedAt && !now.cleared) keep({ [agent]: accepted })

@@ -8,6 +8,7 @@ import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
+import { codexSignInNow } from './codex-sign-in.mjs'
 import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
@@ -190,7 +191,7 @@ const FORKS_FROM = { codex: '0.177.3' }
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, aheadOf: codexAhead, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, aheadOf: codexAhead, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], signInNow: codexSignInNow, modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
