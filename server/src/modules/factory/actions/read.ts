@@ -224,7 +224,7 @@ export function createReadActions(factory: Factory): ReadActions {
       const verdicts = review?.criteria ?? []
       const run = attempt.state === 'waiting_input' ? await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }) : null
       return {
-        attempt, verdicts, isJudgedByAgent: !!review?.agent, rev: await revOf(tx, accountId, 'attempt', id), ...await behind(tx, accountId, attempt.order), results: contentMark([attempt.state, attempt.evidence, attempt.criteria, attempt.review, review?.note, verdicts]), checks: checksOf(attempt),
+        attempt, verdicts, isJudgedByAgent: !!review?.agent, rev: await revOf(tx, accountId, 'attempt', id), ...await behind(tx, accountId, attempt.order), results: contentMark([attempt.state, attempt.title, attempt.outOfScope, attempt.evidence, attempt.criteria, attempt.review, review?.note, verdicts]), checks: checksOf(attempt),
         gaps: gapsOf(attempt, verdicts, true).map(toldGap), question: run?.question ?? null,
       }
     }),
