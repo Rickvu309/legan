@@ -3,8 +3,8 @@ import { AsyncResource } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import type { AgentRun, AgentSession } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../platform/agents/agentList.ts'
-import type { RunId } from '../../../platform/index.ts'
-import { waitFor } from '../../../platform/testing/index.ts'
+import type { RunId, Tx } from '../../../platform/index.ts'
+import { untilWaiting, waitFor } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity } from '../../identity/index.ts'
 import { machines, type MachinesHandle } from '../../machines/index.ts'
@@ -32,7 +32,7 @@ const only = async (desk: Computer) => {
 }
 
 async function studio(t: TestContext) {
-  const between: { start?: (() => Promise<unknown>) | undefined } = {}
+  const between: { start?: (() => Promise<unknown>) | undefined; answer?: (() => Promise<unknown>) | undefined } = {}
   let handles: { computers: MachinesHandle; stored: FilesHandle } | undefined
   const b = await bench(t, {
     tools(platform, use) {
@@ -45,6 +45,15 @@ async function studio(t: TestContext) {
           await first?.()
           return work.start(...asked)
         },
+        answer: (account, run, input, judged = {}) => work.answer(account, run, input, {
+          ...judged,
+          async still(...asked) {
+            const first = between.answer
+            delete between.answer
+            await first?.()
+            await judged.still?.(...asked)
+          },
+        }),
       }
       handles = { computers: use(machines), stored: use(files) }
       const targets = issueTargets({ platform, records: use(workspace), machines: handles.computers, runs: held })
@@ -261,6 +270,49 @@ test('an answer goes on with the work as the words of the agent, and of two at o
   assert.deepEqual(session.activities?.findLast(({ type }) => type === 'prompt')?.by, { by: 'connection', agent: { id: grant, name: 'Stand-in' } })
   assert.deepEqual(await use('answer_question', { id: asked.id, text: 'The fifth' }), USED)
 })
+
+for (const when of ['while the start is written', 'just after the call began'] as const) {
+  test(`an answer and a start go on without a project that is deleted ${when}, and a chat of that project does not`, async t => {
+    const s = await studio(t)
+    const desk = await s.computer()
+    const { use } = await s.connect(s.owner)
+    const whileGone = async (project: string, issue: string | null, tool: 'start_work' | 'answer_question', given: Data): Promise<Sent> => {
+      const remove = async (tx?: Tx) => {
+        const results = await s.records.mutate<string>(s.place, 'browser', [
+          { mutationId: `gone-${project}`, collection: 'projects', id: project, op: 'delete' }, ...(issue ? [{ mutationId: `detached-${issue}`, collection: 'issues', id: issue, op: 'patch' as const, data: { project: null } }] : []),
+        ], { ...(tx && { tx }) })
+        assert.ok(results.every(({ status }) => status === 'applied'))
+      }
+      if (when === 'just after the call began') {
+        s.between[tool === 'start_work' ? 'start' : 'answer'] = AsyncResource.bind(() => remove())
+        return use(tool, given)
+      }
+      let sent: Promise<Sent> | undefined
+      await s.c.db.tx(async tx => {
+        await tx.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [s.place])
+        sent = use(tool, given)
+        await untilWaiting(s.c.platform, 1)
+        await remove(tx)
+      })
+      assert.ok(sent)
+      return sent
+    }
+    await use('start_work', { ids: ['open'] })
+    const asked = await s.asks(desk)
+    assert.equal((await s.runOf(asked.id)).projectId, 'launch')
+    const answered = factOf(await whileGone('launch', 'open', 'answer_question', { id: asked.id, text: 'The third' }))
+    assert.deepEqual([(await s.runOf(answered['id'])).projectId, (await only(desk)).id], [null, answered['id']])
+    const started = factOf(await whileGone('later', 'far', 'start_work', { ids: ['far'] }))
+    assert.deepEqual([(await s.runOf(started['id'])).projectId, (await only(desk)).id], [null, started['id']])
+    await s.put(s.place, [['projects', 'third', { name: 'third', team: 'crew', members: [] }]])
+    await s.byPage('chat', { projectId: 'third' })
+    const question = await s.asks(desk)
+    const before = await s.rows('agentRuns')
+    const refused = await whileGone('third', null, 'answer_question', { id: question.id, text: 'The third' })
+    assert.deepEqual([refused.isError, (await s.rows('agentRuns')).length, (await s.runOf(question.id)).state], [true, before.length, 'waiting_input'])
+    assert.match(textOf(refused), /^Its project was deleted before the work started\./)
+  })
+}
 
 test('with the web allowed on the issue, a thread that holds an answer of the agent has no web until the person allows it again', async t => {
   const s = await studio(t)

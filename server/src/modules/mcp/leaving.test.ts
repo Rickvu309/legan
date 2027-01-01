@@ -47,7 +47,8 @@ test('a row goes along only with the record it belongs to', () => {
     row('initiatives', { name: 'Year', projects: ['launch', 'later'] }, { name: 'Year', projects: [] }), row('initiatives', { projects: ['launch'] }), row('storeValues', { value: ['d-1', 'd-2'] }, { value: [] }, 'pins'),
     row('storeValues', { value: [{ kind: 'project', id: 'A-1' }] }, { value: [] }, 'favorites'), row('storeValues', { value: 1 }, { value: 2 }, 'reviewsPending'), row('storeValues', { value: {} }, { value: null }, 'settings'),
   ]
-  stays.push(row('activity', { kind: 'comment', issue: 'A-2', text: 'Other' }, null, 'A-1'), row('activity', { issue: 'A-2', value: [] }, null, 'A-1'))
+  stays.push(row('activity', { kind: 'comment', issue: 'A-2', text: 'Other' }, null, 'A-1'), row('activity', { issue: 'A-2', value: [] }, null, 'A-1'),
+    row('activity', { kind: 'comment', text: 'Loose' }, null, 'A-1'), row('deletedDocuments', null, { doc: { id: 'd-2' } }, 'd-2'))
   for (const one of stays) assert.equal(goesAlong(one, GONE), false, JSON.stringify(one))
   assert.equal(goesAlong(row('storeValues', { value: 2 }, { value: 1 }, 'reviewsPending'), new Set(['projects\0launch', 'documents\0d-1'])), false)
 })
