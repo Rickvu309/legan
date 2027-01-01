@@ -127,7 +127,7 @@ note A message of the main agent reaches its sub-agent while that works
 fill textbox Reply = {stand-in:team:tells} Only the red sacks count, and count the cups too
 press Enter
 see I told it, and I asked one more.
-see-within 15 Waiting for 1 sub-agent.
+see Waiting for 1 sub-agent.
 note The person deletes the last one that works, and the chat goes on with what there is
 copy-link
 in region Sub-agents: click link Count the cups
