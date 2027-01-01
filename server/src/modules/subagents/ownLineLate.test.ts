@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { readAt, WRITES_LINE } from '../runs/testing/turns.ts'
+import { HOLDS_FOR_REPORT, readAt, WRITES_LINE } from '../runs/testing/turns.ts'
 import { signIn } from './testing/bench.ts'
 import { open } from './testing/messagesNow.ts'
 import { beside, deadlocksIn, meetAtWrite } from './testing/sideBySide.ts'
@@ -53,4 +53,37 @@ test('a late report keeps the time the computer took the message across a price 
   assert.ok(reload.revision! > warning.revision!)
   assert.equal((await report()).status, 200)
   assert.equal(await readAt(s.platform.db, one), taken)
+})
+
+test('Stop holds when an unread report finishes after the computer is removed', async t => {
+  const s = await open()
+  const other = await beside(s)
+  t.after(() => other.platform.close())
+  const spec = await s.begin()
+  const [one] = await s.handed(spec, 'One')
+  await s.loses()
+  const { db } = s.platform
+  const { tx } = db
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (HOLDS_FOR_REPORT.test(sql)) {
+        const removed = await other.app.request('/api/machines/' + s.desk.machineId, { method: 'DELETE', headers: s.person.headers })
+        assert.ok(removed.ok)
+        assert.deepEqual(await s.states(), ['unclear'])
+        s.platform.clock.advance(1000)
+        await other.runs.stop(s.me, spec.id as RunId)
+        s.platform.clock.advance(1000)
+      }
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  try {
+    await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [one], unclear: [] } })
+  } finally {
+    db.tx = tx
+  }
+  await s.drain()
+  assert.deepEqual([await s.messages(), (await s.line())[0]?.reason], [['Go'], 'stopped'])
 })

@@ -14,7 +14,7 @@ export const REVISION = `(extract(epoch from ${CHANGED}) * 1000000)::bigint::tex
 export const nextChange = (time: string) => `greatest(${time}::timestamptz, ${CHANGED} + interval '1 microsecond')`
 
 export const refusalTime = (time: string) => `ended_at = case when state <> 'unclear' then ${nextChange(time)} end,
-  let_go_at = case when state = 'unclear' then ${nextChange(time)} else let_go_at end`
+  handed_at = case when state = 'unclear' then ${nextChange(time)} else handed_at end`
 
 export const TARGET_CLOSED = { code: 'target_closed', message: 'You can no longer open the issue, document or project you chose. Choose another one and send the message again.' }
 

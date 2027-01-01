@@ -113,7 +113,7 @@ export async function pauseOwn(tx: Tx, { clock }: Pick<Platform, 'clock'>, accou
   const { rowCount } = await tx.query(
     `update runs_waiting set paused_at = case when state = 'own_waiting' then ${nextChange('$3')} else paused_at end,
        ended_at = case when state = 'refused' then ${nextChange('$3')} end,
-       let_go_at = case when state = 'unclear' then ${nextChange('$3')} else let_go_at end,
+       handed_at = case when state = 'unclear' then ${nextChange('$3')} else handed_at end,
        reason = case when state = 'own_waiting' and paused_at is null then 'stopped' else reason end, starts_after = null
      where account_id = $1 and session_id = $2 and from_session is null and state in ('own_waiting', 'refused', 'unclear') and reason is distinct from 'chat_deleted'`,
     [accountId, session, clock.now()])
