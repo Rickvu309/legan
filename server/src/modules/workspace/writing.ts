@@ -1,6 +1,7 @@
 import type { Clock, Tx } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import type { Rights } from './rights.ts'
 import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
@@ -18,7 +19,7 @@ import { identifierRuns } from './teamIdentifier.ts'
 import { gateIn } from './visible.ts'
 import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 
-type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReaders'>
+type People = Rights & Pick<IdentityHandle, 'membershipIn'>
 type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 
 const DOCUMENTS = 'documents'

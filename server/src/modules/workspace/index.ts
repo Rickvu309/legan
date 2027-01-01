@@ -175,7 +175,13 @@ export const workspace: Module<WorkspaceHandle> = {
     const moved = async (tx: Tx, accountId: AccountId): Promise<void> => {
       for (const handler of movedHandlers) await handler(tx, accountId)
     }
-    const signedIn = { ...use(identity), moved }
+    const signedIn = use(identity)
+    const people: Parameters<typeof writeAs>[3] = {
+      membershipIn: (...asked) => signedIn.membershipIn(...asked),
+      membersIn: (...asked) => signedIn.membersIn(...asked),
+      advanceReaders: (...asked) => signedIn.advanceReaders(...asked),
+      moved,
+    }
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside } }],
@@ -200,11 +206,11 @@ export const workspace: Module<WorkspaceHandle> = {
       return results
     }
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
+      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyBatch(tx, platform.clock, rules, people, accountId, origin, [mutation], 'workspace')))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
-    const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
+    const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, people, accountId, 'server:workspace', [], 'workspace')
     async function sourceAccess(tx: Tx, reader: Reader, sources: readonly string[]) {
       const { rows: found } = await tx.query<WorkspaceRecord>(
         `select collection, id, ${fieldsSql(3)} as data, rev::int, deleted from workspace_records
@@ -275,14 +281,14 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page))
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, people, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page))
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page)))
+        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, people, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page)))
       },
       mutateInParts: (writer, mutations, page) => applyInParts(platform.db, rules, writer, mutations, (part, whenShared) => {
         const options: WriteOptions = { ...(whenShared && { whenShared }), ...(page && { page }) }
@@ -425,7 +431,7 @@ export const workspace: Module<WorkspaceHandle> = {
           const idOf = (id: string) => membership.role === 'Owner' ? id : ownId(id, person)
           const mutation = await choose(tx, idOf)
           if (!mutation) return null
-          const [result] = await noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
+          const [result] = await noted(tx, accountId, await applyBatch(tx, platform.clock, rules, people, accountId, origin, [mutation], 'workspace', undefined, undefined, {
             keyOf: id => replayKey(reader, id).key,
             rule: async m => ({ m }),
             own: { person, idOf: m => idOf(m.id) },

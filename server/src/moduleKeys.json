@@ -172,6 +172,7 @@
   "runs/index.ts": {
     "`move:${runId}`": ["runId"],
     "`runs:document:${key}`": ["key"],
+    "`runs:talks:${newId('req')}`": [],
     "`runs:wishes:${key}`": []
   },
   "runs/prompt.ts": {
