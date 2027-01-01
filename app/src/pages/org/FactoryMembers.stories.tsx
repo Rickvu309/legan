@@ -51,7 +51,7 @@ const members = (setFactory: Saving) => () => {
 
 const rowOf = async (canvasElement: HTMLElement, name: string) => {
   const screen = within(canvasElement)
-  return within((await screen.findByRole('link', { name: new RegExp('^' + name) })).closest('tr')!)
+  return within((await screen.findByRole('button', { name: 'More for ' + name })).closest('tr')!)
 }
 
 export const On: Story = {
@@ -59,7 +59,7 @@ export const On: Story = {
   name: 'The Owner turns Factory on for a Member at once, and the Owner and Admins always have it',
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
-    await expect(await screen.findByRole('columnheader', { name: 'Factory' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Factory' })).toBeVisible())
     await expect((await rowOf(canvasElement, 'Lan')).getByText('Always on')).toBeVisible()
     await expect((await rowOf(canvasElement, 'Alex')).getByRole('switch', { name: 'Factory for Alex' })).toBeChecked()
     const mai = (await rowOf(canvasElement, 'Mai')).getByRole('switch', { name: 'Factory for Mai' })
@@ -89,7 +89,7 @@ export const Saving: Story = {
   play: async ({ canvasElement }) => {
     const row = await rowOf(canvasElement, 'Mai')
     await userEvent.click(row.getByRole('switch', { name: 'Factory for Mai' }))
-    await expect(await row.findByRole('status')).toHaveTextContent('Saving…')
+    await waitFor(() => expect(row.getByRole('status')).toHaveTextContent('Saving…'))
     await expect(row.getByRole('switch', { name: 'Factory for Mai' })).toBeChecked()
     await expect(row.getByRole('switch', { name: 'Factory for Mai' })).toBeDisabled()
   },
@@ -102,7 +102,7 @@ export const Failed: Story = {
     const body = within(canvasElement.ownerDocument.body)
     const row = await rowOf(canvasElement, 'Mai')
     await userEvent.click(row.getByRole('switch', { name: 'Factory for Mai' }))
-    await expect(await body.findByText('Their profile changed. Check and try again.')).toBeVisible()
+    await waitFor(() => expect(body.getByText('Their profile changed. Check and try again.')).toBeVisible())
     await expect(row.getByRole('switch', { name: 'Factory for Mai' })).not.toBeChecked()
     await expect(row.getByRole('switch', { name: 'Factory for Mai' })).toBeEnabled()
   },
