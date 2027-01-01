@@ -234,6 +234,24 @@ export const MoveBackToFirstComputer: Story = {
   },
 }
 
+export const MoveByKeyboard: Story = {
+  ...on({}, () => Promise.resolve()),
+  name: 'Reply gets focus when a confirmed move removes its button later',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const button = await canvas.findByRole('button', { name: MOVE })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    const confirm = await dialog.findByRole('button', { name: 'Move to Office desktop' })
+    confirm.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(button).toHaveFocus())
+    scene({ state: 'stopping', moving: move('stopping') })
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
+  },
+}
+
 export const MoveAsked: Story = {
   ...on({}),
   name: 'Before the move the page says where the work goes, what goes along and what stays',
