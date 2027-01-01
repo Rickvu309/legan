@@ -27,18 +27,16 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
   const { computerNamed, requireModel } = choices(machines)
 
   const locate = (call: WriteCall, asked: string) => db.tx(async tx => {
-    const scope = await call.scopeIn(tx)
+    await call.scopeIn(tx)
     const { workspace } = call.actor
     const explicit = NAMES.attempt.test(asked)
     const found = await read.idOf(tx, call.actor, explicit ? 'attempt' : 'work_order', asked)
     if (!found) throw new ToolRefused(MISSING)
     const order = explicit ? found.split(':')[0]! : found
-    await scope.require({ workOrders: [order] })
     const current = (await records.get(workspace, 'workOrders', order, { tx }))?.data
     const attempt = explicit ? found : current?.latestAttempt
     const line = !explicit && current?.line && !current.line.left ? current.line.press : null
     const before = { workOrders: [order], ...(attempt && { workAttempts: [attempt] }) }
-    await scope.require(before)
     const data = attempt ? (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data : null
     return { order, attempt, line, before, data }
   })
