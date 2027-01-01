@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { HubUse, HubUsedWeek } from '../../../../shared/index.ts'
-import { parseId, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { AccountId, MachineId, Queryable, Tx } from '../../platform/index.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import { counts, daysOf, inRange, LEDGER, MAX_KEPT_PER_DAY, tooMany, WEEK_DAYS, weekQuery } from './hub-usage.ts'
 import { GUEST, strangerName } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
+import { computerOwner, ownComputer } from './store.ts'
 
 const COLLECTION = 'hubUses'
 const MAX_FORMS = 6
@@ -39,19 +40,26 @@ const USE_COLUMNS = 'machine_id, mark, name, state, forms, limited'
 
 const shown = ({ machine_id, mark: by, name: called, state, forms, limited }: UseRow): Omit<HubUse, 'id'> => ({ machine: machine_id, mark: by, name: called, state, forms, limited })
 
-export async function usesOf(q: Queryable, accountId: AccountId, machineId: MachineId | null, lock: '' | 'for share'): Promise<UseRow[]> {
-  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses where account_id = $1 and ($2::text is null or machine_id = $2) order by machine_id ${lock}`, [accountId, machineId])
+export async function usesOf(q: Queryable, accountId: AccountId, machineIds: readonly string[] | null, lock: '' | 'for share'): Promise<UseRow[]> {
+  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses u
+     where account_id = $1 and ($2::text[] is null or machine_id = any($2))
+       and exists (select 1 from machines_computers c where c.id = u.machine_id and coalesce(c.owner_id, c.account_id) = $1)
+     order by machine_id ${lock}`, [accountId, machineIds])
   return rows
 }
 
 type WeekRow = { first: string | null; hubs: HubUsedWeek['hubs'] | null; rows: HubUsedWeek['rows'] | null }
 
-export function createHubUses({ platform, records, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
+async function forgetUsed(tx: Tx, machineId: MachineId) {
+  await tx.query('delete from machines_hub_used where machine_id = $1', [machineId])
+}
+
+export function createHubUses({ platform, records, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: UseRow | null) {
-    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId }
-    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', data: shown(next) } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId } as const
+    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, accountId, machineId), data: shown(next) } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.hub_use_mirror_refused', { machineId, status: result.status })
   }
 
@@ -66,6 +74,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     await db.tx(async tx => {
       const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [machineId, accountId])
       if (!rowCount) throw notFound()
+      if ((await computerOwner(tx, accountId, machineId)) !== accountId) return forgetUsed(tx, machineId)
       await tx.query(
         `insert into machines_hub_used as kept (machine_id, account_id, mark, ledger, name, day, model, kind, fresh, cached, written, output, requests, not_counted)
          select $1, $2, $3, $4, $5, t.* from jsonb_to_recordset($6) t (day date, model text, kind text, fresh bigint, cached bigint, written bigint, output bigint, requests bigint, not_counted bigint)
@@ -80,8 +89,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     })
   }
 
-  async function week(accountId: AccountId, asked: string, from: string): Promise<HubUsedWeek> {
-    const machineId = parseId('mach', asked)
+  async function week(accountId: AccountId, person: AccountId, asked: string, from: string): Promise<HubUsedWeek> {
+    const machineId = await ownComputer(db, accountId, person, asked)
     if (!machineId) throw notFound()
     const { rows: [found] } = await db.query<WeekRow>(
       `with week as (
@@ -106,8 +115,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
       const { uses } = field.data
-      if (!uses || !open(accountId)) return end(tx, accountId, machineId)
-      const [before] = await usesOf(tx, accountId, machineId, '')
+      if (!uses || !open(accountId) || await computerOwner(tx, accountId, machineId) !== accountId) return end(tx, accountId, machineId)
+      const [before] = await usesOf(tx, accountId, [machineId], '')
       const forms = uses.forms ?? (before?.mark === uses.mark ? before.forms : [])
       const next: UseRow = { machine_id: machineId, ...uses, forms }
       if (isDeepStrictEqual(before, next)) return
@@ -120,7 +129,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     },
     async replaced(tx, before, after) {
       const { rows } = await tx.query<UseRow>(
-        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3 returning ${USE_COLUMNS}`,
+        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3
+           and not exists (select 1 from machines_hub_uses own where own.machine_id = $2) returning ${USE_COLUMNS}`,
         [before.machineId, after.machineId, after.accountId],
       )
       if (!rows[0]) return
@@ -130,7 +140,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     async changed(tx, { accountId, machineId }, change) {
       if (change !== 'revoked') return
       await end(tx, accountId, machineId)
-      await tx.query('delete from machines_hub_used where machine_id = $1', [machineId])
+      await forgetUsed(tx, machineId)
     },
     routes(app) {
       app.post('/runner/hub/used', async c => {
@@ -140,9 +150,9 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
         return c.json({ ok: true })
       })
       app.get('/machines/:id/hub/used', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, person, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
     },
   }

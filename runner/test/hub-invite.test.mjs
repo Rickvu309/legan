@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
@@ -12,16 +13,20 @@ import { legan } from '../home.mjs'
 import { hashOf, newKey } from '../hub-callers.mjs'
 import { hubCommand } from '../hub-command.mjs'
 import { askHub, createVisit } from '../hub-guest.mjs'
-import { newInvitation, readCode } from '../hub-invite.mjs'
+import { createGuests, newInvitation, readCode, TOLD_DAYS } from '../hub-invite.mjs'
 import { createHubJoin, hubUse } from '../hub-join.mjs'
+import { isHeard, moment } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
+import { Busy, withLists } from '../hub-lock.mjs'
 import { openNear } from '../hub-near.mjs'
+import { createHubRequests } from '../hub-requests.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { createTelling } from '../hub-used-send.mjs'
 import { redact } from '../redact.mjs'
+import { within } from './clock.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, hubPort, standInProvider, startOnFreePort } from './hub-provider.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
@@ -69,20 +74,16 @@ async function world(t, { answer, wrong, start = true } = {}) {
   }
   const desk = computer('desk', HUB)
   let port
-  const choosePort = () => {
-    port = 24_000 + Math.floor(Math.random() * 8000)
+  const choosePort = free => {
+    port = free
     desk.store.saveSettings({ on: true, port, owner: 'Mira' })
   }
-  choosePort()
+  choosePort(hubPort())
+  desk.store.mark([])
+  desk.store.saveHeard(moment())
   desk.store.saveAccounts([account(provider.address)])
   const hub = createHub({ home: desk.home, network: desk.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, wrong, fresh: { askMs: 0, keepMs: 0 } })
-  if (start && (await hub.start()).waiting) {
-    for (let tries = 0; !hub.address() && tries < 50; tries++) {
-      if (tries % 10 === 0) choosePort()
-      await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
-  }
+  if (start) await startOnFreePort(hub, choosePort)
   t.after(async () => {
     await hub.close({ waitMs: 0 })
     rmSync(dir, { recursive: true, force: true })
@@ -110,7 +111,7 @@ async function world(t, { answer, wrong, start = true } = {}) {
     return hubCommand(desk.home, ['off'], line => said.push(line), { network: desk.network, service, finishMs: -5000 }).then(code => ({ code, said: said.join('\n') }))
   }
   const message = (key, options = {}) => call(port, { path: '/v1/messages', key, body: '{"model":"m"}', ...options })
-  return { dir, provider, devices, lines, computer, desk, port, hub, invite, enter, guest, message, own, turnOff }
+  return { call: options => call(port, options), dir, provider, devices, lines, computer, desk, port, hub, invite, enter, guest, message, own, turnOff }
 }
 
 test('a code lets one device in once, and the same device with the same key gets the same answer again', LINUX, async t => {
@@ -333,6 +334,31 @@ test('the chat form goes to accounts that answer it, and its stream passes as it
     assert.deepEqual([path, headers.authorization, headers['x-api-key']], ['/v1/chat/completions', `Bearer ${PROVIDER_KEY}`, undefined])
     assert.equal((await call(w.port, { method: 'GET', path: '/v1/models', key })).status, more.form === 'anthropic' && !more.also ? 403 : 200)
   }
+})
+
+test('a new code for a teammate and a device let in drop an earlier "turn off" that Legan kept; what is refused, a limit and a removal don’t', LINUX, async t => {
+  const w = await world(t)
+  await w.guest({ name: 'Bo' })
+  let kept = w.desk.store.settings().turn
+  const takes = async () => {
+    const said = []
+    const api = { hub: { requests: { start: async () => ({ action: 'hub_off', turn: kept }), answer: async body => { said.push(body) } } } }
+    const actions = () => ({ off: async () => ({ ok: true, state: 'off', reason: null, lines: [] }) })
+    await createHubRequests({ home: w.desk.home, network: null, api, log: () => {}, platform: 'linux', actions }).take({ request: 'hrq_1' })
+    return said[0]
+  }
+  assert.equal((await w.desk.run(['invite', 'Bo'])).code, 1)
+  assert.equal((await w.desk.run(['allow', 'nobody'])).code, 1)
+  assert.equal((await w.desk.run(['limit', 'Bo', '--requests', '5'])).code, 0)
+  assert.equal((await w.desk.run(['forget', 'Bo'])).code, 0)
+  assert.deepEqual(await takes(), { request: 'hrq_1', done: true })
+  for (const lets of [() => w.desk.run(['invite', 'An']), () => w.desk.run(['allow', 'nown']), () => w.desk.run(['allow', 'nbo', '--for', 'Bo'])]) {
+    kept = w.desk.store.settings().turn
+    assert.equal((await lets()).code, 0)
+    assert.deepEqual(await takes(), { request: 'hrq_1', failed: 'turned_on_since' })
+  }
+  const { on, port, owner } = w.desk.store.settings()
+  assert.deepEqual([on, port, owner], [true, w.port, 'Mira'])
 })
 
 test('invite says what a code opens, takes a name once, keeps at most 20 open and stores no code', LINUX, async t => {
@@ -923,6 +949,30 @@ test('Legan hears of a reached limit before the job that met it ends', LINUX, as
   assert.equal(told.changes, changes + 1)
 })
 
+test('a hub tells a teammate the count of its last 31 days, today included, and their computer takes each of them', LINUX, async t => {
+  const zone = process.env.TZ
+  t.after(() => zone === undefined ? delete process.env.TZ : process.env.TZ = zone)
+  const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
+  const guests = createGuests({ store: { settings: () => ({}) }, accounts: () => [], log() {}, totals: async ({ from }) => ({ ledger: 'ledger-one', days: Object.fromEntries(all.filter(day => day >= from).map(day => [day, [{ caller: 'guest_an', account: 'a1', model: 'm', kind: null, ...count }]])) }) })
+  let all = []
+  const far = createServer((req, res) => void guests.me(req, res, { id: 'guest_an' }))
+  await new Promise(ok => far.listen(0, HUB, ok))
+  t.after(() => far.close())
+  for (const place of ['UTC', 'Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    process.env.TZ = place
+    const now = new Date()
+    all = Array.from({ length: 40 }, (_, ago) => {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago, 12)
+      return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+    })
+    const told = JSON.parse((await call(far.address().port, { method: 'GET', path: '/hub/me' })).text)
+    assert.deepEqual(told.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+    const heard = await askHub({ address: `${HUB}:${far.address().port}`, key: 'lgh_made-up' }, async () => true)
+    assert.deepEqual(heard.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+  }
+  assert.equal(TOLD_DAYS, 31)
+})
+
 test('what another person’s hub says is read by its shape, and the rest is left out', LINUX, async t => {
   const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
   const far = createServer((req, res) => req.resume() && res.end(JSON.stringify({ name: 7, ledger: 'short', limited: { until: 'soon' }, forms: [{ form: 'shell', kind: 'key' }, { form: 'chat', kind: 'local' }], days: [
@@ -1044,6 +1094,32 @@ test('a lock of a process that ended, or whose number another process has now, i
   assert.equal(readdirSync(w.desk.store.folder).filter(name => name.startsWith('lists.')).length, 1)
 })
 
+test('a lock holds its process and its start', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-hub-lock-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'lists.lock.1')
+  const started = Date.parse('Sat Dec 26 10:00:00 2026 UTC')
+  const taken = (holder, now) => {
+    writeFileSync(file, JSON.stringify({ pid: process.pid, start: null, ...holder }))
+    try {
+      return withLists(folder, () => true, { waitMs: 60, startOf: () => now })
+    } catch (error) {
+      assert.ok(error instanceof Busy)
+      return false
+    } finally {
+      for (const name of readdirSync(folder)) rmSync(join(folder, name))
+    }
+  }
+  assert.equal(taken({ started }, 'Sat Dec 26 10:00:05 2026'), true)
+  for (const now of ['Sat Dec 26 10:00:00 2026', 'Sat Dec 26 10:00:02 2026', 'Sat Dec 26 09:59:00 2026', undefined]) assert.equal(taken({ started }, now), false, `${now}`)
+  assert.equal(taken({}, 'Sat Dec 26 10:00:05 2026'), false)
+  assert.equal(taken({ started }, null), true)
+  let saved = null
+  withLists(folder, () => { saved = JSON.parse(readFileSync(file, 'utf8')) }, { startOf: () => undefined })
+  assert.deepEqual([saved.pid, saved.start], [process.pid, null])
+  assert.ok(Math.abs(saved.started - (Date.now() - process.uptime() * 1000)) < 2000)
+})
+
 test('while another process holds the lists, a command fails and says that nothing was saved, and the runner tries again', LINUX, async t => {
   const w = await world(t)
   const an = await w.guest()
@@ -1068,7 +1144,7 @@ test('while another process holds the lists, a command fails and says that nothi
   assert.equal((await w.message(an.key)).status, 401)
 })
 
-test('removing a hub that teammates used leaves nothing of it, also what a process that ended left behind', LINUX, async t => {
+test('removing a hub that teammates used leaves nothing of it, also the lists file of a process killed while it waited after the write was renamed', LINUX, async t => {
   const w = await world(t)
   const an = await w.guest()
   assert.equal((await w.message(an.key)).status, 200)
@@ -1079,7 +1155,7 @@ test('removing a hub that teammates used leaves nothing of it, also what a proce
   const slow = await holding(t, folder, 60_000)
   const next = spawn(process.execPath, ['--input-type=module', '-e', `import { withLists } from ${JSON.stringify(LOCK)}; withLists(${JSON.stringify(folder)}, () => {}, { waitMs: 60_000 })`], { stdio: 'ignore' })
   t.after(() => next.kill('SIGKILL'))
-  const waits = () => readdirSync(folder).filter(name => /^lists\..*\.tmp$/.test(name)).length === 1
+  const waits = () => readdirSync(folder).filter(name => /^lists\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(name)).length === 1
   await eventually(waits, 'the next one to wait')
   const ended = new Promise(ok => next.once('exit', ok))
   next.kill('SIGKILL')
@@ -1172,6 +1248,7 @@ async function hubOfOldTeammates(t) {
   await eventually(() => joins.facts().state?.guests?.length === 1, 'the report')
   const statuses = async () => [(await w.message(an.key)).status, (await w.message(bo.key, { from: BO })).status, (await w.enter(cy, { from: BO, hash: hashOf('cy') })).status]
   const nobody = async () => {
+    w.desk.store.saveHeard(moment())
     assert.deepEqual(await statuses(), [401, 401, 401])
     assert.doesNotMatch((await w.desk.run(['list'])).said, /\b(An|Bo|Cy)\b/)
     await eventually(() => !joins.facts().state?.guests?.some(({ id }) => id === an.mark), 'a report without them')
@@ -1267,4 +1344,443 @@ test('what changes in the list of computers while another one is let in stays, a
   meanwhile(() => w.desk.store.changeCallers(callers => [...callers, { id: 'c9', name: 'Bo', hash: newKey().hash, device: { id: 'nOTHER', user: '9' } }]))
   assert.equal((await w.desk.run(['allow', 'nbo', '--for', 'Bo'])).code, 1)
   assert.deepEqual([w.desk.store.callers().map(({ id }) => id), names()], [['c9'], ['An']])
+})
+
+const MINUTE = 60_000
+const ago = (ms, more = {}) => {
+  const { wall, up, boot } = moment()
+  return { wall: wall - ms, up: up - ms, boot, ...more }
+}
+
+function heardIn({ folder }) {
+  const file = join(folder, 'forgotten.json')
+  const whole = () => JSON.parse(readFileSync(file, 'utf8'))
+  return { heard: () => whole().heard, put: heard => writeFileSync(file, JSON.stringify({ joins: whole().joins, ...(heard !== undefined && { heard }) })) }
+}
+
+async function hubWithTeammates(t, options) {
+  const w = await world(t, options)
+  const an = await w.guest()
+  const bo = /lgh_[\w-]{43}/.exec((await w.desk.run(['allow', 'nbo', '--for', 'Bo'])).said)[0]
+  const own = w.own()
+  const statuses = async () => [(await w.message(an.key)).status, (await w.message(bo, { from: BO })).status, (await own()).status]
+  return { ...w, ...heardIn(w.desk.store), an, ask: own, statuses }
+}
+
+test('a hub answers teammates while it heard from Legan within 60 minutes on both clocks, and its owner’s computers always', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const { wall, up } = moment()
+  const cases = [
+    ['just now', ago(0), 200],
+    ['58 minutes ago', ago(58 * MINUTE, { up: up - Math.min(up, 58 * MINUTE) }), 200],
+    ['60 minutes ago', ago(60 * MINUTE), 503],
+    ['60 minutes ago by the clock on the wall', ago(0, { wall: wall - 60 * MINUTE }), 503],
+    ['60 minutes ago by the computer’s own clock', ago(0, { up: up - 60 * MINUTE }), 503],
+    ['later than now by the clock on the wall', ago(0, { wall: wall + 10 * MINUTE }), 503],
+    ['later than now by the computer’s own clock', ago(0, { up: up + 10 * MINUTE }), 503],
+    ['before the computer started again', ago(0, { boot: 'an-earlier-start' }), 503],
+    ['in a start that is not known', ago(0, { boot: null }), 503],
+    ['never', undefined, 503],
+    ...[null, 'now', 7, [], {}, { wall }, { ...ago(0), wall: String(wall) }, { ...ago(0), up: null }].map(value => [`not readable: ${JSON.stringify(value)}`, value, 503]),
+  ]
+  for (const [name, heard, status] of cases) {
+    w.put(heard)
+    assert.deepEqual(await w.statuses(), [status, status, 200], name)
+  }
+  w.put(ago(0))
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+test('the hub that waits for Legan says so in its own mark, counts no wrong try and takes the same code later', LINUX, async t => {
+  const w = await hubWithTeammates(t, { wrong: { max: 2, ms: 60_000 } })
+  const code = await w.invite('Cy')
+  w.put(undefined)
+  for (let tries = 0; tries < 4; tries++) {
+    const refused = await w.message(w.an.key)
+    assert.deepEqual([refused.status, refused.headers['x-legan-hub']], [503, 'not_heard'])
+    assert.match(refused.text, /has not heard from Legan for 60 minutes, so it answers no teammate now/)
+    assert.equal((await w.call({ key: w.an.key, method: 'GET', path: '/hub/me' })).status, 503)
+    const knocked = await w.enter(code, { from: BO })
+    assert.deepEqual([knocked.status, knocked.text, knocked.headers['x-legan-hub']], [503, '', undefined])
+  }
+  assert.equal(w.provider.requests.length, 0)
+  w.put(ago(0))
+  assert.equal((await w.enter(code, { from: BO })).status, 200)
+  assert.equal((await w.message(w.an.key)).status, 200)
+})
+
+test('the 60 minutes end while the hub runs: the open request is finished, new ones wait, and they are answered again without a new start', LINUX, async t => {
+  let finish
+  const w = await hubWithTeammates(t, { answer: async (_, res) => {
+    res.write('{')
+    await new Promise(ok => { finish = ok })
+    res.end('}')
+  } })
+  w.put(ago(0))
+  const open = w.message(w.an.key)
+  await eventually(() => finish, 'the open request')
+  const late = request({ host: HUB, port: w.port, method: 'POST', path: '/v1/messages', localAddress: AN, agent: false, headers: { authorization: `Bearer ${w.an.key}`, 'content-length': 13 } })
+  const answered = new Promise((ok, no) => late.once('response', res => { res.resume(); ok(res) }).once('error', no))
+  late.write('{"model"')
+  await sleep(100)
+  w.put(ago(60 * MINUTE))
+  late.end(':"m"}')
+  const { statusCode, headers } = await answered
+  assert.deepEqual([statusCode, headers['x-legan-hub']], [503, 'not_heard'])
+  assert.equal((await w.message(w.an.key)).status, 503)
+  finish()
+  const { status, text } = await open
+  assert.deepEqual([status, text, w.provider.requests.length], [200, '{}', 1])
+  w.provider.answer = (_, res) => res.end('{}')
+  w.put(ago(0))
+  assert.equal((await w.message(w.an.key)).status, 200)
+})
+
+test('Legan counts as heard once the ended access is on the disk, and again with each later answer that brings nothing new', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const file = join(w.desk.store.folder, 'forgotten.json')
+  const lines = []
+  let wanted = async () => { throw new Unreachable('no answer') }
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: () => wanted() } }, network: w.desk.network, log: line => lines.push(line), lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  w.put(undefined)
+  await joins.start()
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  assert.equal(w.heard(), undefined)
+
+  const whole = readFileSync(file, 'utf8')
+  writeFileSync(file, '{')
+  wanted = async () => ({ rev: 'r1', callers: [], join: null, removed: [w.an.mark] })
+  await sleep(100)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  assert.equal(readFileSync(file, 'utf8'), '{')
+  assert.equal((await w.message(w.an.key)).status, 503)
+  writeFileSync(file, whole)
+  await eventually(() => w.heard(), 'the time')
+  assert.deepEqual([w.desk.store.forgotten().includes(w.an.mark), await w.statuses()], [true, [401, 200, 200]])
+
+  const first = w.heard()
+  await sleep(20)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  await sleep(60)
+  assert.deepEqual(w.heard(), first)
+  w.put(ago(6 * MINUTE))
+  const asked = joins.asking({ hub: joins.facts() })
+  joins.heard(undefined, asked)
+  assert.deepEqual(w.heard(), asked.at)
+  w.put(undefined)
+  joins.heard(undefined, { rev: 'r0', at: moment() })
+  joins.heard(undefined, { rev: null, at: moment() })
+  await eventually(() => w.heard(), 'the time that is still known')
+  assert.deepEqual(w.heard(), asked.at)
+})
+
+test('an ended access that can’t be saved keeps Legan from counting as heard, also when the time itself could be saved', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const file = join(w.desk.store.folder, 'guests.json')
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null, removed: [w.an.mark] }) } }, network: w.desk.network, log: () => {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  w.put(undefined)
+  const whole = readFileSync(file, 'utf8')
+  writeFileSync(file, '{')
+  await joins.start()
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  assert.equal(w.heard(), undefined)
+  writeFileSync(file, whole)
+  await eventually(() => w.heard(), 'the time')
+  assert.deepEqual([w.desk.store.forgotten().includes(w.an.mark), await w.statuses()], [true, [401, 200, 200]])
+})
+
+test('while the computer doesn’t say how long it is on, its owner’s computers are served, teammates wait, and the time that was saved stays', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null, removed: [] }) } }, network: w.desk.network, log: () => {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  w.put(undefined)
+  await joins.start()
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  await eventually(() => w.heard(), 'the time')
+  const saved = w.heard()
+
+  const unread = t.mock.method(os, 'uptime', () => { throw new Error('not allowed') })
+  syncBuiltinESMExports()
+  t.after(() => { unread.mock.restore(); syncBuiltinESMExports() })
+  assert.deepEqual(await w.statuses(), [503, 503, 200])
+  assert.equal((await w.message(w.an.key)).headers['x-legan-hub'], 'not_heard')
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  joins.heard('r2', joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  assert.deepEqual(w.heard(), saved)
+
+  unread.mock.restore()
+  syncBuiltinESMExports()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+function clocksOf(t) {
+  let passed = 0
+  const [wall, up] = [Date.now.bind(Date), os.uptime]
+  t.mock.method(Date, 'now', () => wall() + passed)
+  t.mock.method(os, 'uptime', () => up() + passed / 1000)
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  return { pass: ms => { passed += ms } }
+}
+
+function standInLegan(t, w) {
+  const order = { removed: [] }
+  const revOf = () => hashOf(JSON.stringify(order.removed)).slice(0, 32)
+  const server = {
+    order, revOf, silent: false, asked: 0,
+    poll({ hub }) {
+      if (typeof hub !== 'object' || hub === null) return { commands: [] }
+      if (hub.state?.guests) order.removed = order.removed.filter(id => hub.state.guests.some(guest => guest.id === id))
+      return { commands: [], ...(hub.rev !== revOf() && { hub: revOf() }) }
+    },
+  }
+  const wanted = async () => {
+    server.asked++
+    if (server.silent) throw new Unreachable('no answer')
+    return { rev: revOf(), callers: [], join: null, ...(order.removed.length && { removed: [...order.removed] }) }
+  }
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted } }, network: w.desk.network, log() {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  const turn = (change = report => report) => {
+    const report = change({ hub: structuredClone(joins.facts()) })
+    const asked = joins.asking(report)
+    if (!server.silent) joins.heard(server.poll(report).hub, asked)
+  }
+  const settle = () => eventually(() => {
+    turn()
+    return joins.facts().rev === revOf() && w.heard()
+  }, 'the order to be taken over')
+  return { server, joins, turn, settle }
+}
+
+test('teammates are served through hours of answers that bring nothing new, and not through answers to a report without the order that was taken over', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const { server, joins, turn, settle } = standInLegan(t, w)
+  await joins.start()
+  await settle()
+  const { asked } = server
+  for (let minute = 0; minute < 61; minute++) {
+    clocks.pass(MINUTE)
+    turn()
+  }
+  assert.deepEqual([await w.statuses(), server.asked], [[200, 200, 200], asked])
+  for (const change of [() => ({}), () => ({ hub: null }), () => ({ hub: 'unreadable' }), ({ hub }) => ({ hub: { ...hub, rev: undefined } })]) {
+    for (let minute = 0; minute < 61; minute++) {
+      clocks.pass(MINUTE)
+      const report = change({ hub: joins.facts() })
+      joins.heard(undefined, joins.asking(report))
+    }
+    assert.deepEqual(await w.statuses(), [503, 503, 200])
+    turn()
+    assert.deepEqual(await w.statuses(), [200, 200, 200])
+  }
+})
+
+test('when Legan is silent for 60 minutes teammates wait, and the next good answer serves them again', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const { server, joins, turn, settle } = standInLegan(t, w)
+  await joins.start()
+  await settle()
+  server.silent = true
+  for (let minute = 0; minute < 54; minute++) {
+    clocks.pass(MINUTE)
+    turn()
+  }
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+  clocks.pass(6 * MINUTE)
+  turn()
+  assert.deepEqual(await w.statuses(), [503, 503, 200])
+  server.silent = false
+  turn()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+test('after sleep, and after a new start of the hub, teammates wait until the first answer of Legan', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const { joins, turn, settle } = standInLegan(t, w)
+  await joins.start()
+  await settle()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+  const asked = joins.asking({ hub: joins.facts() })
+  clocks.pass(61 * MINUTE)
+  assert.deepEqual(await w.statuses(), [503, 503, 200])
+  joins.heard(undefined, asked)
+  assert.deepEqual(await w.statuses(), [503, 503, 200], 'an answer to what was asked before the sleep')
+  turn()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+
+  await w.hub.close({ waitMs: 0 })
+  clocks.pass(61 * MINUTE)
+  const next = createHub({ home: w.desk.home, network: w.desk.network, log() {}, lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 0 } })
+  t.after(() => next.close({ waitMs: 0 }))
+  await next.start()
+  await eventually(() => next.address(), 'the hub to start again')
+  assert.deepEqual(await w.statuses(), [503, 503, 200])
+  turn()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+test('a hub that is paired again with a removal waiting answers no teammate until that teammate’s access has ended', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const before = standInLegan(t, w)
+  await before.joins.start()
+  await before.settle()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+  before.joins.close()
+  clocks.pass(61 * MINUTE)
+
+  const list = Promise.withResolvers()
+  let asked = 0
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: () => { asked++; return list.promise } } }, network: w.desk.network, log() {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  const turn = () => {
+    const report = { hub: structuredClone(joins.facts()) }
+    joins.heard(report.hub.rev === 'r1' ? undefined : 'r1', joins.asking(report))
+  }
+  await joins.start()
+  assert.equal(joins.facts().rev, null)
+  turn()
+  turn()
+  await sleep(100)
+  assert.deepEqual([asked, w.desk.store.heard(), await w.statuses()], [1, false, [503, 503, 200]], 'the list is still on its way')
+
+  const file = join(w.desk.store.folder, 'guests.json')
+  const whole = readFileSync(file, 'utf8')
+  writeFileSync(file, '{')
+  list.resolve({ rev: 'r1', callers: [], join: null, removed: [w.an.mark] })
+  await eventually(() => asked > 1, 'the next try to end the access')
+  turn()
+  assert.deepEqual([w.desk.store.forgotten().includes(w.an.mark), isHeard(w.heard())], [false, false], 'the access has not ended yet')
+  writeFileSync(file, whole)
+  await eventually(() => isHeard(w.heard()), 'the time')
+  assert.equal(w.desk.store.forgotten().includes(w.an.mark), true)
+  assert.deepEqual(await w.statuses(), [401, 200, 200])
+})
+
+test('an order that comes back as it was counts only when it was taken over again', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const { server, joins, turn, settle } = standInLegan(t, w)
+  await joins.start()
+  await settle()
+  const first = server.revOf()
+  server.order.removed = [w.an.mark]
+  await eventually(() => {
+    turn()
+    return w.desk.store.forgotten().includes(w.an.mark) && server.revOf() === first && joins.facts().rev === first
+  }, 'the removal, and the order as it was before')
+  await settle()
+  assert.deepEqual(await w.statuses(), [401, 200, 200])
+
+  server.silent = true
+  joins.heard('another-order', joins.asking({ hub: { rev: first } }))
+  joins.heard(first, joins.asking({ hub: { rev: 'another-order' } }))
+  clocks.pass(61 * MINUTE)
+  joins.heard(undefined, joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  assert.deepEqual([joins.facts().rev, await w.statuses()], [first, [401, 503, 200]])
+  server.silent = false
+  await eventually(async () => (await w.statuses())[1] === 200, 'the order to be taken over again')
+})
+
+test('an answer of Legan that names a change does not count as heard before the change is taken over', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  let give
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: () => new Promise(ok => { give = ok }) } }, network: w.desk.network, log() {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  w.put(undefined)
+  await joins.start()
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  assert.equal(w.heard(), undefined)
+  give({ rev: 'r1', callers: [], join: null })
+  await eventually(() => w.heard(), 'the time')
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+test('the time stays when an access is ended here, and a list that an older version of Legan wrote counts as not heard', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const heard = ago(MINUTE)
+  w.put(heard)
+  w.desk.store.mark(['join_1'])
+  assert.deepEqual(w.heard(), heard)
+  const { joins } = JSON.parse(readFileSync(join(w.desk.store.folder, 'forgotten.json'), 'utf8'))
+  assert.ok(joins.every(id => typeof id === 'string') && joins.includes('join_1'))
+  w.put(undefined)
+  assert.deepEqual(await w.statuses(), [503, 503, 200])
+})
+
+test('a hub without teammates keeps no time', LINUX, async t => {
+  const w = await world(t, { start: false })
+  rmSync(join(w.desk.store.folder, 'forgotten.json'))
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null }) } }, network: w.desk.network, log() {}, lookMs: 20 })
+  t.after(() => joins.close())
+  await joins.start()
+  joins.heard('r1', joins.asking({ hub: joins.facts() }))
+  await sleep(100)
+  assert.equal(existsSync(join(w.desk.store.folder, 'forgotten.json')), false)
+})
+
+test('status and list say while teammates get no answer, and why', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const why = /Teammates get no answer now, because this hub has not heard from Legan for more than 60 minutes\. It answers them again by itself when it has\./
+  const service = { lasts: async () => 'It lasts.' }
+  const said = async word => {
+    const lines = []
+    assert.equal(await hubCommand(w.desk.home, [word], line => lines.push(line), { network: w.desk.network, platform: 'linux', service }), 0)
+    return lines.join('\n')
+  }
+  for (const word of ['status', 'list']) assert.doesNotMatch(await said(word), /Teammates get no answer/, word)
+  w.put(undefined)
+  for (const word of ['status', 'list']) assert.match(await said(word), why, word)
+  await w.message(w.an.key)
+  await eventually(() => w.desk.store.seen()[w.an.mark]?.refused, 'the refusal')
+  assert.match(await said('list'), /Last refused .+: this hub had not heard from Legan for 60 minutes\./)
+  for (const name of ['An', 'Bo']) assert.equal((await w.desk.run(['forget', name])).code, 0)
+  for (const word of ['status', 'list']) assert.doesNotMatch(await said(word), /Teammates get no answer/, word)
+})
+
+test('status and list say when teammates get no answer because the computer doesn’t say how long it has been on', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const unread = t.mock.method(os, 'uptime', () => { throw new Error('not allowed') })
+  syncBuiltinESMExports()
+  t.after(() => { unread.mock.restore(); syncBuiltinESMExports() })
+  for (const word of ['status', 'list']) {
+    const lines = []
+    assert.equal(await hubCommand(w.desk.home, [word], line => lines.push(line), { network: w.desk.network, platform: 'linux', service: { lasts: async () => 'It lasts.' } }), 0)
+    assert.ok(lines.includes('Teammates get no answer, because this computer doesn’t say how long it has been on. Your own computers are not affected.'), word)
+    assert.doesNotMatch(lines.join('\n'), /by itself/, word)
+  }
+})
+
+test('while the hub waits for Legan a teammate’s job ends as with a silent hub, new work waits, and it goes on by itself', LINUX, async t => {
+  const w = await hubWithTeammates(t)
+  const { an, visit } = visitOf(t, w, { everyMs: 3600_000 })
+  await an.run(['join'], { input: ['yes', await w.invite('Cy')] })
+  await eventually(() => visit.uses().uses?.state === 'answers', 'the hub to answer')
+  w.put(undefined)
+  const near = await openNear({ home: an.home, join: an.use().join, kind: 'document', network: an.network, onLimit: visit.askNow })
+  t.after(() => near.close())
+  const { port, host } = new URL(near.address)
+  const { status } = await call(port, { from: HUB, path: '/v1/messages', key: near.key, headers: { host }, body: '{}' })
+  assert.deepEqual([status, (await within(5000, near.ended, 'the end of the job')).reason, visit.uses().uses.state], [402, 'hub_off', 'silent'])
+  await near.close()
+  w.put(ago(0))
+  await eventually(() => visit.uses().uses.state === 'answers', 'the hub to answer again')
 })

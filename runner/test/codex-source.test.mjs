@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,9 +9,11 @@ import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
 import { buildArgs, buildEnv, codexArgs, probeAgents } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
+import { legan } from '../home.mjs'
 import { installOf } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { managedCodex, openSource } from '../source.mjs'
+import { conversationGone } from '../stream-json.mjs'
 import { plainly } from './builder.mjs'
 import { calls, fakeAgent, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
@@ -66,12 +69,29 @@ for (const kind of ['document', 'chat', 'build']) {
   })
 }
 
-test('each piece of work names its provider anew, and without a source the arguments stay as they were', UNIX, t => {
-  const opened = () => openSource({ address: 'https://models.example/v1/', key: KEY }, { agent: 'codex', sources: place(t), managed: null })
+test('a model server counts the questions to a model, not the calls of a runner', async t => {
+  const { address, asked } = await modelServer(t)
+  const headers = { authorization: `Bearer ${KEY}` }
+  assert.equal((await fetch(`${address}/api/runner/poll`, { method: 'POST', headers, body: '{}' })).status, 404)
+  assert.deepEqual(asked, [])
+  await fetch(`${address}/v1/responses`, { method: 'POST', headers, body: '{}' })
+  assert.deepEqual(asked, [[null, KEY, null]])
+})
+
+test('an address keeps its name on a computer, nobody can guess it, and without a source the arguments stay as they were', UNIX, t => {
+  const [home, other] = [legan(place(t)), legan(place(t))]
+  const ADDRESS = 'https://models.example/v1'
+  const opened = (more = {}, address = `${ADDRESS}/`, key = KEY) => openSource({ address, key }, { agent: 'codex', sources: place(t), managed: null, home, ...more })
+  const nameIn = args => args.join('\n').match(NAMED)[0]
   for (const kind of ['document', 'chat', 'build']) {
-    const [first, second, without] = [opened(), opened(), null].map(source => argsFor(kind, source, '/work'))
-    const [name] = first.join('\n').match(NAMED)
-    assert.notEqual(name, second.join('\n').match(NAMED)[0])
+    const named = source => nameIn(argsFor(kind, source, '/work'))
+    const [first, without] = [opened(), null].map(source => argsFor(kind, source, '/work'))
+    const name = nameIn(first)
+    assert.deepEqual([opened({}, ADDRESS), opened({}, ADDRESS, `${KEY}-new`)].map(named), [name, name])
+    const others = [opened({}, 'https://models.example/v2'), opened({ home: other }), opened({ home: null }), opened({ home: null }), opened({ place: 'hub join-1' })].map(named)
+    assert.equal(new Set([name, ...others]).size, 6)
+    assert.equal(named(opened({ place: 'hub join-1' }, 'http://127.0.0.1:1/v1')), others.at(-1))
+    assert.deepEqual([ADDRESS, `${ADDRESS}/`, KEY].filter(text => createHash('sha256').update(text).digest('hex').includes(name.slice('legan_'.length))), [])
     assert.ok(first.includes(`model_provider="${name}"`))
     assert.ok(first.includes(`model_providers.${name}.requires_openai_auth=false`))
     assert.ok(first.includes(`model_providers.${name}.base_url="https://models.example/v1"`))
@@ -80,6 +100,23 @@ test('each piece of work names its provider anew, and without a source the argum
     assert.ok(first.some(arg => seen.test(arg)))
     assert.ok(!without.some(arg => /model_provider|legan_[0-9a-f]{12}/.test(arg)))
   }
+})
+
+test('the second message of a chat with an own address names the provider of the first', UNIX, async t => {
+  const c = await computer(t)
+  for (const spec of [{}, { resumeSessionId: '01a27d0b-9e00-7483-9b3b-68167cd22470' }]) assert.equal((await c.ask('document', spec)).at(-1).type, 'done')
+  const [first, second] = calls(c.dir, 'codex').filter(({ args }) => args[0] === 'exec').map(({ args }) => args)
+  assert.deepEqual([first.includes('resume'), second.includes('resume')], [false, true])
+  assert.equal(second.join('\n').match(NAMED)[0], first.join('\n').match(NAMED)[0])
+})
+
+test('a conversation that Codex ties to another provider is gone, in both ways that it says so', () => {
+  const id = '01a27d0b-9e00-7483-9b3b-68167cd22470'
+  const said = [
+    'thread/resume: thread/resume failed: This chat uses model provider “legan_0e6cf380c114”, which is no longer configured. Restore this provider’s configuration to continue. (code -32600)',
+    "thread/resume: thread/resume failed: failed to load configuration: Cannot change this thread's model provider from `openai` to `legan_0e6cf380c114` on resume. (code -32600)",
+  ]
+  for (const words of said) assert.deepEqual([conversationGone(id, `warning: made up\nError: ${words}`), conversationGone(id, `It said: ${words}`), conversationGone(null, `Error: ${words}`)], [true, false, false], words)
 })
 
 test('company settings for Codex stop a source, and an empty file does not', UNIX, t => {
@@ -193,6 +230,17 @@ for (const kind of ['document', 'build']) {
     await eventually(() => c.left().join() === 'list.json', 'the folder to go after a stop')
   })
 }
+
+test('a model whose name has a slash reaches Codex whole, for a document and a build on a source', UNIX, async t => {
+  const c = await computer(t)
+  for (const kind of ['document', 'build']) {
+    const end = (await c.ask(kind, { model: 'vendor/model-1' })).at(-1)
+    assert.equal(end.type, 'done', JSON.stringify(end))
+    const { args } = calls(c.dir, 'codex').at(-1)
+    assert.deepEqual([args[0], args.filter((_, i) => args[i - 1] === '-m')], ['exec', ['vendor/model-1']], kind)
+  }
+  assert.equal(c.models[200].asked.length, 2)
+})
 
 test('a refused key, 401 or 403, ends a Codex document and build within seconds, and the key the server repeats is taken out', UNIX, async t => {
   const c = await computer(t, { real: !!REAL })

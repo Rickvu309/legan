@@ -8,12 +8,13 @@ import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { anywhere } from '../command.mjs'
 import { repo } from '../repos.mjs'
-import { codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
+import { NotArranged, codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
+import { legan } from '../home.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
+import { alive, WIDE, eventually, hasPid, keeperMisses, linkedHome, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const ready = mkdtempSync(join(tmpdir(), 'legan-builds-source-'))
@@ -116,6 +117,25 @@ test('a repository in a folder with an odd name, and a worktree of it, are copie
   const done = await b.last(b.order(FIX))
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.equal(run(folder, 'rev-parse', done.evidence.branch), done.evidence.head)
+})
+
+test('the last words of a build are shown without a path, an address or a key, and its reason is found in the whole of them', UNIX, async t => {
+  const b = await builder(t)
+  const said = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
+  const shown = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
+  const inside = words => `out({ type: 'result', subtype: 'success', is_error: true, result: ${JSON.stringify(words)} })`
+  const beside = words => `console.error(${JSON.stringify(words)}); process.exitCode = 1`
+  for (const [i, [prompt, error, reason]] of [
+    [beside(said), shown, undefined],
+    [inside(said), shown, undefined],
+    [beside(`${said} sandbox required but unavailable`), /did not run\. could not read \[path\] for \[address\] at \[address\] x-api-key: \[redacted\] sandbox required/, 'sandbox_unavailable'],
+    [inside("'/srv/lan Failed to authenticate. API Error: 401 made up'"), /was refused/, 'account_expired'],
+  ].entries()) {
+    const last = await b.last(b.order(prompt, { attempt: i + 1 }))
+    assert.deepEqual([last.type, last.reason], ['failed', reason], last.error)
+    if (typeof error === 'string') assert.equal(last.error, error)
+    else assert.match(last.error, error)
+  }
 })
 
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
@@ -337,6 +357,69 @@ test('checks that lose their sandbox halfway are not run, and the ones that pass
 
   const c = await builder(t, { checks: ['echo "bwrap: made up" >&2; exit 1'] })
   assert.equal((await c.last(c.order(FIX))).evidence.checks[0].status, 'failed', 'a check that only says so has failed')
+})
+
+test('a command that its sandbox can’t be arranged for is not run, and the result and its log say why', UNIX, async t => {
+  const why = 'Make that folder readable for your user.'
+  const without = stopped => ({ ...plainly, contained: (command, place) => { if (command === stopped) throw new NotArranged(why); return plainly.contained(command, place) } })
+  const b = await builder(t, { checks: ['true', 'touch ../ran-second', 'echo third'], sandbox: without('touch ../ran-second') })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.deepEqual(evidence.checks.map(({ status, exitCode }) => [status, exitCode]), [['passed', 0], ['not_run', null], ['passed', 0]])
+  assert.equal(evidence.checks[1].reason, why)
+  assert.equal(b.fileOf(evidence.checks[1].log).includes(why), true)
+
+  const c = await builder(t, { install: 'touch ../installed', checks: ['true'], sandbox: without('touch ../installed') })
+  const failed = await c.last(c.order(FIX))
+  assert.equal(failed.reason, 'install_failed')
+  assert.match(JSON.stringify(failed), /install command could not start.*Make that folder readable for your user\./s)
+})
+
+const WHY = 'Make that folder readable for your user.'
+const refusing = when => {
+  let saved = false
+  return { ...plainly, contained: (command, place) => {
+    saved ||= command === 'git add -A'
+    if (saved && when(command)) throw new NotArranged(WHY)
+    return plainly.contained(command, place)
+  } }
+}
+const PREPARES = command => command.startsWith('git read-tree')
+const nth = (at, is) => { let seen = 0; return command => is(command) && ++seen === at }
+
+test('a check whose code can’t be put back safely is not run and says why, and the checks around it keep their results', UNIX, async t => {
+  const b = await builder(t, { checks: ['true', 'echo second', 'echo third'], sandbox: refusing(nth(2, PREPARES)) })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(done.evidence.checks.map(({ status, reason }) => [status, reason]), [['passed', undefined], ['not_run', WHY], ['passed', undefined]])
+})
+
+test('when the code for the checks can’t be prepared safely, the build keeps its changes and each check says why', UNIX, async t => {
+  const b = await builder(t, { checks: ['true', 'echo second'], sandbox: refusing(PREPARES) })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(done.evidence.checks.map(({ status, reason }) => [status, reason]), [['not_run', WHY], ['not_run', WHY]])
+  assert.deepEqual(done.evidence.files.map(({ path }) => path), ['src/sum.js'])
+})
+
+test('the copies of a build are removed also when the command that tidies it can’t start', UNIX, async t => {
+  const refused = []
+  const b = await builder(t, { install: 'true', sandbox: { ...plainly, contained: (command, place) => {
+    if (!command.startsWith('chmod -R')) return plainly.contained(command, place)
+    refused.push({ folder: basename(join(place.folder, '..')), copies: ['tmp', 'home'].filter(name => existsSync(join(place.folder, '..', name))) })
+    throw new NotArranged(WHY)
+  } } })
+  const asked = await b.last(b.order("done('LEGAN_QUESTION: Which rounding?')"))
+  assert.equal(asked.type, 'question', asked.error)
+  const [folder] = readdirSync(b.home.work).filter(name => name.startsWith('order-'))
+  await eventually(() => refused.length, 'the tidying to be refused')
+  assert.deepEqual(refused, [{ folder, copies: ['tmp', 'home'] }])
+  await eventually(() => !readdirSync(join(b.home.work, folder)).some(name => /^(?:aside-|keeping|kept|tmp|home)/.test(name)), 'every copy to go')
+})
+
+test('a build with Codex says why its commands can’t start when a folder is the reason', UNIX, async t => {
+  const b = await builder(t, { sandbox: { ...plainly, problem: async () => WHY, arrangedState: () => ({ problem: WHY, fix: [] }) } })
+  const last = await b.last(b.order(FIX, {}, { agent: 'codex', model: undefined }))
+  assert.deepEqual([last.type, last.reason, last.error], ['failed', 'sandbox_unavailable', WHY])
 })
 
 test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {
@@ -644,6 +727,22 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   await eventually(() => !existsSync(join(b.home.work, old.id)), 'the old folder to go')
   assert.ok(existsSync(join(b.home.work, fresh.id)))
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
+})
+
+test('a held build folder stays in place through either name of a link', UNIX, async t => {
+  const { home } = linkedHome(t, 'inside')
+  const claim = await claimFolder({ repository: 'app', key: 'WO-1' }, { id: buildId(1), home, repo: { install: 'true' }, signal: new AbortController().signal, log: assert.fail })
+  mkdirSync(claim.kept)
+  const work = legan(realpathSync(home.home)).work
+  await forgetOld(work, [], { olderThanMs: 0, now: Date.now() + DAY_MS, log: () => {} })
+  assert.ok(existsSync(claim.dir) && existsSync(claim.kept))
+  await claim.release()
+})
+
+test('the Linux sandbox gives a command the home it mounts through a link', { skip: process.platform !== 'linux' }, t => {
+  const { root } = linkedHome(t, 'home')
+  const box = contained('true', { folder: root, temp: root, ownHome: root })
+  assert.equal(box.env.HOME, join(root, 'person'))
 })
 
 test('the runner clears only its own old entries from the work folder', async t => {

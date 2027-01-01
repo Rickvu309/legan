@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { queries } from 'storybook/test'
-import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -20,7 +20,7 @@ import { saveDraft } from './drafts.ts'
 import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
-import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, watchEntrances } from '../../design-system/testing/motion.ts'
+import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, settled, watchEntrances } from '../../design-system/testing/motion.ts'
 
 const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
@@ -64,7 +64,7 @@ type Play = NonNullable<Story['play']>
 
 type ComputerStatus = 'online' | 'offline'
 
-type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted' | 'limit'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
+type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted' | 'limit' | 'private'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
 
 type StepState = NonNullable<Activity['action']>['state']
 
@@ -82,7 +82,7 @@ const said = (runId: string, n: number, body: string, type: Activity['type'] = '
 
 const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Router, and the work begins.',
-  all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
+  all_offline: 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   hub_off: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.',
   hub_limit: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.',
@@ -110,12 +110,13 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     const run = `run-story-${i}`
     const last = i === runs
     const state: RunState = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : last && asking ? 'waiting_input' : 'done'
+    const unclaimed = last && failed === 'private'
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
-    list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), ...(state === 'failed' && failed === 'limit' && { reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: ago(-120) } }), agent: 'claude', model: 'sonnet' })
+    list.push({ id: run, state, startedAt: claimedAt, ...(!unclaimed && { claimedAt }), ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), ...(state === 'failed' && failed === 'limit' && { reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: ago(-120) } }), agent: 'claude', model: 'sonnet' })
     if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Add a short Risks section, like our other due diligence memos.' : `Check the clause numbers again, pass ${i}.` })
     if (state === 'queued') continue
-    activities.push(
+    if (!unclaimed) activities.push(
       said(run, 1, 'I’ll add the section and check that our other memos use the same order.'),
       step(run, 1, 'Searched files for “Risks”', 'data-room/memos'),
       step(run, 2, 'Edited Land rights memo.md', '', last && (live || stopping) ? 'active' : 'done'),
@@ -123,7 +124,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The memo has a **Risks** section now, in the same order as our other memos.' })
     if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the risks sit under Findings, or in a section of their own?' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
-    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : failed === 'limit' ? 'Claude usage limit reached.' : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }), ...(failed === 'limit' && { reason: 'plan_limit' }) })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : failed === 'limit' ? 'Claude usage limit reached.' : failed === 'private' ? EARLIER_ISSUE_PRIVATE : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }), ...(failed === 'limit' && { reason: 'plan_limit' }), ...(failed === 'private' && { reason: 'issue_private' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer as ThisComputer['status'] } }))
@@ -134,7 +135,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
       agent: 'claude', sessionId: 'story-theme', plan: null, folder: 'work-story-theme', runs: list, activities,
     }, ...s.agentSessions],
   }))
-  return issue ? '/issue/' + issue : '/workbench/' + id
+  return issue ? '/issue/' + issue : '/work/' + id
 }
 
 function chat() {
@@ -149,12 +150,12 @@ function chat() {
       },
     ],
   })
-  return '/workbench/' + id
+  return '/work/' + id
 }
 
-export const SessionFinished: Story = { ...page('/workbench', { setup: () => codeSession() }), name: 'Session finished' }
+export const SessionFinished: Story = { ...page('/work', { setup: () => codeSession() }), name: 'Session finished' }
 export const SessionStepsOpen: Story = {
-  ...page('/workbench', { setup: () => codeSession() }),
+  ...page('/work', { setup: () => codeSession() }),
   name: 'Session finished, steps open',
   play: async ({ canvasElement }) => {
     const worked = await within(thread(canvasElement)).findByRole('button', { name: /^Worked for/ })
@@ -170,7 +171,7 @@ export const SessionStepsOpen: Story = {
   },
 }
 export const SessionFailedStepsOpen: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const to = codeSession({ runs: 2, failed: true })
     update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: x.activities.map((a): Activity => a.runId === 'run-story-2' && a.action?.label === 'Edited Land rights memo.md' ? { ...a, action: { ...a.action, state: 'failed' } } : a) } : x) }))
     return to
@@ -202,11 +203,31 @@ function OpenWorkedFor({ children }: { children: ReactNode }) {
 }
 
 export const SessionStepsOpenStill: Story = {
-  ...page('/workbench', { setup: () => codeSession() }),
+  ...page('/work', { setup: () => codeSession() }),
   name: 'Session finished, steps open, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
 }
-export const SessionFollowUp: Story = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
+const answerEnds = (runId: string, line: string) => update(s => ({
+  agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
+    ...x,
+    activities: x.activities.map((a): Activity => a.id === runId + '-end' ? { ...a, body: `${a.body}\n\n${line}` } : a),
+  } : x),
+}))
+const TOO_LONG_NAMED = 'Legan didn’t read “Factory rules 2025” and “Long An site survey”, because there was too much text for this work.'
+export const SessionNamesUnread: Story = {
+  ...page('/work', { setup: () => {
+    const to = codeSession()
+    answerEnds('run-story-1', TOO_LONG_NAMED)
+    return to
+  } }),
+  name: 'Session names the documents that did not fit',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG_NAMED)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
+export const SessionFollowUp: Story = { ...page('/work', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
 const pushStep = (n: number, label: string, detail: string) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
@@ -237,6 +258,7 @@ const runStatus = (scope: Canvas) => {
 }
 const sidebarRow = async (c: Canvas, title: string) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest<HTMLElement>('.wsess-item')!
 const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
+const EARLIER_ISSUE_PRIVATE = 'An issue from earlier in this chat became private before the work started. Share it with Legan, then try again.'
 const computersLink = (el: HTMLElement) => within(el).queryByRole('link', { name: /^Open / })
 const END_ACTION = /^(Continue|Try again|Run again)$/
 const endActions = (canvasElement: HTMLElement) => within(thread(canvasElement)).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
@@ -244,7 +266,7 @@ const issueCard = async (c: Canvas, doing: string) => (await c.findByText(doing,
 const STOP_FAILED = 'Legan couldn’t stop. Try again.'
 
 export const SessionRunning: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session running',
   beforeEach: holdStop(() => new Promise(() => {})),
   play: async ({ canvasElement }) => {
@@ -273,7 +295,7 @@ export const SessionRunning: Story = {
 }
 
 export const SessionOpenedWithFiles: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session opened with files moves nothing',
   beforeEach: holdFolder('Land rights memo.md'),
   play: async ({ canvasElement }) => {
@@ -287,7 +309,7 @@ export const SessionOpenedWithFiles: Story = {
 }
 
 export const SessionFirstFileArrives: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session’s first file slides in once',
   beforeEach: holdFolder(),
   play: async ({ canvasElement }) => {
@@ -315,7 +337,7 @@ export const SessionFirstFileArrives: Story = {
 }
 
 export const SessionStopFails: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session stop fails',
   beforeEach: holdStop(() => Promise.reject(new Error('Network down'))),
   play: async ({ canvasElement }) => {
@@ -354,7 +376,7 @@ const stoppedSession = (s: AppState): Session => ({
 })
 
 export const SessionPendingStop: Story = {
-  ...page('/workbench/' + PENDING, {
+  ...page('/work/' + PENDING, {
     setup: () => {
       update(s => ({ pendingWork: { ...s.pendingWork, [PENDING]: { input: { title: 'Count the weekly stock', message: 'Count the weekly stock in the shop', agent: 'claude' }, at: ago(0), error: 'Not sent yet' } } }))
       retryStart(PENDING)
@@ -391,7 +413,7 @@ const stillRunning = (el: Element) => el.getAnimations({ subtree: true }).filter
   .map(a => `${(a.effect as KeyframeEffect).target!.className} ${cssName(a) ?? (a as CSSTransition).transitionProperty} ${a.playState} ${Math.round(a.currentTime as number)}`)
 
 export const SessionRunningThenDone: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session running then done',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector<HTMLElement>('.ses-status')).toHaveTextContent('Edited Land rights memo.md'))
@@ -418,7 +440,7 @@ export const SessionRunningThenDone: Story = {
   },
 }
 export const SessionStopped: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, stopped: true }) }),
   name: 'Session stopped',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -431,7 +453,7 @@ export const SessionStopped: Story = {
 }
 
 export const SessionRerun: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, rerun: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, rerun: true }) }),
   name: 'Session ran again',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -440,8 +462,23 @@ export const SessionRerun: Story = {
   },
 }
 
+const TOO_LONG = 'Legan left one or more documents out of this work, because there was too much text.'
+export const SessionRerunLeftOut: Story = {
+  ...page('/work', { setup: () => {
+    const to = codeSession({ runs: 2, rerun: true })
+    answerEnds('run-story-2', TOO_LONG)
+    return to
+  } }),
+  name: 'Session ran again and says that documents were left out',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
+
 export const SessionRerunRefused: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session run again refused',
   beforeEach: () => {
     scriptRuns(hosted({ rerun: () => Promise.reject(new Error('This computer can’t take work right now.')) }))
@@ -454,7 +491,7 @@ export const SessionRerunRefused: Story = {
   },
 }
 const AGAIN_RUN = 'run-story-3'
-const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M( on .+)?\.$/
+const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/
 const rerunRun = (at: string, fields: Partial<Run> & Pick<Run, 'state'>) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
@@ -464,7 +501,7 @@ const rerunRun = (at: string, fields: Partial<Run> & Pick<Run, 'state'>) => upda
 }))
 
 export const SessionRerunLineLive: Story & { server?: { ok?(value: unknown): void } } = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session ran again, line from the click on',
   beforeEach: () => {
     const server: { ok?(value: unknown): void } = {}
@@ -511,7 +548,7 @@ export const SessionRerunLineLive: Story & { server?: { ok?(value: unknown): voi
 }
 
 export const SessionRerunPendingStill: Story = {
-  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); runAgain('story-theme'); return to } }),
+  ...page('/work', { setup: () => { const to = codeSession({ runs: 2, failed: true }); runAgain('story-theme'); return to } }),
   name: 'Session ran again, pending, still',
   beforeEach: () => {
     scriptRuns(hosted({ rerun: () => new Promise(() => {}) }))
@@ -534,7 +571,7 @@ export const SessionRerunPendingStill: Story = {
 export const SessionRerunPendingStillDark: Story = { ...SessionRerunPendingStill, name: 'Session ran again, pending, still, dark', globals: { theme: 'dark' } }
 
 export const SessionRerunRunningStill: Story = {
-  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); const at = new Date().toISOString(); rerunRun(at, { state: 'running', claimedAt: at }); return to } }),
+  ...page('/work', { setup: () => { const to = codeSession({ runs: 2, failed: true }); const at = new Date().toISOString(); rerunRun(at, { state: 'running', claimedAt: at }); return to } }),
   name: 'Session ran again, running, still',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -549,7 +586,7 @@ export const SessionRerunRunningStill: Story = {
 export const SessionRerunRunningStillDark: Story = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRerunRunningStill: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'ADV-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  ...page('/work', { now: atClock(STORY_NOW), setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'ADV-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
   name: 'Issue session ran again, running, still',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -588,21 +625,21 @@ function recovered({ issue = null, tries = ['restarted'], late }: { issue?: stri
     agentRuns: runs.map((r, n) => fixture<AgentRun>({ id: r.id, machine: 'm-quay', state: r.state, ...(n === 0 && late && { late }) })),
     agentSessions: [{ id, issue, document: null, project: null, title: 'Write the opening checklist', creator: s.session.me, createdAt: ago(30), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id, runs, activities }, ...s.agentSessions],
   }))
-  return issue ? '/issue/' + issue : '/workbench/' + id
+  return issue ? '/issue/' + issue : '/work/' + id
 }
 
 const recoveredRuns = () => getState().agentSessions.find(x => x.id === 'story-recovered')!.runs
 const noFailure = (scope: HTMLElement) => expect(within(scope).queryByText(/Legan couldn’t finish|could not be written|Lost contact with/)).toBeNull()
 
 export const SessionRecovered: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered() }),
+  ...page('/work', { now: atClock(STORY_NOW), setup: () => recovered() }),
   name: 'Session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
     await t.findByText(RECOVERED_END)
     const line = canvasElement.querySelector<HTMLElement>('.ses-rerun')
     const [first, again] = recoveredRuns()
-    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)} on Máy quầy.`)
+    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)}.`)
     await noFailure(thread(canvasElement))
     await expect(endActions(canvasElement)).toEqual([])
   },
@@ -615,7 +652,7 @@ const continued = () => {
 }
 
 export const SessionContinuedFromText: Story = {
-  ...page('/workbench', { setup: () => continued() }),
+  ...page('/work', { setup: () => continued() }),
   name: 'Session continued from the saved text',
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
@@ -635,7 +672,7 @@ const mailed = () => {
 const MAILED_FROM = 'orders.and.deliveries.for.the.northern.region@a-long-company-name.example.com'
 
 export const SessionSentByEmail: Story = {
-  ...page('/workbench', { setup: () => mailed() }),
+  ...page('/work', { setup: () => mailed() }),
   name: 'Session with a message sent by email from a long address',
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
@@ -652,15 +689,24 @@ const readCode = (read: RunRead) => () => {
 }
 
 export const SessionReadTheCode: Story = {
-  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', commit: '4f1d2c9'.padEnd(40, '0'), leftOut: 2 }) }),
+  ...page('/work', { setup: readCode({ repository: 'github.com/kestrel/portal', commit: '4f1d2c9'.padEnd(40, '0'), leftOut: 2 }) }),
   name: 'Session that could read the code says which commit',
   play: async ({ canvasElement }) => {
     await expect(await within(thread(canvasElement)).findByText('Could read kestrel/portal at 4f1d2c9. 2 files that may hold keys or passwords were left out.')).toBeVisible()
   },
 }
 
+export const PausedRepository: Story = {
+  ...page('/work', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'paused', computer: 'Studio Mac' }) }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Answered without the code. kestrel/portal is on “Studio Mac”, which is paused. Resume it in Router, then ask again.')).toBeVisible()
+  },
+}
+
+export const PausedRepositoryDark: Story = { ...PausedRepository, globals: { theme: 'dark' } }
+
 export const SessionWithoutTheCode: Story = {
-  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'signed_out', computer: 'Studio Mac' }) }),
+  ...page('/work', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'signed_out', computer: 'Studio Mac' }) }),
   name: 'Session without the code says why and what to do',
   play: async ({ canvasElement }) => {
     await expect(await within(thread(canvasElement)).findByText('Answered without the code. kestrel/portal is on “Studio Mac”, where Claude Code needs a sign-in. Sign in there, then ask again.')).toBeVisible()
@@ -674,7 +720,7 @@ const startedWith = (first: object, second: object) => {
 }
 
 export const SessionStartedElsewhere: Story = {
-  ...page('/workbench', { setup: () => startedWith({ startedIn: 'telegram' }, { startedAgain: 'mail' }) }),
+  ...page('/work', { setup: () => startedWith({ startedIn: 'telegram' }, { startedAgain: 'mail' }) }),
   name: 'Session started from Telegram and again from a link in an email',
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
@@ -687,7 +733,7 @@ export const SessionStartedElsewhere: Story = {
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered({ issue: 'ADV-84' }) }),
+  ...page('/work', { now: atClock(STORY_NOW), setup: () => recovered({ issue: 'ADV-84' }) }),
   name: 'Issue session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -702,7 +748,7 @@ export const IssueSessionRecovered: Story = {
 export const IssueSessionRecoveredDark: Story = { ...IssueSessionRecovered, name: 'Issue session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const SessionRecoveredThirdTry: Story = {
-  ...page('/workbench', { setup: () => recovered({ tries: ['lost', 'failed'] }) }),
+  ...page('/work', { setup: () => recovered({ tries: ['lost', 'failed'] }) }),
   name: 'Session finished on its third try',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -718,7 +764,7 @@ export const SessionRecoveredThirdTry: Story = {
 const LATE = { at: ago(7), text: 'The checklist has fifteen steps. The till comes **before** the lights.', again: true } as const
 
 export const SessionLateAnswer: Story = {
-  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [{ fileId: 'fil_late', path: 'opening-checklist.pdf' }] } }) }),
+  ...page('/work', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [{ fileId: 'fil_late', path: 'opening-checklist.pdf' }] } }) }),
   name: 'Session with an answer that came in late',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -732,7 +778,7 @@ export const SessionLateAnswer: Story = {
 }
 
 export const SessionLateAnswerWithoutFiles: Story = {
-  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [], missing: true } }) }),
+  ...page('/work', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [], missing: true } }) }),
   name: 'Session with an answer that came in late, without its files',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -741,7 +787,7 @@ export const SessionLateAnswerWithoutFiles: Story = {
 }
 
 export const SessionFailed: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session failed',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -753,8 +799,55 @@ export const SessionFailed: Story = {
   },
 }
 
+export const SessionEarlierIssuePrivate: Story = {
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: 'private' }) }),
+  name: 'Session ended, an earlier issue is private',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Legan couldn’t finish')).toBeVisible())
+    await expect(t.getByText(EARLIER_ISSUE_PRIVATE)).toBeVisible()
+    await expect(endActions(canvasElement)).toEqual(['Try again'])
+  },
+}
+
+const sandboxFailure = (agent: 'grok' | 'codex'): Story => {
+  const label = agent === 'grok' ? 'Grok Build' : 'Codex'
+  return {
+    ...page('/work', { setup: () => {
+      const path = codeSession({ runs: 2, failed: true })
+      const id = 'run-story-2'
+      const machine = 'desk'
+      update(s => ({
+        computers: [{ id: machine, name: 'Desk', os: 'Debian', status: 'online', lastSeenAt: ago(1), runnerVersion: '0.3.0', updateAvailable: false,
+          agents: [{ id: agent, name: label, version: '1.0.121', model: null, problem: 'sandbox' }] }],
+        agentRuns: [fixture<AgentRun>({ id, machine, state: 'failed', agent, session: 'story-theme' })],
+        agentSessions: s.agentSessions.map(session => session.id !== 'story-theme' ? session : {
+          ...session,
+          runs: session.runs.map(run => run.id === id ? { ...run, agent, reason: 'sandbox' } : run),
+          activities: session.activities.map(a => a.runId === id && a.type === 'error' ? { ...a, reason: 'sandbox', body: `${label} can’t start its safety sandbox on that computer.` } : a),
+        }),
+      }))
+      return path
+    } }),
+    name: `${label} can’t start its sandbox`,
+    play: async ({ canvasElement }) => {
+      const t = await waitFor(() => within(thread(canvasElement)))
+      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start' : 'Codex can’t write files')).toBeVisible()
+      const repair = t.queryByRole('button', { name: 'Fix in Router' })
+      if (agent === 'codex') await expect(repair).toBeVisible()
+      else {
+        await expect(repair).toBeNull()
+        await expect(t.queryByText(/Codex/)).toBeNull()
+      }
+    },
+  }
+}
+
+export const SessionGrokSandbox = sandboxFailure('grok')
+export const SessionCodexSandbox = sandboxFailure('codex')
+
 export const SessionAtPlanLimit: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'limit' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: 'limit' }) }),
   name: 'Session at the plan’s limit',
   play: async ({ canvasElement }) => {
     const t = await waitFor(() => within(thread(canvasElement)))
@@ -766,7 +859,7 @@ export const SessionAtPlanLimit: Story = {
 }
 
 export const SessionLost: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'offline' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, lost: true, computer: 'offline' }) }),
   name: 'Session lost contact',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -787,8 +880,34 @@ export const SessionLost: Story = {
   },
 }
 
+const lostOnDesk = (stopRequested: boolean) => update({
+  computers: [{ ...DESK_MAC, status: 'offline' }],
+  agentRuns: [{ ...chosenRun('run-story-2', 'lost', undefined), stopRequested, lostWhile: stopRequested ? 'stopping' : 'running' }],
+})
+export const SessionLostStop: Story = {
+  ...page('/work', {
+    setup: () => {
+      const to = codeSession({ runs: 2, lost: true, computer: 'offline' })
+      lostOnDesk(false)
+      return to
+    },
+    beforeEach: () => {
+      scriptRuns(hosted({ stop: async runId => { lostOnDesk(true); return { id: runId, state: 'lost' } } }))
+      return () => scriptRuns(null)
+    },
+  }),
+  name: 'Session lost contact, then stopped',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const block = within((await t.findByText('Lost contact with “Bàn làm việc”')).closest<HTMLElement>('.ses-end')!)
+    await userEvent.click(await block.findByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(block.getByText('It stops when Bàn làm việc is back.')).toBeVisible())
+    await expect(block.queryByRole('button', { name: 'Stop' })).toBeNull()
+  },
+}
+
 export const SessionLostComputerBack: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
   name: 'Session lost contact, its computer back',
   play: async ({ canvasElement }) => {
     const block = (await within(thread(canvasElement)).findByText('Lost contact with “Bàn làm việc”')).closest<HTMLElement>('.ses-end')!
@@ -798,7 +917,7 @@ export const SessionLostComputerBack: Story = {
 }
 
 export const SessionRestarted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', computer: 'online' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: 'restarted', computer: 'online' }) }),
   name: 'Session ended by a runner restart',
   play: async ({ canvasElement }) => {
     await within(thread(canvasElement)).findByText(RESTARTED)
@@ -809,7 +928,7 @@ export const SessionRestarted: Story = {
 const cardActions = (card: HTMLElement) => within(card).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
 
 export const IssueSessionLostComputerBack: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'online' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'online' }) }),
   name: 'Issue session lost contact, its computer back',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'lost contact')
@@ -820,7 +939,7 @@ export const IssueSessionLostComputerBack: Story = {
 }
 
 export const IssueSessionRestarted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', issue: 'ADV-84', computer: 'online' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, failed: 'restarted', issue: 'ADV-84', computer: 'online' }) }),
   name: 'Issue session ended by a runner restart',
   play: async ({ canvasElement }) => {
     const card = (await within(canvasElement).findByText(RESTARTED)).closest<HTMLElement>('.ses-card')!
@@ -829,7 +948,7 @@ export const IssueSessionRestarted: Story = {
 }
 
 export const SessionLostResumes: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
   name: 'Session lost contact, then its computer comes back',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -849,7 +968,7 @@ export const SessionLostResumes: Story = {
 }
 
 export const SessionInterrupted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, interrupted: true }) }),
   name: 'Session stopped before finishing',
   play: async ({ canvasElement }) => {
     const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
@@ -862,7 +981,7 @@ export const SessionInterrupted: Story = {
 }
 
 export const IssueSessionInterrupted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true, issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, interrupted: true, issue: 'ADV-84' }) }),
   name: 'Issue session stopped before finishing',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'stopped before finishing')
@@ -871,7 +990,7 @@ export const IssueSessionInterrupted: Story = {
 }
 
 export const IssueSessionLost: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'offline' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'offline' }) }),
   name: 'Issue session lost contact',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'lost contact')
@@ -886,7 +1005,7 @@ const QUESTION = 'Keep the send on Jan 15, or move it to Jan 19 with the briefin
 const questionCard = async (scope: HTMLElement, text: string) => (await within(scope).findByText(text)).closest<HTMLElement>('.callout')!
 
 export const SessionNeedsInput: Story = {
-  ...page('/workbench/brief'),
+  ...page('/work/brief'),
   name: 'Session needs input',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -900,7 +1019,7 @@ export const SessionNeedsInput: Story = {
 }
 
 export const IssueSessionNeedsInput: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, asking: true, issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, asking: true, issue: 'ADV-84' }) }),
   name: 'Issue session needs input',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'needs your input')
@@ -978,11 +1097,11 @@ let replies: ReturnType<typeof replyServer> | null = null
 function hostedQuestion() {
   scriptRuns(replies!.runs!)
   update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'brief' ? { ...x, runs: x.runs.map((r): Run => ({ ...r, state: 'waiting_input' })) } : x) }))
-  return '/workbench/brief'
+  return '/work/brief'
 }
 
 const replyStory = (name: string, play: Play): Story => ({
-  ...page('/workbench', { setup: hostedQuestion }),
+  ...page('/work', { setup: hostedQuestion }),
   name,
   beforeEach: () => {
     replies = replyServer()
@@ -1007,15 +1126,15 @@ export const SessionQuestionQuotedOnce: Story = {
     const bubble = (await c.findAllByText('The large one.', { exact: false, selector: '.as-bubble, .as-bubble *' })).at(-1)!.closest<HTMLElement>('.ses-prompt')!
     await expect(timesIn(bubble, SHORT_QUESTION)).toBe(1)
   }),
-  ...page('/workbench', { setup: () => { askShort(); return hostedQuestion() } }),
+  ...page('/work', { setup: () => { askShort(); return hostedQuestion() } }),
 }
 
 export const SessionQuestionQuotedOnceStill: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       askShort()
       update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'brief' ? { ...x, runs: [...x.runs, { id: 'run-brief-answer', state: 'done', startedAt: ago(1), endedAt: ago(0), agent: 'claude', model: 'sonnet' }], activities: [...x.activities, { id: 'run-brief-answer-ask', runId: 'run-brief-answer', at: ago(1), type: 'prompt', body: `> **${SHORT_QUESTION}**\n> ${SHORT_QUESTION}\n\nThe large one.` }] } : x) }))
-      return '/workbench/brief'
+      return '/work/brief'
     },
   }),
   name: 'Session reply to a question quotes it once, still',
@@ -1118,7 +1237,7 @@ export const SessionCardAboveReply = replyStory('Session card stays in its run a
 })
 
 export const SessionCardWithoutVersion: Story = {
-  ...page('/workbench', { setup: () => '/workbench/brief' }),
+  ...page('/work', { setup: () => '/work/brief' }),
   name: 'Session card with no version says what the run did',
   play: async ({ canvasElement }) => {
     const card = await briefCard(canvasElement)
@@ -1128,7 +1247,7 @@ export const SessionCardWithoutVersion: Story = {
 }
 
 const stillReply = (name: string, call: Parameters<typeof sendReply>[2]): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = hostedQuestion()
       saveDraft(replyDraftKey('brief'), REPLY)
@@ -1145,7 +1264,7 @@ const stillReply = (name: string, call: Parameters<typeof sendReply>[2]): Story 
     const c = within(canvasElement)
     const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest<HTMLElement>('.ses-prompt')!
     if (name.includes('not sent')) {
-      await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
+      await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem. Try again.')).toBeVisible())
       await expect(within(bubble).getByRole('button', { name: 'Try again' })).toBeVisible()
       await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
       return
@@ -1171,7 +1290,7 @@ function hostedStart() {
       },
     },
   }))
-  return '/workbench/' + START.id
+  return '/work/' + START.id
 }
 
 const emptyRecord = (s: AppState): Session => ({
@@ -1203,7 +1322,7 @@ function watchStatus(segment: HTMLElement) {
 }
 
 export const SessionHostedStart: Story = {
-  ...page('/workbench', { setup: hostedStart }),
+  ...page('/work', { setup: hostedStart }),
   name: 'Session hosted start, sending to claimed',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1217,7 +1336,7 @@ export const SessionHostedStart: Story = {
     const stop = watchStatus(segment)
 
     update(s => ({ pendingWork: { ...s.pendingWork, [START.id]: { ...s.pendingWork![START.id], sent: true } } }))
-    await waitFor(() => expect(status).toHaveTextContent(`Sent to ${START.computer}`))
+    await waitFor(() => expect(status).toHaveTextContent(/^Sent$/))
 
     update(s => ({ agentSessions: [emptyRecord(s), ...s.agentSessions] }))
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -1234,7 +1353,7 @@ export const SessionHostedStart: Story = {
     await expect(prompt.isConnected).toBe(true)
     await expect(prompt.getAnimations({ subtree: true })).toEqual([])
     await expect(within(segment).getByRole('status')).toBe(status)
-    await expect(status).toHaveTextContent(`Sent to ${START.computer}`)
+    await expect(status).toHaveTextContent(/^Sent$/)
     await expect(canvasElement.querySelector<HTMLElement>('.ses-thread .as-shimmer:not(.is-still)')).toBeNull()
 
     update(s => ({
@@ -1251,7 +1370,7 @@ export const SessionHostedStart: Story = {
 }
 
 export const SessionHostedStartStopEarly: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = hostedStart()
       retryStart(START.id)
@@ -1323,7 +1442,7 @@ export const SessionReplySent = replyStory('Session reply reaches the server', a
 const waitingCallout = async (c: Canvas, title: string) => (await c.findByText(title, { selector: '.callout-title' })).closest<HTMLElement>('.callout')!
 
 export const SessionWaiting: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'no_computer' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'no_computer' }) }),
   name: 'Session waiting for a computer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1337,7 +1456,7 @@ export const SessionWaiting: Story = {
 }
 
 export const SessionWaitingRemoved: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'chosen_removed' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'chosen_removed' }) }),
   name: 'Session waiting, its computer removed',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1349,7 +1468,7 @@ export const SessionWaitingRemoved: Story = {
 }
 
 export const IssueSessionWaiting: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'all_offline', issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'all_offline', issue: 'ADV-84' }) }),
   name: 'Issue session waiting for a computer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1365,7 +1484,7 @@ export const IssueSessionWaiting: Story = {
 }
 
 export const IssueSessionStarting: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, starting: true, issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, starting: true, issue: 'ADV-84' }) }),
   name: 'Issue session starting',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is starting')
@@ -1377,7 +1496,7 @@ export const IssueSessionStarting: Story = {
 }
 
 export const IssueSessionWorking: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true, issue: 'ADV-84' }) }),
   name: 'Issue session working',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -1392,7 +1511,7 @@ const CHECKING = 'Waiting for Bàn làm việc to come back…'
 const CHECKING_ROW = 'Waiting for Bàn làm việc'
 
 export const SessionCheckingOnComputer: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
   name: 'Session running, its computer offline',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1421,14 +1540,14 @@ export const SessionCheckingOnComputer: Story = {
 }
 
 export const SessionCheckingOnComputerStill: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
   name: 'Session running, its computer offline, still',
 }
 
 export const SessionCheckingOnComputerStillDark: Story = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionCheckingOnComputer: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'ADV-84' }) }),
   name: 'Issue session working, its computer offline',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is waiting for Bàn làm việc to come back…')
@@ -1445,11 +1564,11 @@ export const IssueSessionCheckingOnComputer: Story = {
 
 export const IssueSessionCheckingOnComputerDark: Story = { ...IssueSessionCheckingOnComputer, name: 'Issue session working, its computer offline, dark', globals: { theme: 'dark' } }
 
-export const SessionLong: Story = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
-export const ChatAnswered: Story = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
+export const SessionLong: Story = { ...page('/work', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
+export const ChatAnswered: Story = { ...page('/work', { setup: chat }), name: 'Chat answered' }
 
 export const SessionRequestedModel: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession()
       update(s => ({
@@ -1470,7 +1589,7 @@ const DESK_MAC = fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os:
 const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', issue: null, document: null, state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
 
 export const SessionSaysWhy: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2 })
       update({ computers: [DESK_MAC], agentRuns: [
@@ -1491,6 +1610,33 @@ export const SessionSaysWhy: Story = {
   },
 }
 
+const NOT_READ = 'Answered without the code. Legan on the computer of this chat was too old to read kestrel/client-portal.'
+const notRead = (computers: Computer[], sentence: string): Story => ({
+  ...page('/work', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update(s => ({
+        computers, agentRuns: [chosenRun('run-story-2', 'done', undefined)],
+        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => (r.id === 'run-story-2' ? { ...r, read: { repository: 'github.com/kestrel/client-portal', reason: 'old_runner' } } : r)) } : x),
+      }))
+      return to
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(thread(canvasElement)).getByText(`${NOT_READ} ${sentence}`)).toBeVisible())
+  },
+})
+
+export const SessionNotReadOnAnOlderLegan: Story = {
+  ...notRead([{ ...DESK_MAC, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }], 'The computer’s page shows the command for the update. Run it on that computer, then ask again.'),
+  name: 'Session without the code, the update of Legan needs a command',
+}
+
+export const SessionNotReadOnAnotherComputer: Story = {
+  ...notRead([], 'A new question can read it once Legan there is updated.'),
+  name: 'Session without the code, its computer isn’t in the list',
+}
+
 const THROUGH_HUB: AgentRun['choice'] = { kind: 'chat', source: 'claude/hub/m-hub', label: 'the hub on Desktop', reason: 'your_setting', computer: 'same_source' }
 const HUB_ENDS: [string, string, RegExp, string][] = [
   ['hub_off', 'Lost contact with the hub on Desktop', /^Check that its computer is awake/, 'The hub on Desktop can’t be reached.'],
@@ -1498,7 +1644,7 @@ const HUB_ENDS: [string, string, RegExp, string][] = [
   ['hub_left', 'Bàn làm việc stopped using the hub on Desktop', /^Connect it again in Router/, 'This computer no longer uses the hub on Desktop.'],
   ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another account in Router and start a new chat\.$/, 'No account on the hub on Desktop answers this kind of request or this model.'],
   ['hub_account_refused', 'The provider refused the account on the hub on Desktop', /^Check the key on the hub’s computer/, 'The provider refused the account that the hub on Desktop used.'],
-  ['plan_limit', 'Every account on the hub on Desktop is at its limit', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
+  ['plan_limit', 'Limit reached on the hub on Desktop', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
 ]
 
 const hubEnded = (reason: string) => {
@@ -1515,7 +1661,7 @@ const hubEnded = (reason: string) => {
 }
 
 export const SessionHubEnded: Story = {
-  ...page('/workbench', { setup: () => hubEnded('hub_off') }),
+  ...page('/work', { setup: () => hubEnded('hub_off') }),
   name: 'Session that a hub ended says why and what to do, for each reason',
   play: async ({ canvasElement }) => {
     const t = await waitFor(() => within(thread(canvasElement)))
@@ -1535,7 +1681,7 @@ export const SessionHubEnded: Story = {
 }
 
 export const SessionHubDone: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2 })
       update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'done', THROUGH_HUB)] })
@@ -1551,7 +1697,7 @@ export const SessionHubDone: Story = {
 }
 
 export const SessionHubStoodIn: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2 })
       update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'done', { ...THROUGH_HUB!, reason: 'picked', computer: 'picked', hubBecause: 'no_sign_in_there' })] })
@@ -1567,7 +1713,7 @@ export const SessionHubStoodIn: Story = {
 }
 
 export const SessionWaitsForHub: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'hub_off' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'hub_off' }) }),
   name: 'Session that waits for a hub says why',
   play: async ({ canvasElement }) => {
     const t = await waitFor(() => within(thread(canvasElement)))
@@ -1577,7 +1723,7 @@ export const SessionWaitsForHub: Story = {
 }
 
 export const SessionWaitsForLimit: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'hub_limit' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'hub_limit' }) }),
   name: 'Session that waits until a limit on a teammate’s hub starts again',
   play: async ({ canvasElement }) => {
     const t = await waitFor(() => within(thread(canvasElement)))
@@ -1589,11 +1735,15 @@ export const SessionWaitsForLimit: Story = {
 const LONG_NAME = 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces'
 
 export const SessionRunningSaysWhyLongName: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2, live: true })
-      update({ computers: [{ ...DESK_MAC, name: LONG_NAME }], agentRuns: [chosenRun('run-story-2', 'running', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default' })] })
+      update({ computers: [{ ...DESK_MAC, name: LONG_NAME }, { ...BOTH_AGENTS, name: 'Office desktop' }], agentAccounts: [fixture<AgentAccount>({ id: 'office-one', machine: BOTH_AGENTS.id, agent: 'claude', method: 'claude.ai', label: 't•••@k•••.com', source: 'claude/mark/one', state: 'ready' })], agentRuns: [chosenRun('run-story-2', 'running', { kind: 'chat', source: 'claude/mark/one', label: 't•••@k•••.com', reason: 'your_setting', computer: 'your_default' })] })
       return to
+    },
+    beforeEach: () => {
+      scriptRuns(hosted({ move: () => new Promise(() => {}) }))
+      return () => scriptRuns(null)
     },
   }),
   name: 'Session running on a computer with a long name says which',
@@ -1601,11 +1751,12 @@ export const SessionRunningSaysWhyLongName: Story = {
     const line = await within(thread(canvasElement)).findByText(`Claude Code, t•••@k•••.com on ${LONG_NAME}.`)
     await expect(line).toBeVisible()
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    await expect(within(thread(canvasElement)).getByRole('button', { name: 'Move to another computer' })).toBeVisible()
   },
 }
 
 export const IssueSessionFailedSaysWhy: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2, failed: true, issue: 'ADV-84' })
       update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'failed', { kind: 'chat', source: null, label: null, reason: 'default_agent', computer: 'same_source' })] })
@@ -1622,7 +1773,7 @@ const BOTH_AGENTS: Computer = { id: 'mach-story-both', name: 'Studio Mac', os: '
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }] }
 
 export const SessionRecordedModelId: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession()
       update(s => ({
@@ -1640,7 +1791,7 @@ export const SessionRecordedModelId: Story = {
 }
 
 export const SessionDroppedModel: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession()
       update(s => ({
@@ -1661,7 +1812,7 @@ export const SessionDroppedModel: Story = {
 }
 
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
-const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+const LEGAN_WORKING = 'Legan is working on this'
 
 type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean | string; issue?: string | null }
 
@@ -1698,7 +1849,7 @@ const openFromCard = async (canvasElement: HTMLElement, title: string) => {
   return within(await pane())
 }
 const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, prepare, ...extra }: { query?: string; narrow?: boolean; prepare?: () => void } = {}): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = docSession(options)
       prepare?.()
@@ -1758,7 +1909,7 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(getRoute().query).toEqual({})
   await openFromCard(canvasElement, 'Land rights memo')
   await waitFor(() => expect(getRoute().query).toEqual({ pane: 'doc-run-1' }))
-  await expect(getRoute().path).toBe('/workbench/story-theme')
+  await expect(getRoute().path).toBe('/work/story-theme')
 }, { query: '?pane=doc-run-1', prepare: writeLandMemo })
 
 const restoreOne = (by = getState().session.me) => update(s => ({
@@ -1795,11 +1946,11 @@ export const SessionResultActions = docStory('Session result shows the document 
   await expect(within(older).getAllByRole('button').map(button => button.textContent)).toEqual(['Open'])
 })
 
-export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once someone else’s version replaces it', {}, async ({ canvasElement }) => {
+export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once a newer run replaces it', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
   await expect(card.querySelector('.ses-doc-page')).toBeVisible()
-  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, reason: 'saved', run: null, by: s.session.me }] }))
+  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, run: 'another-run' }] }))
   await waitFor(() => expect(card.querySelector('.ses-doc-page')).toBeNull())
   await expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Open', 'Ask again'])
   restoreOne()
@@ -1816,7 +1967,7 @@ export const SessionResultAccessRemoved = docStory('Session result goes away onc
 })
 
 export const SessionResultAskAgainRefused: Story = {
-  ...page('/workbench', { setup: () => docSession() }),
+  ...page('/work', { setup: () => docSession() }),
   name: 'Session result says why Ask again was refused',
   beforeEach: () => {
     forgetSplit()
@@ -1831,7 +1982,7 @@ export const SessionResultAskAgainRefused: Story = {
 }
 
 export const SessionResultFillsFields: Story = {
-  ...page('/workbench', { setup: () => { addCongVan({ missing: true }); return docSession({ docs: ['cong-van-gia-han'] }) } }),
+  ...page('/work', { setup: () => { addCongVan({ missing: true }); return docSession({ docs: ['cong-van-gia-han'] }) } }),
   name: 'Session result opens the empty required field when Word needs it',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -1849,7 +2000,7 @@ export const SessionResultFillsFields: Story = {
 const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
 
 export const SessionCardAfterRestoreBySomeoneElse: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(someoneElse()!.id); return to } }),
+  ...page('/work', { setup: () => { const to = docSession(); restoreOne(someoneElse()!.id); return to } }),
   name: 'Session card names who restored over its change',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -1861,7 +2012,7 @@ export const SessionCardAfterRestoreBySomeoneElse: Story = {
 const LIVE_ACCOUNT = 'acct_01JFQ7Z8K3M2N4P5R6S7T8V9W0'
 
 export const SessionCardAfterRestoreByAccount: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(LIVE_ACCOUNT); return to } }),
+  ...page('/work', { setup: () => { const to = docSession(); restoreOne(LIVE_ACCOUNT); return to } }),
   name: 'Session card says you restored, from the account id the server records',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -1870,8 +2021,28 @@ export const SessionCardAfterRestoreByAccount: Story = {
   },
 }
 
+export const SessionCardAfterMemberRestore: Story = {
+  ...page('/work', { setup: () => {
+    const writer = { ...someoneElse()!, id: LIVE_ACCOUNT }
+    update(s => ({
+      workspace: { ...s.workspace, isShared: true },
+      session: { ...s.session, me: 'acct_reader' },
+      people: [{ ...s.people.find(p => p.id === s.session.me)!, id: 'acct_reader' }, writer],
+    }))
+    const to = docSession()
+    restoreOne(writer.id)
+    return to
+  } }),
+  name: 'Session card names the workspace member who restored a version',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced/ })
+    await expect(card).toHaveTextContent(someoneElse()!.name + ' restored version 1')
+  },
+}
+
 export const SessionCardAfterRestoreByFormerMember: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
+  ...page('/work', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
   name: 'Session card names a former member only for someone who left',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -1981,7 +2152,7 @@ const savingGone = (canvasElement: HTMLElement) => expect(canvasElement.querySel
 const threadStatus = (canvasElement: HTMLElement) => thread(canvasElement).querySelector<HTMLElement>('.ses-thread > [role="status"]')
 
 const savingStory = (name: string, play: Play): Story => ({
-  ...page('/workbench', { setup: () => savingSession() + '?pane=details' }),
+  ...page('/work', { setup: () => savingSession() + '?pane=details' }),
   name,
   beforeEach: forgetSplit,
   play,
@@ -2032,7 +2203,7 @@ export const SessionResultSavingEnds = savingStory('Session result saving ends w
 })
 
 export const SessionResultSavingComputerOffline: Story = {
-  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  ...page('/work', { setup: () => savingSession('offline') + '?pane=details' }),
   name: 'Session result saving, its computer offline',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -2056,7 +2227,7 @@ export const SessionResultSavingSays = savingStory('Session result saving says w
 })
 
 export const SessionResultSavingWaitsForComputer: Story = {
-  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  ...page('/work', { setup: () => savingSession('offline') + '?pane=details' }),
   name: 'Session result saving says it waits for its computer',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -2086,7 +2257,7 @@ function claimStory(queued: Partial<AgentRun> = {}) {
     agentSessions: [emptyRecord(s), ...s.agentSessions],
   }))
   update(s => filledRecord(s, 'queued'))
-  return '/workbench/' + START.id
+  return '/work/' + START.id
 }
 
 const setClaim = (unconfirmed: boolean) => update(s => ({
@@ -2105,7 +2276,7 @@ function hearThread(canvasElement: HTMLElement) {
 }
 
 const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): Story => ({
-  ...page('/workbench', { setup: () => claimStory(queued) }),
+  ...page('/work', { setup: () => claimStory(queued) }),
   name,
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByText(START.ask, { selector: '.as-bubble' })
@@ -2126,30 +2297,36 @@ const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): St
 export const SessionClaimedQuickly = quickClaim('Session claimed and confirmed at once goes straight to working', {}, /^Sent$/)
 export const SessionClaimedQuicklyAfterWaiting = quickClaim('Session that waited for a computer goes straight to working', { queuedCause: 'all_offline', queuedReason: REASON.all_offline }, /^Waiting for a computer to come online/)
 
+export const SessionSentStill: Story = {
+  ...page('/work', { setup: () => claimStory({ requestedMachine: START.machine }) }),
+  name: 'Session sent to a chosen computer, still',
+}
+
+export const SessionSentStillDark: Story = { ...SessionSentStill, name: 'Session sent to a chosen computer, still, dark', globals: { theme: 'dark' } }
+
 export const SessionClaimedUnconfirmed: Story = {
-  ...page('/workbench', { setup: () => claimStory() }),
-  name: 'Session its computer hasn’t confirmed says where it was sent, then works',
+  ...page('/work', { setup: () => claimStory() }),
+  name: 'Session its computer hasn’t confirmed says it was sent, then works',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText(START.ask, { selector: '.as-bubble' })
     const row = await sidebarRow(c, 'Count the weekly stock')
     const { heard, line, stop } = hearThread(canvasElement)
     setClaim(true)
-    const claimed = performance.now()
-    await waitFor(() => expect(line()).toBe(`Sent to ${START.computer}`), { timeout: 4000 })
-    await expect(performance.now() - claimed).toBeGreaterThan(900)
+    await new Promise(ok => setTimeout(ok, 1200))
+    await expect(line()).toBe('Sent')
     await expect(row).toHaveTextContent('Starting…')
     await expect(row).not.toHaveTextContent('Working…')
     setClaim(false)
     await waitFor(() => expect(line()).toBe('Working…'))
     await waitFor(() => expect(row).toHaveTextContent('Working…'))
     stop()
-    await expect(heard).toEqual(['Sent', `Sent to ${START.computer}`, 'Working…'])
+    await expect(heard).toEqual(['Sent', 'Working…'])
   },
 }
 
 export const SessionStillHeld: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'still_held' }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, waiting: 'still_held' }) }),
   name: 'Session its computer still holds says why it waits and what to do',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -2165,7 +2342,7 @@ const setRun = (changes: Partial<Run>) => update(s => ({
 }))
 
 export const SessionEndHeardBeforeSaved: Story = {
-  ...page('/workbench', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
+  ...page('/work', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
   name: 'Session end is heard in full before its result is saved',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -2186,7 +2363,7 @@ export const SessionEndHeardBeforeSaved: Story = {
 }
 
 export const SessionEndInTwoThreads: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2, live: true, issue: 'ADV-84' })
       update({ agentPanel: { key: 'panel-two-threads', path: to, session: 'story-theme', issue: 'ADV-84' } })
@@ -2211,7 +2388,7 @@ function notKeptSession() {
 }
 
 const notKeptStory = (name: string, play: Play): Story => ({
-  ...page('/workbench', { setup: () => notKeptSession() + '?pane=details' }),
+  ...page('/work', { setup: () => notKeptSession() + '?pane=details' }),
   name,
   beforeEach: forgetSplit,
   play,
@@ -2248,14 +2425,16 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
 const WHY_FILE = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.json'
 const WHY_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp'
 
+const sayNotApplied = () => update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
+  id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
+  body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
+}] } : x) }))
+
 export const SessionResultNotApplied: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = codeSession({ runs: 2 })
-      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
-        id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
-        body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
-      }] } : x) }))
+      sayNotApplied()
       return to
     },
   }),
@@ -2283,7 +2462,7 @@ const LATE_WHY = { id: 'run-story-2-document', runId: 'run-story-2', type: 'resp
 const LATE_WHY_HEARD = 'Legan’s changes to “Land rights memo” were not applied, because deck.json has a problem: slide 3: columns must hold exactly two columns, not 0 Ask Legan to fix deck.json, or make the change yourself.'
 
 export const SessionReasonHeard: Story = {
-  ...page('/workbench', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
+  ...page('/work', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
   name: 'Session says aloud, once, a reason that arrives while the chat is open',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -2308,6 +2487,35 @@ export const SessionReasonHeard: Story = {
     await expect(said).toEqual(['Legan finished. Saving the result…', LATE_WHY_HEARD])
     await expect(threadStatus(canvasElement)).toBe(status)
     await expect(canvasElement.querySelectorAll('.ses-thread > [role="status"]')).toHaveLength(1)
+  },
+}
+
+const openedSession = (canvasElement: HTMLElement) => waitFor(() => {
+  const column = canvasElement.querySelector('.as-ses-col')
+  expect(column?.querySelector('.ses-files')).toBeTruthy()
+  return column!
+})
+
+export const SessionReasonArrives: Story = {
+  ...page('/work', { setup: () => codeSession({ runs: 2 }) }),
+  name: 'Session’s reason slides in once, and nothing moves when the session is opened again',
+  beforeEach: holdFolder('Land rights memo.md'),
+  play: async ({ canvasElement }) => {
+    const column = await openedSession(canvasElement)
+    await settled(column, { subtree: true })
+    const reasonIn = (root: Element) => root.querySelector('.ses-response:has(.ses-file-list)')
+    const watch = watchEntrances(column)
+    sayNotApplied()
+    await waitFor(() => expect(watch.entered).toHaveLength(1))
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    await expect(watch.entered).toEqual([reasonIn(column)])
+    navigate('/inbox')
+    await waitFor(() => expect(column.isConnected).toBe(false))
+    navigate('/work/story-theme')
+    const again = await openedSession(canvasElement)
+    await expect(reasonIn(again)).toHaveTextContent(WHY_TITLE)
+    await expectNoEntranceOnLoad(again)
   },
 }
 
@@ -2344,7 +2552,7 @@ export const SessionResultSavingNotNotSaved = savingStory('Session result saving
 const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 
 export const SessionToolWithoutDocument: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const to = codeSession({ runs: 2 })
     update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, noDocument: true } : r) } : x) }))
     return to + '?pane=details'
@@ -2363,7 +2571,7 @@ export const SessionToolWithoutDocument: Story = {
 }
 
 export const SessionPaneDetailsOnly: Story = {
-  ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
+  ...page('/work', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
   beforeEach: forgetSplit,
   play: async () => {
@@ -2397,13 +2605,13 @@ const opensElsewhere = async (link: HTMLElement) => {
 }
 
 export const SessionDetailsFull: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     now: atClock(STORY_NOW),
     beforeEach: forgetSplit,
     setup: () => {
       docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'ADV-84' })
       update(s => ({ computers: [fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' })], agentRuns: [fixture<AgentRun>({ id: 'run-story-2', machine: 'm-desk', state: 'done' })] }))
-      return '/workbench/story-theme?pane=details'
+      return '/work/story-theme?pane=details'
     },
   }),
   name: 'Session details, everything filled',
@@ -2413,10 +2621,9 @@ export const SessionDetailsFull: Story = {
     await waitFor(() => expect(p.getByText('Bàn làm việc')).toBeVisible())
     await expect(p.getByText('Claude Sonnet')).toBeVisible()
     const session = themeSession()
-    await expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible()
-    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1)!.at)}`)).toBeVisible()
-    await expect(p.getByText(/^Worked for /)).toBeVisible()
-    const item = p.getByRole('link', { name: /^Work item: ADV-84/ })
+    await expect(p.getByText(dayAt(session.createdAt))).toBeVisible()
+    await expect(p.getByText(dayAt(session.activities.at(-1)!.at))).toBeVisible()
+    const item = p.getByRole('link', { name: /^Issue: ADV-84/ })
     const project = p.getByRole('link', { name: /^Project: / })
     await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/ADV-84$/))
     await expect(project).toHaveAttribute('href', expect.stringMatching(/\/project\/[^/]+$/))
@@ -2432,16 +2639,15 @@ export const SessionDetailsFull: Story = {
 export const SessionDetailsFullDark: Story = { ...SessionDetailsFull, name: 'Session details, everything filled, dark', globals: { theme: 'dark' }, play: async () => { await waitFor(async () => expect((await detailsPane()).getByText('Bàn làm việc')).toBeVisible()) } }
 
 export const SessionDetailsBare: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), beforeEach: forgetSplit, setup: () => codeSession() + '?pane=details' }),
+  ...page('/work', { now: atClock(STORY_NOW), beforeEach: forgetSplit, setup: () => codeSession() + '?pane=details' }),
   name: 'Session details, bare thread',
   play: async () => {
     const p = await detailsPane()
     const session = themeSession()
-    await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
-    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1)!.at)}`)).toBeVisible()
-    await expect(p.getByText(/^Worked for /)).toBeVisible()
-    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document|Deck): / })).toBeNull()
-    await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
+    await waitFor(() => expect(p.getByText(dayAt(session.createdAt))).toBeVisible())
+    await expect(p.getByText(dayAt(session.activities.at(-1)!.at))).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^(Issue|Project|Document|Deck): / })).toBeNull()
+    await expect(p.queryByRole('link', { name: /^(Issue|Project): / })).toBeNull()
   },
 }
 
@@ -2459,11 +2665,11 @@ function deckAndReport() {
       ],
     })).concat(s.agentSessions),
   }))
-  return '/workbench/story-deck'
+  return '/work/story-deck'
 }
 
 export const SessionDeckAndReportIcons: Story = {
-  ...page('/workbench', { setup: deckAndReport }),
+  ...page('/work', { setup: deckAndReport }),
   name: 'Session deck and report threads, icons',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -2479,11 +2685,11 @@ export const SessionDeckAndReportIcons: Story = {
 export const SessionDeckAndReportIconsDark: Story = { ...SessionDeckAndReportIcons, name: 'Session deck and report threads, icons, dark', globals: { theme: 'dark' } }
 
 export const SessionDeckDetails: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       docSession({ docs: ['doc-run-1', 'deck-run-1'] })
       update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, document: null } : x) }))
-      return '/workbench/story-theme?pane=details'
+      return '/work/story-theme?pane=details'
     },
   }),
   name: 'Session details on a deck thread',
@@ -2504,7 +2710,7 @@ export const SessionDeckDetails: Story = {
 export const SessionDeckDetailsDark: Story = { ...SessionDeckDetails, name: 'Session details on a deck thread, dark', globals: { theme: 'dark' } }
 
 export const SessionPaneUnknownTab: Story = {
-  ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
+  ...page('/work', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
   name: 'Session pane link to a missing document',
   beforeEach: forgetSplit,
   play: async () => {
@@ -2513,7 +2719,7 @@ export const SessionPaneUnknownTab: Story = {
 }
 
 export const IssueSessionDocuments: Story = {
-  ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'ADV-84' }) }),
   name: 'Issue session with a report and a deck',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -2595,7 +2801,7 @@ const longDocument = () => update(s => ({
 }))
 
 export const SessionPaneExpandKeepsPlace: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = docSession()
       longDocument()
@@ -2636,7 +2842,7 @@ export const SessionPaneEscape = docStory('Session pane, Escape order', {}, asyn
   await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
-  await expect(getRoute().path).toBe('/workbench/story-theme')
+  await expect(getRoute().path).toBe('/work/story-theme')
   await expect(getRoute().query).toEqual({})
 }, { query: '?pane=doc-run-1&expand=1' })
 
@@ -2665,7 +2871,7 @@ export const SessionPaneLongTitles = docStory('Session pane, long titles', { doc
 }, { query: '?pane=doc-run-long' })
 
 export const SessionPaneOpensItself: Story = {
-  ...page('/workbench', { setup: () => { addServerDocuments(); return codeSession({ runs: 2, live: true }) } }),
+  ...page('/work', { setup: () => { addServerDocuments(); return codeSession({ runs: 2, live: true }) } }),
   name: 'Session pane opens on a new document',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -2703,7 +2909,7 @@ function withRunBodies() {
   }))
 }
 const runStory = (name: string, play: Play, query = ''): Story => ({
-  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); return to + query } }),
+  ...page('/work', { setup: () => { const to = docSession(); withRunBodies(); return to + query } }),
   name,
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
   play,
@@ -2734,7 +2940,7 @@ export const SessionCardOpensChanges = runStory('Session card opens the version�
 })
 
 export const SessionPaneReviewOpen: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  ...page('/work', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
   name: 'Session pane opened on a version’s changes',
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
   play: async () => {
@@ -2878,7 +3084,7 @@ export const DocumentTypingEndsReview: Story = {
 }
 
 export const SessionPaneEscapeSparesReviewWithFocusInAgent: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  ...page('/work', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
   name: 'Session pane, Escape with focus in the Agent panel keeps Review on',
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
   play: async () => {
@@ -2897,7 +3103,7 @@ export const SessionPaneEscapeSparesReviewWithFocusInAgent: Story = {
 }
 
 export const SessionPaneEscapeEndsReviewFirst: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  ...page('/work', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
   name: 'Session pane, Escape ends Review before closing the pane',
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
   play: async () => {
@@ -2928,7 +3134,7 @@ function withKeptVersion(why: string | undefined, same = false) {
 }
 
 const keptStory = (name: string, why: string | undefined, play: Play, same = false): Story => ({
-  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(why, same); return to } }),
+  ...page('/work', { setup: () => { const to = docSession(); withKeptVersion(why, same); return to } }),
   name,
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
   play,
@@ -2937,7 +3143,7 @@ const keptStory = (name: string, why: string | undefined, play: Play, same = fal
 const keptLine = (card: HTMLElement) => [...card.querySelector<HTMLElement>('.ses-doc-line')!.children].map(part => part.textContent)
 
 export const SessionCardUnchecked: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const to = docSession()
     update(s => ({ documentVersions: s.documentVersions!.map((v): DocumentVersion => v.id === 'ver_doc-run-1_2' ? { ...v, unchecked: true } : v) }))
     return to
@@ -3159,12 +3365,16 @@ const useLegans = async (n: number, body: string) => {
 }
 
 export const DocumentKeptUse = keptPage('doc-run-1', 'Document page, Use Legan’s version makes the kept text current', async () => {
-  await useLegans(2, 'The current text stays in version history as version 1.')
+  await useLegans(2, 'Restoring this version changes the title to “Land rent report”.')
   const doc = docOf('doc-run-1')!
+  await expect(doc.title).toBe('Land rent report')
   await expect(doc.body!.map(textOf)).toEqual(['Land rights memo', 'Land rent of 248 million VND is due on Jan 15.', 'Ask the client for the 2024 rent receipt.'])
   await expect(doc.revisions![0]).toMatchObject({ n: 3, reason: 'restore', restoredFrom: 2 })
   await waitFor(() => expect(screen.getByText('Ask the client for the 2024 rent receipt.')).toBeVisible())
   await waitFor(() => expect(screen.getByText('Version 3 saved')).toBeVisible())
+}, () => {
+  editDoc('doc-run-1', d => ({ revisions: d.revisions!.map(r => ({ ...r, title: r.n === 2 ? 'Land rent report' : d.title })) }))
+  update(s => ({ documentVersions: s.documentVersions!.map(v => v.id === 'ver_doc-run-1_2' ? { ...v, title: 'Land rent report' } : v) }))
 })
 
 export const DocumentKeptUseSavesFirst = keptPage('doc-run-1', 'Document page, Use Legan’s version saves unsaved edits as a version first', async () => {
@@ -3254,7 +3464,7 @@ export const SessionCardNotAppliedMatches = keptStory('Session card kept version
 }, true)
 
 const keptReviewStill = (name: string, same: boolean): Story => ({
-  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY, same); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  ...page('/work', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY, same); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
   name,
   beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
 })
@@ -3263,7 +3473,7 @@ export const SessionKeptReviewStill = keptReviewStill('Session kept version in R
 export const SessionKeptMatchesStill = keptReviewStill('Session kept version matches the current text, still', true)
 
 export const SessionCardNotAppliedWhyNarrow: Story = {
-  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY); localStorage.setItem(SPLIT, '420'); return to + '?pane=doc-run-1' } }),
+  ...page('/work', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY); localStorage.setItem(SPLIT, '420'); return to + '?pane=doc-run-1' } }),
   name: 'Session card says why, in a narrow split',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -3303,7 +3513,7 @@ export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane rea
 }, { query: '?pane=deck-run-1', narrow: true })
 
 export const SessionStopping: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopping: true }) + '?pane=details' }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, stopping: true }) + '?pane=details' }),
   name: 'Session stopping',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
@@ -3330,7 +3540,7 @@ const endStopped = () => update(s => ({
 }))
 
 export const SessionStoppingThenStopped: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopping: true }) }),
+  ...page('/work', { setup: () => codeSession({ runs: 2, stopping: true }) }),
   name: 'Session stopping then stopped',
   play: async ({ canvasElement }) => {
     const live = await waitFor(() => {
@@ -3381,7 +3591,7 @@ const askNotice = () => update(s => ({ inbox: [{ id: 'brief', session: 'brief', 
 const settleFrames = () => new Promise(ok => setTimeout(ok, 300))
 
 export const QuestionNoticeStaysUnreadInThread: Story = {
-  ...page('/workbench/brief'),
+  ...page('/work/brief'),
   name: 'A question notice stays unread while its thread is open',
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('textbox', { name: 'Reply' })
@@ -3413,7 +3623,7 @@ export const QuestionNoticeReadOnceAnswered: Story = {
 }
 
 export const NoticeForTheThreadOnScreenIsRead: Story = {
-  ...page('/workbench/brief'),
+  ...page('/work/brief'),
   name: 'A notice for the thread on screen arrives read',
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('textbox', { name: 'Reply' })
@@ -3425,7 +3635,7 @@ export const NoticeForTheThreadOnScreenIsRead: Story = {
 }
 
 export const NoticeWhileAwayIsReadOnReturn: Story = {
-  ...page('/workbench/brief'),
+  ...page('/work/brief'),
   name: 'A notice that arrives while away is read on coming back',
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('textbox', { name: 'Reply' })
@@ -3446,7 +3656,7 @@ export const NoticeWhileAwayIsReadOnReturn: Story = {
 }
 
 export const NoticeForAnotherThreadStaysUnread: Story = {
-  ...page('/workbench/story-theme', { setup: () => codeSession() }),
+  ...page('/work/story-theme', { setup: () => codeSession() }),
   name: 'A notice for another thread stays unread',
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('button', { name: 'Chat details' })
@@ -3459,7 +3669,7 @@ export const NoticeForAnotherThreadStaysUnread: Story = {
 }
 
 export const ToastClearsTheReply: Story = {
-  ...page('/workbench/brief'),
+  ...page('/work/brief'),
   name: 'A toast sits above the reply box',
   play: async ({ canvasElement }) => {
     const reply = await within(canvasElement).findByRole('textbox', { name: 'Reply' })
@@ -3514,7 +3724,7 @@ export const SessionNarrowTabNameFades = docStory('Session narrow pane fades a t
 }, { narrow: true })
 
 export const SessionTabNameFadesStill: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = docSession({ docs: ['doc-run-long', 'doc-run-1'], long: true })
       localStorage.setItem(SPLIT, '5000')
@@ -3537,14 +3747,14 @@ const failedBubble = async (c: Canvas) => (await waitFor(() => c.getByText(REPLY
 export const SessionReplyNotSentProblem = replyStory('Session reply not sent, server problem', async ({ canvasElement }) => {
   const { bubble } = await typeReply(canvasElement)
   replies!.settle!.fail(Object.assign(new Error('Something went wrong.'), { status: 500 }))
-  await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
+  await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem. Try again.')).toBeVisible())
 })
 
 export const SessionReplyNotSentStays = replyStory('Session reply not sent stays after leaving', async ({ canvasElement }) => {
   const { c } = await failReply(canvasElement)
   navigate('/inbox')
   await waitFor(() => expect(c.queryByText(REPLY, { selector: '.as-bubble' })).toBeNull())
-  navigate('/workbench/brief')
+  navigate('/work/brief')
   const bubble = await failedBubble(c)
   await waitFor(() => expect(within(bubble).getByText('Not sent. You’re offline.')).toBeVisible())
   await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
@@ -3583,7 +3793,7 @@ const sentRuns: { gets: string[] } = { gets: [] }
 type SentWith = { sources?: string[]; files?: ProjectFile[]; rerun?: boolean; decorators?: Story['decorators']; served?: Record<string, unknown> }
 
 const sentWithStory = (name: string, records: Record<string, Partial<AgentRun>>, play: Play | undefined, { sources = [], files = projectFiles(), rerun = false, decorators, served = {} }: SentWith = {}): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       update(s => ({
         agentRuns: [...Object.values(records).map(r => fixture<AgentRun>({ session: 'brief', ...r })), ...(s.agentRuns ?? []).filter(r => !records[r.id])],
@@ -3597,7 +3807,7 @@ const sentWithStory = (name: string, records: Record<string, Partial<AgentRun>>,
           }),
         }),
       }))
-      return '/workbench/brief'
+      return '/work/brief'
     },
   }),
   name,
@@ -3709,3 +3919,53 @@ function OpenSentFiles({ children }: { children: ReactNode }) {
 export const SessionSentWithFilesOpenStill = sentWithStory('Session sent with, files open, still', {
   [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: READ_STATES },
 }, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
+
+export const SessionSecondResult: Story = {
+  ...page('/work', { setup: () => {
+    const to = docSession()
+    setRun({ saving: true })
+    update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', state: 'done', files: [{ path: 'report.md', fileId: 'report' }, { path: 'deck.json', fileId: 'slides' }] })] })
+    return to + '?pane=details'
+  } }),
+  name: 'A deck arrives after the document in the same turn',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toHaveTextContent('Saving the deck…')
+    await expect(slot.closest('.ses-seg')).toHaveTextContent('Land rights memo')
+    setRun({ saving: undefined, notKept: true })
+    await expect(await notKeptSlot(canvasElement)).toHaveTextContent('The deck wasn’t saved.')
+    await waitFor(() => expect(threadStatus(canvasElement)).toHaveTextContent('The deck wasn’t saved.'))
+    update(s => ({
+      documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ ...s.documentVersions![0], id: 'deck-late', document: 'deck-run-1', kind: 'deck', title: 'Lease terms', run: 'run-story-2' })],
+      agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, documents: ['doc-run-1', 'deck-run-1'] } : x),
+    }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull())
+    await expect(threadStatus(canvasElement)).toHaveTextContent(/saved$/)
+  },
+}
+
+export const SessionSentWithoutTextStill = sentWithStory('Session sent with, files without their text, open, still', {
+  [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: [
+    { fileId: 'file_story_1', path: 'inputs/Board notes.docx', text: 'unread' },
+    { fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' },
+    { fileId: 'file_story_0', path: 'inputs/Q4 revenue.xlsx', text: 'ok' },
+  ] },
+}, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
+
+export const SessionWaitingForFilesStill: Story = {
+  ...page('/work', { setup: () => {
+    const to = codeSession({ runs: 2, starting: true })
+    update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', session: 'story-theme', issue: null, state: 'queued', queuedCause: null, queuedReason: 'Reading files.', sources: [], inputs: [{ fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' }] })] })
+    return to
+  } }),
+  name: 'Session waiting until a file is read, still',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const callout = await waitingCallout(c, 'Waiting to start')
+    await expect(within(callout).getByText('Reading files.')).toBeVisible()
+    await expect(within(callout).queryByRole('button', { name: 'Open Router' })).toBeNull()
+    await expect(c.getByRole('button', { name: '1 file' })).toBeVisible()
+    await expect(c.queryByText('Starting…')).toBeNull()
+  },
+}

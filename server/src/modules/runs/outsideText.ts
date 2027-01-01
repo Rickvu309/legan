@@ -63,9 +63,11 @@ export const cleaned = (text: string): string => withoutMarks(text).replace(MODE
 
 export const newMark = (): string => randomBytes(8).toString('hex')
 
+const start = (text: string, max: number): string => `${cut(text, max).replace(/^[\uD800-\uDBFF]$/, '')} […]`
+
 export function outsideBlock(text: string, max: number = Infinity, id: string = newMark()): string {
   const safe = cleaned(text)
-  return [`<<<${MARK} id="${id}">>>`, safe.length > max ? `${cut(safe, max)} […]` : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
+  return [`<<<${MARK} id="${id}">>>`, safe.length > max ? start(safe, max) : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
 }
 
 export type Span = [from: number, to: number]
@@ -81,8 +83,11 @@ export function quoteSpans(text: string, alone = false): Span[] {
   let free = true
   let open: Span | null = null
   let own = false
-  for (const line of text.split('\n')) {
-    const end = at + line.length
+  for (const whole of text.split('\n')) {
+    let length = whole.length
+    while (whole[length - 1] === '\r') length--
+    const line = whole.slice(0, length)
+    const end = at + length
     if (open && (line === '>' || line.startsWith('> '))) open[1] = end
     else if (free && isQuoteHeader(line)) spans.push(open = [at, end])
     else {
@@ -90,9 +95,18 @@ export function quoteSpans(text: string, alone = false): Span[] {
       own ||= !!line.trim()
     }
     free = !line.trim()
-    at = end + 1
+    at += whole.length + 1
   }
   return own || alone ? spans : []
+}
+
+export function withoutQuotes(text: string, quoted: readonly Span[] = []): { text: string; quoted: Span[] } {
+  const blocks = quoteSpans(text, true)
+  const place = (at: number) => at - blocks.reduce((gone, [from, to]) => gone + Math.max(0, Math.min(at, to) - from), 0)
+  return {
+    text: blocks.toReversed().reduce((left, [from, to]) => left.slice(0, from) + left.slice(to), text).trimEnd(),
+    quoted: quoted.map(([from, to]): Span => [place(from), place(to)]).filter(([from, to]) => from < to),
+  }
 }
 
 export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {
@@ -108,7 +122,7 @@ export function withBlocks(text: string, spans: readonly Span[], max: number = I
   const add = (part: string, outside: boolean) => {
     const trimmed = part.trim()
     if (!trimmed || left <= 0) return
-    parts.push(outside ? outsideBlock(trimmed, left) : trimmed.length > left ? `${cut(trimmed, left)} […]` : trimmed)
+    parts.push(outside ? outsideBlock(trimmed, left) : trimmed.length > left ? start(trimmed, left) : trimmed)
     left -= trimmed.length
   }
   let at = 0

@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { isRefusal } from '../kit/refusal.ts'
 
-const UNREACHABLE = 'Your review wasn’t saved, because Legan can’t be reached. Your text is kept here. Try again.'
+export const REVIEW_UNREACHABLE = 'Your review wasn’t saved, because Legan can’t be reached. Your text is kept here. Try again.'
 
 export type Press = {
   busy: boolean
   problem: string | null
   clear: () => void
-  press: <T>(send: (requestId: string) => Promise<T>, done?: (result: T) => void, failed?: (code: string | null) => void) => Promise<void>
+  press: <T>(choice: unknown, send: (requestId: string) => Promise<T>, done?: (result: T) => void, failed?: (code: string | null) => void) => Promise<void>
 }
 
-export function usePress(): Press {
+export function usePress(unreachable: string): Press {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const request = useRef<string | null>(null)
+  const request = useRef<{ choice: string; id: string } | null>(null)
   const working = useRef(false)
   const here = useRef(true)
   useEffect(() => {
@@ -27,21 +28,22 @@ export function usePress(): Press {
       request.current = null
       setProblem(null)
     },
-    async press(send, done, failed) {
+    async press(choice, send, done, failed) {
       if (working.current) return
       working.current = true
       setBusy(true)
       setProblem(null)
-      request.current ??= newRequestId()
+      const words = JSON.stringify(choice)
+      if (request.current?.choice !== words) request.current = { choice: words, id: newRequestId() }
       try {
-        const result = await send(request.current)
+        const result = await send(request.current.id)
         request.current = null
         done?.(result)
       } catch (error) {
         const network = error instanceof ApiError && error.network
-        if (!network) request.current = null
+        if (isRefusal(error)) request.current = null
         if (here.current) failed?.(error instanceof ApiError ? error.code : null)
-        if (here.current) setProblem(network ? UNREACHABLE : error instanceof ApiError ? error.message : 'That didn’t work. Try again.')
+        if (here.current) setProblem(network ? unreachable : error instanceof ApiError ? error.message : 'That didn’t work. Try again.')
       } finally {
         working.current = false
         if (here.current) setBusy(false)

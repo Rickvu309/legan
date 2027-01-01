@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { queries } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { slideFrom, withVersion } from './deckSlides.ts'
 import { addServerDocuments } from './storySetups.ts'
 import { block } from './documentTemplates.ts'
@@ -20,7 +20,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Scope = ReturnType<typeof within<typeof queries>>
-type Row = Omit<DocRevision, 'who' | 'body' | 'reason'> & { who?: string | undefined; body?: Block[]; reason?: string }
+type Row = Omit<DocRevision, 'who' | 'body' | 'reason'> & { who?: string | undefined; body?: Block[]; reason?: string; title?: string }
 
 const ID = 'history-notes'
 const TITLE = 'Riverside kiosk field notes'
@@ -111,6 +111,7 @@ export const RestoredRow: Story = {
     await userEvent.click(option(d, 1))
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(getState().documents.find(x => x.id === ID)!.title).toBe(TITLE)
     await userEvent.click(await screen.findByRole('button', { name: 'Document options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
     d = within(await dialog())
@@ -170,6 +171,141 @@ export const CompareWithCurrent: Story = {
   },
 }
 
+function addPlan(now: Block[], before: Block[], title?: string) {
+  const earlier = { n: 1, date: 'Jan 15, 2027', time: '8:06 PM', body: before, title }
+  const me = getState().session.me
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 2,
+      revisions: [
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
+        { ...earlier, who: me },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const VietnameseWords: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan(
+    [{ id: 'a', type: 'h', text: 'Ghế gỗ'.normalize('NFD') }, { id: 'b', type: 'p', text: 'Cửa hàng bán bốn chiếc ghế.'.normalize('NFD') }],
+    [{ id: 'a', type: 'h', text: 'Ghế gỗ' }, { id: 'b', type: 'p', text: 'Cửa hàng bán sáu chiếc ghế.' }],
+    'Riverside kiosk draft',
+  ) }),
+  name: 'Only the changed Vietnamese word is marked',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 changes the title and rewrites 1 block.')).toBeVisible())
+    await expect(d.getByRole('heading', { name: 'Riverside kiosk draft' })).toBeVisible()
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
+    await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['bốn'.normalize('NFD'), 'sáu'])
+  },
+}
+
+export const RestoreTitleOnly: Story = {
+  ...page(`/document/${ID}?v=history&n=2`, { setup: () => addHistory([
+    { n: 3, date: 'Jan 15, 2027', time: '9:50 AM', title: TITLE, body: body(2) },
+    { n: 2, date: 'Jan 15, 2027', time: '9:40 AM', title: 'Kiosk draft' },
+    { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' },
+  ]) }),
+  name: 'Restore changes only the title',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(d.getByRole('heading', { name: 'Kiosk draft' })).toBeVisible()
+    const restore = d.getByRole('button', { name: 'Restore version' })
+    await expect(restore).toBeEnabled()
+    await expect(restore).toHaveAccessibleDescription('Restoring version 2 changes the title.')
+    await userEvent.click(d.getByRole('radio', { name: 'Version 1' }))
+    await expect(restore).toHaveAccessibleDescription(/Restoring this version changes the title/)
+    await userEvent.click(restore)
+    const doc = getState().documents.find(one => one.id === ID)!
+    await expect(doc.title).toBe('Kiosk draft')
+    await expect(doc.body?.map(b => 'text' in b && b.text)).toEqual(body(2).map(b => 'text' in b && b.text))
+    await expect(doc.revisions!.map(r => r.n)).toEqual([4, 3, 2, 1])
+  },
+}
+
+export const RestoreNewestTitle: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:10 AM', title: 'Kiosk draft' }]) }),
+  name: 'Restore the newest saved title after a rename',
+  play: async () => {
+    const d = within(await dialog())
+    const restore = d.getByRole('button', { name: 'Restore version' })
+    await expect(restore).toBeEnabled()
+    await expect(restore).toHaveAccessibleDescription('Restoring version 1 changes the title.')
+    await userEvent.click(restore)
+    await expect(getState().documents.find(doc => doc.id === ID)!.title).toBe('Kiosk draft')
+  },
+}
+
+export const SaveRenameRestore: Story = {
+  ...page(`/document/${ID}`, { setup: () => {
+    addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }])
+    update(s => ({ documents: s.documents.map(doc => doc.id === ID ? { ...doc, body: body(2) } : doc) }))
+  } }),
+  name: 'Save, rename and restore a document',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Save version' }))
+    await screen.findByText('Version 2 saved')
+    await expect(getState().documents.find(doc => doc.id === ID)!.revisions![0]).toMatchObject({ title: TITLE })
+    const field = screen.getByRole('textbox', { name: 'Title' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Renamed kiosk notes')
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Version history' }))
+    const d = within(await screen.findByRole('dialog', { name: 'History for Renamed kiosk notes' }))
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    const restored = getState().documents.find(doc => doc.id === ID)!
+    await expect(restored.title).toBe(TITLE)
+    await expect(restored.revisions![1]).toMatchObject({ title: 'Renamed kiosk notes' })
+  },
+}
+
+const costs = (chairs: string): Block => ({ id: 'c-t', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs], ['Đèn', '900.000 đ']] })
+
+export const TableAmountChanged: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan([costs('8.200.000 đ')], [costs('7.500.000 đ')]) }),
+  name: 'One new amount in a table is marked in its own cell',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 rewrites 1 block.')).toBeVisible())
+    await expect(d.getAllByRole('table')).toHaveLength(1)
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 1')
+    const texts = (tag: string) => [...document.querySelectorAll(`.ws-vh-table ${tag}`)].map(el => el.textContent)
+    await expect([texts('del'), texts('ins')]).toEqual([['8.200.000'], ['7.500.000']])
+    await userEvent.click(d.getByRole('switch', { name: 'Highlight changes' }))
+    await waitFor(() => expect([texts('del'), texts('ins')]).toEqual([[], []]))
+    await expect(d.getByRole('cell', { name: '7.500.000 đ' })).toBeVisible()
+  },
+}
+
+const COSTS: Block[] = [{ id: 'm-1', type: 'h', text: 'Chi phí' }, { id: 'm-2', type: 'p', text: 'Tổng cộng 12.400.000 đ cho phòng họp mới.' }]
+const PLAN: Block[] = [{ id: 'm-3', type: 'h', text: 'Lịch làm việc' }, { id: 'm-4', type: 'p', text: 'Bắt đầu ngày 05/01/2027.' }, { id: 'm-5', type: 'p', text: 'Người phụ trách: Lan.' }]
+
+export const ChapterMoved: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan([...PLAN, ...COSTS], [...COSTS, ...PLAN]) }),
+  name: 'A chapter that only moved is told as moved',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 moves 2 blocks.')).toBeVisible())
+    await expect([marked('removed'), marked('added')]).toEqual([[], []])
+    await expect(marked('changed')).toEqual(['Chi phí', 'Tổng cộng 12.400.000 đ cho phòng họp mới.'])
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 2, moved')
+  },
+}
+
+export const ChapterMovedAndChanged: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan([...PLAN, COSTS[0]!, { ...COSTS[1]!, text: 'Tổng cộng 12.900.000 đ cho phòng họp mới.' } as Block], [...COSTS, ...PLAN]) }),
+  name: 'A block that moved and changed shows both',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 rewrites 1 block and moves 2 blocks.')).toBeVisible())
+    await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['12.900.000', '12.400.000'])
+    await userEvent.click(d.getByRole('button', { name: 'Next change' }))
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('2 of 2, moved')
+  },
+}
+
 function addTwoWays() {
   const me = getState().session.me
   const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
@@ -201,13 +337,73 @@ export const CompareTwoWays: Story = {
     await expect(d.getByText('Compare with')).toBeVisible()
     await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
     await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
-    const middle = (el: Element) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    const sentence = d.getByText(says).getBoundingClientRect(), choices = switcher.getBoundingClientRect()
+    if (window.innerWidth > 760) await expect(Math.abs((sentence.top + sentence.bottom - choices.top - choices.bottom) / 2), 'the choice is on the line of the sentence').toBeLessThanOrEqual(1)
+    else await expect(choices.top, 'the choice is under the sentence').toBeGreaterThanOrEqual(sentence.bottom)
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
     await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
     await expect(marked('added')).toEqual([TAB_LINE])
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
     await waitFor(() => expect(d.getByText(says)).toBeVisible())
+  },
+}
+
+const COMPARE_TWO_WAYS = 'pages-document-history--compare-two-ways'
+
+export const CompareAt360: Story = {
+  ...inFrame(COMPARE_TWO_WAYS, 360, 'Version history at 360 px'),
+  name: 'Compare with current or the version before, in a 360px window',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, COMPARE_TWO_WAYS, found => found.querySelector('.ws-vh-compare [role=radio]') && found.querySelector('.ws-vh-says p:last-child')?.textContent)
+    await doc.fonts.ready
+    const pane = doc.querySelector('.ws-vh-main')!.getBoundingClientRect()
+    const words = doc.createRange()
+    words.selectNodeContents(doc.querySelector('.ws-vh-says p:last-child')!)
+    await expect(new Set([...words.getClientRects()].map(rect => Math.round(rect.top))).size, 'lines the sentence takes').toBeLessThanOrEqual(2)
+    for (const choice of doc.querySelectorAll('.ws-vh-compare [role=radio]')) {
+      const at = choice.getBoundingClientRect()
+      await expect(at.left, 'the choice starts inside the dialog').toBeGreaterThanOrEqual(pane.left)
+      await expect(at.right, 'the choice ends inside the dialog').toBeLessThanOrEqual(pane.right)
+    }
+  },
+}
+
+const KIOSK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#8a94a6"/></svg>')
+
+function addTakenOut() {
+  const me = getState().session.me
+  const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const before: Block[] = [
+    goal,
+    { id: 'c-1', type: 'p', text: LEGAN_LINE },
+    { id: 'c-2', type: 'table', text: '', rows: [['Site', 'Source'], ['Riverside', 'Field notes']], cellHtml: [[null, null], [null, '<a href="https://example.com/notes">Field notes</a>']] },
+    { id: 'c-3', type: 'issue', ref: getState().issues[0]!.id },
+    { id: 'c-4', type: 'picture', file: KIOSK, alt: 'The kiosk beside the river', width: 320, height: 120 },
+  ]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: [goal], team: 'mkt', visibility: 'Advisory', revision: 2,
+      revisions: [
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: [goal] },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: before },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const TakenOut: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: addTakenOut }),
+  name: 'A paragraph, a table, a link and a picture that were taken out',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    const look = (el: Element) => { const { color, textDecorationLine } = getComputedStyle(el); return { color, textDecorationLine } }
+    const words = look(document.querySelector('.ws-vh-b.is-removed p')!)
+    await expect(words.textDecorationLine).toBe('line-through')
+    const others = [...document.querySelectorAll('.ws-vh-b.is-removed :is(th, td, td a, .ws-vh-link, figcaption)')]
+    await expect(others, 'four cells, the link in one of them, the linked issue, and the words under the picture').toHaveLength(7)
+    for (const el of others) await expect(look(el), el.textContent).toEqual(words)
   },
 }
 
@@ -343,6 +539,9 @@ export const AutosavesAndVersions: Story = {
     await expect(top).toHaveTextContent('Current')
     await expect(top).not.toHaveTextContent('You')
     await expect(top).not.toHaveTextContent(/Version \d/)
+    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 12:40 PM, versions 6 to 7, Current, Show all 2') })).toBe(top)
+    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 10:30 AM, version 4, ' + LONG_NAME) })).toBe(older)
+    await expect(older).not.toHaveTextContent(/Version \d/)
     await expect(older).toHaveTextContent(LONG_NAME)
     await expect(option(d, 5)).toHaveTextContent('You')
     await expect(option(d, 3)).toHaveTextContent('Legan')
@@ -356,6 +555,76 @@ export const AutosavesAndVersions: Story = {
   },
 }
 
+export const FoldedAutosaveAddress: Story = {
+  ...page(`/document/${ID}?v=history&n=6`, { setup: () => addHistory(mixed()) }),
+  name: 'A link to a folded autosave',
+  play: async () => {
+    const d = within(await dialog())
+    const [top, held] = d.getAllByRole('option')
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
+    await expect(top).toHaveTextContent('version 7')
+    await expect(held).toHaveTextContent('version 6')
+    await expect(held).toHaveAttribute('aria-selected', 'true')
+    await expect(d.queryByText(/There is no version/)).toBeNull()
+  },
+}
+
+const severalDays = (): Row[] => [
+  { n: 6, date: 'Jan 15, 2027', time: '12:40 PM', reason: 'saved', kept: false },
+  { n: 5, date: 'Jan 15, 2027', time: '9:20 AM', reason: 'saved', kept: false },
+  { n: 4, date: 'Jan 14, 2027', time: '6:10 PM', reason: 'saved', kept: false },
+  { n: 3, date: 'Jan 13, 2027', time: '4:30 PM', reason: 'saved', kept: false },
+  { n: 2, date: 'Jan 13, 2027', time: '2:15 PM', reason: 'saved', kept: false },
+  { n: 1, date: 'Jan 12, 2027', time: '9:00 AM' },
+]
+
+export const AutosavesOfSeveralDays: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(severalDays()) }),
+  name: 'Each day has one autosave row, and a row that holds several opens to show them',
+  play: async () => {
+    const d = within(await dialog())
+    const holding = (text: string) => d.getAllByRole('option').find(row => row.textContent.includes(text))!
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Autosaved', 'Version 1'])
+    await expect(holding('versions 2 to 3')).toHaveTextContent('Show all 2')
+    await expect(holding('version 4')).not.toHaveTextContent('Show all')
+    await userEvent.click(holding('versions 2 to 3'))
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Autosaved', 'Autosaved', 'Version 1'])
+    await expect(holding('version 3')).toHaveFocus()
+    await expect(holding('versions 5 to 6')).toHaveTextContent('Show all 2')
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(holding('version 2')).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(d.getByText(/^Restoring the 2:15 PM autosave /)).toBeVisible())
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(getState().documents.find(x => x.id === ID)!.revisions![0]).toMatchObject({ n: 7, reason: 'restore', restoredFrom: 2 }))
+  },
+}
+
+const FOLDED = 'pages-document-history--folded-autosave-address'
+
+export const AutosaveNumbersAt320: Story = {
+  ...inFrame(FOLDED, 320, 'Version history with autosaves at 320 pixels'),
+  name: 'Autosave rows keep their number, date and person inside at 320 pixels',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, FOLDED, found => found.querySelectorAll('.ws-vh-rev').length === 6)
+    await doc.fonts.ready
+    const [top, , , older] = within(doc.body).getAllByRole('option')
+    await expect(top).toHaveTextContent('12:40 PM')
+    await expect(top).toHaveTextContent('version 7')
+    await expect(older).toHaveTextContent('10:30 AM')
+    await expect(older).toHaveTextContent('version 4')
+    await expect(older).toHaveTextContent(LONG_NAME)
+    for (const row of [top!, older!]) {
+      const outer = row.getBoundingClientRect()
+      for (const part of row.querySelectorAll('.ws-vh-when > :not(.sr-only), .ws-vh-who')) {
+        const inner = part.getBoundingClientRect()
+        await expect(inner.left, `${part.textContent} starts inside its row`).toBeGreaterThanOrEqual(outer.left)
+        await expect(inner.right, `${part.textContent} ends inside its row`).toBeLessThanOrEqual(outer.right)
+        await expect(inner.height, `${part.textContent} is shown`).toBeGreaterThan(0)
+      }
+    }
+  },
+}
+
 export const AutosaveRestoredRow: Story = {
   ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 8, date: 'Jan 15, 2027', time: '1:10 PM', reason: 'restore', restoredFrom: 4 }, ...mixed()]) }),
   name: 'A restored autosave',
@@ -363,6 +632,8 @@ export const AutosaveRestoredRow: Story = {
     const d = within(await dialog())
     await expect(titles(d)).toEqual(['Version 8', 'Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
     await expect(option(d, 8)).toHaveTextContent('Restored an autosave')
+    await expect(d.getAllByRole('option')[1]).toHaveTextContent('version 7')
+    await expect(d.getAllByRole('option')[2]).toHaveTextContent('version 6')
     await userEvent.click(d.getAllByRole('option')[1]!)
     await waitFor(() => expect(d.getByText(/^Restoring the 12:40 PM autosave /)).toBeVisible())
     const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
@@ -421,6 +692,7 @@ export const DeckAutosavesAndVersions: Story = {
     await expect(titles(d)).toEqual(['Autosaved', 'Version 2', 'Version 1'])
     const top = d.getAllByRole('option')[0]
     await expect(top).toHaveTextContent('Current')
+    await expect(top).toHaveTextContent('versions 3 to 4')
     await expect(top).not.toHaveTextContent('You')
     await waitFor(() => expect(d.getByText(/^What the \d+:40 [AP]M autosave changed from version 2\.$/)).toBeVisible())
     await userEvent.click(option(d, 2))
@@ -450,14 +722,21 @@ export const DeckCompareWithCurrent: Story = {
 }
 
 export const DeckRestore: Story = {
-  ...page(`/document/${DECK}?v=history&n=1`, { setup: addDeckHistory }),
+  ...page(`/document/${DECK}?v=history&n=1`, { setup: () => {
+    addDeckHistory()
+    update(s => ({ documents: s.documents.map(doc => doc.id === DECK ? {
+      ...doc, versions: doc.versions!.map(v => ({ ...v, title: v.n === 1 ? 'Kiosk board draft' : DECK_TITLE })),
+    } : doc) }))
+  } }),
   name: 'Deck, restored',
   play: async () => {
     const d = within(await deckDialog())
-    await waitFor(() => expect(d.getByText(/^Restoring version 1 /)).toBeVisible())
+    await expect(d.getByRole('heading', { name: 'Kiosk board draft' })).toBeVisible()
+    await expect(d.getByText('Restoring version 1 changes the title and takes out 2 slides you have now.')).toBeVisible()
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
     const deck = getState().documents.find(x => x.id === DECK)!
+    await expect(deck.title).toBe('Kiosk board draft')
     await expect(deck.slides!.map(slide => slide.id)).toEqual(['dh-1', 'dh-2', 'dh-3'])
     await expect(deck.versions![0]).toMatchObject({ n: 3, note: 'Restored version 1' })
   },
@@ -517,7 +796,7 @@ function addHistoryThread(open: string, { kept = false, view = null }: { kept?: 
       ],
     }, ...s.agentSessions],
   }))
-  return `/workbench/story-history?pane=${open}`
+  return `/work/story-history?pane=${open}`
 }
 
 const paneOf = () => screen.findByRole('complementary', { name: 'Document pane' })
@@ -536,7 +815,7 @@ async function backOneLevel(title: string) {
 }
 
 export const PaneDeckHistory: Story = {
-  ...page('/workbench', { setup: () => addHistoryThread('deck-run-1') }),
+  ...page('/work', { setup: () => addHistoryThread('deck-run-1') }),
   name: 'Deck history from a Work thread',
   play: async () => {
     const p = within(await paneOf())
@@ -549,7 +828,7 @@ export const PaneDeckHistory: Story = {
 }
 
 export const PaneDocumentHistory: Story = {
-  ...page('/workbench', { setup: () => addHistoryThread('doc-run-1') }),
+  ...page('/work', { setup: () => addHistoryThread('doc-run-1') }),
   name: 'Document history from a Work thread',
   play: async () => {
     const p = within(await paneOf())
@@ -631,7 +910,7 @@ export const DeckOldTabNoteLayout: Story = {
 const SPLIT = 'legan.split.work-session'
 
 export const PaneDeckOldTabNote: Story = {
-  ...page('/workbench', { setup: () => { localStorage.removeItem(SPLIT); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'reading' } }) } }),
+  ...page('/work', { setup: () => { localStorage.removeItem(SPLIT); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'reading' } }) } }),
   name: 'Deck old tab note in a Work thread',
   play: async () => {
     const pane = await paneOf()
@@ -649,7 +928,7 @@ export const PaneDeckOldTabNote: Story = {
 }
 
 export const PaneDeckOldTabNoteNarrow: Story = {
-  ...page('/workbench', { setup: () => { localStorage.setItem(SPLIT, '5000'); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'layout' } }) } }),
+  ...page('/work', { setup: () => { localStorage.setItem(SPLIT, '5000'); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'layout' } }) } }),
   name: 'Deck old tab note in a narrow Work thread pane',
   play: async () => {
     const pane = await paneOf()

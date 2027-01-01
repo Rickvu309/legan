@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkEvidence } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
@@ -24,6 +25,10 @@ const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
 
 const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
 const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
+const goesOn = (since: WorkEvidence['since']) => () => showReview({
+  attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2', ...(since && { since }) }) })],
+  reviews: [review(1, 'changes_requested')],
+})
 const worst = () => {
   const { files, patch } = manyFiles(300)
   const path = showReview({ attempts: [attempt(1, {
@@ -44,6 +49,18 @@ const row = (c: ReturnType<typeof within>, n: number) => within(c.getByRole('lis
 const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => userEvent.click(row(c, n).getByRole('radio', { name: verdict }))
 
 export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
+
+const newerCheck = () => showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map((check, i) => i ? check : { ...check, status: 'newer_state' as never, exitCode: null }) }) })] })
+
+export const UnknownState: Story = {
+  ...story(newerCheck),
+  name: 'A check with a state this page doesn’t know stays in the list and in the count',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await expect(decision.getByRole('button', { name: 'Checks: 1 unknown state' })).toBeVisible()
+    await expect(within(c.getByRole('region', { name: 'Tests and checks' })).getByText('Unknown state, 9.0 s')).toBeVisible()
+  },
+}
 
 export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
@@ -76,9 +93,85 @@ export const SummaryOfSeveralLinesDark: Story = { ...SummaryOfSeveralLines, name
 
 export const Second: Story = { ...story(second), name: 'Second attempt' }
 
+export const NewSince: Story = { ...story(goesOn({ patch: 'text-since', files: 2 })), name: 'What is new since attempt 1' }
+
+export const NewSinceChosen: Story = {
+  ...NewSince,
+  name: 'What is new since attempt 1, chosen',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    const changed = c.getByRole('region', { name: 'Changed files' })
+    const files = within(changed)
+    await expect(files.getByRole('radio', { name: 'All changes' })).toBeChecked()
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await waitFor(() => expect(files.getAllByText('New changes')).toHaveLength(2))
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByRole('heading', { name: '2 files changed' })).toBeVisible()
+    await expect(files.getAllByRole('button', { expanded: true })).toHaveLength(2)
+    await expect(changed).toHaveTextContent('Accepting takes all changes, not only these.')
+    await expect(changed).not.toHaveTextContent('didn’t list this file')
+    for (const mark of files.getAllByText('New changes')) await expect(mark).not.toBeVisible()
+    await expect(decision.getByRole('button', { name: 'Accept' })).toBeVisible()
+  },
+}
+
+export const NewSinceCut: Story = {
+  ...story(goesOn({ patch: 'text-since', files: 40, cut: true })),
+  name: 'What is new was too large to send in full',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const files = within(c.getByRole('region', { name: 'Changed files' }))
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    const notice = await files.findByText('The changes were too large to send in full. 2 of 40 files are shown here, the last one maybe not in full. The rest is on Studio Mac, in legan/wo-7-attempt-2.')
+    await expect(notice).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'All changes' }))
+    await expect(files.queryByText('New changes')).toBeNull()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByText('The diff was cut after this, so this file’s change may go on.')).toBeVisible()
+  },
+}
+
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
-export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
+const noChecks = (checks: { name: string; command: string; online?: boolean }[]) => story(() => {
+  const path = showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })
+  update({ computers: [{ id: 'm1', name: 'Studio Mac', os: 'macOS 15.5', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks }], proxy: null, commands: true }] })
+  return path
+})
+
+export const NoChecks: Story = {
+  ...noChecks([]),
+  name: 'No checks in the repository',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('No check ran in this build.')).toBeVisible()
+    await expect(checks.getByText(/^Add a check on Studio Mac, with your own commands\. The next build there runs it\./)).toBeVisible()
+  },
+}
+
+export const CheckAddedLater: Story = {
+  ...noChecks([{ name: 'Tests', command: 'npm test' }]),
+  name: 'No check ran, and the computer has one now',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('No check ran in this build.')).toBeVisible()
+    await expect(checks.getByText('Studio Mac has a check for this repository now. The next build there runs it.')).toBeVisible()
+    await expect(checks.queryByText(/Add a check/)).toBeNull()
+  },
+}
+
+export const OnlineCheckAddedLater: Story = {
+  ...noChecks([{ name: 'End to end', command: 'npm run e2e', online: true }]),
+  name: 'No check ran, and the one the computer has now waits for a person',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('Studio Mac has a check for this repository now.')).toBeVisible()
+  },
+}
 
 const SANDBOX = 'This computer can edit but can’t run your checks. The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both. Run ~/.legan/bin/legan status on it to see how to fix that.'
 
@@ -195,6 +288,21 @@ export const SecondAt320: Story = {
   },
 }
 
+export const NewSinceAt320: Story = {
+  ...inFrame('pages-factory-review--new-since', 320, 'What is new since attempt 1 on a small phone'),
+  name: 'What is new since attempt 1, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--new-since', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    await userEvent.click(c.getByRole('radio', { name: 'Files' }))
+    await waitFor(() => expect(c.getByRole('radiogroup', { name: 'Changes shown' })).toBeVisible())
+    const group = c.getByRole('radiogroup', { name: 'Changes shown' })
+    await expect(inside(group, doc.body)).toBe(true)
+    for (const choice of within(group).getAllByRole('radio')) await expect(choice.scrollWidth, 'no choice is cut').toBeLessThanOrEqual(choice.clientWidth)
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+  },
+}
+
 export const At390: Story = {
   ...inFrame('pages-factory-review--ordinary', 390, 'A review on a phone'),
   name: 'Ordinary at 390',
@@ -271,6 +379,18 @@ export const Keys: Story = {
     await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
     await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
     await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
+  },
+}
+
+export const UnclearIsSentToo: Story = {
+  ...story(clean),
+  name: 'The step says that criteria marked unclear go to the agent too',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await judge(c, 1, 'Not met')
+    await judge(c, 2, 'Unclear')
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await expect(await decision.findByText('The agent also gets the 2 criteria you marked not met or unclear. The pull request says all of it too.')).toBeVisible()
   },
 }
 
@@ -435,6 +555,28 @@ export const ChangeIsKept: Story = {
   },
 }
 
+export const CodeInAChange: Story = {
+  ...story(clean),
+  name: 'Escape leaves a code block in the new text, and a second Escape closes the editor',
+  play: async ({ canvasElement }) => {
+    const { c, spec } = await openChange(canvasElement)
+    await spec.findByRole('textbox', { name: /^Why/ })
+    const line = (await c.findByRole('region', { name: 'Change REQ-1' })).querySelector<HTMLElement>('.fac-body .ws-b')!
+    line.focus()
+    getSelection()!.selectAllChildren(line)
+    getSelection()!.collapseToEnd()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('```')
+    const code = await spec.findByRole('textbox', { name: 'Code' })
+    await waitFor(() => expect(code).toHaveFocus())
+    await userEvent.keyboard('pay{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(c.getByRole('region', { name: 'Change REQ-1' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+  },
+}
+
 export const OneNewText: Story = {
   ...story(clean),
   name: 'A second new text says it takes the first one’s place',
@@ -463,5 +605,48 @@ export const Accepted: Story = {
     await expect(within(c.getByRole('region', { name: 'Earlier reviews' })).getByText('What changed in attempt 2')).toBeInTheDocument()
     await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
     await expect(await decision.findByRole('textbox', { name: 'What should change?' })).toBeVisible()
+  },
+}
+
+export const Replaced: Story = {
+  ...page('/work-order/WO-7/review', {
+    beforeEach: online,
+    setup: () => `${showReview({
+      attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'accepted')], order: { stage: 'failed' },
+    })}?attempt=1`,
+  }),
+  name: 'An acceptance that a later build replaced, the page of the next story',
+}
+
+export const ReplacedNarrow: Story = {
+  ...inFrame('pages-factory-review--replaced', 360, 'Review at 360 px'),
+  name: 'When you accepted an attempt can be read whole at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--replaced', found => found.querySelector('.fac-rv-decided-head b'))
+    const bar = doc.querySelector('.fac-rv-bar')!
+    const said = bar.querySelector('.fac-rv-decided-head b')!
+    await expect(said).toHaveTextContent(/^You accepted this attempt before it was built again, .*\d/)
+    await expect(said.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
+    await expect(bar.scrollWidth, 'the bar doesn’t scroll sideways').toBeLessThanOrEqual(bar.clientWidth)
+  },
+}
+
+export const LongChangeReason: Story = {
+  ...story(clean),
+  name: 'The full reason fits beside the review buttons',
+  play: async ({ canvasElement }) => {
+    const { decision, spec } = await openChange(canvasElement)
+    const reason = 'Khách hàng đã thanh toán nhưng vẫn nhận được thư nhắc vì hệ thống chưa cập nhật trạng thái hóa đơn.'
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), reason)
+    await userEvent.type(await spec.findByPlaceholderText('Add a criterion…'), 'Nobody is reminded after they pay.')
+    await userEvent.click(spec.getByRole('button', { name: 'Add to the review' }))
+    const text = await decision.findByText(reason)
+    const edit = decision.getByRole('button', { name: 'Edit' })
+    const remove = decision.getByRole('button', { name: 'Remove the change to REQ-1' })
+    await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+    await expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight)
+    await expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(edit.getBoundingClientRect().left)
+    await expect(edit.getBoundingClientRect().right).toBeLessThanOrEqual(remove.getBoundingClientRect().left)
+    await expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(canvasElement.clientWidth)
   },
 }

@@ -5,7 +5,7 @@ type Numbers = Pick<HubTotal, 'fresh' | 'cached' | 'written' | 'output'>
 
 type Count = Numbers & { model: string | null; notCounted: number; requests?: number }
 
-type Names = { id: string; name: string | null }[]
+type Names = { id: string; machine?: string | null; name: string | null; former?: true }[]
 
 export type Week = { from: string; first: string | null; since?: string | null; callers?: Names; accounts?: Names; hubs?: Names; rows: (Count & { day: string; caller?: string; account?: string; hub?: string; kind: string | null; work?: string })[] }
 
@@ -18,6 +18,7 @@ export type Grouping = 'day' | 'computer' | 'account' | 'model' | 'tool' | 'work
 export type TokenTable = { rows: TokenRow[]; week: TokenRow; ownTools: number }
 
 const REST = 'other'
+const FORMER = 'former:'
 const DAY = 24 * 60 * 60_000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -99,9 +100,11 @@ function sumOf(id: string, name: string, totals: readonly Count[]): TokenRow {
 const size = ({ numbers }: TokenRow): number => numbers?.total ?? -1
 
 export function tokenTable({ rows, callers = [], accounts = [], hubs = [] }: Week, by: Grouping): TokenTable {
+  const former = new Set(callers.filter(caller => caller.former && rows.some(row => row.caller === caller.id)).map(({ id }) => id))
+  const formerName = former.size === 1 ? 'A former teammate' : 'Former teammates'
   const read: Record<Grouping, (row: Week['rows'][number]) => [string, string]> = {
     day: ({ day }) => [day, dayText(day)],
-    computer: ({ caller = REST }) => [caller, caller === REST ? 'Other computers' : callers.find(({ id }) => id === caller)?.name ?? 'Unnamed computer'],
+    computer: ({ caller = REST }) => former.has(caller) ? [FORMER, formerName] : [caller, caller === REST ? 'Other computers' : callers.find(({ id }) => id === caller)?.name ?? 'Unnamed computer'],
     account: ({ account = REST }) => [account, account === REST ? 'Other accounts' : accounts.find(({ id }) => id === account)?.name ?? 'Unnamed account'],
     model: ({ model }) => [model ?? '', model === REST ? 'Other models' : model || 'Model not named'],
     tool: ({ kind }) => kind === null ? ['own', 'Your own tools'] : ['legan', 'Legan’s jobs'],

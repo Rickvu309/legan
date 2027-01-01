@@ -9,9 +9,12 @@ import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { isUnread } from '../../../lib/agent/agentSession.ts'
 import { available } from '../../../lib/available.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
-import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.ts'
+import { useTitledText } from '../kit/RecordText.tsx'
+import { chatCount, foldOf, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
+import { useSubagentsHere } from '../../../lib/subagents/subagents.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
 import { computerList } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
@@ -89,9 +92,9 @@ function useRowKeys(list: WorkListResult, selectedId: string | null, folds: Para
   const rendered = () => new Set([...document.querySelectorAll(ROW + '[href]')].map(a => a.getAttribute('href')))
   const ids = () => {
     const shown = rendered()
-    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/workbench/' + id)))
+    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/work/' + id)))
   }
-  useListNavigation(ids, selectedId, id => navigate('/workbench/' + id, { replace: true }), { within: '.as-work-side' })
+  useListNavigation(ids, selectedId, id => navigate('/work/' + id, { replace: true }), { within: '.as-work-side' })
   useEffect(() => {
     const row = document.querySelector<HTMLElement>(ROW + '[aria-current=page]')
     if (!row) return
@@ -116,7 +119,9 @@ function intoView(item: Element) {
 const holds = (items: readonly WorkItem[], id: string | null) => items.some(function has(i: WorkItem): boolean { return (!i.faded && i.id === id) || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs']; selectedId: string | null }) {
-  const sessions = useStore(s => s.agentSessions)
+  const all = useStore(s => s.agentSessions)
+  const beside = useStore(s => s.workspace.isShared === true)
+  const sessions = useMemo(() => ownSessions(all, beside), [all, beside])
   const rerunning = useStore(s => s.rerunning)
   const deckKey = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
   const decks = useMemo(() => new Map(deckKey.split(' ').filter(Boolean).map(id => [id, { id, kind: 'deck' }])), [deckKey])
@@ -135,6 +140,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const hidden = view.hidden ?? ['time']
   const closed = view.closedGroups ?? []
   const doneOpen = view.doneOpen !== false
+  const subagentsHere = useSubagentsHere()
   const now = useMinute()
   const [q, setQ] = useState('')
   const [finding, setFinding] = useState(false)
@@ -146,13 +152,13 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   useHotkey('shift+r', () => openRename(selectedId!), { enabled: !!selectedId })
   const fresh = useMemo(
     () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now, subagentsHere], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))
   const navRef = useRef(null)
   useFlip(navRef, [orderOf(list, closed)], { skipOnKey: true })
-  const unread = sessions.filter(isUnread)
+  const unread = sessions.filter(one => isUnread(one) && isOwnChat(one))
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
   const placed = inDone || inRunning || holds(list.loose, selectedId) || list.groups.some(g => holds(g.items, selectedId))
@@ -161,26 +167,28 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const doneShown = (doneOpen || (visit.done && inDone)) as boolean
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
   useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen: doneShown })
+  const titled = useTitledText()
   const closeFind = () => { setFinding(false); setQ('') }
   const row = (i: WorkItem): TreeItem => ({
     ...i,
     status: i.done ? 'done' : i.status as Status,
     statusLabel: (i.done ? null : i.statusLabel) ?? undefined,
-    subtitle: hidden.includes('summary') ? undefined : i.subtitle,
+    subtitle: hidden.includes('summary') ? undefined : titled(i.subtitle),
     icon: (hidden.includes('where') ? null : i.icon) ?? undefined,
     iconLabel: i.icon ? ICON_LABEL[i.icon] : undefined,
     badge: i.issueStatus && <StatusIcon status={i.issueStatus} size={14} />,
     badgeLabel: (i.issueStatus && 'Issue ' + statusLabel(i.issueStatus)) ?? undefined,
     time: !hidden.includes('time') && i.time ? short(i.time) : undefined,
-    href: hrefTo('/workbench/' + i.id),
+    href: hrefTo('/work/' + i.id),
     action: i.pending ? undefined : rowAction(i, archived),
     menu: i.pending ? undefined : () => workItemMenu(i, { archived }),
     preview: i.pending ? undefined : <WorkPreview id={i.id} />,
     children: i.children.map(row),
+    ...foldOf(i.children),
   })
   const tree = (items: WorkItem[]) => <WorkSessionTree items={items.map(row)} activeId={selectedId} />
   const setGroup = (id: string, open: boolean) => setView({ closedGroups: open ? closed.filter(x => x !== id) : [...closed, id] })
-  const newIn = (id: string) => { update({ workDraft: { project: id } }); navigate('/workbench?project=' + id) }
+  const newIn = (id: string) => { update({ workDraft: { project: id } }); navigate('/work?project=' + id) }
   const groupMenu = (g: WorkGroup) => [
     { id: 'go', label: 'Go to project', icon: 'project', onSelect: () => navigate('/project/' + g.id) },
     { separator: true },
@@ -259,7 +267,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
         {list.total === 0 && (
           q || archived || show !== 'all'
             ? <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : 'No matching chats'}</p>
-            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" text="Chats you start with Legan show up here." /></div>
+            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" /></div>
         )}
       </nav>
       {list.running.length > 0 && (

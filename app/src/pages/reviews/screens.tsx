@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
 import type { Review, ReviewLogEntry } from '../../../../shared/index.ts'
-import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey, sendsMessage } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canAssign } from '../assist/access.ts'
 import { useStore } from '../../lib/store.ts'
 import { CONTACTS } from './contacts.ts'
+import { mailAddress, sender } from './mail.ts'
 import * as M from './model.ts'
 import { body as bodyOf, recipientStats, groupOf, personName } from './model.ts'
 
@@ -32,7 +33,7 @@ export const Sub = ({ children, light, big, loose }: { children: ReactNode; ligh
 function Gap({ h = 30 }: { h?: number }) { return <div style={{ height: h }} /> }
 
 function Addr({ name, address }: { name: string | undefined; address: string | undefined }) {
-  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">&lt;{address}&gt;</span></>
+  return <><span style={{ color: 'var(--heading)' }}>{name}</span>{address && <span className="addr">{mailAddress(address)}</span>}</>
 }
 
 function toValue(r: Review) {
@@ -98,7 +99,7 @@ function AskDialog({ close, r }: { close: () => void; r: Review }) {
       <div style={{ padding: '22px 24px 32px' }}>
         <div className="rv-sub" style={{ margin: 0 }}>{r.name ?? r.title}, revision {r.rev}</div>
         <Textarea bordered ref={ref} className="rv-text" rows={3} value={text} placeholder="What should change?" onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
+          onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); send() } }}
           style={{ marginTop: 24, height: 98, borderRadius: 12, padding: '14px 14px', borderColor: 'var(--accent)', borderWidth: .7 }} />
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
           {['Shorten', 'Use my voice', 'Make it warmer'].map(c => <button key={c} className="rv-chip" onClick={() => add(c === 'Shorten' ? 'Shorten the message.' : c === 'Use my voice' ? 'Use my voice.' : 'Make it warmer.')}>{c}</button>)}
@@ -485,7 +486,7 @@ export function FinalReview({ r }: ReviewProps) {
         <Icon name="statusDone" />
       </div>
       <Foot style={{ marginTop: 28, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From {r.email!.fromAddress}. This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From {sender(r.email!)}. This can’t be undone.</span></div>
         <span className="btns"><Button onClick={back}>Not now</Button><SendButton r={r} onSend={() => { M.approveAndSend(r.id); go(r.id) }}>Approve and send</SendButton></span>
       </Foot>
     </>
@@ -711,7 +712,7 @@ export function SingleDraft({ r, title, sub }: { r: Review; title: string; sub: 
         </div>}
       </div>
       <Foot style={{ marginTop: 20, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send to {to!.name}?</b><span>From {r.email!.fromAddress}. This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send to {to!.name}?</b><span>From {sender(r.email!)}. This can’t be undone.</span></div>
         <SendButton r={r} onSend={() => { M.sendSingle(r.id); go(r.id) }}>Approve and send</SendButton>
       </Foot>
     </>

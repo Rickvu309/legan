@@ -33,7 +33,7 @@ export const Row = forwardRef(function Row({
   const { routeHref } = useDesignSystem()
   const [titleRef, tip] = useCutTip<HTMLElement>(title)
   const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
-  const classes = ['row', selected && 'selected', selecting && 'selecting', focused && 'focused', faded && 'faded',
+  const classes = ['row', href && 'row-link', selected && 'selected', selecting && 'selecting', focused && 'focused', faded && 'faded',
     depth > 0 && 'row-child', last && 'last', className]
   const rowStyle: RowStyle = { '--row-depth': depth, ...style }
   const open = (event: MouseEvent<HTMLDivElement>) => {

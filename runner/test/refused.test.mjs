@@ -31,7 +31,19 @@ function refuses(run, picks, { status = 413, code } = {}) {
 const kept = (home, run) => join(home.home, 'unsent', `${run.id}.txt`)
 const unsent = home => { try { return readdirSync(join(home.home, 'unsent')) } catch { return [] } }
 
-for (const [status, code] of [[500], [503], [400, 'invalid_request'], [413, 'event_too_large'], [422, 'too_odd']]) test(`a step that is refused with ${status} again and again holds back nothing: it goes out in its smallest form and the rest arrives whole`, async t => {
+test('a step keeps its full text while the database is busy', async t => {
+  const { backend, start } = await setup(t)
+  const run = backend.queueRun({ prompt: work(WHOLE), folder: 'step' })
+  let attempts = 0
+  run.onPost.push(events => events.some(e => e.type === 'step') && ++attempts <= 10 && { status: 503, code: 'database_busy' })
+  start({ retryMs: [10] })
+  await backend.settled(run.id)
+  assert.equal(attempts, 11)
+  assert.match(backend.events(run.id)[1].label, /refused words/)
+  assert.equal(backend.events(run.id).at(-1).text, WHOLE)
+})
+
+for (const [status, code] of [[500], [400, 'invalid_request'], [413, 'event_too_large'], [422, 'too_odd']]) test(`a step that is refused with ${status} again and again holds back nothing: it goes out in its smallest form and the rest arrives whole`, async t => {
   const { backend, home, start } = await setup(t)
   const run = backend.queueRun({ prompt: work('All fine.'), folder: 'step' })
   const seen = refuses(run, event => event.type === 'step' && event.label.includes('refused words'), { status, code })
@@ -158,6 +170,18 @@ test('what replaced a refused answer survives a restart and goes out once', asyn
   assert.equal(readFileSync(kept(home, run), 'utf8'), `${WHOLE}\n`)
 })
 
+async function* heard(body, sent) {
+  const parts = []
+  try {
+    for await (const part of body) {
+      parts.push(part)
+      yield part
+    }
+  } finally {
+    sent.push(String(Buffer.concat(parts)))
+  }
+}
+
 test('nothing that was saved is ever sent, not by this runner and not by the next one', async t => {
   const { backend, home, start } = await setup(t)
   const sent = []
@@ -166,6 +190,7 @@ test('nothing that was saved is ever sent, not by this runner and not by the nex
     const { body } = options
     if (typeof body === 'string') sent.push(body)
     else if (body instanceof FormData) for (const [, value] of body) sent.push(typeof value === 'string' ? value : await value.text())
+    else if (body?.[Symbol.asyncIterator]) return fetch(url, { ...options, body: heard(body, sent) })
     else if (body) throw new Error('a body that this test can’t read')
     return fetch(url, options)
   })
@@ -188,6 +213,7 @@ test('nothing that was saved is ever sent, not by this runner and not by the nex
     await eventually(() => polls() > before + 1, 'two more polls')
   }
   assert.ok(sent.some(body => body.includes('"running"')) && sent.length > 10)
+  assert.ok(sent.filter(body => body.includes('filename="note.md"')).length >= 2, 'the results are read here too')
   assert.deepEqual(sent.filter(body => body.includes('planted-in-the-saved-answer')), [])
   assert.equal(readFileSync(kept(home, first), 'utf8'), 'planted-in-the-saved-answer')
 })
@@ -226,6 +252,7 @@ const FULL = {
   started: [{ sessionId: 's', model: 'haiku', read: { repository: 'r', commit: 'c' }, more: 'x' }, ['sessionId', 'model', 'read']],
   step: [{ id: 'a', tool: 'Grep', label: 'l', detail: 'd' }, ['id']],
   stepDone: [{ id: 'a', ok: false, label: 'l', detail: 'd' }, ['id', 'ok']],
+  code: [{ how: 'summary', why: 'proxy_off', more: 'x' }, ['how', 'why']],
   text: [{ id: 'text-1', text: 'x' }, ['id']],
   textDelta: [{ id: 'text-1', text: 'x' }, ['id']],
   writeDelta: [{ id: 'a', text: 'x' }, ['id']],
@@ -238,11 +265,13 @@ const FULL = {
   stopped: [{ ...spent }, Object.keys(spent)],
 }
 
-test('every kind of event has a smallest form that keeps what the server decides with', () => {
+const GIVES_ITS_PLACE = ['message']
+
+test('every kind of event has a smallest form that keeps what the server decides with, and the news of a message gives its place to an empty step', () => {
   const listed = /EVENT_TYPES = \[([^\]]*)\]/.exec(readFileSync(new URL('../../server/src/modules/runs/index.ts', import.meta.url), 'utf8'))[1].match(/\w+/g).sort()
   assert.ok(listed.length > 5)
-  assert.deepEqual(Object.keys(SMALLEST).sort(), listed)
-  assert.deepEqual(Object.keys(FULL).sort(), listed)
+  assert.deepEqual([...Object.keys(SMALLEST), ...GIVES_ITS_PLACE].sort(), listed)
+  assert.deepEqual([...Object.keys(FULL), ...GIVES_ITS_PLACE].sort(), listed)
   for (const [type, [fields, keeps]] of Object.entries(FULL)) {
     const event = { seq: 7, type, ...fields }
     const small = smaller(event, { computer: 'Desk', place: PLACE })

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
+import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
+import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
 
 type Compare = Extract<WorkSpec, { action: 'compare' }>
 
@@ -58,9 +61,16 @@ async function bench(count = 1, { paired = true } = {}) {
     clock.advance(minutes * MINUTE)
     return round()
   }
-  const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }, pair: (key: string, other: string) => object = () => ({ answer: 'yes' })) =>
-    s.desk.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit, with: others }) => ({ key, attempt, commit, fits, ...(others && { others: others.map(other => ({ key: other, ...pair(key, other) })) }) })) } }])
+  const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }, pair: (key: string, other: string) => object = () => ({ answer: 'yes' }), on: Pick<typeof s.desk, 'report'> = s.desk) =>
+    on.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit, with: others }) => ({ key, attempt, commit, fits, ...(others && { others: others.map(other => ({ key: other, ...pair(key, other) })) }) })) } }])
   const fail = ({ spec }: NonNullable<Awaited<ReturnType<typeof handed>>>, reason = 'timed_out') => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'It took too long.', reason }])
+  const moveOn = async (id: string) => {
+    assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+    await s.post(`/factory/attempts/${id}:1/deliver`)
+    const [run] = await s.desk.claim()
+    assert.ok(run?.work?.action === 'deliver')
+    await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, head: 'f'.repeat(40), seenAt: clock.now().toISOString() }) }])
+  }
   const merge = async () => s.see(await s.open(), 'merged')
   const mergeAlso = async (id: string) => {
     assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
@@ -81,7 +91,7 @@ async function bench(count = 1, { paired = true } = {}) {
     assert.equal(await answer(out, unknown('not_fetched')), 200)
     made.length = 0
   }
-  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, press, buildAgain, made, runsMade, row, minutesLeft }
+  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, moveOn, merge, mergeAlso, press, buildAgain, made, runsMade, row, minutesLeft }
 }
 
 test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
@@ -266,15 +276,28 @@ test('nothing is asked while the Factory is off or builds are closed, and it goe
 test('a result whose pull request got newer commits is not compared, and says so', async () => {
   const s = await bench()
   const [other] = await s.review(1)
-  assert.equal((await s.decide(s.first, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
-  await s.post(`/factory/attempts/${s.first}:1/deliver`)
-  const [run] = await s.desk.claim()
-  assert.ok(run?.work?.action === 'deliver')
-  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, head: 'f'.repeat(40), seenAt: s.clock.now().toISOString() }) }])
+  await s.moveOn(s.first)
   await s.merge()
   const out = await s.round()
   assert.deepEqual(out?.work.results.map(one => one.order), [other])
   assert.equal((await s.fitsOf())?.old?.why, 'branch_moved')
+})
+
+test('a result with newer commits says so also when nothing is left to compare', async () => {
+  const s = await bench()
+  await s.moveOn(s.first)
+  await s.merge()
+  assert.equal(await s.round(), null)
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why, await s.minutesLeft()], [0, 'branch_moved', null])
+})
+
+test('on a computer with an older Legan each result says its own reason', async () => {
+  const s = await bench()
+  const [other = ''] = await s.review(1)
+  await s.moveOn(s.first)
+  await s.merge()
+  assert.equal(await s.round(oneBefore(COMPARES_FROM)), null)
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why, (await s.fitsOf(other))?.old?.why, await s.minutesLeft()], [0, 'branch_moved', 'runner_outdated', 5])
 })
 
 test('only the 20 newest results of a computer are compared, and the others say so', async () => {
@@ -478,3 +501,183 @@ test('only a result that starts to wait asks for a comparison: a decision, a can
   assert.equal(await s.stage(changed), 'queued')
   assert.equal(await s.minutesLeft(), null)
 })
+
+type Bench = Awaited<ReturnType<typeof bench>>
+type Linked = Bench['desk']
+
+const YES = { answer: 'yes', branch: 'main', commit: MAIN }
+const linkAgain = (s: Bench): Promise<Linked> => s.settle(s.computer(s.person, 'New desk', s.desk.token))
+
+const roundOn = async (s: Bench, next: Linked) => {
+  await next.claim()
+  await s.askGitHub()
+  return compareOf(await next.claim())
+}
+
+const mergeOn = async (s: Bench, next: Linked, delivery: string) => {
+  assert.equal((await s.post(`/factory/deliveries/${delivery}/refresh`)).status, 200)
+  const [look, ...more] = await next.claim()
+  assert.ok(look?.work?.action === 'deliver')
+  assert.deepEqual(more, [])
+  s.clock.advance(1000)
+  assert.equal(await next.report(look, [{ seq: 1, type: 'done', text: 'Merged.', pullRequest: pullRequest({ branch: look.work.branch, state: 'merged', seenAt: s.clock.now().toISOString() }) }]), 200)
+}
+
+for (const merged of ['before', 'after'] as const) {
+  test(merged === 'before' ? 'a merge made before the computer is connected again still has the open results compared there' : 'a merge made after the computer is connected again has the open results compared there', async () => {
+    const s = await bench(2)
+    const delivery = await s.open()
+    if (merged === 'before') await s.see(delivery, 'merged')
+    const next = await linkAgain(s)
+    assert.notEqual(next.machineId, s.desk.machineId)
+    if (merged === 'after') await mergeOn(s, next, delivery)
+    for (const id of s.results) assert.equal((await s.fitsOf(id))?.old?.merged, s.id)
+    const out = await roundOn(s, next)
+    assert.deepEqual(out?.work.results.map(one => one.order).toSorted(), s.results.toSorted())
+    assert.equal(await s.answer(out!, YES, undefined, next), 200)
+    for (const id of s.results) {
+      const fits = await s.allOf(id)
+      assert.deepEqual([fits?.main?.answer, fits?.old, fits?.wait], ['yes', undefined, undefined])
+    }
+    assert.deepEqual([await roundOn(s, next), s.runsMade()], [null, 1])
+  })
+}
+
+test('a comparison that was running when its computer was connected again is asked for again there', async () => {
+  const s = await bench()
+  await s.merge()
+  assert.ok(await s.round())
+  const next = await linkAgain(s)
+  assert.deepEqual([(await s.allOf())?.wait, (await s.fitsOf())?.old?.why], [undefined, undefined])
+  s.clock.advance(5 * MINUTE)
+  const out = await roundOn(s, next)
+  assert.deepEqual(out?.work.results.map(one => one.order), [s.first])
+  assert.equal(await s.answer(out!, YES, undefined, next), 200)
+  const fits = await s.allOf()
+  assert.deepEqual([fits?.main?.answer, fits?.old, fits?.wait, s.runsMade()], ['yes', undefined, undefined, 2])
+})
+
+test('a merge during a comparison on a computer that was connected again leaves the result marked as old, and it is asked again', async () => {
+  const s = await bench(2)
+  const [first = '', second = ''] = s.results
+  await s.merge()
+  const next = await linkAgain(s)
+  const out = await roundOn(s, next)
+  assert.ok(out)
+  assert.equal((await s.decide(second, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  assert.equal((await s.post(`/factory/attempts/${second}:1/deliver`)).status, 200)
+  const [run] = await next.claim([out.spec.id])
+  assert.ok(run?.work?.action === 'deliver')
+  assert.equal(await next.report(run, [{ seq: 1, type: 'done', text: 'Merged.', pullRequest: pullRequest({ branch: run.work.branch, state: 'merged', seenAt: s.clock.now().toISOString() }) }]), 200)
+  assert.equal(await s.answer(out, YES, undefined, next), 200)
+  const fits = await s.fitsOf(first)
+  assert.deepEqual([fits?.main?.answer, fits?.old?.merged], ['yes', second])
+  const again = await roundOn(s, next)
+  assert.deepEqual(again?.work.results.map(one => one.order), [first])
+  assert.equal(await s.answer(again!, YES, undefined, next), 200)
+  assert.deepEqual([(await s.fitsOf(first))?.old, s.runsMade()], [undefined, 2])
+})
+
+test('a result built after the computer was connected again is compared with the ones built there before', async () => {
+  const s = await bench(2)
+  const next = await linkAgain(s)
+  const added = await s.add()
+  assert.deepEqual((await s.pressAll([added])).body.press.started, [added])
+  const [build, ...more] = await next.claim()
+  assert.ok(build?.work?.action === 'build' && build.work.branch)
+  assert.deepEqual(more, [])
+  assert.equal(await next.report(build, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: build.work.branch }) }]), 200)
+  assert.deepEqual([(await s.attemptOf(s.first))?.target.machine, (await s.attemptOf(added))?.target.machine], [s.desk.machineId, next.machineId])
+  const out = await roundOn(s, next)
+  assert.deepEqual(out && askedPairs(out.work), ['WO-1 WO-4', 'WO-2 WO-4', 'WO-3 WO-4'])
+  assert.equal(await s.answer(out!, YES, undefined, next), 200)
+  assert.deepEqual((await others(s, added)).map(([order]) => order).toSorted(), [s.id, ...s.results].toSorted())
+  assert.deepEqual([await roundOn(s, next), s.runsMade()], [null, 1])
+})
+
+for (const same of [true, false]) {
+  test(same ? 'a comparison follows the computer of the person who started the build' : 'a comparison stops when the new entry of the computer belongs to someone else', async () => {
+    const s = await bench()
+    await s.merge()
+    const next = await linkAgain(s)
+    const starter = somebodyElse()
+    await setStarter(s.platform.db, s.person.accountId, starter, { build: true })
+    await giveDeskTo(s, starter)
+    if (same) await giveDeskTo(s, starter, next.machineId)
+    const out = await roundOn(s, next)
+    const jobs = (await jobsOf(s, 'compare')).map(job => job.person)
+    if (same) {
+      assert.deepEqual([out?.work.results.map(one => one.order), jobs], [[s.first], [starter]])
+      return
+    }
+    assert.deepEqual([out, jobs, (await s.fitsOf())?.old?.why, await s.minutesLeft()], [null, [], 'machine_revoked', null])
+    s.clock.advance(30 * MINUTE)
+    assert.deepEqual([await roundOn(s, next), s.runsMade()], [null, 0])
+  })
+}
+
+const rowAt = (s: Bench, machine: string, due: number, misses = 0) =>
+  s.platform.db.query(
+    `insert into factory_compares (account_id, repository, machine, due_at, misses) values ($1, $2, $3, $4, $5)
+     on conflict (account_id, repository, machine) do update set due_at = excluded.due_at, misses = excluded.misses`,
+    [s.person.accountId, REPO, machine, new Date(s.clock.now().getTime() + due), misses],
+  )
+
+test('a look at open results ends when their comparison can’t start, and a later look asks for it again', { timeout: 60_000 }, async () => {
+  const MOST_STARTS = 5
+  const s = await bench()
+  await s.merge()
+  const next = await linkAgain(s)
+  await rowAt(s, next.machineId, 0)
+  await rowAt(s, s.desk.machineId, 1000)
+  const { start } = s.runs
+  let starts = 0
+  s.runs.start = async (...input) => {
+    if (input[1].work?.action !== 'compare') return start(...input)
+    starts++
+    s.clock.advance(1000)
+    if (starts > MOST_STARTS) return start(...input)
+    throw new HttpError(409, 'machine_paused', 'The computer is paused.')
+  }
+  assert.equal(await roundOn(s, next), null)
+  assert.equal(starts, 1)
+  s.runs.start = start
+  s.clock.advance(MINUTE)
+  assert.deepEqual((await roundOn(s, next))?.work.results.map(one => one.order), [s.first])
+})
+
+test('a computer that is connected again while Legan looks at open results still gets their comparison', async () => {
+  const s = await bench()
+  await s.merge()
+  const { list } = s.machines
+  const linked: Linked[] = []
+  s.machines.list = async (...input) => {
+    const found = await list(...input)
+    s.machines.list = list
+    linked.push(await linkAgain(s))
+    return found
+  }
+  await s.askGitHub()
+  const [next] = linked
+  assert.ok(next)
+  assert.deepEqual([(await s.allOf())?.wait, (await s.fitsOf())?.old?.why], [undefined, undefined])
+  const early = compareOf(await next.claim())
+  s.clock.advance(MINUTE)
+  const out = early ?? await roundOn(s, next)
+  assert.deepEqual(out?.work.results.map(one => one.order), [s.first])
+})
+
+for (const [first, before, present] of [['of the removed entry', 0, 60], ['of the present entry', 60, 0]] as const) {
+  test(`a comparison handed to the present entry of a computer goes by the earlier time, here the one ${first}, and counts its failures anew`, async () => {
+    const s = await bench()
+    await s.merge()
+    const next = await linkAgain(s)
+    await rowAt(s, s.desk.machineId, before * MINUTE)
+    await rowAt(s, next.machineId, present * MINUTE, 8)
+    const out = await roundOn(s, next)
+    assert.ok(out)
+    assert.equal(await next.report(out.spec, [{ seq: 1, type: 'failed', error: 'It took too long.', reason: 'timed_out' }]), 200)
+    const { rows } = await s.platform.db.query<{ due_at: Date | null; misses: number }>('select due_at, misses from factory_compares where machine = $1', [next.machineId])
+    assert.deepEqual(rows, [{ due_at: new Date(s.clock.now().getTime() + 5 * MINUTE), misses: 1 }])
+  })
+}

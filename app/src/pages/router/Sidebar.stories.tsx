@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, Hub } from '../../../../shared/index.ts'
+import type { Computer, Hub, HubUse } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { expectedErrors } from '../../design-system/testing/errors.ts'
 import { productOf } from '../../lib/places/places.ts'
@@ -26,6 +26,7 @@ const DESKTOP = computer('desktop', 'Desktop', { os: 'Ubuntu 24.04' })
 const LAPTOP = computer('laptop', 'Laptop')
 const STUDIO = computer('studio', 'Studio', { status: 'offline', lastSeenAt: ago(62) })
 const HUB: Hub = { id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [] }
+const used = (machine: string, name: string | null, more: Partial<HubUse> = {}): HubUse => ({ id: machine, machine, mark: `guest_${machine}`, name, state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], limited: null, ...more })
 
 const LONG = ['Design team laptop for the winter catalogue and the spring collection', 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces']
 const TWELVE = Array.from({ length: 12 }, (_, i) => computer(`computer-${i + 1}`, `${LONG[i % 2]} ${i + 1}`, i % 4 === 3 ? { status: 'offline', lastSeenAt: ago(62) } : {}))
@@ -41,13 +42,18 @@ const mayHaveHubs = () => {
   hubCalls.open = async () => true
   return () => { hubCalls.open = open }
 }
+const noTokens = () => {
+  const { used: before } = hubCalls
+  hubCalls.used = async (_machine, from) => ({ from, first: null, hubs: [], rows: [] })
+  return () => { hubCalls.used = before }
+}
 const withoutState = () => {
   const { ComputerState } = actions
   actions.ComputerState = null
   return () => { actions.ComputerState = ComputerState }
 }
-const shows = (computers: Computer[], { path = '/router', hubs = [], steps = [] }: { path?: string; hubs?: Hub[]; steps?: (() => () => void)[] } = {}) =>
-  page(path, { setup: () => update({ computers, hubs, agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: [opened, ...steps] })
+const shows = (computers: Computer[], { path = '/router', hubs = [], uses = [], steps = [] }: { path?: string; hubs?: Hub[]; uses?: HubUse[]; steps?: (() => () => void)[] } = {}) =>
+  page(path, { setup: () => update({ computers, hubs, hubUses: uses, agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: [opened, noTokens, ...steps] })
 
 const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Router' }))
 type Side = Awaited<ReturnType<typeof sidebar>>
@@ -83,10 +89,14 @@ export const SidebarNoComputer: Story = {
 
 export const SidebarOneComputer: Story = {
   ...shows([LAPTOP], { steps: [mayHaveHubs] }),
-  name: 'The sidebar has no Hub section while the person has no hub',
+  name: 'The sidebar has a Hub section without a hub only while the person sets one up',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'Show setup' })
-    await expect(rows(await sidebar(canvasElement))).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Models and permissions'])
+    const setUp = await within(canvasElement).findByRole('link', { name: 'Set up a hub' })
+    const side = await sidebar(canvasElement)
+    await expect(rows(side)).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Models and permissions'])
+    await userEvent.click(setUp)
+    await waitFor(() => expect(rows(side)).toEqual(['Home', 'My computers', 'Laptop Online', 'Add computer', 'Hub', 'Set up a hub', 'Models and permissions']))
+    await expect(current(side)).toEqual(['Set up a hub'])
   },
 }
 
@@ -127,13 +137,57 @@ export const SidebarUnreadable: Story = {
 
 export const SidebarHub: Story = {
   ...shows([DESKTOP, LAPTOP], { hubs: [HUB] }),
-  name: 'The sidebar marks the open page on all four pages',
+  name: 'The sidebar marks the open page',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
-    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
+    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/hub/desktop?open=hub', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions'], ['/router/hub/desktop/details', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
       navigate(path)
       await waitFor(() => expect(current(side)).toEqual([row]))
     }
+  },
+}
+
+export const SidebarUsedHub: Story = {
+  ...shows([DESKTOP, LAPTOP], { path: '/router/used-hub/laptop', hubs: [HUB], uses: [used('laptop', 'Mira')] }),
+  name: 'The sidebar beside another person’s hub names its owner and marks its row',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await waitFor(() => expect(rows(side).slice(4)).toEqual(['Add computer', 'Hub', 'Hub on Desktop Online', 'Mira’s hub Online', 'Models and permissions']))
+    await expect(current(side)).toEqual(['Mira’s hub Online'])
+    await userEvent.click(side.getByRole('link', { name: /^Hub on Desktop/ }))
+    await waitFor(() => expect(current(side)).toEqual(['Hub on Desktop Online']))
+    await userEvent.click(side.getByRole('link', { name: /^Mira’s hub/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/router/used-hub/laptop'))
+  },
+}
+
+export const SidebarUsedHubs: Story = {
+  ...shows([DESKTOP, LAPTOP, STUDIO], { path: '/router/used-hub/desktop', uses: [used('desktop', 'Mira', { state: 'silent' }), used('laptop', 'Mira', { limited: { until: ago(-90) } }), used('studio', null)] }),
+  name: 'Two computers that use the same person’s hub have rows that differ, and a hub without a name says so',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    await waitFor(() => expect(rows(side).slice(6)).toEqual(['Hub', 'Mira’s hub for Desktop Doesn’t answer', 'Mira’s hub for Laptop Limit reached', 'Another person’s hub Not known', 'Models and permissions']))
+    const height = (role: 'link' | 'button', name: string) => side.getByRole(role, { name }).getBoundingClientRect().height
+    for (const name of ['Home', 'Laptop Online', 'Another person’s hub Not known']) await expect(height('link', name), name).toBe(height('button', 'Hub'))
+    for (const name of ['Mira’s hub for Desktop Doesn’t answer', 'Mira’s hub for Laptop Limit reached']) await expect(height('link', name), name).toBeGreaterThan(height('button', 'Hub'))
+    await expect(current(side)).toEqual(['Mira’s hub for Desktop Doesn’t answer'])
+    for (const one of side.getAllByText(/^for /)) await expect(one.scrollWidth, one.textContent).toBeLessThanOrEqual(one.clientWidth)
+  },
+}
+
+const usedLong = shows([DESKTOP, LAPTOP], { path: '/router/used-hub/laptop', hubs: [HUB], uses: [used('desktop', LONG[0]!), used('laptop', LONG[0]!, { state: 'silent' })] })
+export const SidebarOnUsedHub: Story = { ...usedLong, name: 'The sidebar beside another person’s hub with a long name' }
+export const SidebarUsedHubLong: Story = {
+  ...usedLong,
+  name: 'Another person’s long name is cut before the computer that uses their hub, and the state stays in view',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const list = side.getByRole('navigation', { name: 'Router' })
+    await waitFor(() => expect(list.querySelectorAll('.pc-state')).toHaveLength(5))
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth)
+    const edge = list.getBoundingClientRect().right
+    for (const state of list.querySelectorAll('.pc-state')) await expect(state.getBoundingClientRect().right).toBeLessThanOrEqual(edge)
+    for (const one of side.getAllByText(/^for (Desktop|Laptop)$/)) await expect(one.scrollWidth, one.textContent).toBeLessThanOrEqual(one.clientWidth)
   },
 }
 
@@ -175,5 +229,20 @@ export const SidebarOnAPhone: Story = {
     await userEvent.click(within(drawer).getByRole('link', { name: /^Laptop/ }))
     await waitFor(() => expect(doc.querySelector('.side-peek')).toBeNull())
     await expect(await within(doc.body).findByRole('heading', { level: 1, name: 'Laptop' })).toBeVisible()
+  },
+}
+
+export const SidebarUsedHubOnAPhone: Story = {
+  ...inFrame('pages-router-sidebar--sidebar-on-used-hub', 320, 'Another person’s hub in Router’s sidebar on a phone'),
+  name: 'On a phone the drawer shows another person’s hub with its state',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-router-sidebar--sidebar-on-used-hub', found => found.querySelector('.s-page h1') && found.querySelector('.side-toggle'))
+    await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
+    await waitFor(() => expect(doc.querySelector('.side-peek')).not.toBeNull())
+    const drawer = doc.querySelector<HTMLElement>('.side-peek')!
+    const row = drawer.querySelector<HTMLElement>('[aria-current="page"]')!
+    await expect(row).toHaveTextContent(/Doesn’t answer$/)
+    await expect(drawer.getBoundingClientRect().right).toBeLessThanOrEqual(320)
+    await expect(row.querySelector('.pc-state')!.getBoundingClientRect().right).toBeLessThanOrEqual(drawer.getBoundingClientRect().right)
   },
 }

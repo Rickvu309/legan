@@ -4,7 +4,7 @@ import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../
 import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './kit/quote.ts'
 import { data } from './demo.ts'
-import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import type { AgentSession, MessageWriter, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -309,6 +309,7 @@ test('a start that is still sending has one row under the id its session will ha
   const pending = { 'ses-1': { input: { title: 'Weekly stock report', message: 'Write it' }, at: NOW } }
   const alone = workList({ pending })
   assert.deepEqual(alone.loose.map(i => [i.id, i.title, i.subtitle, i.live]), [['ses-1', 'Weekly stock report', 'Sending…', false]])
+  assert.equal(workList({ pending: { 'ses-1': { ...pending['ses-1'], waitingForFirst: true } } }).loose[0]!.subtitle, 'Waiting')
   const started = addRun(base('ses-1', { title: 'Weekly stock report' }), 'ses-1-r', { now: NOW })
   const both = workList({ pending, sessions: [started] })
   assert.deepEqual(ids(both.loose), ['ses-1'])
@@ -427,4 +428,13 @@ test('a thread is named by its own document when it has one, and by the last doc
   })
   const icon = (id: string) => [...list.loose, ...list.done].find(i => i.id === id)!.icon
   assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['docRow', 'deck', 'deck'])
+})
+
+test('a chat is named by the first message of the person, not by one that Legan or an agent wrote', () => {
+  const ask = (id: string, body: string, by?: MessageWriter) => ({ id, at: NOW, type: 'prompt' as const, body, ...(by && { by }) })
+  const named = (...asks: ReturnType<typeof ask>[]) => sessionName(asks.reduce(addActivity, base('written', { title: '' })))
+  assert.equal(named(ask('1', 'Plan the trip'), ask('2', 'Book it')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Your sub-agents are done.', { by: 'legan' }), ask('2', 'Plan the trip')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Compare the offers', { by: 'agent', chat: 'main' }), ask('2', 'Plan the trip')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Compare the offers', { by: 'agent', chat: 'main' })), 'Untitled chat')
 })

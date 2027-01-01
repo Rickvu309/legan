@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { connect, createServer as tcp } from 'node:net'
 import { test } from 'node:test'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { LIMITS, createDoor } from '../hub.mjs'
-import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { within } from './clock.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider, waitEvent } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const KEY = 'made-up-provider-key-0123456789'
@@ -24,7 +24,7 @@ async function setup(t, { accounts, admit, limits, answer, more } = {}) {
   const door = createDoor({
     admit: admit ?? (async () => { counts.admitted++; return { caller: laptop, done: () => { counts.done++ } } }),
     accounts: () => list,
-    usage: { add() {} }, limits, log: line => lines.push(line),
+    usage: { begin() {}, add() {} }, limits, log: line => lines.push(line),
   })
   const port = await listen(door.server)
   t.after(() => door.close({ waitMs: 0 }))
@@ -35,12 +35,13 @@ const said = ({ body }) => JSON.parse(body).error.message
 
 async function settled(read) {
   let before = -1
-  for (;;) {
+  await eventually(() => {
     const now = read()
-    if (now === before) return now
+    if (now === before) return true
     before = now
-    await sleep(300)
-  }
+    return false
+  }, 'the number of bytes sent to stop growing', 20_000, { pause: () => sleep(300) })
+  return before
 }
 
 for (const [form, path] of [['anthropic', '/v1/messages?beta=true'], ['responses', '/v1/responses']]) {
@@ -53,7 +54,7 @@ for (const [form, path] of [['anthropic', '/v1/messages?beta=true'], ['responses
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         for (const piece of pieces) {
           res.write(piece)
-          await new Promise(ok => { next = ok })
+          await within(20_000, new Promise(ok => { next = ok }), 'the caller to read the streamed piece')
         }
         res.end()
       },
@@ -66,10 +67,10 @@ for (const [form, path] of [['anthropic', '/v1/messages?beta=true'], ['responses
     assert.equal(res.headers['content-type'], 'text/event-stream')
     const reader = res[Symbol.asyncIterator]()
     for (const piece of pieces) {
-      assert.equal(String((await reader.next()).value), piece)
+      assert.equal(String((await within(15_000, reader.next(), 'the next streamed answer piece')).value), piece)
       next()
     }
-    assert.equal((await reader.next()).done, true)
+    assert.equal((await within(15_000, reader.next(), 'the end of the streamed answer')).done, true)
     assert.equal(provider.requests[0].path, path)
     assert.equal(String(provider.requests[0].body), body)
   })
@@ -153,11 +154,12 @@ test('a caller that sends its whole prompt before it reads still gets the refusa
   const socket = connect(port, '127.0.0.1')
   const failures = []
   socket.on('error', error => failures.push(error.code))
-  await once(socket, 'connect')
+  t.after(() => socket.destroy())
+  await waitEvent(socket, 'connect', 'the caller to connect to the hub')
   socket.pause()
   const length = 24 * MB
   socket.write(`POST /v1/messages HTTP/1.1\r\nhost: x\r\ncontent-length: ${length}\r\n\r\n`)
-  await new Promise(ok => socket.write(Buffer.alloc(length), ok))
+  await within(20_000, new Promise((ok, no) => socket.write(Buffer.alloc(length), error => error ? no(error) : ok())), 'the caller to send the entire prompt')
   await sleep(100)
   assert.deepEqual(failures, [])
   assert.match(String(await bytesOf(socket)), /^HTTP\/1\.1 413 /)
@@ -172,14 +174,19 @@ test('the door reads no prompt before the caller is let in', async t => {
   const piece = Buffer.alloc(64 * 1024)
   const pump = (async () => {
     for (let i = 0; i < 40 * 16; i++) {
-      if (!req.write(piece)) await once(req, 'drain')
+      if (!req.write(piece)) await waitEvent(req, 'drain', `the prompt to drain after ${taken} bytes`)
       taken += piece.length
     }
     req.end()
   })()
-  assert.ok(await settled(() => taken) < 30 * MB)
-  letIn()
-  await pump
+  pump.catch(() => {})
+  try {
+    const held = await settled(() => taken)
+    assert.ok(held < 30 * MB)
+  } finally {
+    letIn()
+    await within(30_000, pump, 'the admitted caller to finish sending its prompt')
+  }
   assert.equal((await answered).statusCode, 200)
 })
 
@@ -212,7 +219,7 @@ test('a prompt is let go when its answer starts, not when it ends', async t => {
   const before = process.memoryUsage().arrayBuffers
   const open = Array.from({ length: 4 }, () => begin(port))
   for (const { req } of open) req.end(body)
-  for (const { answered } of open) await once(await answered, 'data')
+  for (const { answered } of open) await waitEvent(await answered, 'data', 'the first response bytes for each open prompt')
   const held = () => {
     collect()
     return process.memoryUsage().arrayBuffers - before
@@ -236,7 +243,7 @@ test('a caller that reads slowly holds the provider back, then gets every byte',
   const { port } = await setup(t, {
     answer: async (_, res) => {
       const piece = Buffer.alloc(256 * 1024, 'x')
-      for (; sent < total; sent += piece.length) if (!res.write(piece)) await once(res, 'drain')
+      for (; sent < total; sent += piece.length) if (!res.write(piece)) await waitEvent(res, 'drain', `the provider response to drain after ${sent} bytes`)
       res.end()
     },
   })
@@ -262,7 +269,7 @@ test('the request to the provider ends when the caller leaves, before and during
   provider.answer = (_, res) => res.write('data: 1\n\n')
   const during = begin(port)
   during.req.end('{}')
-  await once(await during.answered, 'data')
+  await waitEvent(await during.answered, 'data', 'the provider to begin answering before the caller leaves')
   assert.equal(provider.requests[1].left, false)
   during.req.destroy()
   await eventually(() => provider.requests[1].left)
@@ -275,20 +282,20 @@ test('a caller that leaves while it is checked or while it sends reaches no prov
   const { provider, port } = await setup(t, { admit: () => new Promise(ok => { letIn = () => ok({ caller: laptop, done: () => { done++ } }) }) })
   const checked = begin(port)
   checked.req.end('{}')
-  await eventually(() => letIn)
+  await eventually(() => letIn, 'the hub to check the caller')
   checked.req.destroy()
   await sleep(50)
   letIn()
-  await eventually(() => done === 1)
+  await eventually(() => done === 1, 'the first caller to leave')
 
   letIn = null
   const sending = begin(port, { headers: { 'content-length': 100 } })
   sending.req.write('{')
-  await eventually(() => letIn)
+  await eventually(() => letIn, 'the hub to check the caller')
   letIn()
   await sleep(50)
   sending.req.destroy()
-  await eventually(() => done === 2)
+  await eventually(() => done === 2, 'the second caller to leave')
   assert.equal(provider.requests.length, 0)
 })
 
@@ -528,9 +535,15 @@ test('a caller that is not let in is cut when it goes on sending', async t => {
   socket.write('POST /v1/messages HTTP/1.1\r\nhost: x\r\ncontent-length: 1000000000\r\n\r\n')
   const piece = Buffer.alloc(MB)
   let taken = 0
-  while (taken < 200 * MB && !await new Promise(ok => socket.write(piece, ok))) taken += piece.length
+  t.after(() => socket.destroy())
+  while (taken < 200 * MB) {
+    if (closed) break
+    const error = await within(20_000, new Promise(ok => socket.write(piece, ok)), `the refused socket write after ${taken} bytes`)
+    if (error) break
+    taken += piece.length
+  }
   assert.ok(taken < 40 * MB, `the door took ${taken} bytes from a caller it had refused`)
-  await eventually(() => closed)
+  await eventually(() => closed, 'the refused socket to close')
 })
 
 test('a known caller with too many requests open is told so in its form', async t => {
@@ -573,7 +586,7 @@ test('closing lets a running answer finish, takes nothing new, and cuts what is 
   await assert.rejects(ask(port, { body: '{}' }))
   finish()
   assert.equal(String(await bytesOf(res)), 'one two')
-  await closed
+  await within(20_000, closed, 'the hub to close after the last answer')
   assert.equal(door.open(), 0)
 
   const other = await setup(t, { answer: (_, res) => res.write('one ') })
@@ -581,4 +594,30 @@ test('closing lets a running answer finish, takes nothing new, and cuts what is 
   cut.req.end('{}')
   const left = await cut.answered
   await Promise.all([assert.rejects(bytesOf(left)), other.door.close({ waitMs: 50 })])
+})
+
+test('a teammate can’t choose which account of the hub answers', async t => {
+  const guest = { id: 'guest-1', name: 'Mira', guest: true }
+  const { provider, port } = await setup(t, {
+    admit: async () => ({ caller: guest, done() {} }),
+    accounts: address => [account(address, { id: 'first', key: 'made-up-first-key' }), account(address, { id: 'second', key: 'made-up-second-key' })],
+  })
+  for (const [method, path] of [['POST', 'second/v1/messages'], ['POST', 'gone/v1/messages'], ['GET', 'second/model'], ['GET', 'second/v1/models']]) {
+    const { status } = await ask(port, { method, path: `/legan/use/${path}`, body: method === 'POST' ? '{"model":"m"}' : '' })
+    assert.deepEqual([status, provider.requests.length], [404, 0], path)
+  }
+})
+
+test('the hub takes only an account’s id and its own addresses after the choice, and says on each answer that it knows them', async t => {
+  const { provider, port } = await setup(t, { accounts: address => [account(address, { id: 'first', key: 'made-up-first-key' }), account(address, { id: 'second', key: 'made-up-second-key' })] })
+  const at = (path, method = 'POST') => ask(port, { method, path: `/legan/use/${path}`, body: method === 'POST' ? '{"model":"m"}' : '' })
+  for (const odd of ['', 'second', 'second/', 'sec%6Fnd/v1/messages', 'a b/v1/messages', `${'a'.repeat(65)}/v1/messages`, '../v1/messages', 'second//v1/messages', 'second/legan/model', 'second/legan/use/first/v1/messages', 'second/v1/files']) {
+    const { status, headers } = await at(odd.replaceAll(' ', '%20'))
+    assert.deepEqual([status, headers['x-legan-named'], provider.requests.length], [404, '1', 0], odd)
+  }
+  const model = await at('second/model', 'GET')
+  assert.deepEqual([model.status, model.headers['x-legan-named'], JSON.parse(model.body)], [200, '1', { model: null, responses: null }])
+  const answer = await at('second/v1/messages?beta=true')
+  assert.deepEqual([answer.status, answer.headers['x-legan-named'], provider.requests.map(({ path, headers }) => [path, headers['x-api-key']])], [200, '1', [['/v1/messages?beta=true', 'made-up-second-key']]])
+  assert.equal((await ask(port, { body: '{"model":"m"}' })).headers['x-legan-named'], undefined)
 })

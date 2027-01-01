@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
+import { png } from './pictures.testkit.ts'
+import type { DrawnPicture } from './pictures.ts'
 import JSZip from 'jszip'
 import { exportDocx } from './docx.ts'
 import { pageFormat } from './docxLayout.ts'
 import { endsInTotal } from './docxText.ts'
-import { markdownToBlocks } from './markdown.ts'
+import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
+import type { ReportChart } from './reportChart.ts'
 
 const AT = new Date('2026-12-16T09:00:00Z')
 const twips = (mm: number) => Math.round(mm * 1440 / 25.4)
@@ -347,6 +351,28 @@ test('Vietnamese spacing: no space before punctuation or %, and a number never p
   assert.deepEqual(paragraphs(xml).map(textOf).filter(Boolean), ['Số liệu', 'Đạt 431,1\u00a0triệu đồng, tăng 34%.', 'a , b % c', 'Chạy a :b và .env'])
 })
 
+const cellsIn = (xml: string) => (xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []).map(row => (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map(textOf))
+
+test('a chart’s numbers in a Word file follow the language of the document, and its names, other tables and the document itself stay as written', async () => {
+  const amounts = [['-2.75', '1250000.5'], ['0', ''], ['12', '0.001']]
+  const report = (names: string[], text: string): DocumentBody => {
+    const rows = [['', 'Bản 1.5', 'Bản 2.5'], ...amounts.map((cells, i) => [names[i] ?? '', ...cells])]
+    return [{ id: 'a', type: 'p', text }, { id: 'b', type: 'table', chartKind: 'line', rows }, { id: 'c', type: 'table', rows }]
+  }
+  const vietnamese = report(['Miền 1.2', '-2.75', 'Hà Nội'], 'Doanh thu của công ty tăng trong quý này.')
+  const english = report(['Region 1.2', '-2.75', 'Boston'], 'The revenue of the company went up in this quarter.')
+  const before = structuredClone([vietnamese, english])
+  const written = (names: string[]) => [['', 'Bản 1.5', 'Bản 2.5'], ...amounts.map((cells, i) => [names[i], ...cells])]
+
+  assert.deepEqual(cellsIn((await exported('Báo cáo doanh thu', vietnamese)).xml), [
+    ['', 'Bản 1.5', 'Bản 2.5'], ['Miền 1.2', '-2,75', '1250000,5'], ['-2.75', '0', ''], ['Hà Nội', '12', '0,001'],
+    ...written(['Miền 1.2', '-2.75', 'Hà Nội']),
+  ])
+  const names = ['Region 1.2', '-2.75', 'Boston']
+  assert.deepEqual(cellsIn((await exported('Revenue report', english)).xml), [...written(names), ...written(names)])
+  assert.deepEqual([vietnamese, english], before)
+})
+
 const pgMar = (xml: string) => Object.fromEntries([...(/<w:pgMar [^>]*>/.exec(xml)?.[0] ?? '').matchAll(/w:(\w+)="(\d+)"/g)].map(([, k, v]) => [k, Number(v)]))
 const allText = (xml: string) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('')
 
@@ -363,7 +389,7 @@ async function templated(title: string, body: DocumentBody, template: Parameters
 test('a legal memo exports with its template’s page, font, header block and field values', async () => {
   const { file, xml, styles } = await templated('Rủi ro gia hạn', [{ id: 'h', type: 'h', level: 1, text: 'I. Tóm tắt' }, { id: 'p', type: 'p', text: 'Gửi thông báo trước 24/12.' }], {
     layout: 'legal-memo', format: pageFormat(MEMO_FORMAT), guidelines: ['answer-first', 'confidential'],
-    fields: { to: 'Công ty TNHH Bình Minh', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê' },
+    fields: { to: 'Công ty TNHH Mây Đồng', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê' },
   })
   assert.equal(file.fileName, 'Rủi ro gia hạn.docx')
   const m = pgMar(xml)
@@ -372,7 +398,7 @@ test('a legal memo exports with its template’s page, font, header block and fi
   assert.match(styles, /<w:sz w:val="26"\/>/)
   assert.match(styles, /<w:jc w:val="both"\/>/)
   const text = allText(xml)
-  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Gửi:', 'Công ty TNHH Bình Minh', 'Từ:', 'Luật sư An', 'V/v:', 'Gia hạn hợp đồng thuê', 'I. Tóm tắt', 'Gửi thông báo trước 24/12.']) assert.ok(text.includes(piece), piece)
+  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Gửi:', 'Công ty TNHH Mây Đồng', 'Từ:', 'Luật sư An', 'V/v:', 'Gia hạn hợp đồng thuê', 'I. Tóm tắt', 'Gửi thông báo trước 24/12.']) assert.ok(text.includes(piece), piece)
   assert.doesNotMatch(xml, /w:val="Title"/)
   assert.match(xml, /<w:pStyle w:val="Heading1"\/>/)
 })
@@ -439,6 +465,46 @@ test('a template with a broken page format falls back to a plain A4 page, and a 
   assert.ok(allText(xml).startsWith('Thư mờiNội dung.'))
 })
 
+const OWN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  plain: [],
+  'consulting-memo': ['to', 'from', 'date'],
+  'legal-memo': ['to', 'from', 'date', 're'],
+  'cong-van': ['parentOrg', 'org', 'number', 'place', 'date', 'subject', 'recipient', 'signerTitle', 'signer', 'cc'],
+}
+const withFields = (layout: string, listed: { id: string; name: string; value: string }[], body: DocumentBody = [{ id: 'p', type: 'p', text: 'Nội dung.' }]) =>
+  templated('Thư mời', body, { layout, format: pageFormat(MEMO_FORMAT), guidelines: [], fields: Object.fromEntries(listed.map(({ id, value }) => [id, value])), listed })
+const timesIn = (text: string, said: string) => text.split(said).length - 1
+
+test('a filled-in field that a layout does not print stands once above the text as name and value, and one that it prints stands once in its own place', async () => {
+  for (const [layout, own] of Object.entries(OWN_FIELDS)) {
+    const printed = own.map(id => ({ id, name: `Tên ${id}`, value: `Giá trị ${id};` }))
+    const text = allText((await withFields(layout, [...printed, { id: 'contract', name: 'Số hợp đồng', value: 'HĐ-2027-14' }, { id: 'term', name: 'Thời hạn:', value: '12 tháng' }])).xml)
+    const list = text.indexOf('Số hợp đồng:HĐ-2027-14Thời hạn:12 tháng')
+    assert.ok(list > 0 && list < text.indexOf('Nội dung.'), `${layout}: ${text}`)
+    if (['plain', 'consulting-memo'].includes(layout)) assert.ok(text.indexOf('Thư mời') < list, layout)
+    for (const { id, name, value } of printed) assert.deepEqual([timesIn(text, value), timesIn(text, `${name}:`)], [1, 0], `${layout}: ${id}`)
+  }
+})
+
+test('a template whose layout prints every filled-in field gives the same Word file as before, also with an empty field beside them', async () => {
+  for (const [layout, own] of Object.entries(OWN_FIELDS)) {
+    const printed = own.map(id => ({ id, name: `Tên ${id}`, value: `Giá trị ${id}` }))
+    const { file } = await withFields(layout, [...printed, { id: 'contract', name: 'Số hợp đồng', value: '' }, { id: 'term', name: 'Thời hạn', value: ' \n ' }])
+    const before = await templated('Thư mời', [{ id: 'p', type: 'p', text: 'Nội dung.' }], { layout, format: pageFormat(MEMO_FORMAT), guidelines: [], fields: Object.fromEntries(printed.map(({ id, value }) => [id, value])) })
+    assert.ok(Buffer.from(file.bytes).equals(before.file.bytes), layout)
+  }
+})
+
+test('the list of fields keeps a very long name and value whole, and never grows together with a table that opens the text', async () => {
+  const [name, value] = ['Tên dài '.repeat(120).trim(), 'Giá trị dài '.repeat(900).trim()]
+  for (const layout of Object.keys(OWN_FIELDS)) {
+    const { xml } = await withFields(layout, [{ id: 'contract', name, value }], [{ id: 't', type: 'table', rows: [['Quý', 'Số'], ['Q1', '1']] }])
+    const text = allText(xml)
+    assert.ok(text.includes(`${name}:`) && text.includes(value), layout)
+    assert.doesNotMatch(xml, /<\/w:tbl><w:tbl>/)
+  }
+})
+
 test('the wall clock never reaches a Word export: the same date gives the same bytes, and every part carries that date', async t => {
   const body = BODY.filter(b => !('html' in b))
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-03-01T10:00:00Z') })
@@ -457,4 +523,121 @@ test('a document exported with no date still opens and carries the wall clock as
   const parts = await unzip(file.bytes)
   assertPackage(parts)
   assert.match(part(parts, 'docProps/core.xml'), /<dcterms:created[^>]*>2027-03-01T10:00:00.000Z<\/dcterms:created>/)
+})
+
+test('a Word file exported twice is the same file, and every link keeps its address', async () => {
+  const body: DocumentBody = [1, 2, 1].map((n, i) => ({ type: 'p', id: String(i), text: 'Xem nguồn', html: sourceLink(n) }))
+  const title = 'rId123 r:id="rId123"'
+  const { file, parts, xml } = await exported(title, body)
+  const relationships = [...part(parts, 'word/_rels/document.xml.rels').matchAll(/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/g)]
+  const targets = new Map(relationships.map(m => [m[1], m[2]]))
+  assert.equal(targets.size, relationships.length)
+  assert.deepEqual([...xml.matchAll(/<w:hyperlink [^>]*r:id="([^"]+)"/g)].map(m => targets.get(m[1])), [1, 2, 1].map(n => /href="([^"]+)"/.exec(sourceLink(n))?.[1]))
+  assert.ok(xml.includes('rId123 r:id=&quot;rId123&quot;'))
+  const other = await exported(title, body.slice(1))
+  assert.ok(!Buffer.from(file.bytes).equals(other.file.bytes))
+  assert.ok(Buffer.from(file.bytes).equals((await exported(title, body)).file.bytes))
+  const fresh = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { exportDocx } from '${new URL('./docx.ts', import.meta.url).href}'
+    process.stdout.write((await exportDocx(JSON.parse(process.argv[1]), { at: new Date(process.argv[2]) })).bytes)
+  `, JSON.stringify({ title, body }), AT.toISOString()])
+  assertPackage(await unzip(fresh))
+  assert.ok(fresh.equals(file.bytes))
+})
+
+test('links in text, tables and lists keep their own addresses beside pictures, headers and footers', async () => {
+  const table = { type: 'table' as const, id: 't', rows: [['Xem nguồn']], cellHtml: [[sourceLink(2)]] }
+  const alone = await exported('Table', [table])
+  assert.match(alone.xml, /<w:hyperlink [^>]*r:id="rIdTable1"/)
+  const picture: DrawnPicture = { type: 'picture', id: 'p', file: 'f', alt: 'Fruit', width: 4, height: 3, image: { type: 'png', bytes: png(4, 3) } }
+  const body: DocumentBody = [
+    { type: 'p', id: 'a', text: 'Xem nguồn', html: sourceLink(1) },
+    table,
+    picture,
+    { type: 'li', id: 'b', text: 'Xem nguồn', html: sourceLink(3) },
+  ]
+  const { file, parts, xml } = await exported('Garden', body)
+  const rels = part(parts, 'word/_rels/document.xml.rels')
+  const ids = [...rels.matchAll(/<Relationship Id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(new Set(ids).size, ids.length)
+  for (const kind of ['header', 'footer', 'image']) assert.ok(rels.includes(`/${kind}"`))
+  const links = [...xml.matchAll(/<w:hyperlink [^>]*r:id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(links.length, 3)
+  assert.equal(links[1], 'rIdTable1')
+  const targets = new Map([...rels.matchAll(/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/g)].map(m => [m[1], m[2]]))
+  assert.deepEqual(links.map(id => targets.get(id)), [1, 2, 3].map(n => /href="([^"]+)"/.exec(sourceLink(n))?.[1]))
+  const undated = await unzip((await exportDocx({ title: 'Garden', body })).bytes)
+  assertPackage(undated)
+  assert.ok(part(undated, 'word/document.xml') === xml)
+  assert.ok(Buffer.from(file.bytes).equals((await exported('Garden', body)).file.bytes))
+})
+
+const chartReport = (chart: ReportChart) => `Trước.\n\n\`\`\`legan-chart\n${JSON.stringify(chart)}\n\`\`\`\n\nSau.\n`
+
+function chartBlocks(report: string): DocumentBody {
+  const read = markdownToBlocks(report, { reportCharts: true })
+  assert.ok(read.ok)
+  return read.value
+}
+
+const chartCells = ({ categories, series }: ReportChart) => [['', ...series.map(s => s.name)], ...categories.map((name, at) => [name, ...series.map(s => (s.values[at] ?? null) === null ? '' : String(s.values[at]))])]
+
+const IN_FULL: Readonly<Record<string, string>> = { '1e+21': '1000000000000000000000', '-1e-7': '-0,0000001' }
+const vietnameseCells = (chart: ReportChart) => chartCells(chart).map((row, r) => row.map((cell, c) => (r && c ? IN_FULL[cell] ?? cell.replace('.', ',') : cell)))
+
+const SIGNS: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const wordRows = (xml: string) => /<w:tbl>[\s\S]*?<\/w:tbl>/.exec(xml)?.[0].match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []
+const wordCells = (row: string) => (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map(cell => textOf(cell).replace(/&(amp|lt|gt|quot|apos);/g, (_, sign: string) => SIGNS[sign] ?? '').replaceAll('\u00a0', ' '))
+
+test('a chart in a report is a Word table with every name and number in place, and its first row repeats on each page', async () => {
+  const long = 'Doanh thu từ khách hàng doanh nghiệp vừa và nhỏ tại các tỉnh miền Trung và Tây Nguyên, gồm cả hợp đồng ký lại trong quý và chưa trừ chiết khấu'
+  const categories = Array.from({ length: 72 }, (_, i) => (i === 20 ? long : `Kỳ ${i + 1}`))
+  const chart: ReportChart = {
+    kind: 'line', categories,
+    series: [
+      { name: 'Thực hiện (tỷ đồng)', values: categories.map((_, i) => (i === 3 ? null : i === 4 ? 0 : i === 5 ? -2.75 : i + 0.5)) },
+      { name: 'Kế hoạch (tỷ đồng)', values: categories.map((_, i) => (i === 6 ? null : i * 10)) },
+    ],
+  }
+  const { xml } = await exported('Báo cáo doanh thu', chartBlocks(chartReport(chart)))
+  const rows = wordRows(xml)
+  assert.deepEqual(rows.map(wordCells), vietnameseCells(chart))
+  assert.deepEqual(rows.flatMap((row, at) => (row.includes('<w:tblHeader/>') ? [at] : [])), [0])
+})
+
+function madeUpCharts(seed: number, many: number): ReportChart[] {
+  let state = seed
+  const below = (n: number) => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) % n
+  }
+  const pick = <T>(from: readonly T[]): T => from[below(from.length)] as T
+  const names = ['', 'Kế hoạch', 'Thực hiện', '売上 📈', 'a "b" \\ c', 'x | y', '```legan-chart', '<b>*_~[1]</b> &amp;', ' two  spaces ', '2026', '1. Một', '- gạch', '# đầu', '5 triệu', 'https://example.com/a?b=1&c=2', 'Miền Trung và Tây Nguyên '.repeat(20).trim()]
+  const number = () => pick([() => null, () => 0, () => below(2_000_000) - 1_000_000, () => (below(2_000_000) - 1_000_000) / 100, () => pick([1e21, -1e-7, Number.MAX_SAFE_INTEGER])])()
+  return Array.from({ length: many }, () => {
+    const categories = Array.from({ length: 1 + below(below(20) ? 12 : 200) }, () => (below(3) ? pick(names) : `Kỳ ${below(100)}`))
+    const series = Array.from({ length: 1 + below(below(20) ? 4 : 30) }, () => ({ name: pick(names), values: categories.map(number) }))
+    return { kind: pick(['column', 'bar', 'line'] as const), categories, series }
+  })
+}
+
+test('many made-up charts go from a report to a table and back with the same bytes, and into Word with the same cells, their numbers in the language of the report', async () => {
+  const languages = new Set<string>()
+  for (const [n, chart] of madeUpCharts(292, 1_000).entries()) {
+    const report = chartReport(chart)
+    const body = chartBlocks(report)
+    const table = body[1]
+    assert.ok(table?.type === 'table', `chart ${n}`)
+    assert.deepEqual(table.rows, chartCells(chart), `chart ${n}`)
+    const written = blocksToMarkdown(body)
+    assert.equal(written, report, `chart ${n}`)
+    if (n % 20) continue
+    const { xml, parts } = await exported('Báo cáo', body)
+    const language = /<w:lang w:val="([^"]+)"/.exec(part(parts, 'word/styles.xml'))?.[1] ?? ''
+    languages.add(language)
+    assert.deepEqual(wordRows(xml).map(wordCells), language === 'vi-VN' ? vietnameseCells(chart) : chartCells(chart), `chart ${n}`)
+  }
+  assert.deepEqual([...languages].toSorted(), ['en-US', 'vi-VN'])
 })

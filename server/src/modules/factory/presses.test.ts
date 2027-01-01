@@ -89,6 +89,23 @@ test('a press starts the orders whose texts are ready, and says of each other on
   assert.deepEqual((await s.pressAll([long, changed])).body.press.started, [long, changed])
 })
 
+test('a waiting order that took too long to read says why while the next order in the same press starts', async () => {
+  const s = await setupPresses()
+  const slow = await s.add([s.id], { body: [{ id: 'slow', type: 'p', text: 'Send a reminder.' }] })
+  const next = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([slow, next])).body.press.waiting, [slow, next])
+  const delivery = await s.open()
+  const { markdown } = s.documents
+  s.documents.markdown = async (accountId, bodies) => {
+    if (bodies[0]?.[0]?.id === 'slow') throw new HttpError(503, 'document_open_timeout', 'Document timeout.')
+    return markdown(accountId, bodies)
+  }
+  await s.see(delivery, 'merged')
+  assert.deepEqual(await s.why(slow), { kind: 'refused', reason: 'document_open_timeout', text: 'It took too long to read WO-2 with its blueprint and requirements. Try again. If it happens again, make them shorter.' })
+  assert.deepEqual([await s.stage(slow), await s.attemptOf(slow)], ['ready', undefined])
+  assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
+})
+
 for (const [code, status] of [['document_not_ready', 503], ['work_order_changed', 409]] as const) {
   test(`an order in line whose texts say ${code} keeps its reason, and a look a minute later starts it`, async () => {
     const s = await setupPresses()
@@ -470,6 +487,15 @@ test('a new press takes over an order in line with its own pick, and leaves the 
   await s.see(await s.open(), 'merged')
   assert.deepEqual([(await s.attemptOf(taken))?.target.model, (await s.attemptOf(left))?.target.model], ['opus', 'haiku'])
   assert.deepEqual([(await s.orderOf(taken)).data.attempts, (await s.orderOf(left)).data.attempts], [1, 1])
+})
+
+test('a build of a press that waits keeps whether the person picked its account', async () => {
+  const s = await setupPresses()
+  const [picked, shown] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([picked], { pick: { ...s.pick, pickedAccount: true } })
+  await s.pressAll([shown])
+  const waiting = (await s.pressRows()).flatMap(row => row.waiting as { order: string; pick: { source: string; pickedAccount?: true } }[])
+  assert.deepEqual(waiting.map(one => [one.order, one.pick.pickedAccount]).toSorted(), [[picked, true], [shown, undefined]].toSorted())
 })
 
 test('a press without a pick keeps what the rule chose then, also when another source becomes the first choice', async () => {
@@ -857,4 +883,24 @@ test('an account whose line can’t be read now keeps no other account waiting',
   assert.deepEqual(await open(), [first])
   await s.look()
   assert.deepEqual(await open(), [])
+})
+
+test('a repeated press starts one build, in a conversation of its own', async () => {
+  const s = await setupPresses()
+  const id = await s.add()
+  const requestId = `attempt:${id}:1`
+  const chat = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'chat', requestId, message: 'Plan tomorrow', agent: 'claude', machineId: s.desk.machineId })
+  await s.stop(chat.id)
+  const press = () => s.pressAll([id], { requestId: 'press-again' })
+  const first = await press()
+  assert.deepEqual(first.body.press.started, [id])
+  assert.deepEqual((await press()).body, first.body)
+  const attempt = await s.attemptOf(id)
+  assert.ok(attempt)
+  assert.notEqual(attempt.run, chat.id)
+  assert.equal((await s.orderOf(id)).data.attempts, 1)
+  const jobs = await s.desk.claim()
+  assert.deepEqual(jobs.map(job => [job.id, orderIn(job)]), [[attempt.run, id]])
+  assert.equal((await s.runs.get(s.person.accountId, chat.id))?.requestId, requestId)
+  assert.equal((await s.post('/runs', { sessionId: 'notes', requestId: requestId + '/build', message: 'Notes' })).status, 400)
 })

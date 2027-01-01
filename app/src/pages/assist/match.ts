@@ -1,4 +1,4 @@
-import type { AgentSession, ChatCite, Doc, Issue, Project } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentSession, ChatCite, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { canAssign, agentIssue, agentDocument } from './access.ts'
 import { projectsWithProgress } from '../workspace/projectProgress.ts'
@@ -8,13 +8,15 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
 import { askedText } from './kit/quote.ts'
 import { matchedLine, norm, plainLine } from './snippet.ts'
-import { findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
+import { WHOLE_KEY, findRecords, folded, tokens, wholeKey, type Finding, type FoundRecord } from './records.ts'
 type Entry = {
   type: string
   id: string
   to: string
   title: string
   hay: unknown[]
+  foldedHay?: string
+  namedHay?: string
   lines?: string[]
   code?: string
   status?: string
@@ -38,7 +40,7 @@ type SearchOptions = { found?: Finding | null | undefined; type?: string; done?:
 
 type Part = { t: string; hit?: boolean | undefined }
 
-type Texted = { type?: string; text?: string; rows?: string[][] }
+type Texted = { type?: string; text?: string; alt?: string; rows?: string[][] }
 
 type ListedSession = AgentSession & { updatedAt?: string; message?: unknown }
 
@@ -64,7 +66,7 @@ export const TYPES = [
   { id: 'documents', label: 'Documents', noun: 'documents', kind: 'Document' },
   { id: 'reviews', label: 'Reviews', noun: 'reviews', kind: 'Review' },
   { id: 'chats', label: 'Chats', noun: 'chats', kind: 'Chat' },
-].filter(t => (t.id !== 'reviews' || !hiddenPath('/reviews')) && (t.id !== 'chats' || !hiddenPath('/workbench')))
+].filter(t => (t.id !== 'reviews' || !hiddenPath('/reviews')) && (t.id !== 'chats' || !hiddenPath('/work')))
 
 const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
 export const REVIEW_STATE: Record<string, string> = {
@@ -82,6 +84,7 @@ export const STATUS_TYPES = [
 ]
 const ISSUE_TYPE: Record<string, string> = { triage: 'unstarted', backlog: 'backlog', todo: 'unstarted', 'in-progress': 'started', 'in-review': 'started', done: 'completed', canceled: 'canceled' }
 const PROJECT_TYPE: Record<string, string> = { backlog: 'backlog', planned: 'unstarted', active: 'started', paused: 'started', completed: 'completed', canceled: 'canceled' }
+const PROJECT_DONE = ['completed', 'canceled']
 const reviewType = (status: string): string => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -112,14 +115,52 @@ const newest = (list: readonly (number | null | undefined)[]): number => list.fi
 const known = (v: number): number | null => (v === Infinity ? null : v)
 
 const written = (b: Texted | null | undefined) => typeof b?.text === 'string' && b.text.trim()
-const bodyLines = (body: readonly Texted[] | undefined): string[] => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(', ')) : written(b) ? b.text!.split('\n') : []))
+const bodyLines = (body: readonly Texted[] | undefined): string[] => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(', ')) : b.type === 'picture' ? (b.alt?.trim() ? [b.alt] : []) : written(b) ? b.text!.split('\n') : []))
 const slideLines = (slides: Doc['slides']): string[] => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(', '))]).filter((line): line is string => typeof line === 'string' && !!line.trim())
 const sinceStamp = (...stamps: unknown[]): number | null => {
   const at = Math.max(0, ...stamps.filter((x): x is string => typeof x === 'string' && ISO.test(x)).map(Date.parse))
   return at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null
 }
-const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
+const commentCache = new WeakMap<readonly ActivityItem[], string>()
+function newestComment(list: readonly ActivityItem[] | undefined): string | undefined {
+  if (!list) return
+  const kept = commentCache.get(list)
+  if (kept !== undefined) return kept
+  let newest = ''
+  for (const item of list) if (item.kind === 'comment') for (const { at } of [item, ...(item.replies ?? [])]) if (at && ISO.test(at) && at > newest) newest = at
+  commentCache.set(list, newest)
+  return newest
+}
+const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt' && !a.by).map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
 const firstLine = (body: readonly Texted[] | undefined): string | undefined => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text!.split('\n').map(plainLine).find(Boolean)
+
+type DocCache = { key: string; lines: string[]; first: string | undefined; fullHay: string; namedHay: string }
+const docCache = new WeakMap<Doc, DocCache>()
+
+function docIndexed(d: Doc, teamName: string, projectName: string | undefined): DocCache {
+  const key = `${d.title}\0${teamName}\0${projectName ?? ''}`
+  const prev = docCache.get(d)
+  if (prev && prev.key === key) return prev
+  const lines = prev ? prev.lines : [...bodyLines(d.body), ...slideLines(d.slides)]
+  const first = prev ? prev.first : firstLine(d.body)
+  const hay = [d.title, teamName, projectName]
+  const namedHay = folded(hay.filter(Boolean).join(' '))
+  const fullHay = folded([...hay, ...lines].filter(Boolean).join(' '))
+  const next: DocCache = { key, lines, first, fullHay, namedHay }
+  docCache.set(d, next)
+  return next
+}
+
+type IssueCache = { team: string; fullHay: string }
+const issueCache = new WeakMap<Issue, IssueCache>()
+
+function issueFolded(i: Issue, team: string): string {
+  const prev = issueCache.get(i)
+  if (prev && prev.team === team) return prev.fullHay
+  const fullHay = folded([i.id, i.title, i.description, team].filter(Boolean).join(' '))
+  issueCache.set(i, { team, fullHay })
+  return fullHay
+}
 
 function entries(state: AppState, type: string, projects: ById<Project>): Entry[] {
   const out: Entry[] = []
@@ -130,7 +171,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const needsProjectAge = wants('projects') || wants('initiatives')
   const datedIssues = wants('issues') || needsProjectAge ? state.issues : []
   const issueAge = new Map<string, number | null>()
-  for (const i of datedIssues) issueAge.set(i.id, minutesSince(i.updated ?? i.created))
+  for (const i of datedIssues) issueAge.set(i.id, sinceStamp(i.changedAt, newestComment(state.activity?.[i.id])) ?? minutesSince(i.created) ?? sinceStamp(i.createdAt))
   for (const i of datedIssues) {
     const updated = issueAge.get(i.id)
     const project = i.project
@@ -138,16 +179,18 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
       projectAge.set(project, Math.min(projectAge.get(project) ?? Infinity, updated))
     }
     if (!wants('issues')) continue
+    const team = teamName(i.team)
+    const fullHay = issueFolded(i, team)
     out.push({
       type: 'issues', id: i.id, to: '/issue/' + i.id, title: i.title, code: i.id, status: i.status, team: i.team, done: i.status === 'done' || i.status === 'canceled',
-      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created),
-      hay: [i.id, i.title, i.description, teamName(i.team)],
+      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created) ?? sinceStamp(i.createdAt),
+      hay: [i.id, i.title, i.description, team], foldedHay: fullHay, namedHay: fullHay,
     })
   }
   const as = state.session.me
   const reviews = wants('reviews') && !hiddenPath('/reviews') ? state.reviews ?? [] : []
   const documents = wants('documents') ? state.documents : []
-  const chats = wants('chats') && !hiddenPath('/workbench')
+  const chats = wants('chats') && !hiddenPath('/work')
   const issues = firstById(reviews.length || documents.length || chats ? state.issues : [])
   for (const r of reviews) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
@@ -164,15 +207,17 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     for (const id of sessionDocumentIds(s)) if (!madeIn.has(id)) madeIn.set(id, s)
   }
   for (const d of documents) {
-    if (!documentRole(d, state.session.me)) continue
+    if (!documentRole(d, state.session)) continue
     const project = projects.get(d.project)
     const team = project?.team || d.team
     const issue = d.issue ? issues.get(d.issue) : null
     const place = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name
+    const tName = teamName(team)
+    const indexed = docIndexed(d, tName, project?.name)
     out.push({
-      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
+      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || indexed.first, excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
-      hay: [d.title, teamName(team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
+      hay: [d.title, tName, project?.name], lines: indexed.lines, foldedHay: indexed.fullHay, namedHay: indexed.namedHay,
     })
   }
   const chatTeam = (item: Chat) => projects.get(item.project)?.team ?? issues.get(item.issue)?.team ?? null
@@ -181,7 +226,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     const title = r.title || asked[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: chatTeam(r),
+      type: 'chats', id: r.id, to: '/work/' + r.id, title, team: chatTeam(r),
       lead: null, creator: null, updated: sinceStamp(r.updatedAt, r.askedAt, r.createdAt), created: sinceStamp(r.createdAt),
       hay: [title], lines: asked,
     })
@@ -193,14 +238,14 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     const title = c.title || prompts[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: chatTeam(c),
+      type: 'chats', id: c.id, to: '/work/' + c.id, title, team: chatTeam(c),
       lead: c.creator, creator: c.creator, updated: sinceStamp(c.updatedAt, c.createdAt, ...(c.activities ?? []).map(a => a.at)), created: sinceStamp(c.createdAt),
       hay: [title], lines: prompts,
     })
   }
   for (const p of wants('projects') ? state.projects : []) {
     out.push({
-      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
+      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team, done: PROJECT_DONE.includes(p.status),
       statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id) ?? null, created: null,
       hay: [p.name, p.summary, teamName(p.team)],
     })
@@ -209,7 +254,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const people = firstById(initiatives.length ? state.people : [])
   for (const n of initiatives) {
     out.push({
-      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
+      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name, done: PROJECT_DONE.includes(n.status),
       statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: n.creator ?? n.owner ?? null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
       hay: [n.name, (n.owner === 'legan' ? state.agent.name : people.get(n.owner)?.name) || ''],
     })
@@ -245,15 +290,20 @@ const recordEntry = (projects: ById<Project>, record: FoundRecord): Entry => ({
 export function searchAll(state: AppState, q: string, { found, type = 'all', done = true, filters = [], order = 'relevance' }: SearchOptions = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
+  const whole = wholeKey(q)
   const hits = []
   const projects = firstById(state.projects)
   for (const e of entries(state, type, projects)) {
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
-    const hay = folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
+    if (e.type === 'issues' && whole(e.id)) {
+      hits.push({ ...e, match: undefined, score: WHOLE_KEY })
+      continue
+    }
+    const hay = e.foldedHay ?? folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = folded(e.title + ' ' + (e.code || ''))
-    const named = folded(e.hay.filter(Boolean).join(' '))
+    const named = e.namedHay ?? folded(e.hay.filter(Boolean).join(' '))
     const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
     hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }

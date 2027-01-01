@@ -11,7 +11,7 @@ type MenuItems = ComponentProps<typeof Menu>['items']
 
 type EditableProps = {
   value: string
-  onChange: (value: string) => void
+  onChange?: ((value: string) => void) | undefined
   className?: string
   placeholder?: string
   multiline?: boolean
@@ -22,11 +22,12 @@ type EditableProps = {
 
 type LatestCardProps = { u: Update; onOpen?: () => void; health?: boolean }
 
-type IconTileProps = { icon: string; color: string; colorId?: string | null | undefined; onColor: (id: string) => void; label: string }
+type IconTileProps = { icon: string; color: string; colorId?: string | null | undefined; onColor?: ((id: string) => void) | undefined; label: string }
 
 type InspectorCardProps = { title: string; action?: ReactNode; children?: ReactNode; className?: string }
 
-type PropRowProps = Omit<ComponentProps<typeof PickMenu>, 'pick'> & {
+type PropRowProps = Omit<ComponentProps<typeof PickMenu>, 'pick' | 'items'> & {
+  items?: ComponentProps<typeof PickMenu>['items'] | undefined
   label: string
   icon?: ComponentProps<typeof PropertyRow>['icon']
   empty?: string
@@ -40,13 +41,13 @@ type MoreButtonProps = { items: MenuItems; label?: string }
 
 type EditorBlock = { text?: string }
 
-type DescriptionEditorBodyProps = { initial: unknown[]; placeholder: string; onChange: (blocks: EditorBlock[]) => void }
+type DescriptionEditorBodyProps = { initial: unknown[]; placeholder: string; takesPictures: boolean; readOnly: boolean; onChange: (blocks: EditorBlock[]) => void }
 
 const DescriptionBody = Editor as ComponentType<DescriptionEditorBodyProps>
 
 type DescriptionChanges = { descriptionBody: unknown[]; description: string }
 
-type DescriptionEditorProps = { record: Pick<Project, 'id' | 'description' | 'descriptionBody'>; onChange: (changes: DescriptionChanges) => void }
+type DescriptionEditorProps = { record: Pick<Project, 'id' | 'description' | 'descriptionBody'>; onChange?: ((changes: DescriptionChanges) => void) | undefined }
 
 export function Editable({ value, onChange, className, placeholder, multiline, label, required, problemOf }: EditableProps) {
   const [held, setHeld] = useState<string | null>(null)
@@ -55,8 +56,9 @@ export function Editable({ value, onChange, className, placeholder, multiline, l
   const edit = (next: string) => {
     const refused = !!problemOf?.(next, value)
     setHeld(refused ? next : null)
-    if (!refused) onChange(next)
+    if (!refused) onChange?.(next)
   }
+  if (!onChange) return value ? <div className={className}>{value}</div> : null
   return (
     <Field {...(problem && { error: problem })}><Textarea bare autoSize rows={1} className={className} placeholder={placeholder} aria-label={label} value={text}
       onChange={e => edit(multiline ? e.target.value : e.target.value.replace(/\n/g, ' '))}
@@ -86,6 +88,7 @@ export function LatestCard({ u, onOpen, health = true }: LatestCardProps) {
 export function IconTile({ icon, color, colorId, onColor, label }: IconTileProps) {
   const p = usePopover<HTMLButtonElement>()
   const tile: CSSProperties & { '--tile': string } = { '--tile': color }
+  if (!onColor) return <span className="ws-ptile2" style={tile}><Icon name={icon} size={24} /></span>
   return (
     <>
       {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
@@ -117,13 +120,13 @@ export function InspectorCard({ title, action, children, className = '' }: Inspe
   )
 }
 
-export function PropRow({ label, icon, items, empty, tip, children, hotkey, numberKeys, ...menu }: PropRowProps) {
-  const pick = usePick(items, { hotkey, numberKeys })
+export function PropRow({ label, icon, items = [], empty, tip, children, hotkey, numberKeys, ...menu }: PropRowProps) {
+  const pick = usePick(items, { hotkey, numberKeys, disabled: !items.length })
   return (
     <div className="ws-prow">
       <span className="ws-pk">{label}</span>
       <div className="ws-pv" ref={pick.ref as RefObject<HTMLElement | null> as RefObject<HTMLDivElement | null>}>
-        <PropertyRow icon={icon} label={label} placeholder={empty} tip={tip} onClick={pick.toggle} aria-haspopup="menu" aria-expanded={pick.open}>{children}</PropertyRow>
+        <PropertyRow icon={icon} label={label} placeholder={empty} tip={tip} {...(items.length && { onClick: pick.toggle, 'aria-haspopup': 'menu', 'aria-expanded': pick.open })}>{children}</PropertyRow>
       </div>
       <PickMenu pick={pick} items={items} {...menu} />
     </div>
@@ -144,8 +147,8 @@ export function DescriptionEditor({ record, onChange }: DescriptionEditorProps) 
   const initial = record.descriptionBody || (record.description || '').split('\n').filter(Boolean).map(line => newBlock('p', line))
   return (
     <div className="ws-pdesc2">
-      <DescriptionBody key={record.id} initial={initial} placeholder="Add description…"
-        onChange={blocks => onChange({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })} />
+      <DescriptionBody key={record.id} initial={initial} takesPictures={false} readOnly={!onChange} placeholder={onChange ? 'Add description…' : ''}
+        onChange={blocks => onChange?.({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })} />
     </div>
   )
 }

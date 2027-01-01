@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { IssueFilter, Issue, Team } from '../../../../shared/index.ts'
 import { Avatar, HealthBadge, StatusIcon, STATUSES, PRIORITIES, type FilterBar } from '../../design-system/index.ts'
 import { available } from '../../lib/available.ts'
+import { getState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { HEALTH, PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { filterCounts } from './issueFilters.ts'
@@ -46,7 +47,7 @@ export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, bas
   const teams = (ctx.teams ?? []).filter(t => used.has(t.id))
   const people = ctx.people.map(p => person(p.id, p.name))
   const reviewIcons: Record<string, ReactNode> = {
-    waiting: <Avatar id="mv" size={18} />, ready: <StatusIcon status="in-review" />,
+    waiting: <Avatar id={getState().session.me} size={18} />, ready: <StatusIcon status="in-review" />,
     drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
   }
   const options: Record<string, Option[]> = {

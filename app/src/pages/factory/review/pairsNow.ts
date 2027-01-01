@@ -1,4 +1,5 @@
 import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { stageIs } from '../kit/stages.ts'
 import { visibleText } from './changes/parse.ts'
 import { fitsNow } from './fitsNow.ts'
@@ -45,7 +46,7 @@ export function conflictWords(order: WorkOrder, open: OpenResults, facts: PairFa
   return `Conflicts with ${first}${second ? ` and ${rest.length ? `${rest.length + 1} more` : second}` : ''}`
 }
 
-type Place = Pick<Computer, 'status' | 'pausedAt'> | undefined
+type Place = Pick<Computer, 'status' | 'pausedAt'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>> | undefined
 type Reason = { id: string; say: (keys: string, many: boolean) => string }
 
 const UNKNOWN: Record<FitsUnknown, (machine: string) => string> = {
@@ -62,13 +63,23 @@ const cannot = (id: string, why: string): Reason => ({ id, say: keys => `Can’t
 
 const MOST_COMPARED = 20
 
+const NO_MORE: Reason = { id: 'not_by_itself', say: keys => `Can’t compare with ${keys} any more.` }
+
 const TOO_MANY = cannot('too_many', 'Legan compares only the 20 newest open results.')
 
-const WAIT: Partial<Record<FitsWait, (machine: string) => Reason>> = {
-  runner_outdated: machine => notYet('runner_outdated', `Legan on ${machine} is too old. It updates itself when it is idle.`),
+type Wait = FitsWait | 'not_by_itself'
+
+const WAIT: Record<Wait, ((machine: string, computer: Place) => Reason) | null> = {
+  runner_outdated: (machine, computer) => notYet('runner_outdated', `Legan on ${machine} is too old. ${howItUpdates('compares', computer ?? null)}`),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
+  not_by_itself: () => NO_MORE,
+  too_many: null,
+  branch_moved: null,
+  not_fetched: null,
   failed: () => cannot('failed', 'Comparing failed.'),
 }
+
+const known = <K extends string>(words: Record<K, unknown>, word: string, other: K): K => Object.hasOwn(words, word) ? word as K : other
 
 function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer: Place, crowded: boolean): Reason {
   const { machine, machineName } = own.attempt.target
@@ -76,10 +87,11 @@ function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer:
   if (own.moved) return cannot('own_moved', 'The pull request of this build has newer commits.')
   if (other.moved) return { id: 'moved', say: (keys, many) => `Can’t compare with ${keys}. ${many ? 'Their pull requests have' : 'Its pull request has'} newer commits.` }
   if (target.machine !== machine) return { id: `on:${target.machine}`, say: (keys, many) => `Can’t compare with ${keys}. ${many ? 'They were' : 'It was'} built on ${target.machineName}.` }
-  if (pair?.answer === 'unknown') return { id: pair.why, say: keys => `Legan doesn’t know whether this conflicts with ${keys}. ${UNKNOWN[pair.why](machineName)}` }
-  const waits = [ownFits(own)?.wait, ownFits(other)?.wait]
-  const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[waits[0]]?.(machineName)
+  if (pair?.answer === 'unknown') return { id: pair.why, say: keys => `Legan doesn’t know whether this conflicts with ${keys}. ${UNKNOWN[known(UNKNOWN, pair.why, 'failed')](machineName)}` }
+  const waits: (Wait | undefined)[] = [ownFits(own)?.wait, ownFits(other)?.wait]
+  const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[known(WAIT, waits[0], 'failed')]?.(machineName, computer)
   if (wait) return wait
+  if (waits[1] === 'not_by_itself') return NO_MORE
   if (computer?.pausedAt) return notYet('paused', `Legan compares when you resume ${machineName}.`)
   return computer?.status === 'offline' ? notYet('offline', `${machineName} is offline.`) : notYet('soon', '')
 }

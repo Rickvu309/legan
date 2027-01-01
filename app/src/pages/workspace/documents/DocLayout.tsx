@@ -5,9 +5,10 @@ import { Button, Input, Icon, IconButton, Menu, usePopover } from '../../../desi
 import { useStore } from '../../../lib/store.ts'
 import { rememberPosition, restorePosition } from './DocViews.tsx'
 import { GRID_INSET } from './letterhead.ts'
-import { filePages, fontStack, paginate, typeStyle } from './documentPages.ts'
-import type { PageBlock } from './documentPages.ts'
+import { filePages, fontStack, linkedIn, namesFor, paginate, typeStyle } from './documentPages.ts'
+import type { Names, PageBlock } from './documentPages.ts'
 import { px } from './pageLook.ts'
+import { srcOf } from './PictureBlock.tsx'
 import type { PageLook, PageSetup } from './pageLook.ts'
 import { templateOf } from './documentWork.ts'
 import { toHtml } from './richText.ts'
@@ -24,6 +25,14 @@ const pageColors = ({ colors: c }: PageLook): PageVars => ({
 })
 
 const spaced = ({ before, after }: { before: number; after: number }): CSSProperties => ({ paddingTop: before + 'pt', paddingBottom: after + 'pt' })
+
+function PrintPicture({ file, size }: { file: string; size: { width: number; height: number } }) {
+  const [lost, setLost] = useState(false)
+  const src = srcOf(file)
+  const box = { width: size.width + 'pt', height: size.height + 'pt' }
+  if (!src || lost) return <div className="dl-lost" style={box}>Picture can’t be shown. Its file can’t be opened.</div>
+  return <img src={src} alt="" style={box} onError={() => setLost(true)} />
+}
 
 function PrintBlock({ b, setup: { types, paper, look } }: { b: PageBlock; setup: PageSetup }) {
   const style = { marginTop: b.before + 'pt' }
@@ -45,6 +54,15 @@ function PrintBlock({ b, setup: { types, paper, look } }: { b: PageBlock; setup:
       })}</tbody>
     </table>
   )
+  if (b.type === 'picture') {
+    const alt = b.alt.trim()
+    return (
+      <figure className="dl-picture" data-block={b.id} style={{ ...style, ...typeStyle(types.p, paper.font) }}>
+        <PrintPicture key={b.file} file={b.file} size={b.size} />
+        {alt && <figcaption>{alt}</figcaption>}
+      </figure>
+    )
+  }
   const tags: Record<string, 'h1' | 'h2' | 'h3' | 'blockquote' | 'pre'> = { title: 'h1', h1: 'h2', h: 'h2', h3: 'h3', quote: 'blockquote', code: 'pre' }
   const Tag = tags[b.type] || 'p'
   const format = b.rest && b.type === 'p' ? { ...types.p, first: 0 } : types[b.type]
@@ -111,6 +129,12 @@ async function fontsSettled() {
   await Promise.race([document.fonts.ready, new Promise(done => setTimeout(done, FONT_WAIT))])
 }
 
+const PICTURE_WAIT = 10_000
+const picturesSettled = (root: HTMLElement | null) => Promise.race([
+  Promise.all([...root?.querySelectorAll('img') ?? []].map(image => image.decode().catch(() => undefined))),
+  new Promise(done => setTimeout(done, PICTURE_WAIT)),
+])
+
 type LayoutProps = {
   doc: Parameters<typeof filePages>[0] & Parameters<typeof templateOf>[0]
   controls: RefObject<HTMLElement | null>
@@ -121,12 +145,11 @@ type LayoutProps = {
 }
 
 export function DocLayout({ doc, controls, root, position, print, onPrinted }: LayoutProps) {
-  const workspace = useStore(s => s.workspace)
-  const issues = useStore(s => s.issues)
-  const documents = useStore(s => s.documents)
+  const { title, body, fields, guidelines, project } = doc
   const template = useStore(s => templateOf(doc, s))
-  const projects = useStore(s => s.projects)
-  const { setup, blocks } = useMemo(() => filePages(doc, { workspace, issues, documents, projects }, template), [doc, workspace, issues, documents, projects, template])
+  const linked = useMemo(() => linkedIn(body), [body])
+  const names = useStore(s => namesFor(linked, project, s))
+  const { setup, blocks } = useMemo(() => filePages({ title, body, fields, guidelines, project }, JSON.parse(names) as Names, template), [title, body, fields, guidelines, project, names, template])
   const [fontsIn, setFontsIn] = useState(0)
   useEffect(() => {
     const arrived = () => setFontsIn(n => n + 1)
@@ -140,10 +163,15 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
   const [scale, setScale] = useState(1)
   const [number, setNumber] = useState(1)
   const pane = () => scrollerOf(root.current)!
+  const seen = useRef<{ at: number; place: ReturnType<typeof rememberPosition> } | null>(null)
   useLayoutEffect(() => {
+    if (root.current!.childElementCount && !position.current) {
+      const read = seen.current?.at === scrollerOf(root.current)!.scrollTop ? seen.current.place : rememberPosition(root.current!, { keepGap: true })
+      if (!read.top && !read.end) position.current = read
+    }
     setPages(paginate(blocks, probe.current!, setup))
     probe.current!.textContent = ''
-  }, [blocks, setup, fontsIn])
+  }, [blocks, setup, fontsIn, root, position])
   useLayoutEffect(() => {
     const el = pane()
     const resize = () => {
@@ -168,6 +196,7 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
       const page = Math.floor((el.scrollTop + Math.min(pitch, el.clientHeight) / 2) / pitch) + 1
       const bottom = el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
       setNumber(bottom ? pages.length : Math.min(page, pages.length))
+      seen.current = { at: el.scrollTop, place: rememberPosition(root.current!, { keepGap: true }) }
     }
     sync()
     el.addEventListener('scroll', sync)
@@ -178,13 +207,13 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
   useEffect(() => {
     if (!print || !drawn) return
     let live = true
-    void fontsSettled().then(() => {
+    void fontsSettled().then(() => picturesSettled(root.current)).then(() => {
       if (!live) return
       setFontsIn(n => n + 1)
       setSettled(true)
     })
     return () => { live = false; setSettled(false) }
-  }, [print, drawn])
+  }, [print, drawn, root])
   useEffect(() => {
     if (!print || !settled) return
     const frame = requestAnimationFrame(() => { window.print(); onPrinted() })

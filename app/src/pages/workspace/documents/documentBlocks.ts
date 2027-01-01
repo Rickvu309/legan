@@ -1,8 +1,11 @@
 import type { Block, BlockType, TemplateField } from '../../../../../shared/index.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { block } from './documentTemplates.ts'
+import { nextNumber } from './docxText.ts'
+import { pictureWords } from './pictures.ts'
 import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.ts'
 
-export type DraftBlock = { id: string; type: BlockType; text?: string; html?: string; level?: 1 | 2 | 3; rows?: string[][]; cellHtml?: (string | null)[][]; by?: string }
+export type DraftBlock = { id: string; type: BlockType; text?: string; html?: string; level?: 1 | 2 | 3; chartKind?: 'column' | 'bar' | 'line'; rows?: string[][]; cellHtml?: (string | null)[][]; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Texted = DraftBlock & { text: string }
 export type Change = { kind: 'insert' | 'replace' | 'remove'; target?: string; before?: string; after?: string; block: DraftBlock }
 export type DiffLine = { type: 'context' | 'remove' | 'add'; text: string; oldNum?: number; newNum?: number }
@@ -13,18 +16,19 @@ export const cloneBlocks = <B extends DraftBlock>(blocks: B[], freshIds = false)
   ...b, ...(freshIds && { id: block(b.type).id }), ...(b.rows && { rows: b.rows.map(r => [...r]) }),
 }))
 
-const comparable = (blocks: DraftBlock[]) => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows, cellHtml: b.cellHtml } : { type: b.type, level: b.level, text: b.text, html: b.html })
+const comparable = (blocks: DraftBlock[]) => blocks.map(b => b.type === 'table' ? { type: b.type, chartKind: b.chartKind, rows: b.rows, cellHtml: b.cellHtml } : b.type === 'picture' ? { type: b.type, file: b.file, alt: b.alt } : { type: b.type, level: b.level, text: b.text, html: b.html })
 export const sameBlocks = (a: DraftBlock[], b: DraftBlock[]) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
 
-export function listNumbers(blocks: { type: string }[]) {
+export function listNumbers(blocks: { type: string; start?: number | undefined }[]) {
   let n = 0
-  return blocks.map(b => (b.type === 'ol' ? ++n : (n = 0, 0)))
+  return blocks.map(b => (n = nextNumber(n, b)))
 }
 
 export function blockLines(blocks: DraftBlock[]) {
   const numbers = listNumbers(blocks)
   return blocks.flatMap((b, i) => {
     if (b.type === 'table') return b.rows!.map(r => r.join(' | '))
+    if (b.type === 'picture') return [pictureWords(b.alt)]
     if (b.type === 'h') return ['# ' + b.text]
     if (b.type === 'li') return ['- ' + b.text]
     if (b.type === 'ol') return [numbers[i]! + '. ' + b.text]
@@ -69,7 +73,8 @@ export function diffHunks(oldBlocks: DraftBlock[], newBlocks: DraftBlock[]) {
 
 export function titleFromPrompt(prompt: string | null | undefined) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0]!.replace(/[.!?]+$/, '').trim()
-  const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
+  const start = first.slice(0, 80)
+  const cut = /\s/.test(start) && first.length > 80 ? start.replace(/\s+\S*$/, '') + '…' : cutText(first, 81)
   return cut && cut[0]!.toLocaleUpperCase('vi') + cut.slice(1)
 }
 
@@ -162,7 +167,7 @@ function guidelineChanges(doc: { blocks: DraftBlock[] }, guidelines: string[]) {
     const last = [...blocks].reverse().find((b): b is Texted => b.type === 'p' && !!b.text)
     if (last && !last.text.endsWith('./.')) changes.push({ kind: 'replace', target: last.id, block: withText(last, last.text.replace(/[.;]?$/, './.')) })
     for (const b of blocks) {
-      if (b.type === 'p' && /^Căn cứ/.test(b.text as string) && !/;$/.test(b.text as string)) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
+      if (b.type === 'p' && (b.text as string).startsWith('Căn cứ') && !(b.text as string).endsWith(';')) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
     }
   }
   if (on('limit-english')) {

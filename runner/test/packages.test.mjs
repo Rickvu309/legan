@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import fsp from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, PACKAGE_HOMES, packageEnv } from '../agents.mjs'
-import { packageLists } from '../place.mjs'
+import { keepPackages, keptFor, packageLists } from '../place.mjs'
 import { forgetOld } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, editOnly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -91,15 +93,12 @@ test('a later attempt uses what the first one installed, at the same path, and i
   assert.deepEqual(second.packages, { changed: ['package.json'] })
 })
 
-test('when the kept packages are gone a later attempt builds without them and says so', UNIX, async t => {
+test('when the kept packages are gone a later attempt installs them again from the start of the earlier one', UNIX, async t => {
   const b = await installing(t, { checks: ['test -e deps/tool'] })
   const first = (await b.last(b.order(FIX))).evidence
   rmSync(b.folders('kept-')[0], { recursive: true })
-  const task = next(b, "fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head)
-  const { evidence } = await b.last(task)
-  assert.equal(b.installs(), 1)
-  assert.match(b.step(task).join('\n'), /Building without packages/)
-  assert.deepEqual([evidence.checks[0].status, /no longer on this computer/.test(evidence.checks[0].reason)], ['failed', true])
+  const { evidence } = await b.last(next(b, "if (!fs.existsSync('deps/tool')) throw 1; fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head))
+  assert.deepEqual([b.installs(), evidence.checks[0].status, evidence.files.map(({ path }) => path)], [2, 'passed', ['more.js', 'src/sum.js']])
 })
 
 test('a build from the default branch installs again only when the branch or the command changed', UNIX, async t => {
@@ -111,6 +110,29 @@ test('a build from the default branch installs again only when the branch or the
   run(b.folder, 'push', '-q', 'origin', 'main')
   assert.equal((await b.last(b.order(FIX))).type, 'done')
   assert.equal(b.installs(), 2)
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, install: `${INSTALL} && echo other > deps/other` })))
+  assert.equal((await b.last(b.order(`fs.readFileSync('deps/other'); ${FIX}`))).type, 'done')
+  assert.equal(b.installs(), 3)
+  await b.last(b.order(FIX))
+  assert.equal(b.installs(), 3)
+})
+
+test('packages whose folder is only half removed have no note any more, so nothing uses them', UNIX, async t => {
+  const b = await builder(t)
+  const [dir, kept] = ['place', 'kept'].map(name => join(b.dir, name))
+  const place = { dir, async keepInstalled(making) { writeFileSync(join(making, 'code/tool'), 'new') } }
+  mkdirSync(dir)
+  await keepPackages(place, kept, { commit: 'a', install: 'x' })
+  assert.ok(keptFor(kept, dir, { commit: 'a' }))
+  const stops = ['open', 'readdir', 'rm', 'rmdir', 'unlink'].map(name => t.mock.method(fsp, name, async () => { throw new Error('killed here') }))
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(keepPackages(place, kept, { commit: 'b', install: 'x' }))
+  } finally {
+    for (const stop of stops) stop.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual([existsSync(join(kept, 'code/tool')), existsSync(join(kept, 'note.json')), keptFor(kept, dir, { commit: 'a' })], [true, false, null])
 })
 
 test('packages are installed at one path of the work order, and a real virtual environment works there in a later attempt', UNIX, async t => {

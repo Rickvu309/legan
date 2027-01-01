@@ -52,7 +52,7 @@ async function door(t, { answer, key = KEY, form = 'anthropic', usage, guest = f
     admit: async () => ({ caller: { id: 'c1', name: 'Laptop', ...(guest && { guest }) }, done() {} }),
     guard: { enter: async () => ({ leave() {}, tokens: guest === 'limited' }), again: async () => null },
     accounts: () => ['anthropic', 'responses', 'chat'].map(one => ({ id: `account-${one}`, kind: 'key', label: 'Work key', form: one, address: provider.address, key, models, on: true })),
-    usage: usage ?? { add: record => records.push(record) }, log: line => lines.push(line),
+    usage: usage ?? { begin: () => null, add: record => { delete record.id; records.push(record) } }, log: line => lines.push(line),
   })
   const port = await listen(made.server)
   t.after(() => made.close({ waitMs: 0 }))
@@ -140,9 +140,10 @@ const GUESSES = {
   'Anthropic, cut, with an input of zero': ['anthropic', talk(LONG), sse([{ type: 'message_start', message: { usage: { input_tokens: 0, output_tokens: 0 } } }]), 1002],
   'Responses, cut': ['responses', { model: 'mmmm', input: LONG }, sse([openai('x')[0], { type: 'response.output_text.delta', delta: LONG }, { type: 'response.function_call_arguments.delta', delta: 'x'.repeat(40) }, { type: 'response.output_text.done', text: LONG }, { type: 'response.output_audio.delta', delta: LONG }]), 1001 + 1010],
   'Responses, whole without a count': ['responses', { model: 'mmmm', input: 'xxxx' }, JSON.stringify({ output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: LONG }] }, { arguments: 'xxxx' }] }), 2 + 1001],
-  'a picture and a file, Anthropic': ['anthropic', talk([{ type: 'image', source: { type: 'base64', data: PICTURE } }, { type: 'document', source: { type: 'text', data: LONG } }]), sse([{ type: 'ping' }]), 8],
+  'a picture and a file, Anthropic': ['anthropic', talk([{ type: 'image', source: { type: 'base64', data: PICTURE } }, { type: 'document', source: { type: 'text', data: LONG } }]), sse([{ type: 'ping' }]), 1008],
   'a picture, a sound and a file, chat': ['chat', talk([{ type: 'image_url', image_url: { url: `data:image/png;base64,${PICTURE}` } }, { type: 'input_audio', input_audio: { data: PICTURE, format: 'wav' } }, { type: 'file', file: { file_data: PICTURE } }]), chat([]), 9],
   'a picture and a file, Responses': ['responses', { model: 'mmmm', input: [{ type: 'input_image', image_url: `data:image/png;base64,${PICTURE}` }, { type: 'input_file', file_data: PICTURE }] }, sse([openai('x')[0]]), 7],
+  'text in the arguments of a tool': ['anthropic', talk([{ type: 'tool_use', id: 't1', name: 'save', input: { data: LONG } }]), sse([{ type: 'ping' }]), 1006],
   'numbers that are no counts': ['anthropic', talk('xxxx'), JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), 3],
 }
 
@@ -165,6 +166,40 @@ test('only an answer without a count is estimated, and only for a limit of token
   assert.deepEqual(await guesses({ answer: (_, res) => res.writeHead(500).end(LONG), guest: 'limited' }), [])
   assert.deepEqual(await guesses({ body: '{}', asked: '{"model":"m', guest: 'limited' }), [0])
   assert.deepEqual(await guesses({ body: '{}', asked: `{ "model" : "mmmm", "content": "${'\\u4e2d'.repeat(1000)}\\"xx" }`, guest: 'limited' }), [1502])
+})
+
+test('an estimate tells a file from text in its place, wherever the kind is named', () => {
+  const binary = Buffer.from(Array.from({ length: 3000 }, (_, i) => (i * 197 + (i >> 5)) % 256))
+  const files = [binary.toString('base64'), binary.toString('base64url'), binary.toString('base64').replace(/.{76}/g, '$&\r\n'), `data:application/pdf;base64,${binary.toString('base64')}`, '']
+  const texts = [LONG, NUMBERS, 'Việt Nam '.repeat(50), '{"a":1}'.repeat(50), `${'one_word_'.repeat(14)} and more`, 'data:text/plain,hello there']
+  const size = text => {
+    const sizes = new Set()
+    for (const source of [{ type: 'text', data: text }, { data: text, type: 'text' }]) {
+      const bytes = Buffer.from(JSON.stringify(source))
+      for (const step of [1, 7, 100, 127, 128, 129, bytes.length]) {
+        const read = createQuestion()
+        for (let at = 0; at < bytes.length; at += step) read.take(bytes.subarray(at, at + step))
+        sizes.add(read.size() - 'text'.length)
+      }
+    }
+    assert.equal(sizes.size, 1)
+    return [...sizes][0]
+  }
+  assert.deepEqual(files.map(size), files.map(() => 0))
+  assert.deepEqual(texts.map(size), texts.map(text => Buffer.byteLength(JSON.stringify(text)) - 2))
+})
+
+test('an estimate knows a file also when its signs are written as escapes, wherever the first bytes end', () => {
+  const sizeOf = data => {
+    const read = createQuestion()
+    read.take(Buffer.from(`{"file_data":"${data}"}`))
+    return read.size()
+  }
+  for (const sign of ['\\u002b', '\\u002B', '\\u002f', '\\u002F', '\\u003d', '\\u003D']) {
+    for (let before = 118; before <= 130; before++) assert.equal(sizeOf('Q'.repeat(before) + sign.repeat(60)), 0, `${sign} after ${before}`)
+    assert.equal(sizeOf(`${'QUJD'.repeat(10)}${sign}`), 0, `${sign} at the end`)
+  }
+  for (const other of ['\\u0020', '\\u003c', '\\u1ea1', '\\t']) assert.equal(sizeOf(other.repeat(40)), other.length * 40, other)
 })
 
 test('a question that arrives in pieces is read the same as in one', () => {
@@ -259,8 +294,17 @@ test('an answer that is cut or left before its count is not counted, and one wit
     const res = await answered
     res.on('error', () => {})
     let got = 0
-    await new Promise(ok => res.on('data', piece => { got += piece.length; if (got >= Buffer.byteLength(text)) ok() }))
-    req.destroy()
+    const wanted = Buffer.byteLength(text)
+    res.on('data', piece => { got += piece.length })
+    try {
+      await eventually(() => {
+        if (got >= wanted) return true
+        if (res.destroyed || res.readableEnded) throw new Error(`The response ended after ${got} of ${wanted} bytes`)
+        return false
+      }, `the caller to receive ${wanted} bytes before leaving`)
+    } finally {
+      req.destroy()
+    }
     await eventually(() => records.at(-1).result === 'left' && records.at(-1).output === count.output)
     assert.deepEqual(facts(records.at(-1)), count)
     records.push({})
@@ -323,7 +367,7 @@ test('names are cleaned before they are kept', async t => {
 })
 
 test('a fault in the store never reaches the caller', async t => {
-  const { port, path } = await door(t, { usage: { add() { throw new Error('planted') } }, answer: (_, res) => res.end(sse(CLAUDE)) })
+  const { port, path } = await door(t, { usage: { begin() { throw new Error('planted') }, add() { throw new Error('planted') } }, answer: (_, res) => res.end(sse(CLAUDE)) })
   for (let i = 0; i < 2; i++) assert.equal((await ask(port, { path, body: '{}' })).status, 200)
 })
 
@@ -577,6 +621,6 @@ test('neither a key nor a prompt is in the store or the log, and its files are t
   const text = [...files.map(name => readFileSync(name, 'utf8')), ...names, ...lines, ...storeLines].join('\n')
   for (const secret of [PROMPT, KEY, CALLER, 'Work key', '127.0.0.1']) assert.ok(!text.replaceAll(lines.join('\n'), '').includes(secret), secret)
   for (const secret of [PROMPT, KEY, CALLER]) assert.ok(!lines.join('\n').includes(secret), secret)
-  assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').length, 3)
+  assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').filter(line => 'counted' in JSON.parse(line)).length, 3)
   for (const name of names) assert.equal(statSync(name).mode & 0o777, statSync(name).isFile() ? 0o600 : 0o700, name)
 })

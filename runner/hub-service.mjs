@@ -58,6 +58,13 @@ export async function recordOf(pid) {
   }
 }
 
+export function isSame(one, other) {
+  if (!one || one.pid !== other?.pid) return false
+  if (one.start && other.start) return one.start === other.start
+  if (Number.isFinite(one.started) && Number.isFinite(other.started)) return Math.abs(one.started - other.started) <= CLOCK_SLIP
+  return true
+}
+
 export async function foundAgain({ pid, started, start, ...rest } = {}) {
   if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
   if (!start && !Number.isFinite(started)) return null
@@ -180,6 +187,8 @@ function userName() {
   }
 }
 
+const refused = (reason, message, more) => Object.assign(new Error(message), { reason, ...more })
+
 const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
 
 export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs, endEarlier = endLeft } = {}) {
@@ -208,7 +217,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
         if (await launchctl('bootstrap', `gui/${uid}`, this.file)) return
         await sleep(tryMs)
       }
-      throw new Error('macOS didn’t accept the background service of the hub. Log out and back in, then turn on the hub again.')
+      throw refused('service_refused', 'macOS didn’t accept the background service of the hub. Log out and back in, then turn on the hub again.')
     },
   }
   const systemd = {
@@ -225,7 +234,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     },
     async start() {
       if (await systemctl('daemon-reload') && await systemctl('enable', UNIT) && await systemctl('restart', UNIT)) return
-      throw new Error(`systemd didn’t start the background service of the hub. To see why, run: systemctl --user status ${UNIT}`)
+      throw refused('service_refused', `systemd didn’t start the background service of the hub. To see why, run: systemctl --user status ${UNIT}`)
     },
   }
   const mac = platform === 'darwin'
@@ -254,11 +263,11 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     if (mac || written() === null || await owner() === 'another' || await systemctl('show-environment')) return
     const why = 'The hub runs as a service of systemd, and this terminal can’t reach it'
     const then = `Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`
-    throw Object.assign(new Error(`${why}, so nothing was changed. ${then}`), { kept: `${why}. ${then}` })
+    throw refused('no_systemd', `${why}, so nothing was changed. ${then}`, { kept: `${why}. ${then}` })
   }
 
   async function canTurnOn() {
-    if (await kind() !== 'detached' && await owner() === 'another') throw new Error('Another Legan on this login already has the hub service, so nothing was changed. One login can run one hub.')
+    if (await kind() !== 'detached' && await owner() === 'another') throw refused('another_legan', 'Another Legan on this login already has the hub service, so nothing was changed. One login can run one hub.')
     await canTurnOff()
   }
 
@@ -268,7 +277,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     const stuck = await endEarlier([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
     if (stuck) {
       const why = `The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`
-      throw Object.assign(new Error(why), { kept: why })
+      throw refused('stuck', why, { kept: why })
     }
     if (ours && !keep) await manager.forget()
   }
@@ -299,16 +308,24 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       await canTurnOff()
       await clear()
     },
-    async lasts() {
+    async comesBack() {
       const name = await kind()
+      if (name === 'detached') return 'by_hand'
+      if (name === 'launchd') return 'at_sign_in'
+      if (name === 'background') return written() === null ? 'no_service' : 'unknown'
+      if (written() === null ? store.settings().on : !await systemctl('is-enabled', UNIT)) return 'not_enabled'
+      const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
+      const linger = failed ? null : /^Linger=(yes|no)$/m.exec(stdout)?.[1]
+      return { yes: 'yes', no: 'at_sign_in' }[linger] ?? 'unknown'
+    },
+    async lasts() {
+      const comes = await this.comesBack()
       const again = `turn on the hub again with: ${leganHere()} hub on`
-      if (name === 'detached') return `This copy of Legan isn’t installed, so the hub doesn’t come back by itself. After a restart of this computer, ${again}`
-      if (name === 'background' && written() === null) return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
-      if (name !== 'launchd') {
-        const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
-        if (!failed && /^Linger=no$/m.test(stdout)) return `The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: sudo loginctl enable-linger ${userName() ?? uid}`
-        if (!failed && /^Linger=yes$/m.test(stdout)) return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
-      }
+      if (comes === 'by_hand') return `This copy of Legan isn’t installed, so the hub doesn’t come back by itself. After a restart of this computer, ${again}`
+      if (comes === 'no_service') return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
+      if (comes === 'not_enabled') return `Its background service is set not to start by itself, so after a restart of this computer, ${again}`
+      if (comes === 'at_sign_in' && !mac) return `The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: sudo loginctl enable-linger ${userName() ?? uid}`
+      if (comes === 'yes') return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
       return 'It starts by itself when you log in to this computer, and again if it ever stops by accident.'
     },
   }

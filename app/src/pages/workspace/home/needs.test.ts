@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
 import type { AgentSession, Need, NeedReason } from '../../../../../shared/index.ts'
 import { REST_MS, createAsking } from './asking.ts'
-import { markChecked, moreLabel, putBack, shownAtFirst, shownNext, stillOpen, todayGroups } from './needs.ts'
+import { chatsDiffer, issuesDiffer, markChecked, moreLabel, putBack, shownAtFirst, shownNext, stillOpen, todayGroups } from './needs.ts'
 
 const need = (reason: NeedReason, id: string, more: Partial<Need> = {}): Need => ({
   id: `${reason}:${id}`, since: '2026-12-24T01:00:00.000Z', reason, product: 'office', title: id, key: null, project: null, path: `/issue/${id}`, step: 'Do it', count: 1, issue: null, session: null, run: null, ...more,
@@ -132,4 +132,38 @@ test('nothing is read after the page is left, during a rest or during a read', a
   await settled()
   t.mock.timers.tick(REST_MS * 5)
   assert.equal(reads.length, 2)
+})
+
+test('chatsDiffer ignores unrelated fields and detects changes in tracked fields and last run state', () => {
+  const base = [session('a', { runs: [{ id: 'r1', state: 'running' } as AgentSession['runs'][number]] }), session('b')]
+  const withPlan: AgentSession = { ...base[0]!, plan: [] }
+  assert.equal(chatsDiffer(base, base), false)
+  assert.equal(chatsDiffer(base, [withPlan, base[1]!]), false)
+  assert.equal(chatsDiffer(base, [{ ...base[0]!, title: 'renamed' }, base[1]!]), true)
+  assert.equal(chatsDiffer(base, [{ ...base[0]!, seenAt: '2026-12-24T01:00:00.000Z' }, base[1]!]), true)
+  assert.equal(chatsDiffer(base, [{ ...base[0]!, runs: [{ id: 'r1', state: 'done' } as AgentSession['runs'][number]] }, base[1]!]), true)
+  assert.equal(chatsDiffer(base, [base[0]!]), true)
+})
+
+test('issuesDiffer ignores unrelated fields and treats null and undefined the same as JSON serialization', () => {
+  const declined = { reason: 'duplicate' }
+  const one = { id: 'ADV-1', title: 'Ship', project: null, status: 'todo', dueDate: undefined, draft: undefined, declined: undefined }
+  const same = { id: 'ADV-1', title: 'Ship', project: undefined, status: 'todo', dueDate: null, draft: undefined, declined: undefined }
+  assert.equal(issuesDiffer([one], [one]), false)
+  assert.equal(issuesDiffer([one], [same]), false)
+  assert.equal(issuesDiffer([one], [{ ...one, status: 'done' }]), true)
+  assert.equal(issuesDiffer([one], [{ ...one, draft: true }]), true)
+  assert.equal(issuesDiffer([one], [{ ...one, declined }]), true)
+  assert.equal(issuesDiffer([one], []), true)
+})
+
+test('a need for a reason this page does not know waits for the person', () => {
+  const groups = todayGroups([need('newer_reason' as NeedReason, 'a'), need('waiting', 'b')], [])
+  assert.deepEqual(groups.map(one => [one.label, one.count, one.rows.map(row => row.title)]), [['Waiting for you', 2, ['a', 'b']]])
+})
+
+test('checking marks only the chats of the reader', () => {
+  const chats = [session('a'), session('b')]
+  const { sessions, before } = markChecked(chats, [need('finished', 'a', { session: 'a' }), need('finished', 'b', { session: 'b' })], one => one.id === 'a')
+  assert.deepEqual([sessions[0] === chats[0], sessions[1] === chats[1], [...before.keys()]], [false, true, ['a']])
 })

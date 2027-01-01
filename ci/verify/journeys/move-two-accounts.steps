@@ -1,7 +1,7 @@
 sign-in ann@verify-legan.test
 move off
 note Ann leaves unsent text at legan.app, and Ben signs in there in the same browser
-go /workbench
+go /work?home=work
 drawn
 click textbox Message Legan
 type Ann plans a surprise party
@@ -11,7 +11,7 @@ reload
 url {site}/login
 unsent site has surprise party
 sign-in ben@verify-legan.test
-go /workbench
+go /work?home=work
 drawn
 click textbox Message Legan
 type Ben orders more napkins
@@ -34,13 +34,13 @@ click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
 click button Log out and lose it
 url {office}/login
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 unsent site has surprise party
 note Ann signs in at Office's address and finds her text
 mail-later ann@verify-legan.test
 sign-in-here ann@verify-legan.test
-go /workbench
+go /work?home=work
 drawn
 value textbox Message Legan = Ann plans a surprise party
 unsent site has no surprise party

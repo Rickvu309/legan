@@ -1,3 +1,5 @@
+import { readUpdate } from '../activity/index.ts'
+import { forgetChoicesAndWords, joinedKeys } from './removed.ts'
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
@@ -6,11 +8,13 @@ import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
 import { dropKept, keptOn, tabOf } from './onDevice.ts'
 import type { Kept } from './onDevice.ts'
-import { joined, waitingAs } from './stored.ts'
+import { isStarted, joined, startedAs, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
+export { endDrafts } from './drafts.ts'
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
 export { createTabs } from './tabs.ts'
+export { leaveHere, prepareExit, recover } from './leaveHere.ts'
 export { nextDoor, withNextDoors } from './nextDoor.ts'
 
 type Leaving = NonNullable<AppState['leaving']>
@@ -19,10 +23,11 @@ export type Unsaved = Leaving['left'][number]
 
 export type Ended = boolean | 'unreachable'
 
-type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'>
+type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'> & Partial<Pick<AppState, 'issueDrafts'>>
 
 export type LeaveOptions = {
   flush(): Promise<unknown>
+  review?: ((shown?: Unsaved[]) => string) | undefined
   unsaved(): Unsaved[]
   online(): boolean
   watch(fn: () => void): () => void
@@ -58,7 +63,7 @@ function messages({ composerDrafts, pendingWork, pendingReplies }: Known): Unsav
     const [, start, reply] = found
     const work = start ? pendingWork?.[start] : null
     if (work?.sent) return []
-    const going = start ? !!work && !work.error && !work.stoppedAt : /^(sending|stopping)$/.test(pendingReplies?.[reply!]?.state ?? '')
+    const going = start ? !!work && !work.error && !work.stoppedAt && !('waitingForFirst' in work && work.waitingForFirst) : /^(sending|stopping)$/.test(pendingReplies?.[reply!]?.state ?? '')
     return [{ collection: 'messages', id: (start ?? reply)!, stuck: !going }]
   })
 }
@@ -73,7 +78,8 @@ const parsed = (saved: unknown): unknown => {
 
 function drafts({ composerDrafts }: Known): Unsaved[] {
   return Object.entries(composerDrafts ?? {}).flatMap(([key, saved]): Unsaved[] => {
-    if (UNSENT.test(key) || key.startsWith('factory:new:') || !saved.trim()) return []
+    if (UNSENT.test(key) || isStarted('composerDrafts', key) || !saved.trim()) return []
+    if (key.startsWith('activity:update:') && !readUpdate(saved)) return []
     if (key.endsWith(SOURCES)) return [{ collection: 'unsent', id: key.slice(0, -SOURCES.length), stuck: true }]
     const owed = OWED.exec(key)?.[1]
     const attached = ATTACHED.exec(key)?.[1]
@@ -83,6 +89,11 @@ function drafts({ composerDrafts }: Known): Unsaved[] {
     return [{ collection: 'unsent', id: attached ?? key, stuck: true }]
   })
 }
+
+const started = ({ issueDrafts, composerDrafts }: Known): Unsaved[] => [
+  ...Object.entries(issueDrafts ?? {}),
+  ...Object.entries(composerDrafts ?? {}).filter(([key, saved]) => isStarted('composerDrafts', key) && saved.trim()),
+].map(([id, value]) => startedAs(id, value))
 
 export const namedDrafts = (stored: Pick<Known, 'composerDrafts'>): Unsaved[] => [...messages(stored), ...drafts(stored)]
 
@@ -95,13 +106,13 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   for (const change of client.waiting()) add({ ...change, stuck: false })
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
   for (const ask of state.askedChanges ?? []) for (const item of waitingAs(ask.collection, ask.record, ask.mine)) add({ ...item, stuck: true })
-  for (const message of [...messages(state), ...drafts(state)]) add(message)
+  for (const message of [...messages(state), ...drafts(state), ...started(state)]) add(message)
   for (const item of sent) add(item)
   if (elsewhere) add({ collection: 'tabs', id: 'other', stuck: true })
   return [...all.values()]
 }
 
-const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
+const keyOf = ({ collection, id, app, at }: Unsaved) => `${collection}\n${id}\n${app ?? ''}\n${at ?? ''}`
 const historyOf = (item: Unsaved) => `${keyOf(item)}\nhistory`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {
@@ -112,15 +123,19 @@ export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], 
     else add(item)
   }
   const told = new Set(elsewhere.map(keyOf))
-  for (const item of onDevice) if (!told.has(keyOf(item))) add(item)
+  const begun = new Set(elsewhere.flatMap(({ collection, id, at }) => (collection === 'started' && at ? [`${new URL(at).host}\n${JSON.stringify(['drafts', isStarted('composerDrafts', id) ? 'composerDrafts' : 'issueDrafts', id])}`] : [])))
+  const isNamed = ({ collection, id, at }: Unsaved) => collection === 'other-address' && begun.has(`${at}\n${id}`)
+  for (const item of onDevice) if (!told.has(keyOf(item)) && !isNamed(item)) add(item)
   return [...all.values()]
 }
 
 type Run = { done: Promise<boolean>; answer: (left: boolean) => void; off: (() => void)[]; asked: boolean; ending: boolean; halted: boolean; heard: boolean; calm: boolean; ready: boolean; yes: Set<string>; stop?: () => void }
 
-export function createLeave({ flush, unsaved, online, watch, show, end, close: closeUp, open = () => {}, stayed = () => {}, later = laterTimer, limit = ASK_AFTER_MS, settle = SETTLE_MS }: LeaveOptions) {
+export function createLeave({ flush, review, unsaved, online, watch, show, end, close: closeUp, open = () => {}, stayed = () => {}, later = laterTimer, limit = ASK_AFTER_MS, settle = SETTLE_MS }: LeaveOptions) {
   let run: Run | null = null
 
+  let version: string | undefined
+  let changed = false
   let shown = ''
   let named: Unsaved[] | null = null
 
@@ -129,6 +144,8 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     run = null
     for (const off of ended?.off ?? []) off()
     if (!left) {
+      changed = false
+      version = undefined
       shown = ''
       named = null
       show(null)
@@ -151,8 +168,10 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
   }
 
   function say(next: Leaving) {
+    if (changed && next.state === 'asking') next.changed = true
     const text = JSON.stringify(next)
     if (text === shown) return
+    if (next.state === 'asking' && !run?.calm) version = review?.(next.left)
     shown = text
     named = next.left
     show(next)
@@ -176,13 +195,20 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     if (run !== now) return run ? undefined : open()
     if (now.ending) return
     now.calm = false
-    if (!rest().length) return void finish()
+    const more = rest()
+    if (version === undefined && !more.length) review?.([])
+    if (version !== undefined && version !== review?.()) {
+      changed = true
+      now.asked = true
+      now.yes.clear()
+      version = undefined
+    } else if (!more.length) return void finish()
     open()
     look()
   }
 
   function look() {
-    if (!run || run.ending || run.halted) return
+    if (!run || run.ending || run.halted || (review && run.calm)) return
     const left = run.ready ? rest() : [...rest(), { collection: 'device', id: 'drafts', stuck: false }]
     if (!left.length) {
       if (!run.calm) void closeThenFinish(run)
@@ -221,6 +247,13 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
       if (run && !run.ending) close(false)
       return done
     },
+    resume() {
+      if (!run?.halted) return
+      run.halted = false
+      run.yes.clear()
+      changed = false
+      look()
+    },
     lose(): Promise<boolean> {
       const done = run?.done ?? Promise.resolve(false)
       if (!run || run.ending) return done
@@ -242,7 +275,7 @@ export type EndOptions = {
   hold(until: Promise<void> | null): void
   onSignedOut(fn: (() => void) | null): void
   out(gone: boolean): Promise<boolean>
-  failed(): void
+  failed(status?: number): void
   alone?: () => boolean
 }
 
@@ -259,8 +292,14 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   onSignedOut(answer || !alone() ? null : () => void out(false))
   goOn()
   if (!answer) return 'unreachable'
-  failed()
+  failed(answer.status)
   return false
+}
+
+export function otherDrafts(storage: DeviceStorage | null, person: string, active: string): Unsaved[] {
+  if (!storage) return []
+  const other = [person, ...joinedKeys(storage, person)].some(key => key !== active && keptOn(storage, key, namedDrafts).some(row => row.items.length))
+  return other ? [{ collection: 'tabs', id: 'other', stuck: true }] : []
 }
 
 export const unreadHere = (storage: DeviceStorage | null, account: string, tabs: readonly string[]): Kept[] => (storage ? keptOn(storage, account, namedDrafts).filter(({ parts, unread }) => unread && !tabs.includes(tabOf(account, parts) ?? '')) : [])
@@ -274,6 +313,7 @@ export function forgetDrafts(storage: DeviceStorage | null | undefined, account:
     dropKept(storage, account, namedDrafts, counted)
   } catch {}
   try {
+    forgetChoicesAndWords(storage, account)
     wipeText(storage, account)
   } catch {}
 }
@@ -281,7 +321,10 @@ export function forgetDrafts(storage: DeviceStorage | null | undefined, account:
 export function forgetHere(storage: DeviceStorage | null | undefined, account: string) {
   endDrafts()
   try {
-    if (storage) wipeText(storage, account)
+    if (storage) {
+      forgetChoicesAndWords(storage, account)
+      wipeText(storage, account)
+    }
   } catch {}
 }
 

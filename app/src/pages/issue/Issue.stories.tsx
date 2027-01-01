@@ -1,6 +1,6 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -10,7 +10,7 @@ import { frameReady, inFrame, page, pageParameters, pressing } from '../StoryPag
 import { actions } from '../../shell/actions.ts'
 import { api } from '../../lib/remote/index.ts'
 import { icons, toast } from '../../design-system/index.ts'
-import { fileNote, fileSubtitle } from '../../lib/files/files.ts'
+import { fileNote, formatSize } from '../../lib/files/files.ts'
 import type { ActivityFile, ActivityItem, AgentRun, AgentSession, Computer, Delivery, IssueFile, Person, Project, RunState, SessionActivity, SessionRun, Synced, SyncedKey } from '../../../../shared/index.ts'
 
 const drawing = (el: Element) => el.getElementsByTagName('svg')[0]!.innerHTML
@@ -321,6 +321,56 @@ const serverSends = (state: RunEndState, startedAt: string) => {
     { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the alert email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
     ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
   ] }))
+}
+
+export const IssueCommentBesideChat: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    serverSends('running', '2026-12-15T09:01:00.000Z')
+    update(s => ({ activity: { ...s.activity, 'ADV-1': [{
+      id: 'alert', kind: 'comment', who: 'ln', text: 'Draft the alert email.', session: 'ses-story-haiku', at: '2026-12-15T09:00:00.000Z',
+      replies: [{ id: 'approval', who: s.session.me, text: 'Looks good', time: '9:00 AM' }], reactions: { '👍': [s.session.me] },
+    }] } }))
+  } }),
+  name: 'A comment with a reply and a reaction beside its chat',
+  play: async () => {
+    const activity = within(await screen.findByRole('region', { name: 'Activity' }))
+    await expect(await activity.findByRole('article', { name: 'Comment by Legan' })).toBeVisible()
+    const comment = await activity.findByRole('article', { name: /^Comment by Lan\b/ })
+    await expect(comment).toBeVisible()
+    await expect(within(comment).getByText('Looks good')).toBeVisible()
+    await expect(within(comment).getByRole('button', { name: '👍 1, remove your reaction' })).toBeVisible()
+  },
+}
+
+const TALK = Array.from({ length: 14 }, (_, i): ActivityItem => ({
+  id: 'talk-' + i, kind: 'comment', who: i % 2 ? 'mv' : 'ln', text: `Client group ${i + 1} is checked against the list.`, at: new Date(Date.UTC(2026, 11, 1, 8, i)).toISOString(),
+  ...(i === 8 && { replies: [{ id: 'talk-reply', who: 'mv', text: 'Two of them asked to be left out.', at: '2026-12-01T09:00:00.000Z', time: '4:00 PM' }] }),
+}))
+const withTalk = () => update(s => ({ activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), ...TALK] } }))
+const opensAt = (comment: string, role: 'article' | 'group', text: string): Partial<Story> => ({
+  ...page('/issue/ADV-1?comment=' + comment, { setup: withTalk }),
+  play: async ({ canvasElement }) => {
+    const place = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[data-pointed]')
+      expect(found, 'a comment is marked').toBeTruthy()
+      return found!
+    }, { timeout: 5000 })
+    await expect(place).toHaveTextContent(text)
+    await expect(place).toBe(within(place.parentElement!).getAllByRole(role).find(one => one === place))
+    await expect(document.activeElement).toBe(place)
+    await expect(overlaps(box(place), box(place.closest('.iss-body')!))).toBe(true)
+  },
+})
+export const IssueAtComment: Story = { ...opensAt('talk-6', 'article', 'Client group 7 '), name: 'Issue opened at a comment' }
+export const IssueAtReply: Story = { ...opensAt('talk-reply', 'group', 'Two of them asked to be left out.'), name: 'Issue opened at a reply' }
+export const IssueAtCommentGone: Story = {
+  ...page('/issue/ADV-1?comment=gone', { setup: withTalk }),
+  name: 'Issue opened at a comment that is gone',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.iss-activity article').length).toBeGreaterThan(TALK.length - 1), { timeout: 5000 })
+    await expect(canvasElement.querySelector('[data-pointed]')).toBeNull()
+    await expect(canvasElement.querySelector('.iss-body')!.scrollTop).toBe(0)
+  },
 }
 
 export const BuildModelKeepsPick: Story = {
@@ -657,6 +707,56 @@ const markedRequest = () => {
   return path
 }
 
+export const IssueWebBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    update(s => ({
+      issues: [...s.issues, { id: ID, title: 'Review the brief', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], document: DOC }],
+      documents: [...s.documents, { id: DOC, title: 'Brief', owner: null }],
+    }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows the attached document before the first run',
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Title' })
+    expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull()
+    update(s => ({ documents: s.documents.map(d => d.id === DOC ? { ...d, outside: true } : d) }))
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('its document: Brief')
+  },
+}
+
+export const IssueWebFileBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    const files = [{ fileId: 'file_story_notes', name: 'brief.txt', size: 128, text: 'ok', lineCount: 1, truncated: false }]
+    update(s => ({ issues: [...s.issues, { id: ID, title: 'Review the file', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], files }] }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows an attached file before the first run',
+  play: async () => {
+    await screen.findByRole('group', { name: 'Web access' })
+    const files = getState().issues.find(i => i.id === ID)!.files!
+    const project = getState().projects[0]!.id
+    const file = files[0]!
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: [{ ...file, id: file.fileId, kind: null, addedAt: at(9, 0), addedBy: 'me', usedByLegan: true }] } : p) }))
+    patchRequest({ project })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: p.files!.map(f => ({ ...f, outside: true })) } : p) }))
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [{ ...file, fileId: '' }] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ project: null, files })
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ files })
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('brief.txt')
+  },
+}
+
 export const IssueWebAccess: Story = {
   ...page('/issue', { setup: markedRequest }),
   name: 'Allow the web for one issue, after reading what the run will read',
@@ -670,7 +770,7 @@ export const IssueWebAccess: Story = {
     }
     try {
       const row = await screen.findByRole('group', { name: 'Web access' })
-      expect(row).toHaveTextContent('Includes text or a file from someone else, so Legan works without the web')
+      expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
       await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
       const dialog = await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })
       expect(dialog).toHaveTextContent('launch-notes.pdf')
@@ -992,7 +1092,7 @@ export const IssueFiles: Story = {
       if (dot) expect(sub.textContent.indexOf(dot.nextSibling?.textContent ?? '')).toBeGreaterThan(0)
     }
     await userEvent.pointer({ keys: '[MouseRight]', target: await fileRow('broken.docx') })
-    const remove = await screen.findByRole('menuitem', { name: 'Remove from work item' })
+    const remove = await screen.findByRole('menuitem', { name: 'Remove from issue' })
     await waitFor(() => expect(remove).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Remove broken.docx' }))
@@ -1010,7 +1110,7 @@ export const IssueOneFile: Story = {
   play: async () => {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
-    await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1]!)}`)
+    await expect(row).toHaveAccessibleName(`broken.docx ${formatSize(ISSUE_FILES[1]!.size)}, ${fileNote(ISSUE_FILES[1])!.text}`)
   },
 }
 
@@ -1073,6 +1173,64 @@ export const IssueFilesWaiting: Story = {
     navigate('/issue/ADV-1')
     await saysNothing('lease.pdf')
     await says('orders.csv', GAVE_UP)
+  },
+}
+
+const READING_FILES = [
+  { fileId: 'file_story_reading', name: 'lease-agreement.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_read', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
+]
+const heldText: { answer: (text: Record<string, unknown>) => void; asked: number } = { answer: () => {}, asked: 0 }
+const holdText = () => {
+  const stored = api().files
+  const { text } = stored
+  const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>()
+  heldText.answer = resolve
+  heldText.asked = 0
+  stored.text = () => {
+    heldText.asked++
+    return promise
+  }
+  return () => { stored.text = text }
+}
+const READING = 'Reading the text…'
+
+export const IssueFilesReading: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(READING_FILES), beforeEach: holdText }),
+  name: 'A file Legan is still reading, on a work item',
+  play: async () => {
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).toHaveAccessibleName(expect.stringContaining(READING)))
+    await expect(await fileRow('opening-hours.txt')).not.toHaveAccessibleName(expect.stringContaining(READING))
+  },
+}
+
+export const IssueFilesReadingDark: Story = { ...IssueFilesReading, name: 'A file Legan is still reading, on a work item, dark', globals: { theme: 'dark' } }
+
+export const IssueFilesReadingAt390: Story = {
+  ...inFrame('pages--issue-files-reading', 390, 'A file still being read, at 390px'),
+  name: 'At 390px the row of a file is as high while Legan reads it as after',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-files-reading', (found: Document) => found.querySelector('.file-row-sep') !== null && found.querySelectorAll('.file-row').length === 2)
+    const heights = [...doc.querySelectorAll('.file-row')].map(row => row.getBoundingClientRect().height)
+    expect(heights[0]).toBeGreaterThan(0)
+    expect(heights[0]).toBe(heights[1])
+  },
+}
+
+export const IssueFilesReadingEnds: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(READING_FILES), beforeEach: holdText }),
+  name: 'A file on a work item once Legan has read it',
+  play: async () => {
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).toHaveAccessibleName(expect.stringContaining(READING)))
+    heldText.answer(readNow)
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).not.toHaveAccessibleName(/Legan|read/i))
+    const { asked } = heldText
+    navigate('/issues')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^lease-agreement\.pdf/ })).toBeNull())
+    navigate('/issue/ADV-1')
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).not.toHaveAccessibleName(/Legan|read/i))
+    await expect(heldText.asked).toBe(asked)
+    await expect(getState().issues.find(issue => issue.id === 'ADV-1')?.files?.map(file => file.text)).toEqual(['waiting', 'ok'])
   },
 }
 
@@ -1470,7 +1628,7 @@ export const IssueLongSubIssue: Story = { ...page('/issue/ADV-1', { setup: withL
 const subSpacing = (doc: Document) => {
   const row = [...doc.querySelectorAll('.iss-sub')].find(el => el.textContent.includes(LONG_SUB.slice(0, 20)))!
   const title = row.querySelector('.iss-sub-title')!
-  const avatar = title.nextElementSibling!
+  const avatar = row.lastElementChild!
   return { status: Math.round(box(title).left - box(row.querySelector('.iss-sub-st')!).right), avatar: box(avatar).left - box(title).right, cut: title.scrollWidth > title.clientWidth }
 }
 
@@ -1901,6 +2059,21 @@ export const IssueTitleTooLong: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
     await expect(field).toHaveValue(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Discard me')
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    await expect(field, 'Escape while a word is composed belongs to the input method').toHaveFocus()
+    await expect(field).toHaveValue('Discard me')
+    await userEvent.keyboard('{Escape}')
+    await expect(field).not.toHaveFocus()
+    await expect(field).toHaveValue(before)
+    await expect(stored()).toBe(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send draft{Enter}')
+    await expect(stored()).toBe('Send draft')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send report{Tab}')
+    await expect(stored()).toBe('Send report')
   },
 }
 
@@ -1921,5 +2094,225 @@ export const IssueNewProjectNameTooLong: Story = {
     await expect(toasts.queryByText('Name shortened to 500 characters')).toBeNull()
     await expect(await made('b'.repeat(501))).toBe('b'.repeat(499) + '…')
     await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
+  },
+}
+
+const drawn = { times: 0 }
+const WATCHED = 'Figures checked against the ledger.'
+const withWatchedComment = () => {
+  const watched = Object.defineProperty({ id: 'drawn-c1', kind: 'comment', who: getState().session.me, text: WATCHED, time: 'Mar 2, 2024', replies: [] }, 'reactions', { get: () => { drawn.times++ } })
+  update(s => ({ activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] || []), watched as ActivityItem] } }))
+}
+
+export const TypingLeavesCommentsAsDrawn: Story = {
+  ...page('/issue/ADV-1', { setup: withWatchedComment }),
+  name: 'Typing a comment or the title draws no comment again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByText(WATCHED)
+    const before = drawn.times
+    await expect(before, 'the comment was drawn').toBeGreaterThan(0)
+    await userEvent.type(canvas.getByPlaceholderText('Leave a comment…'), 'abc')
+    const title = canvas.getByRole('textbox', { name: 'Title' })
+    const was = (title as HTMLTextAreaElement).value
+    await userEvent.type(title, 'x')
+    await expect(title).toHaveValue(was + 'x')
+    await expect(drawn.times, 'no key drew the comment again').toBe(before)
+  },
+}
+
+const OWN = 'The client list is final.'
+const withOwnComment = (replies: ActivityItem['replies'] = []) => update(s => ({ activity: { ...s.activity, 'ADV-1': [
+  { id: 'own-before', kind: 'comment', who: 'ln', text: 'Is the client list final?', at: '2026-12-15T08:55:00.000Z', replies: [] },
+  { id: 'own', kind: 'comment', who: s.session.me, text: OWN, at: '2026-12-15T09:00:00.000Z', replies },
+] } }))
+const LAN = { id: 'own-reply', who: 'ln', text: 'Two clients left on Friday.', at: '2026-12-15T09:05:00.000Z', time: '4:05 PM' }
+const withOwnThread = () => withOwnComment([LAN])
+const savedComments = () => getState().activity['ADV-1']!.map(a => a.id)
+
+const asksToDelete = async (root: HTMLElement) => {
+  const comment = (await within(root).findByText(OWN)).closest('article')!
+  const options = within(comment).getByRole('button', { name: 'Comment options' })
+  await userEvent.click(options)
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete comment' }))
+  const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' })
+  await expect(savedComments(), 'nothing is deleted before the answer').toContain('own')
+  return { options, dialog, words: dialog.querySelector('.dialog-body')! }
+}
+
+export const IssueCommentDelete: Story = {
+  ...page('/issue/ADV-1', { setup: withOwnThread }),
+  name: 'Deleting a comment asks first, and takes along a reply that arrives while it asks',
+  play: async ({ canvasElement }) => {
+    const { dialog, words } = await asksToDelete(canvasElement)
+    await expect(words).toHaveTextContent(/^Its reply is deleted too\. This can’t be undone\.$/)
+    update(s => ({ activity: { ...s.activity, 'ADV-1': s.activity['ADV-1']!.map(a => (a.id === 'own' ? { ...a, replies: [...a.replies!, { ...LAN, id: 'own-late', text: 'One more left today.' }] } : a)) } }))
+    await within(canvasElement).findByText('One more left today.')
+    await waitFor(() => expect(words).toHaveTextContent(/^Its replies are deleted too\. This can’t be undone\.$/))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete comment' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(savedComments()).toEqual(['own-before'])
+    for (const text of [OWN, LAN.text, 'One more left today.']) await expect(within(canvasElement).queryByText(text)).toBeNull()
+    await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: 'Leave a comment…' })).toHaveFocus())
+  },
+}
+
+export const IssueCommentDeleteCanceled: Story = {
+  ...page('/issue/ADV-1', { setup: () => withOwnComment() }),
+  name: 'Cancel keeps the comment and gives the focus back to its options',
+  play: async ({ canvasElement }) => {
+    const { options, dialog, words } = await asksToDelete(canvasElement)
+    await expect(words).toHaveTextContent(/^This can’t be undone\.$/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(savedComments()).toEqual(['own-before', 'own'])
+    await expect(within(canvasElement).getByText(OWN)).toBeVisible()
+    await waitFor(() => expect(options).toHaveFocus())
+  },
+}
+
+export const IssueCommentDeleteAsks: Story = {
+  ...page('/issue/ADV-1', { setup: withOwnThread }),
+  name: 'The question before a comment with a reply is deleted, still',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await asksToDelete(canvasElement)
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  },
+}
+
+export const SubIssueTip: Story = {
+  ...page('/issue/ADV-1', { setup: withLongSub }),
+  name: 'A cut sub-issue title is shown in full in a tooltip, by pointer and by keyboard',
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole('link', { name: LONG_SUB })
+    await expect(title.scrollWidth, 'the title is cut').toBeGreaterThan(title.clientWidth)
+    await userEvent.hover(title)
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_SUB)
+    await userEvent.unhover(title)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    title.focus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab()
+    await expect(title).toHaveFocus()
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_SUB)
+  },
+}
+
+export const SubIssueAssigneeName: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'The assignee of a sub-issue is read by name',
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole('link', { name: 'Confirm the 248 recipients' })
+    await expect(within(title.closest<HTMLElement>('.iss-sub')!).getByRole('img', { name: 'Assignee: Lan Nguyễn' })).toBeVisible()
+  },
+}
+
+export const IssueWatcherNames: Story = {
+  ...page('/issue/ADV-1', { setup: () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, assignee: 'ln', creator: 'hp' } : i) })) }),
+  name: 'The people who follow an issue are read by name',
+  play: async ({ canvasElement }) => {
+    const activity = await within(canvasElement).findByRole('region', { name: 'Activity' })
+    await expect(within(activity).getByRole('img', { name: /Lan Nguyễn, / })).toBeVisible()
+  },
+}
+
+const FILE = 'Signed scan.pdf'
+
+export const CommentWithFileOnly: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'A comment and a reply can be a file without text',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const send = await c.findByRole('button', { name: 'Comment' })
+    await expect(send, 'an empty comment is not sent').toBeDisabled()
+    await userEvent.upload(c.getByLabelText('Attach files to the comment'), new File(['Signed'], FILE, { type: 'application/pdf' }))
+    await waitFor(() => expect(send, 'a file is enough').toBeEnabled())
+    await userEvent.click(send)
+    const sent = await waitFor(() => {
+      const card = c.getAllByRole('article').find(el => el.textContent.includes(FILE))
+      expect(card, 'the comment is in the activity').toBeTruthy()
+      return within(card!)
+    })
+    await waitFor(() => expect(send, 'the field is empty again').toBeDisabled())
+    await userEvent.click(sent.getByRole('button', { name: 'Comment options' }))
+    await screen.findByRole('menuitem', { name: 'New issue from comment…' })
+    await expect(screen.queryByRole('menuitem', { name: 'Copy text' }), 'without text there is nothing to copy').toBeNull()
+    await userEvent.keyboard('{Escape}')
+    const reply = sent.getByRole('button', { name: 'Reply' })
+    await expect(reply, 'an empty reply is not sent').toBeDisabled()
+    await userEvent.upload(sent.getByLabelText('Attach files to the reply'), new File(['Signed'], 'Second scan.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(reply, 'a file is enough for a reply').toBeEnabled())
+  },
+}
+
+const withMyComment = () => update(s => ({
+  activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), { id: 'mine-1', kind: 'comment', who: 'mv', text: 'Bản nháp đã xong.', time: 'Jan 13' }] },
+}))
+
+export const CommentEditFocus: Story = {
+  ...page('/issue/ADV-1', { setup: withMyComment }),
+  name: 'After Enter or Escape in an edited comment the focus is on the options of that comment',
+  play: async ({ canvasElement }) => {
+    const card = (await within(canvasElement).findByText('Bản nháp đã xong.')).closest<HTMLElement>('.actfeed-card')!
+    const comment = within(card)
+    const options = comment.getByRole('button', { name: 'Comment options' })
+    const edit = async () => {
+      await userEvent.click(options)
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit…' }))
+      return comment.findByRole('textbox', { name: 'Edit comment' })
+    }
+    await userEvent.type(await edit(), ' Xin xem lại.{Enter}')
+    await expect(await comment.findByText('Bản nháp đã xong. Xin xem lại.')).toBeInTheDocument()
+    await waitFor(() => expect(options, 'after Enter').toHaveFocus())
+    await userEvent.type(await edit(), ' Bỏ.{Escape}')
+    await expect(await comment.findByText('Bản nháp đã xong. Xin xem lại.'), 'Escape drops the change').toBeInTheDocument()
+    await waitFor(() => expect(options, 'after Escape').toHaveFocus())
+  },
+}
+
+export const ReactionButtonExpanded: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Add reaction says whether its reactions are open',
+  play: async ({ canvasElement }) => {
+    const [trigger] = await within(canvasElement).findAllByRole('button', { name: 'Add reaction' })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(trigger!)
+    await screen.findByRole('dialog', { name: 'Add reaction' })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  },
+}
+
+export const ReactionHeldEnter: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Enter held down on Add reaction acts once',
+  play: async ({ canvasElement }) => {
+    const [trigger] = await within(canvasElement).findAllByRole('button', { name: 'Add reaction' })
+    const acts = (el: Element, repeat: boolean) => fireEvent.keyDown(el, { key: 'Enter', repeat })
+    await expect(await acts(trigger!, false), 'the first Enter acts').toBe(true)
+    await expect(await acts(trigger!, true), 'a repeated Enter on the button does nothing').toBe(false)
+    await userEvent.click(trigger!)
+    const thumb = within(await screen.findByRole('dialog', { name: 'Add reaction' })).getByRole('button', { name: 'React with 👍' })
+    await expect(await acts(thumb, false), 'the first Enter picks').toBe(true)
+    await expect(await acts(thumb, true), 'a repeated Enter on a reaction does nothing').toBe(false)
+  },
+}
+
+const NAMES = 'pages--issue-worst-names'
+
+export const FileChipCorners: Story = {
+  ...inFrame(NAMES, 320, 'Long file names at 320px'),
+  name: 'At 320px the words of a long file name stay inside the round corners of its chip',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, NAMES, (found: Document) => !!found.querySelector('.cm-files .ni-file') && !!found.querySelector('.ev-files .ni-file'))
+    await doc.fonts.ready
+    for (const chip of doc.querySelectorAll('.cm-files .ni-file, .ev-files .ni-file')) {
+      const { width, height } = chip.getBoundingClientRect()
+      const style = win.getComputedStyle(chip)
+      const radius = Math.min(parseFloat(style.borderTopRightRadius), width / 2, height / 2)
+      const down = parseFloat(style.fontSize) / 3
+      const corner = radius - Math.sqrt(radius ** 2 - (radius - down) ** 2)
+      await expect(height, 'the name takes more than one line').toBeGreaterThan(30)
+      await expect(corner, 'the corner ends before the words start').toBeLessThanOrEqual(parseFloat(style.paddingRight) + .5)
+    }
   },
 }

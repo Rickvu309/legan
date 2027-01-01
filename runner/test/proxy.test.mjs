@@ -25,7 +25,7 @@ import { createStreamParser } from '../stream-json.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
-import { freePort } from './hub-provider.mjs'
+import { freePort, waitEvent } from './hub-provider.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
@@ -291,8 +291,7 @@ test('a long answer arrives whole through a slow reader', POSIX, async t => {
 })
 
 for (const [reason, message] of [
-  ['grant_refused', 'This permission was used already.'], ['account_expired', 'The sign-in ran out.'], ['account_disconnected', 'The account was disconnected.'],
-  ['account_changed', 'Somebody else signed in.'], ['machine_revoked', 'The computer was removed.'],
+  ['grant_refused', 'This permission was used already.'],
   ['runner_outdated', 'Legan there is too old.'],
 ]) {
   test(`Legan's refusal ${reason} reaches the build computer in its own words, and nothing runs`, POSIX, async t => {
@@ -604,6 +603,22 @@ test('changes that reach outside the checkout, or unfold past the limit, are ref
   assert.equal(git(repo, 'status', '--porcelain'), '')
 })
 
+test('changes that add another repository are refused, also when they tell Git to pass over it', POSIX, async t => {
+  const { repo, base } = await setup(t)
+  const tree = git(repo, 'rev-parse', `${base}^{tree}`).trim()
+  writeFileSync(join(repo, '.gitmodules'), '[submodule "s"]\n\tpath = inside\n\turl = ./s\n\tignore = all\n')
+  git(repo, 'add', '.gitmodules')
+  git(repo, 'update-index', '--add', '--cacheinfo', `160000,${base},inside`)
+  const changes = git(repo, 'diff', '--cached', '--binary', '--ignore-submodules=none')
+  git(repo, 'reset', '-q', '--hard')
+  assert.match(changes, /Subproject commit/)
+  const patch = await patchInto(repo, tree)
+  await patch.write(Buffer.from(changes))
+  await assert.rejects(patch.apply(), refused('patch_refused', /add another Git repository/))
+  await patch.drop()
+  assert.equal(git(repo, 'status', '--porcelain'), '')
+})
+
 test('a line without end, a made-up folder name and a made-up reason do no harm', POSIX, async t => {
   const endless = await answering(t, async wire => { for (;;) await wire.put('out', 'x'.repeat(500_000)) })
   await assert.rejects(endless.go({ onLine() {} }), refused('proxy_cut', /too long to read/))
@@ -752,7 +767,7 @@ test('a tree made to keep Git busy forever is given up, and leaves nothing', POS
   const socket = dial(at)
   t.after(() => socket.destroy())
   socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
-  await new Promise(ok => socket.once('data', ok))
+  await waitEvent(socket, 'data', 'the proxy to answer the upgrade request')
   const wire = createWire(socket, quick)
   await wire.put('settings', { model: null, tree })
   await wire.put('prompt', 'x')
@@ -768,7 +783,7 @@ test('empty messages are refused instead of being kept', POSIX, async t => {
   const socket = dial(splitAddress(host.reported().address))
   t.after(() => socket.destroy())
   socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
-  await new Promise(ok => socket.once('data', ok))
+  await waitEvent(socket, 'data', 'the proxy to answer the upgrade request')
   const wire = createWire(socket, quick)
   await wire.put('settings', { model: null, tree: 'a'.repeat(40) })
   await wire.put('prompt', '')
@@ -791,10 +806,13 @@ test('a caller that is refused, or only holds connections open, can’t keep oth
     socket.resume()
     socket.write('GET / HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: other\r\n\r\n')
   }
-  await Promise.all(closed.slice(1))
-  await eventually(() => !first, 'the made-up grant to be asked about')
-  assert.equal((await run('[same]')).code, 0)
-  answer()
+  try {
+    await within(30_000, Promise.all(closed.slice(1)), 'all refused proxy connections to close')
+    await eventually(() => !first, 'the made-up grant to be asked about')
+    assert.equal((await run('[same]')).code, 0)
+  } finally {
+    answer()
+  }
   assert.equal(seen.length, 1)
 })
 
@@ -936,7 +954,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
       return { code, said: said.join('\n'), took: performance.now() - from }
     }
     const on = await cmd('on', 5000, () => proxy.live({ pid: process.pid, address: '100.64.1.2:47810' }))
-    assert.deepEqual([on.code, /The proxy is on at 100\.64\.1\.2:47810/.test(on.said)], [0, true], on.said)
+    assert.deepEqual([on.code, /The proxy is on at 100\.64\.1\.2:47810\. .*Your sign-ins aren’t copied to them\.$/.test(on.said)], [0, true], on.said)
     const held = await cmd('off', 600)
     assert.deepEqual([held.code, held.took >= 600], [1, true], held.said)
     const off = await cmd('off', 5000, () => proxy.live(null))

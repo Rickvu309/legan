@@ -1,47 +1,64 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
+import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { departure } from './departure.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
+import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
+import { buildEntries, followed, idsIn, type Named } from './entries.ts'
+import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
-import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { POLL_BEAT_HEADER, POLL_STREAM_HEADERS } from './hold.ts'
+import { createHubAccounts } from './hub-accounts.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
+import { createHubHours, type ReadJobHours } from './hub-hours.ts'
+import { createHubPlans, type HubPlans } from './hub-plan.ts'
+import { createHubsOff, type HubsOff } from './hub-off.ts'
+import { createHubRequests, type HubAsk } from './hub-requests.ts'
+import { createRests, noLimitEnds, type ReadLimitEnds, type Rests } from './rests.ts'
 import { createHubUses } from './hub-uses.ts'
+import { createTailscaleSignIns } from './tailscale-sign-in.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { createLeft } from './left.ts'
+import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { createLeft, createPlansLeft, fullUntil, limits } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
-import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
-import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { createOnTimes } from './on-times.ts'
+import { createStaysOn } from './stays-on.ts'
+import { neverOn, noFollowers, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
-import { accountsKey } from './sources.ts'
-import { CHECK, createStore, isToken, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { costsMoney } from './costs.ts'
+import { accountsKey, holds as holdsSource } from './sources.ts'
+import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
+
+const PAIRED_AGAIN = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
 
 export type RunSpec = {
   id: RunId
   leaseToken: string
   sessionId: string
-  agent: 'claude' | 'codex'
+  agent: AgentId
   model: string | null
   prompt: string
   resumeSessionId?: string
   folder: string
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
-  tools?: { path: string; token: string; allow: readonly string[] }
+  tools?: { path: string; token: string; allow: readonly string[]; search?: string }
   signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null }
   closed?: true
   read?: { repository: string }
@@ -49,10 +66,13 @@ export type RunSpec = {
   web?: boolean
   source?: string
   work?: WorkSpec
-  hub?: { join: string; name: string; kind: WorkKind }
+  ask?: 'fork' | 'again'
+  noSkills: string[] | false
+  hub?: { join: string; name: string; account?: string; kind: WorkKind }
+  opens?: true
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'say'; runId: RunId; message: string; text: string } | { type: 'unsay'; runId: RunId; message: string } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
 
 export type PollRequest = {
   machineId: MachineId
@@ -68,6 +88,10 @@ export type PollRequest = {
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
 export type MachinesHandle = {
+  departure: typeof departure & {
+    withRuns(): void
+    removeOwn(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
+  }
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
@@ -75,22 +99,40 @@ export type MachinesHandle = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
-  mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  holdAll(tx: Tx, accountId: AccountId): Promise<void>
-  target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
-  checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
+  mayClaim: ReturnType<typeof createStore>['mayClaim']
+  holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
+  behind(account: string, signIns: readonly SignInNow[]): string | null
+  followed<T extends Named>(q: Queryable, accountId: AccountId, person: AccountId, asked: T, known?: readonly Computer[]): Promise<T>
+  holdsStill(tx: Tx, accountId: AccountId, asked: readonly Named[], known: readonly Computer[]): Promise<boolean>
+  buildEntries: typeof buildEntries
+  removed: WorkBlock
+  ownComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
+  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk, entries?: ReturnType<typeof buildEntries>): Promise<TargetAnswer>
+  checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
+  onJoining(handler: JoiningHandler): void
+  hubFollowers(read: HubFollowers): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
+  jobHours(read: ReadJobHours): void
+  limitEnds(read: ReadLimitEnds): void
+  rests(q: Queryable, accountId: AccountId, person: AccountId): Promise<Rests>
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
+  holdsSource(signIn: SignInNow, source: string): boolean
+  costsMoney(place: Parameters<typeof costsMoney>[0], signIns: readonly SignInNow[]): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
+  hubsOff: HubsOff
   addresses: Addresses
+  left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
+  fullUntil: typeof fullUntil
+  limits: typeof limits
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
+  code: CodeGrants
   sweep(): Promise<number>
 }
 
@@ -110,6 +152,7 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
+const sameBody = z.object({ earlier: z.string(), same: z.boolean() })
 const atOnceBody = z.object({ atOnce: z.number().int().min(1).max(4) })
 
 function bearer(c: Context<Env>): string | null {
@@ -122,7 +165,29 @@ const runIds = (ids: string[]): RunId[] => ids.flatMap(id => parseId('run', id) 
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const forPage = ({ owner: _owner, ...shown }: Computer) => shown
+const forPage = ({ owner: _owner, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
+
+type Told = z.output<ReturnType<typeof pollBody>>
+
+const notByChoice = (agent: string): boolean => !listed(agent)?.byChoice
+
+const namesByChoice = ({ agents, agentsHeld = [], accounts, sources, left }: Told, stored: readonly string[]): boolean =>
+  ![...stored, ...agents.map(({ id }) => id), ...agentsHeld, ...[...accounts ?? [], ...sources ?? [], ...left].map(({ agent }) => agent)].every(notByChoice)
+
+function reportFor({ agents, accounts, sources, left }: Told, os: string, open: Report['open']): Pick<Report, 'agents' | 'missing' | 'accounts' | 'sources' | 'left' | 'open'> {
+  const shown = agents.filter(({ id }) => open(id))
+  const isOpen = ({ agent }: { agent: string }) => open(agent)
+  return {
+    agents: shown.filter(isInstalled).map(agent => withMinimum(agent, os)),
+    missing: shown.filter(agent => !isInstalled(agent)),
+    accounts: accounts?.filter(isOpen) ?? null,
+    sources: sources?.filter(isOpen) ?? null,
+    left: left.filter(isOpen),
+    open,
+  }
+}
+
+const noJobHours: ReadJobHours = async () => []
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -130,49 +195,81 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
-    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
-    records.policy('hubs', { owner: 'machines', serverOwned: true })
-    records.policy('aiSources', { owner: 'machines', serverOwned: true })
-    records.policy('hubUses', { owner: 'machines', serverOwned: true })
+    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubPlans', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
+    const joiningHandlers: JoiningHandler[] = []
+    let followers = noFollowers
     let switchedOff = neverOn
     let buildGate = neverOn
+    let jobHours = noJobHours
+    let limitEnds = noLimitEnds
     const context: PartContext = {
       mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
       records,
-      requireAccount: accounts.requireAccount,
+      requireReader: accounts.requireReader,
+      confirmedLately: accounts.confirmedLately,
       requireMachine,
-      computer: (accountId, machineId) => store.get(accountId, machineId),
+      computer: (accountId, machineId, q) => store.get(accountId, machineId, q),
     }
+    const pageFor = async (c: Context<Env>, reader: { workspace: AccountId; person: AccountId }): Promise<PageAgents> => {
+      const page = pageAgents(c)
+      return page.key === null ? page : page.open(await accounts.openAgents(reader))
+    }
+
     const signIns = createAccounts(context)
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
-    const hubs = createHubs(context)
+    const codeGrants = createCodeGrants(context)
+    const pressing: HubPressing = (tx, accountId, person, computers, run) => hubPlans.pressing(tx, accountId, person, computers, run)
+    const hubs = createHubs(context, pressing, () => followers.costs)
+    const hubHours = createHubHours(context, hubs, (accountId, ask) => jobHours(accountId, ask))
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, networks.part, addressing.part, connecting.part]
-    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
+    const plansLeft = createPlansLeft(platform)
+    const rests = createRests(platform.clock, plansLeft, (q, accountId, since) => limitEnds(q, accountId, since))
+    const hubRequests = createHubRequests(context, hubs, pressing)
+    const hubPlans: HubPlans = createHubPlans(context, hubs, hubRequests, { signIns: signIns.list, followers: () => followers })
+    const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, rests, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part, hubPlans.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await hubPlans.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
     const store = createStore(
       platform,
       mirror,
+      (tx, machineId) => hubPlans.lock(tx, machineId),
       async (tx, machine, change) => {
-        if (change === 'revoked') await hubs.lock(tx, machine.machineId)
+        if (change !== 'limit') await hubPlans.lock(tx, machine.machineId)
         for (const handler of changeHandlers) await handler(tx, machine, change)
         for (const part of parts) await part.changed?.(tx, machine, change)
       },
-      async (tx, machine, report) => {
-        for (const part of parts) await part.reported?.(tx, machine, report)
+      async (tx, machine, report, seenBefore) => {
+        for (const part of parts) await part.reported?.(tx, machine, report, seenBefore)
       },
       async (tx, before, after) => {
-        await hubs.lock(tx, before.machineId)
+        await hubPlans.lock(tx, before.machineId)
         for (const handler of replacedHandlers) await handler(tx, before, after)
         for (const part of parts) await part.replaced?.(tx, before, after)
+      },
+      async (tx, before, after) => {
+        await hubPlans.lock(tx, before.machineId)
+        for (const part of parts) await part.returned?.(tx, before, after)
+      },
+      async (tx, machine, turnOn) => {
+        for (const part of parts) await part.settled?.(tx, machine, turnOn)
+      },
+      async (tx, joining) => {
+        await hubPlans.lock(tx, joining.from)
+        for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
+        return { busy: false }
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -183,11 +280,13 @@ export const machines: Module<MachinesHandle> = {
     const held = new Map<MachineId, Set<AbortController>>()
     const looking = new Map<MachineId, Set<AbortController>>()
     const nudged = new Map<MachineId, Set<AbortController>>()
+    const hurried = new Set<MachineId>()
     const asked = new Map<MachineId, { at: number; given: boolean }>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
 
     const endHeld = (machineId: MachineId) => {
+      hurried.delete(machineId)
       for (const hold of held.get(machineId) ?? []) hold.abort(unauthorized())
     }
 
@@ -207,6 +306,13 @@ export const machines: Module<MachinesHandle> = {
       const again = since <= LOOK_WAITS_MS && (stopping ? !answered : !ask.given)
       if (!again || !stopping) asked.delete(machineId)
       return again
+    }
+
+    const hurriesFor = (machineId: MachineId, { agentsHeld, open }: Report): boolean => {
+      if (!agentsHeld?.length) hurried.delete(machineId)
+      if (hurried.has(machineId) || !agentsHeld?.some(agent => isAgent(agent) && open(agent))) return false
+      hurried.add(machineId)
+      return true
     }
 
     const recheck = async () => {
@@ -242,13 +348,13 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId, os: machine.os }
+      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os, stored: machine.stored }
     }
 
     async function poll(c: Context<Env>) {
-      const { machineId, accountId, os } = await requireMachine(c)
+      const { machineId, accountId, owner, os, stored } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      const body = { ...told, agents: told.agents.map(agent => withMinimum(agent, os)) }
+      const body = { ...told, ...reportFor(told, os, namesByChoice(told, stored) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {
@@ -274,6 +380,7 @@ export const machines: Module<MachinesHandle> = {
         const settled = await Promise.allSettled([
           addresses ? addressing.asks({ machineId, accountId }, body.checking) : [],
           isBehind(body.version ?? null, CONNECT_FROM) ? [] : connecting.asks(machineId, body.checking),
+          isBehind(body.version ?? null, HUB_REQUESTS_FROM) ? [] : hubRequests.asks(machineId, body.checking),
         ])
         return settled.flatMap<RunnerCommand>(one => {
           if (one.status === 'fulfilled') return one.value
@@ -281,7 +388,7 @@ export const machines: Module<MachinesHandle> = {
           return []
         })
       }
-      if ((await asks(!!body.sources?.length)).length) nudge.abort()
+      if ((await asks(!!body.sources?.length)).length || hurriesFor(machineId, body)) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
@@ -301,7 +408,7 @@ export const machines: Module<MachinesHandle> = {
       }
       const { runnerHost } = platform.config
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...hub.news() })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() })
       const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks(true))] : commands))
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
@@ -317,13 +424,51 @@ export const machines: Module<MachinesHandle> = {
       return c.body(beatUntil(answer, beatMs, () => left.abort()), 200, POLL_STREAM_HEADERS)
     }
 
+    const myComputers = async ({ workspace: accountId, person }: { workspace: AccountId; person: AccountId }) => (await store.list(accountId)).filter(({ owner }) => owner === person)
+
+    let runsPresent = false
+    async function removeOwn(tx: Tx, left: AccountId, person: AccountId) {
+      if (left === person) throw new Error('The Owner’s computers stay with their workspace.')
+      const owned = await departure.computers(tx, person, left)
+      for (const { id: machineId, name, revoked_at } of owned) {
+        if (revoked_at) continue
+        await store.drop(tx, { accountId: left, machineId, name }, () => endHeld(machineId))
+      }
+      const ids = owned.map(row => row.id)
+      await tx.query('delete from machines_grants where account_id = $1 and (caller_id = any($2) or holder_id = any($2))', [left, ids])
+      await tx.query('delete from machines_pairing_codes where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+      await tx.query('delete from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+    }
+    accounts.departures({
+      async beforeMembers(tx, left, person) {
+        if (runsPresent) return
+        await departure.pair(tx, [left])
+        await departure.lock(tx, (await departure.computers(tx, person, left)).map(row => row.id))
+      },
+      async beforeLeaving(tx, left, person) {
+        if (runsPresent) return
+        await departure.lockLinks(tx, left, person)
+        await removeOwn(tx, left, person)
+      },
+    })
+
     return {
+      departure: {
+        ...departure,
+        withRuns() { runsPresent = true },
+        removeOwn,
+      },
       erase: {
+        lockFirst: [
+          "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for no key update',
+        ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
         rows: {
           machines_networks: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
+          machines_stays_on: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
           machines_address_checks: 'source_id in (select id from machines_sources where account_id = (select id from erasing))',
         },
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
@@ -338,87 +483,143 @@ export const machines: Module<MachinesHandle> = {
       get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
+      holdsSource,
+      costsMoney,
       sources: sourceFacts,
       hubs: hubPlaces,
+      hubsOff: createHubsOff(platform, hubs),
       addresses: ownSources,
+      left: (accountId, person) => plansLeft(accountId, person),
+      fullUntil,
+      limits,
       account: signIns.now,
       grants: permits.grants,
+      code: codeGrants.code,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
-      async holdAll(tx, accountId) {
-        await store.hold(tx, accountId)
-        await hubPlaces.holdAll(tx, accountId)
+      buildEntries,
+      followed,
+      async holdsStill(tx, accountId, picks, known) {
+        const named = new Set(picks.flatMap(idsIn))
+        const ids = known.flatMap(({ id }) => (named.has(id) ? [id] : []))
+        if (!ids.length) return true
+        const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for key share', [accountId, ids])
+        return rowCount === ids.length
       },
-      async target(tx, accountId, ask) {
+      behind: (account, known) => hubIn(account) ?? known.find(one => one.id === account.split('/')[0])?.machine ?? null,
+      async holdAll(tx, accountId, machineIds) {
+        await store.hold(tx, accountId, 'account', machineIds)
+        await hubPlaces.holdAll(tx, accountId, machineIds)
+      },
+      removed: REMOVED,
+      ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
+      async target(tx, accountId, person, requested, entries) {
+        const named = { machine: requested.machine, source: requested.account }
+        const { machine: on, source } = entries ? entries.follow(named) : await followed(tx, accountId, person, named)
+        const ask = { ...requested, machine: on, account: source }
         if (isHubKey(ask.account)) {
-          const computers = await store.hold(tx, accountId, [ask.machine, hubIn(ask.account) ?? ''])
+          const computers = await store.hold(tx, accountId, person, [ask.machine, hubIn(ask.account) ?? ''], parseId('mach', hubIn(ask.account) ?? ''))
           const caller = computers.find(c => c.id === ask.machine)
           const join = caller ? await hubPlaces.hold(tx, accountId, caller.id) : null
           return hubTargetFor(ask, computers, await hubPlaces.places(tx, accountId, computers), join?.hub === hubIn(ask.account) ? join : null)
         }
-        if (ownSourceId(ask.account)) return ownSources.target(tx, accountId, ask, await store.hold(tx, accountId, [ask.machine]))
+        if (ownSourceId(ask.account)) return ownSources.target(tx, accountId, ask, await store.hold(tx, accountId, person, [ask.machine]))
         const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         const machine = found?.data?.machine
-        const computers = await store.hold(tx, accountId, machine ? [ask.machine, machine] : [ask.machine])
+        const computers = await store.hold(tx, accountId, person, machine ? [ask.machine, machine] : [ask.machine])
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
-        return targetFor(ask, computers, now ? accountOf(now) : null)
+        const account = now ? accountOf(now) : null
+        if (account && !notByChoice(account.agent) && computers.some(({ id }) => id === account.machine) && !(await accounts.openAgents({ workspace: accountId, person }, tx))(account.agent)) {
+          const closed = accounts.agentClosed(account.agent)
+          throw new HttpError(409, closed.reason, closed.text)
+        }
+        return targetFor(ask, computers, account)
       },
-      async checksBlock(tx, accountId, { machine, repository, built = false }) {
-        const [computer] = await store.hold(tx, accountId, [machine])
+      async checksBlock(tx, accountId, person, { machine, repository, built = false }) {
+        const [computer] = await store.hold(tx, accountId, person, [machine])
         return checksBlock(computer ?? null, repository, built)
       },
       tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
+      onJoining: joining => void joiningHandlers.push(joining),
+      hubFollowers(read) {
+        followers = read
+      },
       workSwitch(read) {
         switchedOff = read
       },
+      jobHours(read) {
+        jobHours = read
+      },
+      limitEnds(read) {
+        limitEnds = read
+      },
+      rests: (q, accountId, person) => rests(q, accountId, person),
       buildGate(read) {
         buildGate = read
       },
       switchedOff: (tx, accountId) => switchedOff(tx, accountId),
-      revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
+      revoke: async (accountId, machineId) => (await store.revoke(accountId, machineId, () => endHeld(machineId))) !== null,
       routes(app) {
-        app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
+        app.post('/machines/pairing', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await store.createPairingCode(accountId, person))
+        })
         app.get('/machines', async c => {
-          const accountId = await accounts.requireAccount(c)
-          return c.json({ computers: (await store.list(accountId)).map(forPage), hubs: hubs.open(accountId) })
+          const reader = await accounts.requireReader(c)
+          const page = await pageFor(c, reader)
+          return c.json({ computers: (await myComputers(reader)).map(computer => forPage(computer, page)), hubs: hubs.open(reader.workspace) })
         })
         app.get('/machines/targets', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const reader = await accounts.requireReader(c)
+          const page = await pageFor(c, reader)
           const repository = c.req.query('repository')?.slice(0, 200) || null
-          const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
-          const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
-          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine)) satisfies WorkTargets)
+          const [computers, connected] = await Promise.all([myComputers(reader), records.list(reader.workspace, 'agentAccounts')])
+          const mine = new Set<string>(computers.map(({ id }) => id))
+          const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, computers)).filter(({ owner }) => owner === reader.person)
+          return c.json(await ownSources.targets(platform.db, reader.workspace, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
-          if (!machineId || !(await store.revoke(accountId, machineId, () => endHeld(machineId)))) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
+          const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId)))
+          if (!revoked) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (revoked.pairedAgain) throw new HttpError(409, 'computer_paired_again', PAIRED_AGAIN)
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const reader = await accounts.requireReader(c)
           const { paused } = pauseBody.parse(await c.req.json())
-          const computer = machineId && (await store.setPaused(accountId, machineId, paused))
+          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
+          const computer = machineId && (await store.setPaused(reader.workspace, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer) })
+          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
+        })
+        app.post('/machines/:id/same', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const { earlier, same } = sameBody.parse(await c.req.json())
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
+          const earlierId = await ownComputer(platform.db, accountId, person, earlier)
+          const answer = !machineId || !earlierId ? 'gone' : same ? await store.joins(accountId, machineId, earlierId, endHeld) : (await store.differs(accountId, machineId, earlierId)) ? 'differs' : 'gone'
+          if (answer === 'gone') throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (answer === 'busy') throw new HttpError(409, 'computer_busy', 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.')
+          return c.body(null, 204)
         })
         app.post('/machines/:id/look', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
           if (!machineId || !(await store.askToLook(accountId, machineId))) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.body(null, 202)
         })
         app.put('/machines/:id/at-once', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const reader = await accounts.requireReader(c)
           const { atOnce } = atOnceBody.parse(await c.req.json())
-          const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
+          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
+          const computer = machineId && (await store.setAtOnce(reader.workspace, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

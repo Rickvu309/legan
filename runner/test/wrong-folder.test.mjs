@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { agentFolderProblem, buildArgs, probeAgents } from '../agents.mjs'
+import { agentFolderProblem, buildArgs, buildProblem, probeAgents } from '../agents.mjs'
 import { agentLines } from '../cli.mjs'
 import { startAgent } from '../proxy-agent.mjs'
 import { CODEX_ALWAYS, SYSTEM, folderProblem, toolFolders } from '../reach.mjs'
@@ -48,6 +48,18 @@ for (const [name, agent] of Object.entries(NAMES)) test(`${name} is refused as t
   assert.deepEqual(words(), [null, null, null], 'not set')
 })
 
+test('GROK_HOME is refused in the same places, and only for Grok Build', UNIX, t => {
+  const { at } = person(t)
+  for (const [place, wanted] of [['people/me', 'own_folder'], ['link', 'own_folder'], ['people', 'own_folder'], ['srv/grok', undefined]]) {
+    withEnv(t, { GROK_HOME: at(place) })
+    assert.deepEqual([folderProblem('grok')?.problem, ...words()], [wanted, null, null, null], place)
+  }
+  assert.match((withEnv(t, { GROK_HOME: at('people/me') }), folderProblem('grok').error), /^GROK_HOME on this computer is set to your home folder\. .* it starts none with Grok Build here\./)
+  withEnv(t, { GROK_HOME: at('system') })
+  assert.deepEqual(words(), Array(3).fill('system_folder'))
+  withEnv(t, { GROK_HOME: at('people/me/.grok') })
+})
+
 test('on a Mac the home folder is the home folder in any case of its letters', UNIX, t => {
   const { at } = person(t)
   const { platform } = process
@@ -85,9 +97,10 @@ test('the computer reports it, and its status names the variable and the place',
   assert.deepEqual(await ask(), { claude: undefined, codex: undefined })
   withEnv(t, { CLAUDE_CONFIG_DIR: process.env.HOME })
   assert.deepEqual(await ask(), { claude: 'own_folder', codex: undefined })
-  const [claude, codex] = agentLines(await probeAgents(ctx.commands, join(ctx.dir, 'scratch')))
-  assert.match(claude, /^Claude Code: installed\. CLAUDE_CONFIG_DIR on this computer is set to your home folder\./)
-  assert.match(codex, /^Codex: ready/)
+  const lines = agentLines(await probeAgents(ctx.commands, join(ctx.dir, 'scratch')))
+  assert.match(lines[0], /○ Claude Code\s+Wrong folder/)
+  assert.match(lines[1], /CLAUDE_CONFIG_DIR on this computer is set to your home folder\./)
+  assert.match(lines[2], /✓ Codex\s+Ready/)
   withEnv(t, { LEGAN_HOME: '/' })
   assert.deepEqual(await ask(), { claude: 'system_folder', codex: 'system_folder' })
 })
@@ -119,10 +132,26 @@ test('with Legan\'s folder in a place that Codex always reads, no work starts wi
   withEnv(t, { LEGAN_HOME: b.home.home })
   const agents = await probeAgents(b.commands, join(b.dir, 'scratch'))
   assert.deepEqual(agents.map(({ id, problem }) => [id, problem]), [['claude', undefined], ['codex', 'codex_folder']])
-  assert.match(agentLines(agents)[1], /^Codex: installed\. Legan's own folder on this computer is in .* run a fresh command from Add computer in Legan \(Router\) in the same terminal\. After that, remove the old computer in Legan \(Router\)\.$/)
+  assert.match(agentLines(agents).join('\n'), /○ Codex\s+Wrong folder\n\s+Legan's own folder on this computer is in .* run a fresh command from Add computer in Legan \(Router\) in the same terminal\. After that, remove the old computer in Legan \(Router\)\./)
   const { type, reason, error } = await b.last(b.order(FIX, {}, { agent: 'codex' }))
   assert.deepEqual([type, reason, error.startsWith('Legan\'s own folder')], ['failed', 'computer_folder', true])
   assert.equal((await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }))).type, 'done')
+})
+
+test('a build with Claude Code says which setting to change when Legan’s own folder is in a place for sign-ins', UNIX, async t => {
+  const b = await builder(t, { checks: ['true'] })
+  const refusal = commands => buildProblem({ agent: 'claude', version: '9.0.0', commands })
+  for (const [folder, place] of [['.claude', '~/.claude'], ['.config/legan', '~/.config'], ['.legan', null], ['.config-legan', null]]) {
+    withEnv(t, { LEGAN_HOME: join(process.env.HOME, folder) })
+    assert.equal(refusal(false), null, folder)
+    assert.equal(refusal(true)?.reason, place ? 'computer_folder' : undefined, folder)
+    assert.equal(buildProblem({ agent: 'codex', version: '9.0.0', commands: true }), null, folder)
+    if (place) assert.ok(refusal(true).error.startsWith(`Legan's own folder on this computer is in ${place}, where sign-ins are kept.`) && refusal(true).error.includes(`outside ${place}: set LEGAN_HOME to it`), refusal(true).error)
+  }
+  withEnv(t, { LEGAN_HOME: join(process.env.HOME, '.claude') })
+  const { type, reason, error } = await b.last(b.order(FIX))
+  assert.deepEqual([type, reason, error], ['failed', 'computer_folder', refusal(true).error])
+  assert.equal((await b.last(b.backend.queueRun({ folder: 'document', prompt: "done('Noted.')" }))).type, 'done')
 })
 
 test('a delivery and a check are refused around a system folder, whichever variable it is', UNIX, async t => {
@@ -165,6 +194,6 @@ test('Codex on a lending computer is measured with the folder of its own program
   for (let files = 0; files < 600; files++) writeFileSync(at(`system/deep/codex/${'a'.repeat(200)}-${files}`), '')
   assert.equal(agentFolderProblem('codex'), null)
   assert.equal(agentFolderProblem('codex', program)?.problem, 'own_folder')
-  assert.match(agentLines([{ id: 'codex', problem: 'own_folder' }], { codex: program })[1], /^Codex: installed\. CODEX_HOME on this computer is set to a folder that holds too many other files/)
+  assert.match(agentLines([{ id: 'codex', problem: 'own_folder' }], { codex: program }).join('\n'), /○ Codex\s+Wrong folder\n\s+CODEX_HOME on this computer is set to a folder that holds too many other files/)
   await assert.rejects(startAgent({ agent: 'codex', work: ctx.dir, home: ctx.home, commands: { codex: program }, stallMs: 100, graceMs: 100, onKept() {} }), { reason: 'account_folder' })
 })

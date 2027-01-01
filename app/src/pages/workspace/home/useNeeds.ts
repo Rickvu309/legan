@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Need } from '../../../../../shared/index.ts'
 import { api, remote } from '../../../lib/remote/index.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { getState, subscribe, update, useStore, type AppState } from '../../../lib/store.ts'
 import { createAsking } from './asking.ts'
-import { markChecked, putBack, stillOpen } from './needs.ts'
+import { chatsDiffer, issuesDiffer, markChecked, putBack, stillOpen } from './needs.ts'
 
 export type Needs = {
   status: 'loading' | 'error' | 'ready'
@@ -29,14 +30,9 @@ async function readNeeds(): Promise<readonly Need[]> {
 
 const FACTORY = ['requirements', 'blueprints', 'workOrders', 'workAttempts', 'workDeliveries', 'factorySuggestions', 'specProposals', 'guidanceNotes', 'testCases', 'testRuns', 'testResults', 'feedback', 'feedbackThemes'] as const satisfies readonly (keyof AppState)[]
 
-const chatFacts = (sessions: AppState['agentSessions']): string =>
-  JSON.stringify(sessions.map(({ id, title, project, seenAt, doneAt, archivedAt, runs }) => [id, title, project, seenAt, doneAt, archivedAt, runs.at(-1)?.id, runs.at(-1)?.state]))
-const issueFacts = (issues: AppState['issues']): string =>
-  JSON.stringify(issues.map(({ id, title, project, status, dueDate, draft, declined }) => [id, title, project, status, dueDate, draft, !!declined]))
-
 const differ = (before: AppState, now: AppState): boolean =>
-  (before.agentSessions !== now.agentSessions && chatFacts(before.agentSessions) !== chatFacts(now.agentSessions))
-  || (before.issues !== now.issues && issueFacts(before.issues) !== issueFacts(now.issues))
+  chatsDiffer(before.agentSessions, now.agentSessions)
+  || issuesDiffer(before.issues, now.issues)
   || FACTORY.some(key => before[key] !== now[key])
 
 function onChange(ask: () => void): () => void {
@@ -88,7 +84,7 @@ export function useNeeds(): Needs {
     void asking.askNow()
   }, [asking])
   const check = useCallback((rows: readonly Need[]) => {
-    const { sessions: marked, before } = markChecked(getState().agentSessions, rows)
+    const { sessions: marked, before } = markChecked(getState().agentSessions, rows, isOwnChat)
     update({ agentSessions: marked })
     return () => {
       update(s => ({ agentSessions: putBack(s.agentSessions, before) }))

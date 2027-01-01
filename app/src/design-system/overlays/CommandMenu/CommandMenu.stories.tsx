@@ -134,6 +134,52 @@ export const NestedSubmenu: Story = {
   },
 }
 
+export const LongSubmenu: Story = {
+  name: 'A long submenu keeps the highlighted result in view and searches every row',
+  render: ({ onSelect, ...args }) => {
+    const children = Array.from({ length: 500 }, (_, i) => {
+      const id = 'ADV-' + (i + 1)
+      return { id, label: id + (i % 5 < 3 ? ' Review' : ' Sign') + ' the vendor contract', onSelect: () => onSelect(id) }
+    })
+    return <CommandMenu {...args} items={[{ label: 'Open issue…', children }]} />
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    const input = canvas.getByRole('combobox')
+    const list = canvas.getByRole('listbox')
+    await userEvent.click(input)
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getAllByRole('option').length).toBeLessThan(60)
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => {
+      const last = canvas.getByRole('option', { selected: true })
+      expect(last).toHaveTextContent('ADV-500')
+      expect(last).toHaveAttribute('aria-setsize', '500')
+      expect(last).toHaveAttribute('aria-posinset', '500')
+      expect(input).toHaveAttribute('aria-activedescendant', last.id)
+      expect(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 1)
+      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1)
+    })
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(canvas.getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '1')
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => expect(canvas.getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '500'))
+    await userEvent.keyboard('review')
+    await waitFor(() => {
+      const first = canvas.getByRole('option', { selected: true })
+      expect(first).toHaveTextContent('ADV-1 Review')
+      expect(first).toHaveAttribute('aria-setsize', '300')
+      expect(first).toHaveAttribute('aria-posinset', '1')
+    })
+    await userEvent.clear(input)
+    await userEvent.keyboard('ADV-417')
+    await expect(canvas.getByRole('option')).toHaveTextContent('ADV-417')
+    await expect(input).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('ADV-417')
+  },
+}
+
 export const NestedQueryIsReported: Story = {
   name: 'Opening or leaving a nested list reports the cleared query',
   args: { onQueryChange: fn() },
@@ -176,6 +222,39 @@ export const EmptySearch: Story = {
     await expect(panel.getBoundingClientRect().height).toBeLessThan(120)
     await userEvent.clear(input)
     await expect(canvas.getAllByRole('option').length).toBeGreaterThan(5)
+  },
+}
+
+export const NoIssuesYet: Story = {
+  name: 'Open issue in an empty workspace says that there is none yet',
+  parameters: { controls: { disable: true } },
+  render: ({ onSelect, ...args }) => (
+    <CommandMenu {...args} items={[
+      { id: 'new-issue', group: 'Issues', label: 'Create new issue…', icon: 'plus', onSelect: () => onSelect('new-issue') },
+      { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…', empty: 'No issues yet', children: [] },
+    ]} />
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    const input = canvas.getByRole('combobox')
+    const status = canvas.getByRole('status')
+    await expect(status, 'the status is there before it has words').toBeEmptyDOMElement()
+    await expect(input).toHaveAttribute('aria-expanded', 'true')
+    await expect(input).toHaveAttribute('aria-controls', canvas.getByRole('listbox').id)
+    await userEvent.click(input)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(status).toHaveTextContent('No issues yet')
+    await expect(canvas.getByRole('status'), 'the words came into the same status').toBe(status)
+    await expect(canvas.queryByRole('listbox'), 'an empty list is not drawn').toBeNull()
+    await expect(input).toHaveAttribute('aria-expanded', 'false')
+    await expect(input).not.toHaveAttribute('aria-controls')
+    await userEvent.keyboard('{Backspace}')
+    await expect(status).toBeEmptyDOMElement()
+    await expect(canvas.getAllByRole('option')).toHaveLength(2)
+    await expect(input).toHaveAttribute('aria-controls', canvas.getByRole('listbox').id)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(status).toHaveTextContent('No issues yet')
+    await expect(args.onClose).not.toHaveBeenCalled()
   },
 }
 
@@ -296,5 +375,94 @@ export const RowsWithLines: Story = {
     await expect(height(/^Send a reminder/)).toBe(50)
     await expect(height(/^Keep a ledger/), 'three lines').toBe(66)
     await expect(height(/^Copy link/)).toBeLessThan(50)
+  },
+}
+
+const LONG_ISSUE = 'ADV-17 Review the renewal terms for the Đà Nẵng office lease before the board meets in March'
+const LEASES = ['Open the signed office lease for Đà Nẵng, floors 4 to 6, first draft', 'Open the signed office lease for Đà Nẵng, floors 4 to 6, second draft']
+
+const atPhoneWidth = (items: CommandItem[]) => (args: CommandStoryArgs) => <div style={{ width: 360, maxWidth: '100%' }}><CommandMenu {...args} items={items} /></div>
+
+const showsWhole = async (cut: HTMLElement, whole: string) => {
+  await userEvent.hover(cut)
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(whole), { timeout: 2000 })
+  await userEvent.unhover(cut)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+
+export const LongHeading: Story = {
+  name: 'A long group heading stays on one line and shows whole on hover at 360 px',
+  render: atPhoneWidth([{ id: 'status', label: 'Change status…', group: LONG_ISSUE }, { id: 'copy', label: 'Copy title', group: LONG_ISSUE }]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('group', { name: LONG_ISSUE }), 'a screen reader hears the whole title').toBeVisible()
+    const heading = canvas.getByText(LONG_ISSUE)
+    const words = document.createRange()
+    words.selectNodeContents(heading)
+    const { top, bottom } = words.getBoundingClientRect()
+    await expect(bottom - top, 'the words fit in the 30 px of the heading').toBeLessThanOrEqual(30)
+    await expect(top).toBeGreaterThanOrEqual(canvas.getByRole('combobox').getBoundingClientRect().bottom)
+    await expect(bottom).toBeLessThanOrEqual(canvas.getByRole('option', { name: 'Change status…' }).getBoundingClientRect().top)
+    await showsWhole(heading, LONG_ISSUE)
+  },
+}
+
+export const LongLabels: Story = {
+  name: 'Rows that differ only at the end show their whole name on hover at 360 px',
+  render: atPhoneWidth(LEASES.map(label => ({ id: label, label, icon: 'file' }))),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const label of LEASES) {
+      await expect(canvas.getByRole('option', { name: label })).toBeVisible()
+      await showsWhole(canvas.getByText(label), label)
+    }
+  },
+}
+
+export const LongRowsWithLines: Story = {
+  name: 'Rows with more lines show all their words on hover at 360 px',
+  render: atPhoneWidth(LEASES.map((label, i) => ({ id: label, label, content: <span className="cmdm-label has-lines">{label}<Text tone="muted">REQ-{i + 1}, Requirement</Text></span> }))),
+  play: async ({ canvasElement }) => {
+    for (const [i, label] of LEASES.entries()) {
+      const row = within(canvasElement).getByRole('option', { name: new RegExp(label) })
+      await expect(row.getBoundingClientRect().height).toBe(50)
+      await showsWhole(within(row).getByText(new RegExp(label)), `${label} REQ-${i + 1}, Requirement`)
+    }
+  },
+}
+
+const rest = () => new Promise(resolve => setTimeout(resolve, 900))
+
+export const KeysShowWhole: Story = {
+  name: 'The row chosen with the arrow keys shows its whole name, one hint at a time, and typing takes it away',
+  render: atPhoneWidth(LEASES.map(label => ({ id: label, label, icon: 'file' }))),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const tops = () => canvas.getAllByRole('option').map(row => row.getBoundingClientRect().top)
+    const hint = (label: string) => waitFor(() => {
+      const hints = screen.getAllByRole('tooltip')
+      expect(hints).toHaveLength(1)
+      expect(hints[0]).toHaveTextContent(label)
+    }, { timeout: 2000 })
+    const before = tops()
+    await userEvent.click(canvas.getByRole('combobox'))
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint before a key is pressed').toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await expect(tops(), 'no row moves').toEqual(before)
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(screen.queryByRole('tooltip'), 'the next key takes the hint away').toBeNull()
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('Open')
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint after typing').toBeNull()
+    await userEvent.hover(canvas.getByText(LEASES[0]!))
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await rest()
+    await hint(LEASES[1]!)
   },
 }

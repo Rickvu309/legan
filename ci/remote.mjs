@@ -30,7 +30,7 @@ export function readTask(env, journeys = journeyNames()) {
     } else {
       delete checked.options.machines
       checked.options.shard = `${copy}/${total}`
-      if (env.REMOTE_STORYBOOK === 'success') checked.options.noBuild = true
+      if (checked.task !== 'server' && env.REMOTE_STORYBOOK === 'success') checked.options.noBuild = true
     }
   }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -53,14 +53,14 @@ const exec = (cmd, args, { cwd = root, env = process.env, keep = null } = {}) =>
   child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0)))
 })
 
-async function drive(steps) {
-  const { stackDown, stackUp } = await import('./verify/core/stack-control.mjs')
-  const { run } = await import('./verify/drive.mjs')
-  const { needsTwoAddresses, parseSteps } = await import('./verify/core/steps.mjs')
+export async function drive(steps, parts = {}) {
+  const { stackDown, stackUp } = { ...await import('./verify/core/stack-control.mjs'), ...parts }
+  const { run } = { ...await import('./verify/drive.mjs'), ...parts }
+  const { parseSteps, stackNeeds } = await import('./verify/core/steps.mjs')
   const io = { out: line => console.log(line), err: line => console.log(line), env: process.env, cwd: root }
   let stack
   try {
-    stack = await stackUp({ build: true, twoAddresses: needsTwoAddresses(parseSteps(steps)) })
+    stack = await stackUp({ build: true, ...stackNeeds(parseSteps(steps)) })
   } catch (error) {
     console.log(error.message)
     return 2
@@ -119,9 +119,12 @@ async function bench({ rounds, issues }, out) {
   return 0
 }
 
-export async function perform({ task, options }, out) {
+export async function perform({ task, options }, out, runLane = exec) {
   const lane = laneArgs({ task, options })
-  if (lane) return exec(process.execPath, lane)
+  if (lane) {
+    const check = task === 'server' && options.shard?.startsWith('1/') ? await runLane(process.execPath, ['ci/run.mjs', 'server:static']) : 0
+    return Math.max(check, await runLane(process.execPath, lane))
+  }
   if (task === 'journey') {
     const code = await exec(process.execPath, ['ci/journeys.mjs', options.journey])
     return Math.max(code, await checkEvidence(out))

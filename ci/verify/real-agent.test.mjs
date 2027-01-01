@@ -67,6 +67,11 @@ test('a tagged prompt still goes to the stand-in when a real Claude Code is ther
   assert.throws(() => readFileSync(join(dir, 'args')))
 })
 
+test('the agent that repeats answers with the words of the newest request alone', t => {
+  const { dir } = scratch(t)
+  assert.match(start(dir, {}, 'Earlier: [stand-in:repeat] Order 40 lids\n\n[stand-in:repeat] Order 60 lids\nMore below.', ['-p']).stdout, /"result":"You said: Order 60 lids"/)
+})
+
 test('in a chat, the agent that works until told shows half an answer first, and the rest without a file once told', async t => {
   const { dir } = scratch(t)
   const folder = join(dir, 'task')

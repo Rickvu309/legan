@@ -10,6 +10,6 @@ export function holdComposer(focus: () => void): () => void {
 export const focusNewChat = (): void => composers.forEach(focus => focus())
 
 export function openNewChat(): void {
-  navigate('/workbench')
+  navigate('/work')
   focusNewChat()
 }

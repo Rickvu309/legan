@@ -35,7 +35,7 @@ function longChat() {
     messages.push({ id: `story-a${i}`, role: 'agent', text: answerText(3) })
   }
   patchRun(chatId!, { messages })
-  return '/workbench/' + chatId
+  return '/work/' + chatId
 }
 
 const arrive = (text = PARAGRAPH) => patchRun(chatId!, r => ({ messages: [...r.messages, { id: 'story-live-' + r.messages.length, role: 'agent', text }] }))
@@ -62,7 +62,7 @@ const scrollUp = (el: HTMLElement, by: number) => {
 const threadOf = async (canvasElement: HTMLElement) => (await scroller(canvasElement)).querySelector('.as-thread')!
 
 export const OpenedChatHoldsStill: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: an opened chat moves nothing, and a new message slides in once',
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
@@ -81,14 +81,14 @@ export const OpenedChatHoldsStill: Story = {
 }
 
 export const SwitchedChatHoldsStill: Story = {
-  ...page('/workbench', { setup: () => { longChat(); otherChat = chatId!; return longChat() } }),
+  ...page('/work', { setup: () => { longChat(); otherChat = chatId!; return longChat() } }),
   name: 'Thread: switching to another chat and back moves nothing',
   play: async ({ canvasElement }) => {
     const first = await threadOf(canvasElement)
     const back = chatId!
     for (const id of [otherChat, back]) {
       const before = canvasElement.ownerDocument.querySelector('.as-thread')
-      navigate('/workbench/' + id)
+      navigate('/work/' + id)
       await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.as-thread')).not.toBe(before))
       await expectNoEntranceOnLoad(await threadOf(canvasElement))
     }
@@ -97,7 +97,7 @@ export const SwitchedChatHoldsStill: Story = {
 }
 
 export const AnswerSlidesInOnce: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: a sent message and its answer each slide in once',
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
@@ -114,7 +114,7 @@ export const AnswerSlidesInOnce: Story = {
 }
 
 export const SmallScrollUpHolds: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: a small scroll up is not pulled back',
   play: async ({ canvasElement }) => {
     const el = await scroller(canvasElement)
@@ -134,7 +134,7 @@ export const SmallScrollUpHolds: Story = {
 }
 
 export const LatestFollowsArrivals: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: Latest follows to the end while blocks arrive',
   play: async ({ canvasElement }) => {
     const el = await scroller(canvasElement)
@@ -153,7 +153,7 @@ export const LatestFollowsArrivals: Story = {
 }
 
 export const SendAnchorsPrompt: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: a new prompt sits at the top after a send',
   beforeEach: () => {
     holdAnswers(true)
@@ -187,7 +187,7 @@ export const SendAnchorsPrompt: Story = {
 }
 
 export const LatestKeepsFocus: Story = {
-  ...page('/workbench', { setup: longChat }),
+  ...page('/work', { setup: longChat }),
   name: 'Thread: Latest from the keyboard moves focus to the reply',
   play: async ({ canvasElement }) => {
     const el = await scroller(canvasElement)
@@ -210,11 +210,11 @@ function workedChat() {
     { id: 'story-u2', role: 'user', text: 'And the legal review?', at: new Date().toISOString() },
     { id: 'story-a2', role: 'agent', worked: 16, text: 'Legal signs off on **Thursday**.', steps: [{ title: 'Searched your work' }] },
   ])
-  return '/workbench/' + chatId
+  return '/work/' + chatId
 }
 
 export const CopyAcrossMessages: Story = {
-  ...page('/workbench', { setup: workedChat }),
+  ...page('/work', { setup: workedChat }),
   name: 'Thread: a selection across messages copies no controls',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
@@ -239,7 +239,7 @@ export const CopyAcrossMessages: Story = {
 }
 
 export const DemoAnswerLandsOnce: Story = {
-  ...page('/workbench', { setup: workedChat }),
+  ...page('/work', { setup: workedChat }),
   name: 'Thread: the demo answer lands once, in the node that said Thinking',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
@@ -296,6 +296,46 @@ const WORST = [
   'https://example.com/' + 'x'.repeat(240),
 ].join('\n')
 
+const fadesOf = (box: Element) => {
+  const style = getComputedStyle(box)
+  const [slid = '0'] = style.maskPosition.split(', ')
+  const [, spare = '0'] = /calc\(100% \+ ([\d.]+)px\)/.exec(style.maskSize.split(', ')[1] ?? '') ?? []
+  const drawn = style.maskImage !== 'none'
+  return { drawn, left: drawn ? Math.round(32 + parseFloat(slid)) : 0, right: drawn ? Math.round(32 - parseFloat(spare)) : 0 }
+}
+const NO_FADE = { drawn: false, left: 0, right: 0 }
+
+const WIDE_AND_SHORT_TABLE = [
+  '| Client | Address | Status | Owner | Due | Notes |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| Riverside | Hanoi | In review | Legal | Jan 15 | Waiting on the new terms |',
+  '',
+  'Two dates are left.',
+  '',
+  '| Step | Due |',
+  '| --- | --- |',
+  '| Send | Jan 15 |',
+].join('\n')
+
+export const MarkdownTableFades: Story = {
+  name: 'A chat table wider than the chat fades each edge that hides columns, and no edge while it has the focus or when it fits',
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 320, padding: 24, boxSizing: 'border-box' }}><Markdown text={WIDE_AND_SHORT_TABLE} /></div>,
+  parameters: { layout: 'padded' },
+  play: async ({ canvasElement }) => {
+    const [wide, short] = within(canvasElement).getAllByRole('region', { name: 'Table' })
+    await expect(short!.scrollWidth, 'the short table fits the chat').toBeLessThanOrEqual(short!.clientWidth)
+    await waitFor(() => expect(fadesOf(wide!), 'at the start only the right edge fades').toEqual({ drawn: true, left: 0, right: 32 }))
+    await expect(fadesOf(short!), 'a table that fits has no fade').toEqual(NO_FADE)
+    wide!.scrollLeft = (wide!.scrollWidth - wide!.clientWidth) / 2
+    await waitFor(() => expect(fadesOf(wide!), 'in the middle both edges fade').toEqual({ drawn: true, left: 32, right: 32 }))
+    wide!.focus({ preventScroll: true })
+    await waitFor(() => expect(fadesOf(wide!), 'in focus no edge fades').toEqual(NO_FADE))
+    wide!.blur()
+    wide!.scrollLeft = wide!.scrollWidth
+    await waitFor(() => expect(fadesOf(wide!), 'at the end only the left edge fades').toEqual({ drawn: true, left: 32, right: 0 }))
+  },
+}
+
 export const MarkdownWorstCase: Story = {
   name: 'Markdown worst case',
   render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
@@ -339,11 +379,11 @@ function failedStepChat() {
       ],
     },
   ])
-  return '/workbench/' + chatId
+  return '/work/' + chatId
 }
 
 export const FailedStepListedFirst: Story = {
-  ...page('/workbench', { setup: failedStepChat }),
+  ...page('/work', { setup: failedStepChat }),
   name: 'Thread: a failed step is listed first and marked',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
@@ -366,11 +406,11 @@ function twoAnswers() {
     { id: 'story-u2', role: 'user', text: 'Who reviews it?', at },
     { id: 'story-a2', role: 'agent', worked: 4, text: 'The client partner reviews it this week.', steps: [{ title: 'Searched your work' }] },
   ])
-  return '/workbench/' + chatId
+  return '/work/' + chatId
 }
 
 export const ActionsAtRest: Story = {
-  ...page('/workbench', { setup: twoAnswers }),
+  ...page('/work', { setup: twoAnswers }),
   name: 'Thread: actions show at rest only under the latest answer',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument

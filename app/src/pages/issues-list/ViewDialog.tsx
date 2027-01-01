@@ -33,6 +33,8 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs, tab, base }: ViewDialogProps) {
+  const live = useStore(s => s.workspaceInvites !== undefined)
+  const sharing = useStore(s => available('sharing', s))
   const me = useStore(s => s.session.me)
   const issues = useStore(s => s.issues)
   const teams = useStore(s => s.teams)
@@ -78,15 +80,15 @@ function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs
         <SegmentedControl label="Show" options={KINDS} value={kind} onChange={next => { setKind(next); setFilters([]) }} />
       </Labeled>}
       <Labeled label="Filters">
-        <div onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault() }}>
+        <div onKeyDown={e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229 && e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault() }}>
           <FilterBar filters={bar} availableFilters={fields} onAdd={(_, field, option) => toggle(field.id, option!.value as string)}
             onText={issueView ? text => toggle('text', text) : undefined} onEdit={toggle}
             onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))} onClear={() => setFilters([])}
             onToggleOperator={issueView ? (field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f)) : undefined} />
         </div>
       </Labeled>
-      {available('members') && <Field label="Shared with">
-        <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']} value={shared} onChange={setShared} />
+      {sharing && <Field label="Shared with">
+        <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined && t.members).map(t => ({ value: live ? t.id : t.name, label: t.name })), 'Workspace']} value={shared} onChange={setShared} />
       </Field>}
     </FormDialog>
   )

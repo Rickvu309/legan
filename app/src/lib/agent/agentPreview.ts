@@ -1,5 +1,7 @@
 import type { AgentId, PlanItem } from '../../../../shared/index.ts'
+import { cutText } from '../cutText.ts'
 import { TERMINAL } from './agentSession.ts'
+import { firstAble } from './computer.ts'
 import type { applyEvent } from './agentSession.ts'
 
 export type AgentEvent = Parameters<typeof applyEvent>[2]
@@ -32,7 +34,7 @@ const runs = new Map<string, PreviewRun>()
 let count = 0
 
 const lines = (text: string): string => `${text.trimEnd().split('\n').length} lines`
-const short = (text: string): string => text.length > 48 ? text.slice(0, 47).trimEnd() + '…' : text
+const short = (text: string): string => cutText(text, 48)
 const newest = (folder: Folder | undefined): FolderEntry | undefined => [...(folder?.values() ?? [])].sort((a, b) => b.modified.localeCompare(a.modified))[0]
 
 const AGENT: Record<AgentId, Script> = {
@@ -49,6 +51,13 @@ const AGENT: Record<AgentId, Script> = {
     write: name => ({ tool: 'file_change', label: `Created ${name}`, detail: '' }),
     edit: name => ({ tool: 'file_change', label: `Edited ${name}`, detail: '' }),
     usage: { tokens: { input: 24180, output: 612 } },
+  },
+  grok: {
+    look: { tool: 'Glob', label: 'Looked for files', detail: '*' },
+    read: name => ({ tool: 'Read', label: `Read ${name}`, detail: '' }),
+    write: (name, text) => ({ tool: 'Write', label: `Wrote ${name}`, detail: lines(text) }),
+    edit: name => ({ tool: 'Edit', label: `Edited ${name}`, detail: '' }),
+    usage: {},
   },
 }
 
@@ -98,7 +107,7 @@ function emit(run: PreviewRun, event: AgentEvent): void {
 }
 
 export const preview: Engine = {
-  async start({ taskId, prompt, sessionId, agent = 'claude', model }) {
+  async start({ taskId, prompt, sessionId, agent = firstAble('documents'), model }) {
     const id = `preview-run-${++count}-${Date.now().toString(36)}`
     const run: PreviewRun = { events: [], listeners: new Set(), timers: [], ended: false, began: Date.now() }
     runs.set(id, run)

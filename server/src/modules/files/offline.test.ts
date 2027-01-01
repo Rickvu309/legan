@@ -26,12 +26,21 @@ const outward = (port: number) => `  read: async () => readFileSync(process.env.
 const loading = () => `  database: async () => import('node:sqlite'),
   queries: async () => import('node:querystring'),`
 
+const threading = () => `  thread: async () => startedThread(),
+  bareThread: async () => startedThread({ execArgv: [] }),`
+
 const probe = (ways: string) => `import { readFileSync, writeFileSync, writeSync } from 'node:fs'
 import dgram from 'node:dgram'
 import dns from 'node:dns'
 import http from 'node:http'
 import net from 'node:net'
 const opened = (socket, event) => new Promise((done, fail) => socket.once(event, done).once('error', fail))
+const startedThread = async options => {
+  const { Worker } = await import('node:worker_threads')
+  const thread = new Worker('setTimeout(() => {}, 10_000)', { eval: true, ...options })
+  await opened(thread, 'online')
+  await thread.terminate()
+}
 const ways = {
 ${ways}
 }
@@ -88,4 +97,9 @@ test('the same tries reach the listener and the files from a plain program', asy
 test('a file reader loads only the modules on its list, and a plain program loads any', async () => {
   assert.deepEqual((await tried(READER_ARGS, loading)).said, ['database refused', 'queries refused'])
   assert.deepEqual((await tried(PLAIN, loading)).said, ['database reached', 'queries reached'])
+})
+
+test('a file reader starts no thread, and a plain program starts one', async () => {
+  assert.deepEqual((await tried(READER_ARGS, threading)).said, ['bareThread refused', 'thread refused'])
+  assert.deepEqual((await tried(PLAIN, threading)).said, ['bareThread reached', 'thread reached'])
 })

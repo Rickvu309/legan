@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
+import { isRunnerTest } from './changes.mjs'
+import { scan } from './stories.mjs'
 
 const MODULES = 'server/src/modules/'
 const CODE = /\.(?:m?js|jsx|tsx?)$/
@@ -51,7 +53,7 @@ const nextTo = (files, path) => {
 }
 
 function serverSelection(paths, files, packs, skipped) {
-  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p))
+  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p) && !(isRunnerTest(p) && files.includes(p)))
   if (related.length && related.every(p => p.startsWith('server/src/') && p.endsWith('.test.ts') && files.includes(p))) {
     skipped.push('other server tests: only test files changed in the server')
     return new Set(related)
@@ -73,13 +75,14 @@ function serverSelection(paths, files, packs, skipped) {
 
 const readTest = path => readFileSync(join(import.meta.dirname, '..', path), 'utf8')
 
-export function quickPlan(paths, { files, packs, read = readTest }) {
+export function quickPlan(paths, { files, packs, read = readTest, fresh = false }) {
+  const typecheck = fresh ? 'bun run --silent typecheck' : 'bun run --silent typecheck --incremental --tsBuildInfoFile ./node_modules/.cache/legan-quick.tsbuildinfo'
   const steps = [
     { name: 'comments', cwd: '.', cmd: 'node ci/comments.mjs' },
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
     { name: 'packs', cwd: 'app', cmd: 'bun run --silent check:boundaries' },
   ]
-  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/install\.sh)$/.test(path))) {
+  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/(?:install\.sh|build(?:-v1)?\.mjs|node\.json))$/.test(path))) {
     steps.unshift({ name: 'runner version', cwd: '.', cmd: 'node runner/install/release-check.mjs' })
   }
   const skipped = []
@@ -89,8 +92,8 @@ export function quickPlan(paths, { files, packs, read = readTest }) {
   if (paths.some(p => p.startsWith('app/'))) steps.push({ name: 'app checks', cwd: 'app', cmd: 'bun run --silent check:tokens && bun run --silent check:icons && bun run --silent check:harness' })
   if (app.length) steps.push({ name: 'app lint', cwd: 'app', cmd: `oxlint ${app.map(p => p.slice(4)).join(' ')}` })
   if (server.length) steps.push({ name: 'server lint', cwd: '.', cmd: `server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts ${server.join(' ')}` })
-  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'bun run --silent typecheck' })
-  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'bun run --silent typecheck' })
+  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/') || /^server\/tsconfig\.json$/.test(p))) steps.push({ name: 'server tsc', cwd: 'server', cmd: typecheck })
+  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: typecheck })
 
   const serverFiles = serverSelection(paths, files, packs, skipped)
   if (serverFiles.size) {
@@ -112,4 +115,90 @@ export function quickPlan(paths, { files, packs, read = readTest }) {
     if (tests.size) steps.push({ name: `${pkg} tests`, cwd, cmd: `node --test ${[...tests].sort().map(rel).join(' ')}` })
   }
   return { steps, skipped }
+}
+
+function loadsRunner(read) {
+  const cache = new Map()
+  function dependencies(file) {
+    if (file.startsWith('runner/')) return null
+    let text
+    try {
+      text = read(file)
+    } catch {
+      return null
+    }
+    if (text == null) return null
+    const { deps, stars, reexports, dynamic } = scan(text)
+    if (dynamic.length) return null
+    const calls = []
+    for (const match of text.matchAll(/(?<!\.|async )\b(?:require|import)\s*\(\s*(?:(['"`])([^'"`$\n]+)\1\s*[,)])?/g)) {
+      if (!match[2]) return null
+      calls.push(match[2])
+    }
+    if (/node:child_process|new Worker\(/.test(text) && /\b(?:spawn|execFile|exec|fork)(?:Sync)?\s*\([^)]*\brunner\b|\bcli\.mjs\b/.test(text)) return null
+    const next = []
+    const guard = /^server\/src\/platform\/testing\/(index|ends-with-test)\.ts$/.test(file)
+    if (!guard && file.startsWith('server/') && /\bENDS_WITH_TEST\b/.test(text)) return null
+    for (const [, spec] of text.matchAll(/new URL\(\s*`([^`]+)`\s*,\s*import\.meta\.url/g)) {
+      if (!spec.includes('${')) deps.push({ spec, leaf: true })
+      else {
+        const prefix = spec.split('${')[0]
+        const folder = join(dirname(file), dirname(prefix + 'x'))
+        if (!prefix.includes('/') || /^(?:\.|\.\.(?:\/.*)?|runner(?:\/.*)?)$/.test(folder)) return null
+      }
+    }
+    const imports = [...deps, ...reexports].filter(d => !d.leaf || /\.(?:[cm]?[jt]sx?|sh)\b/.test(d.spec))
+    for (const spec of imports.map(d => d.spec).concat(stars, calls)) {
+      if (!spec || /^(?:file:|\/)/.test(spec)) return null
+      if (!spec.startsWith('.')) continue
+      const target = join(dirname(file), spec.split(/[?#]/)[0])
+      if (guard && target === 'runner/test/only-made-up.cjs') continue
+      next.push(target)
+    }
+    return next
+  }
+  return file => {
+    const seen = new Set([file])
+    for (const path of seen) {
+      if (!cache.has(path)) cache.set(path, dependencies(path))
+      const next = cache.get(path)
+      if (!next) return true
+      for (const dep of next) seen.add(dep)
+    }
+    return false
+  }
+}
+
+function testCommand({ name, cmd }) {
+  if (!name.endsWith(' tests')) return
+  const [node, script, ...files] = cmd.split(' ')
+  if (node !== 'node' || !['--test', 'scripts/test.mjs'].includes(script) || !files.length || !files.every(f => TEST.test(f))) throw new Error(`plan mismatch: ${name}`)
+  return { command: node + ' ' + script, files }
+}
+
+export const testCount = steps => steps.reduce((n, step) => n + (testCommand(step)?.files.length ?? 0), 0)
+
+export function checkParts(steps, { rest, runner }) {
+  const units = list => list.flatMap(step => {
+    const tests = testCommand(step)
+    return (tests ? tests.files.map(file => tests.command + ' ' + file) : [step.cmd]).map(cmd => JSON.stringify([step.name, step.cwd, cmd]))
+  }).sort()
+  const actual = units([...rest, ...runner])
+  if (new Set(actual).size !== actual.length || JSON.stringify(actual) !== JSON.stringify(units(steps))) throw new Error('quick plan mismatch')
+}
+
+export function quickParts(steps, read = readTest) {
+  const starts = loadsRunner(read)
+  const parts = { rest: [], runner: [] }
+  for (const step of steps) {
+    const tests = testCommand(step)
+    if (!tests) {
+      parts.rest.push(step)
+      continue
+    }
+    const groups = Object.groupBy(tests.files, file => starts(join(step.cwd, file)) ? 'runner' : 'rest')
+    for (const [part, files] of Object.entries(groups)) parts[part].push({ ...step, cmd: tests.command + ' ' + files.join(' ') })
+  }
+  checkParts(steps, parts)
+  return parts
 }

@@ -111,7 +111,7 @@
 .fac-rv-fits-at { color: var(--muted); }
 .fac-rv-touched li { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); min-height: 24px; font-size: var(--text-xs); line-height: 20px; color: var(--muted); }
 .fac-rv-touched li > span:last-child { flex: none; max-width: 50%; text-align: end; }
-.btn.fac-rv-path { justify-content: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 20px; padding: 0; border: 0; line-height: 20px; white-space: normal; text-align: start; }
+.btn.fac-rv-path { flex-wrap: wrap; justify-content: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 20px; padding: 0; border: 0; line-height: 20px; white-space: normal; text-align: start; }
 .btn.fac-rv-path:hover { background: none; }
 .btn.fac-rv-path:hover .fac-cg-path { text-decoration: underline; }
 .fac-rv-path .fac-cg-path { display: block; white-space: normal; overflow-wrap: anywhere; }
@@ -169,8 +169,7 @@
 .fac-rv-extra.is-card { align-items: center; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--rule); }
 .fac-rv-extra.is-card p { flex: 1; min-width: 0; display: grid; font-size: var(--text-sm); line-height: 20px; }
 .fac-rv-extra.is-card b, .fac-rv-decided-head b, .fac-rv-follow-head b, .fac-rv-next b { font-weight: var(--weight-medium); color: var(--heading); }
-.fac-rv-decided-head b { white-space: nowrap; }
-.fac-rv-extra.is-card span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.fac-rv-extra.is-card p > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--muted); }
 .fac-rv-gaps { display: grid; gap: var(--space-1); outline: none; font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-root .fac-rv-gaps li { display: flex; gap: var(--space-1-5); }
 .fac-rv-gaps .ico { flex: none; margin-top: 2px; color: var(--warning-text); }
@@ -196,7 +195,7 @@
 .fac-rv-asked span { display: block; color: var(--muted); }
 .fac-rv-next { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-claim > .btn { margin-inline-start: calc(-1 * var(--space-2)); }
-.fac-rv-pre.is-folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.fac-rv-pre.is-folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .fac-rv-next .fac-rv-claim { color: var(--muted); }
 
 .fac-rv-spec { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-4); max-width: 760px; margin-inline: auto; padding-bottom: var(--space-8); }
@@ -209,3 +208,4 @@
   .fac-rv-bar .keys { display: none; }
 }
 .fac-rv-files > .fac-rv-key { margin-top: var(--space-4); }
+.fac-rv-since { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); font: var(--type-caption); color: var(--caption); }

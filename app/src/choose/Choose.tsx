@@ -16,8 +16,8 @@ type Known = ComponentProps<typeof LeavingDialog>['known']
 type SignOut = Pick<ReturnType<typeof createAuthApi>, 'signOut' | 'behind'>
 type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
-type Session = { account: { id: string; email?: string }; workspace: Workspace | null }
-type Ready = { account: string; email: string | undefined; workspace: Workspace; last: string | null }
+type Session = { signIn?: string; account: { id: string; email?: string }; workspace: Workspace | null }
+type Ready = { signIn: string | undefined; account: string; email: string | undefined; workspace: Workspace; last: string | null }
 type Access = { enabled: boolean; mayEnable: boolean; mayBuild: boolean }
 
 export type ChooseEnv = SignOut & {
@@ -68,12 +68,13 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
     const path = (slug: string) => '/' + slug + (fromMenu ? '?choose' : '')
     readPlaces()
     setFailed(false)
+    const sessionAnswer = env.session()
     const access = env.factory().then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
     void access.then(now => { if (live) setFactory(now) })
     const accessSoon = () => Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
 
     async function open() {
-      const answer = await env.session()
+      const answer = await sessionAnswer
       if (!live) return
       const session = answer.ok ? answer.data as Session | null : null
       if (!session) {
@@ -85,14 +86,14 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
       if (!workspace) return env.leave('/login')
       const kept = readLastApp(account)
       const last = kept?.slug === workspace.slug ? kept.app : null
-      if (!fromMenu) {
+      if (!fromMenu && !api.notices.current().missed && !api.notices.current().words.length) {
         const direct = straightTo(apps, last, null) ?? straightTo(apps, last, (await accessSoon()).enabled)
         if (!live) return
         const target = direct?.href(workspace.slug)
         if (target && target !== '/' + workspace.slug) return env.leave(target)
       }
       if (workspace.slug !== env.slug()) env.show(path(workspace.slug))
-      setReady({ account, email: session.account.email, workspace, last })
+      setReady({ signIn: session.signIn, account, email: session.account.email, workspace, last })
     }
     void open().catch(() => { if (live) setFailed(true) })
     return () => {
@@ -103,12 +104,13 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
   return { ready, factory, failed, tries, retry: () => setTries(n => n + 1) }
 }
 
-function useLogOut(env: ChooseEnv, known: string | undefined) {
+function useLogOut(env: ChooseEnv, known: string | undefined, signIn: string | undefined) {
   const [leaving, setLeaving] = useState<Leaving>(null)
   const [names, setNames] = useState<Known>(undefined)
-  const [stuck, setStuck] = useState(false)
+  const [stuck, setStuck] = useState<boolean | 'reload'>(false)
+  const failed = (status?: number) => setStuck(status === 412 ? 'reload' : true)
   const leaver = useRef<Promise<Leaver> | null>(null)
-  const open = (account: string) => (leaver.current ??= Promise.all([env.leaving({ account, show: setLeaving, known: records => setNames({ documents: [], issues: [], projects: [], ...records } as Known), leave: env.leave, again: env.again, behind: env.behind, failed: () => setStuck(true) }), question()]).then(([there]) => there))
+  const open = (account: string, name = signIn) => (leaver.current ??= Promise.all([env.leaving({ account, signIn: name, show: setLeaving, known: records => setNames({ documents: [], issues: [], projects: [], ...records } as Known), leave: env.leave, again: env.again, behind: env.behind, failed }), question()]).then(([there]) => there))
   const warm = useRef(open)
   warm.current = open
   useEffect(() => {
@@ -120,12 +122,12 @@ function useLogOut(env: ChooseEnv, known: string | undefined) {
   async function load(): Promise<Leaver | null> {
     const answer = known ? null : await env.session()
     const account = known ?? (answer?.ok ? (answer.data as Session | null)?.account.id : null)
-    return account ? open(account) : null
+    return account ? open(account, answer?.ok ? (answer.data as Session).signIn : signIn) : null
   }
   async function outUnasked() {
-    const answer = known ? await env.signOut(known) : null
+    const answer = known ? await env.signOut(known, ...(signIn === undefined ? [] : [signIn])) : null
     if (answer?.status === ANOTHER_ACCOUNT) return env.again()
-    if (answer && !answer.ok) return setStuck(true)
+    if (answer && !answer.ok && answer.status !== 401) return failed(answer.status)
     env.behind()
     env.leave(answer ? '/login?here' : '/logout')
   }
@@ -145,7 +147,7 @@ const focusIfFree = (element: HTMLElement | null | undefined) => {
 
 export function Choose({ env = browser, apps = CHOICES }: { env?: ChooseEnv; apps?: readonly AppLink[] }) {
   const { ready, factory, failed, tries, retry } = useChoose(env, apps)
-  const { leaving, names, stuck, press, answer } = useLogOut(env, ready?.account)
+  const { leaving, names, stuck, press, answer } = useLogOut(env, ready?.account, ready?.signIn)
   useHotkey('escape', env.back, { enabled: env.fromMenu() && !leaving })
   return (
     <DesignSystemProvider>
@@ -162,7 +164,7 @@ export function Choose({ env = browser, apps = CHOICES }: { env?: ChooseEnv; app
               </Inline>
             )}
           </div>
-          {stuck && <Text as="p" role="alert" size="md" weight="regular">Logging out didn’t work. Try again.</Text>}
+          {stuck && <Text as="p" role="alert" size="md" weight="regular"> {stuck === 'reload' ? <>You logged in again after this page opened, so you’re still logged in. Reload the page, then log out. <Button kind="ghost" onClick={env.again}>Reload</Button></> : 'Logging out didn’t work. Try again.'}</Text>}
           <Account ready={ready} onLogOut={() => void press()} />
         </div>
         {leaving && <Suspense><LeavingDialog leaving={leaving} {...(names && { known: names })} onStay={() => answer('stay')} onLose={() => answer('lose')} /></Suspense>}

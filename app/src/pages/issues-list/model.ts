@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../../../../shared/index.ts'
-import { reviewIndex, todayDay } from '../../lib/issueFields.ts'
+import { reviewIndex } from '../../lib/issueFields.ts'
 import { applyFilters, byDueDate, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
-import { update, useStore, type AppState } from '../../lib/store.ts'
+import { getState, update, useStore, type AppState } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.ts'
+import { may } from '../../lib/rights/rights.ts'
 
 type Prefs = Omit<IssueListPrefs, 'completed'> & { completed: IssueListPrefs['completed'] | boolean }
 type PrefsChange = Partial<Prefs> | ((cur: Prefs) => Partial<Prefs>)
@@ -30,7 +31,6 @@ type Compare = (a: Issue, b: Issue) => number
 type TreeRow = { issue: Issue; depth: number; last: boolean; parentTitle: string | undefined }
 type Setter = (ids: readonly string[], value: string | null) => void
 
-export const ME = 'mv'
 export { applyFilters, dueBounds, dueBucket, isClosed }
 
 export const GROUPINGS = [
@@ -149,13 +149,13 @@ export function completedWindow(value: string | boolean | undefined, team: unkno
   if (known) return known.id
   return value === true || team ? 'all' : 'none'
 }
-export const completedDay = (i: Pick<Issue, 'completedSort' | 'dueSort'>, day: number = todayDay()): number => i.completedSort ?? Math.min(i.dueSort ?? day, day)
+const dayOf = (at: Date): number => Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86_400_000
 function keepClosed(window: string): (i: Issue) => boolean {
   if (window === 'all') return () => true
   const days = COMPLETED_WINDOWS.find(w => w.id === window)?.days
   if (days == null) return () => false
-  const day = todayDay()
-  return (i: Issue) => day - completedDay(i, day) <= days
+  const day = dayOf(new Date())
+  return (i: Issue) => !i.finishedAt || day - dayOf(new Date(i.finishedAt)) <= days
 }
 
 export function useReviewIndex() {
@@ -257,17 +257,27 @@ export function groupIssues(list: Issue[], grouping: string, state: Ctx, { colum
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-function activityMoment(time: string | undefined, today: Date): Date {
+function syncedDate(value: string | undefined): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function boardCreated(issue: Pick<Issue, 'createdAt' | 'created'>, today?: Date): string | null {
+  const date = syncedDate(issue.createdAt)
+  const label = date ? formatDate(date, today) : issue.created
+  return label ? 'Created ' + label : null
+}
+
+function activityMoment(time: string | undefined, today: Date): Date | null {
   const day = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(time || '')
   if (day) {
     const month = MONTH_NAMES.indexOf(day[1]!)
     const date = new Date(today.getFullYear(), month, +day[2]!)
-    return date > today ? new Date(today.getFullYear() - 1, month, +day[2]!) : date
+    if (date > today) date.setFullYear(today.getFullYear() - 1)
+    return date.getMonth() === month ? date : null
   }
-  const clock = /^(\d{1,2}):(\d\d)\s?([AP])M$/.exec(time || '')
-  const at = new Date(today)
-  if (clock) at.setHours(+clock[1]! % 12 + (clock[3] === 'P' ? 12 : 0), +clock[2]!)
-  return at
+  return null
 }
 
 const VERBS: [RegExp, string][] = [
@@ -287,15 +297,15 @@ const verbOf = (entry: { kind: string; text?: string | undefined }) => entry.kin
 
 export function lastActivity(issues: readonly Issue[], activity: Record<string, ActivityItem[]> | undefined, today: Date) {
   return issues.map(issue => {
-    let last = { verb: 'Created', at: activityMoment(issue.created, today) }
+    let last = { verb: 'Created', at: syncedDate(issue.createdAt) ?? activityMoment(issue.created, today) }
     for (const entry of activity?.[issue.id] || []) {
       for (const e of [entry, ...(entry.replies || []).map(r => ({ ...r, kind: 'comment' }))]) {
-        const at = activityMoment(e.time, today)
-        if (at >= last.at) last = { verb: verbOf(e), at }
+        const at = syncedDate(e.at) ?? activityMoment(e.time, today)
+        if (at && (!last.at || at >= last.at)) last = { verb: verbOf(e), at }
       }
     }
-    return { issue, at: last.at, note: `${last.verb} on ${formatDate(last.at, today)}` }
-  }).sort((a, b) => b.at.getTime() - a.at.getTime())
+    return { issue, at: last.at, note: last.at ? `${last.verb} on ${formatDate(last.at, today)}` : undefined }
+  }).sort((a, b) => a.at && b.at ? b.at.getTime() - a.at.getTime() : Number(!a.at) - Number(!b.at))
 }
 
 const DAY_MS = 86400000
@@ -308,22 +318,27 @@ export function daysAgoLabel(at: Date, today: Date): string {
   return n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago'
 }
 
-export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<string, { at: Date }>, today: Date): (Group & { count: number })[] {
+export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<string, { at: Date | null }>, today: Date): (Group & { count: number })[] {
   const groups = new Map<string, Group>()
   for (const issue of list) {
-    const label = daysAgoLabel(latest.get(issue.id)!.at, today)
+    const at = latest.get(issue.id)?.at
+    const label = at ? daysAgoLabel(at, today) : 'No date'
     if (!groups.has(label)) groups.set(label, { key: label, label, items: [] })
     groups.get(label)!.items.push(issue)
   }
   return [...groups.values()].map(g => ({ ...g, count: g.items.length }))
 }
 
+export const shownTabs = <T extends { id: string }>(tabs: readonly T[], state = getState()): T[] =>
+  tabs.filter(tab => tab.id !== 'subscribed' || may('subscriptions', 'change', state))
+
 export function myIssuesFor(tab: string, issues: Issue[]): Issue[] {
+  const { me } = getState().session
   switch (tab) {
-    case 'created': return issues.filter(i => i.creator === ME)
-    case 'subscribed': return issues.filter(i => isSubscribed(i, ME))
-    case 'activity': return issues.filter(i => i.assignee === ME || i.creator === ME || isSubscribed(i, ME))
-    default: return issues.filter(i => i.assignee === ME)
+    case 'created': return issues.filter(i => i.creator === me)
+    case 'subscribed': return issues.filter(i => isSubscribed(i, me))
+    case 'activity': return issues.filter(i => i.assignee === me || i.creator === me || isSubscribed(i, me))
+    default: return issues.filter(i => i.assignee === me)
   }
 }
 export function teamIssuesFor(tab: string, issues: Issue[], teamId: string | null | undefined): Issue[] {
@@ -339,9 +354,9 @@ export function visibleIssues(base: Issue[], { filters, prefs, team, index }: { 
   list = list.filter(i => !isClosed(i) || keep(i))
   let sorted = prefs.orderDirection === 'desc' ? sortIssues([...list].reverse(), prefs.ordering).reverse() : sortIssues(list, prefs.ordering)
   if (prefs.completedByRecency) {
-    const day = todayDay()
-    const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b, day) - completedDay(a, day))
-    sorted = sorted.map(i => isClosed(i) ? recent.shift()! : i)
+    const recent = sorted.filter(isClosed).sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
+    let next = 0
+    sorted = sorted.map(i => isClosed(i) ? recent[next++]! : i)
   }
   return sorted
 }
@@ -411,11 +426,11 @@ export function groupDefaults(grouping: string, g: { key: string }): { status?: 
   }
 }
 
-export function moveToGroup(id: string, grouping: string, key: string): void {
+export function moveToGroup(ids: readonly string[], grouping: string, key: string): void {
   const setters = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject } as Partial<Record<string, Setter>>
   const set = setters[grouping]
   if (!set) return
-  set([id], ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
+  set(ids, ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
 }
 
 const DUE_RULES: Record<string, string> = { week: 'week', overdue: 'overdue', month: 'month', january: 'month', before: 'month' }

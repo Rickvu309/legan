@@ -1,16 +1,18 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Channels } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { useStore } from '../../lib/store.ts'
-import { api } from '../../lib/remote/index.ts'
+import { getState, subscribe as onStore, useStore } from '../../lib/store.ts'
+import { api, remote } from '../../lib/remote/index.ts'
 import { available } from '../../lib/available.ts'
 import { triageTeam } from '../../lib/triage.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast, breakable } from '../../design-system/index.ts'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
 import { CHANNELS, EMAIL } from './channels.ts'
+import { mayOpen } from './entries.ts'
+import { NotYours } from './NotYours.tsx'
 import { useDates } from './dates.ts'
 import {
-  channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, TELEGRAM_STEPS, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  channelCache, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, TELEGRAM_STEPS, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.ts'
 import type { ChannelsState, HeldMail as HeldItem, RemoteBot, RemoteSender } from './remoteChannels.ts'
 import './channels.css'
@@ -19,8 +21,7 @@ const WAIT_FOR_START = 4000
 
 type Kind = keyof Channels
 type Failure = NonNullable<ReturnType<typeof failureOf>>
-type Learned = NonNullable<Parameters<typeof senderRows>[1]>
-type Cache = { state: ChannelsState | null; failure: Failure | null; loading: boolean; learned: Learned }
+type Cache = ReturnType<typeof snapshot>
 type SenderRow = ReturnType<typeof senderRows>[number]
 type HeldRow = ReturnType<typeof heldRows>[number]
 type StepsView = Extract<ReturnType<typeof telegramView>, { step: 'token' | 'start' }>
@@ -32,30 +33,22 @@ const asHeld = (list: unknown): HeldItem[] => list as HeldItem[]
 const statusOf = (error: unknown): number | undefined => (error as { status?: number }).status
 const channelKinds = (): Kind[] => Object.keys(CHANNELS) as Kind[]
 
-let cache: Cache = { state: null, failure: null, loading: false, learned: {} }
-const listeners = new Set<() => void>()
-const subscribe = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) }
-const snapshot = () => cache
-
-function set(changes: Partial<Cache>) {
-  cache = { ...cache, ...changes }
-  for (const fn of listeners) fn()
+const channels = channelCache(() => {
+  const { session, workspace } = getState()
+  return [remote(), session.signedIn, session.me, session.workspace, workspace.id, workspace.slug]
+})
+const { snapshot, request, set } = channels
+function subscribe(fn: () => void) {
+  const stop = onStore(fn)
+  const off = channels.subscribe(fn)
+  return () => { stop(); off() }
 }
-
-const change = (fn: (state: ChannelsState | null) => ChannelsState | null) => set({ state: fn(cache.state) })
-
-async function load() {
-  if (!cache.state) set({ loading: true, failure: null })
-  try {
-    set({ state: asState(await api().channels.state()), failure: null, loading: false })
-  } catch (error) {
-    set({ loading: false, failure: cache.state ? null : failureOf(error) })
-  }
-}
+const change = (fn: (state: ChannelsState | null) => ChannelsState | null) => set({ state: fn(snapshot().state) })
+const load = () => channels.load(async () => asState(await api().channels.state()))
 
 function useChannels({ waitForStart = false, off = false }: { waitForStart?: boolean; off?: boolean } = {}) {
   const current = useSyncExternalStore(subscribe, snapshot)
-  useEffect(() => { if (!off) void load() }, [off])
+  useEffect(() => { if (!off) void load() }, [off, current.scope])
   useEffect(() => {
     const again = () => { if (!off && document.visibilityState === 'visible') void load() }
     window.addEventListener('focus', again)
@@ -73,6 +66,7 @@ function Loading() {
 
 function LoadFailed({ failure }: { failure: Failure }) {
   if (failure.kind === 'signed_out') return null
+  if (failure.kind === 'forbidden') return <NotYours />
   return (
     <SettingsSection className="s-section">
       <Callout tone="error" title={failure.kind === 'unreachable' ? 'Legan can’t be reached' : 'Couldn’t load channels'}>
@@ -103,24 +97,21 @@ function Body({ current, children }: { current: Cache; children?: ReactNode }) {
   return <Loading />
 }
 
-const landsIn = (team: AppState['teams'][number] | undefined) => team ? `${team.name}’s Triage` : 'Triage once you join a team'
-const useTriageTeam = () => useStore(s => s.teams.find(t => !t.archived && t.joined !== false))
+const landsIn = (team: AppState['teams'][number] | null) => team ? `${team.name}’s Triage` : 'Triage once you join a team'
+const useTriageTeam = () => useStore(s => triageTeam(null, s.teams))
 
 const status = (on: boolean, text: string) => <><span className={on ? 's-live' : 's-live off'} />{text}</>
 
 
 async function addSender(address: string) {
-  return learnSender(asSender(await api().channels.addSender(address)))
+  await request(() => api().channels.addSender(address), learnSender)
 }
 
-function learnSender(sender: RemoteSender) {
+function learnSender(answer: unknown) {
+  const sender = asSender(answer)
+  const cache = snapshot()
   const learned = sender.verifyAddress ? { ...cache.learned, [sender.address]: { verifyAddress: sender.verifyAddress, verifyExpiresAt: sender.verifyExpiresAt } } : cache.learned
-  set({ learned })
-  change(state => withSender(state, sender))
-  return sender
-}
-
-function senderAdded(sender: RemoteSender) {
+  set({ learned, state: withSender(cache.state, sender) })
   toast(sender.status === 'allowed' ? `${sender.address} is allowed` : `Send one email from ${sender.address} to confirm it`)
 }
 
@@ -132,7 +123,7 @@ function AddSenderDialog({ close }: { close: () => void }) {
     if (busy || !EMAIL.test(v.trim())) return
     setBusy(true)
     try {
-      senderAdded(await addSender(v.trim()))
+      await addSender(v.trim())
       close()
     } catch (error) {
       const failure = failureOf(error)!
@@ -160,17 +151,26 @@ function refused(error: unknown) {
 
 async function removeSender(address: string) {
   try {
-    await api().channels.removeSender(address)
+    await request(() => api().channels.removeSender(address))
   } catch (error) {
     if (statusOf(error) !== 404) return refused(error)
   }
   change(state => withoutSender(state, address))
-  toast(`${address} removed`)
+  toast('Sender removed')
+}
+
+export async function askRemoveSender(address: string, remove: () => void | Promise<void>, focusAfter: () => HTMLElement | null) {
+  const removed = await confirmDialog({
+    title: `Remove ${address}?`, tone: 'danger', confirm: 'Remove sender',
+    body: 'Mail from this address no longer becomes work. Issues already in Triage stay where they are. You can add it again.',
+    onConfirm: remove,
+  })
+  if (removed) requestAnimationFrame(() => { if (document.activeElement === document.body) focusAfter()?.focus({ preventScroll: true }) })
 }
 
 async function renewSender(address: string) {
   try {
-    senderAdded(await addSender(address))
+    await addSender(address)
   } catch (error) {
     refused(error)
   }
@@ -178,10 +178,10 @@ async function renewSender(address: string) {
 
 export const ConfirmSentence = ({ head, address, tail }: ReturnType<typeof confirmParts>) => <>{head}<strong>{address}</strong>{tail}</>
 
-function Sender({ row }: { row: SenderRow }) {
+function Sender({ row, focusAfter }: { row: SenderRow; focusAfter: () => HTMLElement | null }) {
   const d = useDates()
   const menu = <RowMenu label={`Actions for ${row.address}`} items={[
-    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void removeSender(row.address) },
+    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void askRemoveSender(row.address, () => removeSender(row.address), focusAfter) },
   ]} />
   if (row.status === 'allowed') return <SettingsRow label={breakable(row.address)}><span className="ch-actions"><Val>Allowed</Val>{menu}</span></SettingsRow>
   if (row.verifyAddress) return (
@@ -204,6 +204,7 @@ function Sender({ row }: { row: SenderRow }) {
 export function RemoteEmail() {
   const current = useChannels()
   const team = useTriageTeam()
+  const add = useRef<HTMLButtonElement>(null)
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
@@ -219,10 +220,10 @@ export function RemoteEmail() {
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Allowed senders" description="Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it."
-            actions={<Button size="sm" icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add</Button>}>
+            actions={<Button ref={add} size="sm" icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add</Button>}>
             {view.senders.length > 0 && (
               <SettingsCard flush>
-                {senderRows(view.senders, current.learned).map(row => <Sender key={row.address} row={row} />)}
+                {senderRows(view.senders, current.learned).map(row => <Sender key={row.address} row={row} focusAfter={() => add.current} />)}
               </SettingsCard>
             )}
           </SettingsSection>
@@ -243,24 +244,24 @@ function HeldMail({ senders }: { senders: RemoteSender[] }) {
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    api().channels.held().then(list => { if (live) setHeld(asHeld(list)) }, () => { if (live) setHeld(false) })
+    request(() => api().channels.held()).then(list => { if (live) setHeld(asHeld(list)) }, () => { if (live) setHeld(false) })
     return () => { live = false }
   }, [])
   if (held === null) return null
   const allow = async (row: HeldRow) => {
     setBusy(row.id)
     try {
-      senderAdded(learnSender(asSender(await api().channels.allowHeld(row.id))))
+      await request(() => api().channels.allowHeld(row.id), learnSender)
     } catch (error) {
-      toast(failureOf(error)!.message)
+      refused(error)
     }
     setBusy(null)
   }
   const rows = held ? heldRows(held, senders) : []
   return (
     <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 7 days instead of making an issue.">
-      {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
-        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 7 days." /></div>
+      {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Couldn’t load held mail" text="Reload the page to try again." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No held mail" /></div>
         : (
           <SettingsCard flush>
             {rows.map(row => (
@@ -283,10 +284,12 @@ function TokenField() {
     if (busy || !token.trim()) return
     setBusy(true)
     try {
-      const bot = asBot(await api().channels.connectTelegram(token.trim()))
-      setToken('')
-      change(state => withBot(state, bot))
-      toast(`@${bot.username} connected`)
+      await request(() => api().channels.connectTelegram(token.trim()), answer => {
+        const bot = asBot(answer)
+        setToken('')
+        change(state => withBot(state, bot))
+        toast(`@${bot.username} connected`)
+      })
     } catch (error) {
       const failure = failureOf(error)!
       if (failure.kind !== 'signed_out') setErr(failure.message)
@@ -305,11 +308,11 @@ function TokenField() {
 
 function disconnectBot(bot: RemoteBot) {
   confirmDialog({
-    title: `Disconnect @${bot.username}?`, danger: true, confirm: 'Disconnect',
+    title: `Disconnect @${bot.username}?`, tone: 'danger', confirm: 'Disconnect',
     body: 'Messages to this bot no longer reach Legan. Issues already in Triage stay where they are. You can connect it again with its token.',
     onConfirm: async () => {
       try {
-        await api().channels.disconnectTelegram()
+        await request(() => api().channels.disconnectTelegram())
       } catch (error) {
         if (statusOf(error) !== 404) return refused(error)
       }
@@ -325,7 +328,7 @@ function usePointsElsewhere(bot: RemoteBot | null): boolean {
   useEffect(() => {
     if (!connection) return
     const leaving = new AbortController()
-    api().channels.telegramPoints({ signal: leaving.signal }).then(points => { if (!leaving.signal.aborted) setElsewhere(points === 'elsewhere' ? connection : null) }, () => {})
+    request(() => api().channels.telegramPoints({ signal: leaving.signal })).then(points => { if (!leaving.signal.aborted) setElsewhere(points === 'elsewhere' ? connection : null) }, () => {})
     return () => leaving.abort()
   }, [connection])
   return connection !== null && elsewhere === connection
@@ -342,19 +345,22 @@ function ConnectAgain() {
   )
 }
 
+const CopyLink = ({ href }: { href: string | null | undefined }) => (href ? <Button onClick={() => void copyWithToast(href, 'Link copied')}>Copy link</Button> : null)
+
 function Steps({ view }: { view: StepsView }) {
   const [make, connect, start] = telegramSteps(view.bot)
   return (
     <SettingsSection className="s-section" title="Connect your bot">
       <SettingsCard flush>
         <SettingsRow label={make.label} description={make.description}>
-          {make.done ? <Val>Done</Val> : <Button href={make.href} target="_blank" rel="noreferrer">Open BotFather</Button>}
+          {make.done ? <Val>Done</Val> : <><Button href={make.href} target="_blank" rel="noreferrer">Open BotFather</Button><CopyLink href={make.href} /></>}
         </SettingsRow>
         <SettingsRow label={connect.label} description={connect.description}>
           {connect.done ? <Val>Done</Val> : <TokenField />}
         </SettingsRow>
         <SettingsRow label={start.label} description={start.description}>
           <Button kind={view.bot ? 'primary' : 'secondary'} href={view.startUrl ?? undefined} disabled={!view.startUrl} target="_blank" rel="noreferrer">Start in Telegram</Button>
+          <CopyLink href={view.startUrl} />
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>
@@ -421,7 +427,8 @@ export const FeedingChannels = ({ teamId, children }: { teamId: string; children
 
 export function useFeedingChannels(teamId: string) {
   const demo = available('localChannels')
-  const current = useChannels({ off: demo })
+  const connects = useStore(s => mayOpen('email', s))
+  const current = useChannels({ off: demo || !connects })
   const teams = useStore(s => s.teams)
   const channels = useStore(s => s.channels)
   if (demo) return Object.entries(channels).filter(([, channel]) => channel?.status === 'connected' && triageTeam(channel, teams)?.id === teamId).map(([kind]) => kind)

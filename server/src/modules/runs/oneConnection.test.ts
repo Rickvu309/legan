@@ -105,9 +105,9 @@ test('what a build runs on is resolved inside a transaction over its connection,
       },
     }
   }
-  assert.deepEqual(await secondIn(s, () => s.platform.db.tx(async tx => { answer = await s.runs.resolve(s.person.accountId, ask, { tx: within(tx) }) })), [])
+  assert.deepEqual(await secondIn(s, () => s.platform.db.tx(async tx => { answer = await s.runs.resolve(s.person.accountId, ask, { tx: within(tx), person: s.person.accountId }) })), [])
   assert.equal(most, 1)
-  const outside = await s.runs.resolve(s.person.accountId, ask)
+  const outside = await s.runs.resolve(s.person.accountId, ask, { person: s.person.accountId })
   assert.ok(outside.chosen)
   assert.deepEqual(answer, outside)
 })

@@ -6,8 +6,8 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
-import { addRepository, leganCommand, sandboxSteps } from '../../lib/agent/fixes.ts'
+import { AGENTS, can, setComputer } from '../../lib/agent/computer.ts'
+import { addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
@@ -15,7 +15,10 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notTakenWords, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, connectedAgain, isWindows, notHereYet, problemOf, problemState, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { detailAgents } from './givenAgents.ts'
+import { savedComputer } from './workRoutes.ts'
+import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -73,7 +76,7 @@ function AtOnce({ computer, atOnce }: { computer: Computer; atOnce: number }) {
 
 function DefaultComputer({ computer }: { computer: Computer }) {
   const list = useStore(s => s.computers) ?? NONE
-  const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
+  const chosen = savedComputer(useStore(s => s.computer), list)?.id === computer.id
   if (list.length < 2 || (isWindows(computer) && !chosen)) return null
   const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
@@ -91,7 +94,7 @@ function Use({ computer }: { computer: Computer }) {
     failed: on => `Couldn’t ${on ? 'pause' : 'resume'} “${computer.name}”.`,
   })
   const online = computer.status === 'online'
-  const notTaken = notTakenWords(computer)
+  const update = updateWords(computer)
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
@@ -103,9 +106,9 @@ function Use({ computer }: { computer: Computer }) {
         {!isWindows(computer) && computer.atOnce !== undefined && <AtOnce computer={computer} atOnce={computer.atOnce} />}
         {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
-          <SettingsRow data-part="update" label={notTaken?.title ?? 'Update available'}
-            description={notTaken ? `${notTaken.says} It takes the next version by itself when it’s online and not working. You don’t need to do anything.` : `${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
+          <SettingsRow data-part="update" label={update.title} description={update.text} />
         )}
+        <UpdateCommand computer={computer} />
       </SettingsCard>
     </SettingsSection>
   )
@@ -115,17 +118,17 @@ const DETAIL_ICON = 16
 
 function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; builds: boolean }) {
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
-  const online = computer.status === 'online'
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id, agent: id })
   const problem = problemOf(computer, id)
   const { says } = use(ComputersPlace)
   const windows = isWindows(computer)
-  const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
+  const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows && can(id, 'builds'), ready: windows ? () => '' : says?.ready })
+  const fault = problem || notHereYet(computer, id) ? problemState(computer, id, problem ?? 'missing') : null
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={problem ? readiness(computer, id, through).text : installed.note}>
-      {problem && through ? <State tone="review">Ready</State> : problem
-        ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
+      description={fault ? readiness(computer, id, through).text : installed.note}>
+      {problem === 'signed_out' && through && !notHereYet(computer, id) ? <State tone="review">Ready</State> : fault
+        ? <State tone={fault.tone}>{fault.state}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
     </SettingsRow>
   )
@@ -165,7 +168,7 @@ function Commands({ computer }: { computer: Computer }) {
   if (computer.commands === false) return (
     <>
       <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands"
-        description="This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.">
+        description={`${computer.name} can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build there.`}>
         <State tone={online ? 'pending' : 'neutral'}>Can’t run commands</State>
       </SettingsRow>
       <SandboxFix computer={computer} />
@@ -187,9 +190,9 @@ function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
   return (
     <DetailSection computer={computer} title="What it can run">
       <SettingsCard flush>
-        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
+        {detailAgents(computer).map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
         {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
-        {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(agent => agent.problem === 'sandbox') && <SandboxFix computer={computer} codexOnly />}
+        {builds && computer.commands !== false && sandboxRepair(computer) && <SandboxFix computer={computer} codexOnly />}
       </SettingsCard>
     </DetailSection>
   )
@@ -213,7 +216,12 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
   )
 }
 
+function UpdateCommand({ computer }: { computer: Computer }) {
+  return computer.updateCommand ? <div className="pc-terminal"><CodeBlock code={computer.updateCommand} filename={isWindows(computer) ? 'PowerShell' : 'Terminal'} /></div> : null
+}
+
 function Repositories({ computer }: DetailProps) {
+  const update = updateWords(computer)
   const { show } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
   const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
@@ -222,10 +230,12 @@ function Repositories({ computer }: DetailProps) {
   return (
     <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
       <SettingsCard flush>
-        {!computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
-          : <>
+        {!computer.repos ? <>
+          <SettingsRow data-part="update" label="Update Legan on this computer" description={`Legan on that computer needs an update before it can build. ${update.text}`} />
+          <UpdateCommand computer={computer} />
+        </> : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
-            {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
+            {hidden > 0 && <SettingsRow size="sm" className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
             <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
           </>}
       </SettingsCard>
@@ -260,7 +270,7 @@ function Sharing({ computer }: DetailProps) {
   return (
     <DetailSection computer={computer} title={SHARING} description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
       <SettingsCard flush>
-        <SettingsRow label={on ? 'On' : 'Off'} description={!mayBuild ? 'Building isn’t open for your account yet, so nothing uses it.' : on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
+        <SettingsRow label={on ? 'On' : 'Off'} description={!mayBuild ? 'Building isn’t open for your account yet, so nothing uses it.' : on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards. Your other computers can also get the code of its builds, finished or not.' : 'The accounts on this computer work only for builds here, and your other computers can’t get the code of its builds.'}>
           <State tone={mayBuild && on && online ? 'review' : 'neutral'}>{!mayBuild ? 'Not open yet' : !on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
         </SettingsRow>
         <Terminal code={leganCommand(on ? 'proxy off' : 'proxy on')}>{on ? 'Turn it off' : 'Turn it on'}, on {computer.name}:</Terminal>
@@ -276,7 +286,7 @@ function NothingYet() {
   return (
     <SettingsSection className="s-section" title="What it can run">
       <SettingsCard flush>
-        <SettingsRow label="Not connected yet" description="Legan checks Claude Code and Codex when this computer connects. Start Legan on it, or run a new command from Add computer." />
+        <SettingsRow label="Not connected yet" description="Legan checks which agents are on this computer when it connects. Start Legan on it, or run a new command from Add computer." />
       </SettingsCard>
     </SettingsSection>
   )
@@ -292,7 +302,7 @@ const Unreadable = () => (
 
 function removeComputer(computer: Computer, name: string, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
   confirmDialog({
-    title: `Remove “${name}”?`, danger: true, confirm: 'Remove computer',
+    title: `Remove “${name}”?`, tone: 'danger', confirm: 'Remove computer',
     body: [builds
       ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
       : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.', also].filter(Boolean).join(' '),
@@ -316,7 +326,7 @@ function removeComputer(computer: Computer, name: string, builds: boolean, list:
 function Freshness({ computer }: { computer: Computer }) {
   const d = useDates()
   if (!computer.lastSeenAt) return <>{computer.os}. Not connected yet.</>
-  if (computer.status === 'online') return <>{computer.os}. Online. These details stay up to date while it’s online.</>
+  if (computer.status === 'online') return <>{computer.os}. Online.</>
   return (
     <>
       {computer.os}. Offline, last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}. {computer.detailsOld && 'These details may have changed since then. '}
@@ -329,25 +339,30 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computers = useStore(s => s.computers) ?? NONE
   const computer = computers.find(c => c.id === id)
   const name = computer && (namesApart(computers).get(id) ?? computer.name)
-  const { list, sub, ready, jobs, leaves } = use(ComputersPlace)
+  const { list, one, sub, ready, jobs, leaves } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
-  const known = useRef<string | null>(null)
+  const own = computer?.name
+  const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
-    if (name !== undefined) { known.current = name; return }
-    if (known.current === null || leaving.current) return
-    navigate(list, { replace: true })
-    toast(`“${known.current}” was removed`)
-  }, [name, list])
+    if (name !== undefined && own !== undefined) { known.current = { shown: name, name: own, ids: new Set(computers.map(c => c.id)), next: computers.find(c => c.sameAs?.id === id)?.id ?? null }; return }
+    const before = known.current
+    if (before === null || leaving.current) return
+    known.current = null
+    const again = connectedAgain(before, computers)
+    navigate(again ? one(again.id) : list, { replace: true })
+    toast(again ? `“${again.name}” was connected again` : `“${before.shown}” was removed`)
+  }, [id, name, own, computers, list, one])
   if (!computer) return (
     <Page crumbs={crumbs}>
-      <EmptyState title="Computer not found" text="It may have been removed from Legan." />
+      <EmptyState title="Computer not found" />
     </Page>
   )
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
+      <SameComputer computer={computer} />
       <Use computer={computer} />
-      {jobs?.(id, rows => <SettingsSection className="s-section" title="Running now"><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
+      {jobs?.(id, rows => <SettingsSection className="s-section" title={computer.status === 'online' ? 'Running now' : 'Waiting for this computer'}><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
       {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
       {computer.lastSeenAt && (builds ? BUILD_SECTIONS : SECTIONS).map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}

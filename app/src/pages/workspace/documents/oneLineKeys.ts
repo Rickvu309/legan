@@ -18,3 +18,6 @@ export function enterAddsNoLine(e: KeyPress) {
 }
 
 export const bareEnter = (e: KeyPress) => e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !composing(e)
+
+type EscapePress = { key: string; keyCode: number; defaultPrevented: boolean; nativeEvent: { isComposing: boolean } }
+export const leavesField = (e: EscapePress) => e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229

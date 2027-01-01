@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import type { Doc } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, DocumentCard, DocumentCardGrid, EmptyChord } from '../../../design-system/index.ts'
+import { DefaultOffer } from '../../../lib/defaultAgent/DefaultOffer.tsx'
 import { documentMark } from '../../../lib/documentMark.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -27,10 +29,11 @@ function SampleCard({ doc }: { doc: Doc }) {
 }
 
 export function Start({ onHide }: { onHide: () => void }) {
+  const heading = useRef<HTMLButtonElement>(null)
   const documents = useStore(s => s.documents)
   const samples = documents.filter(doc => doc.sample).toSorted((a, b) => Number(a.kind === 'deck') - Number(b.kind === 'deck'))
   return (
-    <HomeSection title="Get started" actions={<ActionMenu label="Open menu" size="md" align="end" width={180} items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />}>
+    <HomeSection title="Get started" headingRef={heading} actions={<ActionMenu label="Open menu" size="md" align="end" width={180} items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />}>
       {!!samples.length && (
         <div className="home-start-part">
           <h3>See what Legan makes</h3>
@@ -42,6 +45,7 @@ export function Start({ onHide }: { onHide: () => void }) {
         <div className="home-start-part home-start-computer">
           <h3>{connected ? 'Your computer' : 'Connect your computer'}</h3>
           {computer}
+          <DefaultOffer focusAfter={heading} />
         </div>
         {connected && (
           <div className="home-start-part">

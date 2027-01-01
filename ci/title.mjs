@@ -1,4 +1,6 @@
 import { pathToFileURL } from 'node:url'
+import { LimitError, limitLine, pullText } from './ask-github.mjs'
+import { reportLaneFailure } from './fail-artifacts.mjs'
 
 export const TYPES = ['feat', 'fix', 'perf', 'refactor', 'test', 'docs', 'build', 'chore', 'revert']
 export const SCOPES = [
@@ -20,13 +22,24 @@ export function checkTitle(title) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const title = process.argv.slice(2).join(' ')
-  if (!title) {
-    console.error('Usage: node ci/title.mjs "<type(scope): subject>"')
+  const args = process.argv.slice(2)
+  const pr = args[0] === '--pr' ? args[1] : null
+  if (!args.length || (args[0] === '--pr' && !/^\d+$/.test(pr ?? ''))) {
+    console.error('Usage: node ci/title.mjs "<type(scope): subject>" | --pr <number>')
     process.exit(2)
+  }
+  let title
+  try {
+    title = pr ? await pullText(pr, 'title') : args.join(' ')
+  } catch (error) {
+    if (!(error instanceof LimitError)) throw error
+    console.log(limitLine(error))
+    reportLaneFailure('title', [{ name: 'GitHub limit', cmd: 'node ci/title.mjs', output: error.message }])
+    process.exit(1)
   }
   const problems = checkTitle(title)
   for (const p of problems) console.log(p)
-  console.log(problems.length ? 'Fix the title with node ci/dev.mjs pull edit <n> --title "<type(scope): subject>", then rerun the failed jobs with gh run rerun <run-id> --failed.' : `"${title}" follows type(scope): subject.`)
+  console.log(problems.length ? 'Fix the title with node ci/dev.mjs pull edit <n> --title "<type(scope): subject>", then rerun the run with gh run rerun <run-id>.' : `"${title}" follows type(scope): subject.`)
+  if (problems.length) reportLaneFailure('title', [{ name: 'title', cmd: 'node ci/title.mjs', output: problems.join('\n') }])
   process.exit(problems.length ? 1 : 0)
 }

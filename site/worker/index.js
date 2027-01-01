@@ -1,9 +1,9 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet, siteOrigin } from './addresses.js'
 import { handleEmail } from './email.js'
-import { AN_HOUR, APP_HEADERS, IMMUTABLE, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
+import { AN_HOUR, APP_HEADERS, IMMUTABLE, KEPT_HEADER_NAMES, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
@@ -18,7 +18,9 @@ const CLOCKS_APART_MS = 5000
 const SIGN_OUT = '/api/auth/sign-out'
 const ANOTHER_ACCOUNT = 409
 const LOOKUP_TIMEOUT_MS = 1500
+const HANDOVER_TIMEOUT_MS = 5000
 const APP_ASSETS = '/assets/app/'
+const AUTHORIZE = '/oauth/authorize'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PUBLIC_LANDING = { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400', vary: 'cookie' }
@@ -30,11 +32,11 @@ const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
 const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
 const SERVES = {
-  site: { home: landing, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
-  moved: { home: movedHome, login: move, logout, kept, unsent, app: move, workspace: move, file: siteFile },
-  app: { home: appHome, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
-  hub: { home: landing, login, logout, kept, unsent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
+  site: { home: landing, login, logout, kept, unsent, consent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
+  moved: { home: movedHome, login: move, logout, kept, unsent, consent, app: move, workspace: move, file: siteFile },
+  app: { home: appHome, login, logout, kept, unsent, consent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
+  hub: { home: landing, login, logout, kept, unsent, consent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
+  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), consent, app: move, workspace: move, file: move },
 }
 
 export default {
@@ -78,6 +80,7 @@ function pageKind(path) {
   if (path === '/logout') return 'logout'
   if (path === '/kept') return 'kept'
   if (isUnsent(path)) return 'unsent'
+  if (path === AUTHORIZE) return 'consent'
   if (path === '/app' || path.startsWith('/app/')) return 'app'
   return isWorkspace(path.split('/')[1]) ? 'workspace' : 'file'
 }
@@ -147,11 +150,20 @@ function moveLogin(request, env, url, at, kind) {
 
 const isTextLeft = url => isUnsent(nextIn(url.searchParams.get('next'), url.origin)?.split(/[?#]/)[0])
 
+function oldWorkspacePath(pathname) {
+  const [, first, section, ...rest] = pathname.split('/')
+  if (section !== 'workbench') return null
+  const tail = rest.join('/').replace(/\/+$/, '')
+  return `/${first}/work${tail ? '/' + tail : ''}`
+}
+
 function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
     if (at.home && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
     const origin = elsewhere(at, url.origin, url.pathname)
     if (origin) return moveTo(origin, url, kind)
+    const moved = oldWorkspacePath(url.pathname)
+    if (moved) return redirect(url, moved + url.search)
     if (at.app && !hasSession(request)) return redirect(url, withNext('/login', nextIn(url.pathname + url.search, url.origin)))
     return serve(request, env, url, at, kind)
   }
@@ -196,6 +208,7 @@ function askedByOurPage(request, ours) {
 
 async function logout(request, env, url, at) {
   const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
+  if (url.searchParams.has('ended')) return redirect(at.end, url.search.slice(1).split('&').includes('left') ? '/login?here&left#' : '/login?here#')
   if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
   const by = url.searchParams.get('by') ?? ''
   const leaving = leavingOf(request, by)
@@ -261,19 +274,49 @@ async function pageSignOut(request, env, url) {
 }
 
 async function kept(request, env, url, at) {
-  const page = at.linked ? await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url)) : null
-  if (!page?.ok) return notFound()
+  const file = at.linked ? await keptFile(env, url) : null
+  if (!file) return notFound()
+  const asked = url.searchParams.get('v')
+  const { body, headers } = keptAnswer(file, at, asked !== null && asked === await nameOf(file, env))
+  return new Response(body, { headers })
+}
+
+async function keptFile(env, url) {
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url))
+  return page.status === 200 ? { html: await page.text(), headers: page.headers } : null
+}
+
+function keptAnswer(file, at, isNamed) {
   const others = at.others.join(' ')
-  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}`
-  const headers = new Headers(page.headers)
-  headers.delete('content-length')
-  return withHeaders(new Response((await page.text()).replace('<script ', tags + '<script '), { headers }), keptHeaders(others))
+  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}${at.isReady ? '<meta name="legan-ready" content="yes">\n' : ''}`
+  const headers = new Headers(file.headers)
+  for (const name of ['content-length', 'etag', 'last-modified']) headers.delete(name)
+  for (const [name, value] of Object.entries(keptHeaders(others, isNamed))) headers.set(name, value)
+  return { body: file.html.replace('<script ', tags + '<script '), headers }
+}
+
+async function nameOf(file, env) {
+  const answers = everyAddress(env).filter(at => at.linked).map(at => {
+    const { body, headers } = keptAnswer(file, at, true)
+    return [body, ...KEPT_HEADER_NAMES.map(name => headers.get(name))]
+  })
+  const print = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(answers)))
+  return Array.from(new Uint8Array(print, 0, 8), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function keptTag(env, url) {
+  try {
+    const file = await keptFile(env, url)
+    return file ? `<meta name="legan-kept" content="${await nameOf(file, env)}">` : ''
+  } catch {
+    return ''
+  }
 }
 
 async function landing(request, env, url, at) {
   if (!hasSession(request)) return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PUBLIC_LANDING)
   const session = await lookup(request, env, url)
-  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug))
+  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug) + (at.serves === 'hub' && url.searchParams.has('choose') ? '?choose' : ''))
   if (session) return redirect(url, '/login')
   return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PRIVATE_PAGE)
 }
@@ -393,7 +436,7 @@ function preparePage(html) {
   if (page === undefined) {
     const { body, routes, packs } = routePreloads(html)
     page = { body, link: preloadLinks(body), routes, packs }
-    if (preloadCache.size >= 4) preloadCache.clear()
+    if (preloadCache.size >= 5) preloadCache.clear()
     preloadCache.set(html, page)
   }
   return page
@@ -411,10 +454,10 @@ async function withPreloads(response, extra, path = '/', tag = '') {
 
 async function choose(request, env, url, at) {
   if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
-  const page = await preparedPage(env, url, 'choose')
+  const [page, name] = await Promise.all([preparedPage(env, url, 'choose'), keptTag(env, url)])
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const headers = appHeadersFraming([...at.others, ...notOpenYet(env)].join(' '))
-  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n`)
+  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n${name && name + '\n'}`)
 }
 
 async function unsent(request, env, url, at) {
@@ -424,13 +467,21 @@ async function unsent(request, env, url, at) {
   return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-sign-in-at" content="${signIn}">\n`)
 }
 
+async function consent(request, env, url, at, kind) {
+  const site = siteOrigin(env)
+  if (site && new URL(site).host !== url.host) return moveTo(site, url, kind)
+  const page = await preparedPage(env, url, 'oauth')
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  return withPreloads(page, { ...LOGIN_HEADERS, 'cache-control': 'private, no-store' })
+}
+
 async function shell(request, env, url, at) {
-  const page = await preparedPage(env, url, '')
+  const [page, name] = await Promise.all([preparedPage(env, url, ''), at.textAt && keptTag(env, url)])
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
   const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
-  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
+  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.lateAt && `<meta name="legan-late-address" content="${at.lateAt}">`, at.places && placesTag(at.places), name]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
 
@@ -470,7 +521,9 @@ async function download(request, env, url) {
 }
 
 async function handover(request, env, url) {
-  const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
+  const step = () => proxy(request, env, url, AbortSignal.timeout(HANDOVER_TIMEOUT_MS)).catch(() => null)
+  const makesNewValue = request.method === 'GET' && url.pathname === HANDOVER + 'issue'
+  const answer = addressOf(url, env).hub ? (await step()) ?? (makesNewValue ? await step() : null) : null
   if (answer && answer.status < 400) return answer
   const from = isTextLeft(url) && signInAt(url.searchParams.get('app'), UNSENT, env)?.origin
   return redirect(from || url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))

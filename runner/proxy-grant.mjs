@@ -34,18 +34,18 @@ export function failureOf(error, lent = false) {
 export function keepAsking({ api, session, onEnd, lent = false, beatMs = TIMES.beatMs, unheardMs = TIMES.unheardMs }) {
   const over = new AbortController()
   void (async () => {
-    let heard = Date.now()
+    let heard = performance.now()
     while (!over.signal.aborted) {
       await sleep(beatMs, undefined, { signal: over.signal }).catch(() => {})
       if (over.signal.aborted) return
       try {
         await api.grants.beat({ session })
-        heard = Date.now()
+        heard = performance.now()
       } catch (error) {
         if (over.signal.aborted) return
         if (!(error instanceof Refused || error instanceof Revoked)) {
-          if (Date.now() - heard < unheardMs) continue
-          return onEnd(new ProxyFailure('grant_refused', 'Legan couldn’t be reached for a minute to check that this run may go on, so it was ended. Run it again when the connection is back.'))
+          if (performance.now() - heard < unheardMs) continue
+          return onEnd(Object.assign(new ProxyFailure('grant_refused', 'Legan couldn’t be reached for a minute to check that this run may go on, so it was ended. Run it again when the connection is back.'), { unheard: true }))
         }
         return onEnd(failureOf(error, lent))
       }

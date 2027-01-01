@@ -8,17 +8,17 @@ import { actions } from '../../shell/actions.ts'
 import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
-import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
 import { finding } from './frame/finding.ts'
 import { MODULES } from './frame/modules.ts'
+import { isOffered } from './frame/offered.ts'
 import './frame/look.css'
 import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { openAddFeedback } from './feedback/AddFeedback.tsx'
 import { CustomerVoice } from './feedback/CustomerVoice.tsx'
-import { compose, dialogs, projectHere, type ComposeLinks } from './kit/compose.ts'
+import { compose, projectHere, type ComposeLinks } from './kit/compose.ts'
 import { listPath, type RecordKind } from './kit/kinds.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
@@ -67,7 +67,6 @@ compose.feedback = inTheFactory('feedback', links => {
   const project = links?.project ?? projectHere()
   if (project) openAddFeedback(project)
 })
-dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
 slots.AttemptLine = AttemptLine
@@ -82,12 +81,13 @@ actions.factoryAgent = factoryAgent
 
 export function Host() {
   const enabled = useStore(factoryOn)
+  const feedback = useStore(s => isOffered('feedback', s))
   useEditSaving()
   useResultSending()
   useHotkey('n r', () => compose.requirement?.(), { enabled })
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })
   useHotkey('n t', () => compose.testCase?.(), { enabled })
-  useHotkey('n f', () => compose.feedback?.(), { enabled })
+  useHotkey('n f', () => compose.feedback?.(), { enabled: enabled && feedback })
   return null
 }

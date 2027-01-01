@@ -212,6 +212,41 @@ export const NotExplained: Story = {
   },
 }
 
+const LEFT = 4_996
+
+export const LeftOut: Story = {
+  ...story(() => show({
+    patchTruncated: true, patchWhole: true, left: { files: 1, touched: LEFT, packages: 31 }, files: FILES.filter(({ path }) => path !== TEST), packages: { changed: ['package.json'] },
+    unread: { files: ['server/mail/format.test.ts', 'server/mail/send.test.ts'], more: 12 }, fits: { branch: 'main', commit: 'c'.repeat(40), at: '2027-01-13T09:00:00.000Z', answer: 'no', files: ['package.json'], more: 49 },
+  }, { said: { ...SAID, criteria: claims(['done', [at(JOB)]], ['done', []]), short: { texts: 3, places: 210 } } })),
+  name: 'A result that was too long to list in full',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const checks = await section(canvasElement)
+    await expect(checks.getByRole('region', { name: 'Tests and checks in this change' })).toHaveTextContent('And 4,996 more, not listed here.')
+    await expect(checks.getByRole('region', { name: 'Tests to look at yourself' })).toHaveTextContent('And 12 more, not listed here.')
+    await expect(checks.getByText(/^This build changed package\.json and 31 more package files\./)).toBeVisible()
+    await expect(c.getByRole('region', { name: 'Report' })).toHaveTextContent('This list was too long for Legan: 3 texts are shortened, and 210 file names are left out.')
+    await expect(within(c.getByRole('listitem', { name: /^Criterion 2\./ })).getByText('No files are listed here. The list was too long for Legan, so some may be left out.')).toBeVisible()
+    const files = within(c.getByRole('region', { name: 'Changed files', hidden: true }))
+    await expect(await files.findByRole('button', { name: new RegExp(`^${TEST}`), hidden: true }), 'a file that only the diff names is shown').toBeInTheDocument()
+    await expect(within(c.getByRole('region', { name: 'Decision' })).getByText(/Legan couldn’t read a changed test/)).toBeVisible()
+    await expect(c.getByText('4 files changed'), 'on a phone the files are behind their own tab').toBeInTheDocument()
+    await expect(c.queryByText(/didn’t list this file|too large to send/)).toBeNull()
+    await expect(c.queryByRole('region', { name: 'Not explained' })).toBeNull()
+  },
+}
+
+export const LeftOutAt320: Story = {
+  ...inFrame('pages-factory-proof--left-out', 320, 'A result that was too long, on a small phone'),
+  name: 'A result that was too long to list in full, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-proof--left-out', found => found.querySelector('.fac-rv-touched'))
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+    doc.querySelector('.fac-rv-touched')!.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const NoList: Story = {
   ...story(() => show({}, { said: undefined } as Partial<WorkAttempt>)),
   name: 'The agent gave no list',
@@ -312,6 +347,37 @@ export const StillPass: Story = {
     await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
     await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText('The new tests don’t show that it works. Without the change, the checks still pass.')).toBeVisible()
     await expect(getState().workReviews).toEqual([])
+  },
+}
+
+const MOVED = { path: 'server/jobs/checks/invoiceReminders.check.ts', from: 'server/jobs/invoiceReminders.old.test.ts', change: 'renamed' as const, added: 0, removed: 0 }
+const SENT = { path: 'server/mail/send.test.ts', from: 'server/mail/mail.test.ts', change: 'renamed' as const, added: 0, removed: 0 }
+const INTO = { path: 'server/mail/test/verify.ts', from: 'server/mail/verify.ts', change: 'renamed' as const, added: 1, removed: 1 }
+const renamedPatch = PATCH + [MOVED, SENT].map(({ path, from }) => `diff --git a/${from} b/${path}\nsimilarity index 100%\nrename from ${from}\nrename to ${path}\n`).join('')
+  + `diff --git a/${INTO.from} b/${INTO.path}\nsimilarity index 60%\nrename from ${INTO.from}\nrename to ${INTO.path}\n--- a/${INTO.from}\n+++ b/${INTO.path}\n@@ -1 +1 @@\n-test('the address is checked', checksAddress)\n+test.skip('the address is checked', checksAddress)\n`
+
+export const Renamed: Story = {
+  ...story(() => {
+    const path = show({ patch: 'text-renamed', files: [...FILES, MOVED, SENT, INTO], touched: [{ path: MOVED.path, how: 'decides' }, { path: INTO.path, how: 'decides' }, { path: INTO.path, how: 'switched_off' }, { path: MOVED.from, how: 'deleted' }, { path: TEST, how: 'added' }], unread: { files: [SENT.path] } })
+    storedTexts.put('text-renamed', renamedPatch)
+    return path
+  }),
+  name: 'A renamed file stands with its old name',
+  play: async ({ canvasElement }) => {
+    const checks = await section(canvasElement)
+    const touched = within(checks.getByRole('region', { name: 'Tests and checks in this change' }))
+    await expect(touched.getAllByRole('button').map(item => item.title)).toEqual([`${MOVED.from} → ${MOVED.path}`, `${INTO.from} → ${INTO.path}`, `${INTO.from} → ${INTO.path}`, MOVED.from, TEST])
+    await expect(within(checks.getByRole('region', { name: 'Tests to look at yourself' })).getByRole('button', { name: /mail\.test\.ts to .*send\.test\.ts$/ })).toBeVisible()
+  },
+}
+
+export const RenamedAt320: Story = {
+  ...inFrame('pages-factory-proof--renamed', 320, 'A renamed file, on a small phone'),
+  name: 'A renamed file stands with its old name, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-proof--renamed', found => found.querySelector('.fac-rv-touched'))
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+    doc.querySelector('.fac-rv-touched')!.scrollIntoView({ block: 'center' })
   },
 }
 

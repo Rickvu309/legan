@@ -1,5 +1,8 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
+import type { Shown } from './documentIds.ts'
+import { resting } from './resting.ts'
 
 export const PAGE = 50
 
@@ -11,7 +14,7 @@ export type EntryFile = { name: string; fileId?: string }
 
 export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
-export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
+export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: (string | EntryFile)[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
@@ -23,9 +26,11 @@ type Said =
   | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string; about?: { issues: readonly string[]; documents: readonly string[] } } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
-type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
+type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null; apart?: boolean }
 
-export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
+export type EntryWorkspace = AccountId | 'erased' | null
+
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { workspace?: EntryWorkspace; ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null; unsent?: boolean }
 
 export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
 
@@ -68,7 +73,10 @@ export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
-const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>): Record<string, unknown> => content
+const shownIn = ({ behind: _behind, given: _given, usedWeb: _usedWeb, ...content }: Record<string, unknown>, kind: Entry['kind']): Record<string, unknown> => {
+  if (kind === 'notice') delete content['to']
+  return content
+}
 
 export const entryOf = (row: EntryRow): Entry => ({
   id: row.id,
@@ -80,7 +88,7 @@ export const entryOf = (row: EntryRow): Entry => ({
   channel: row.channel,
   itemId: row.item_id,
   text: row.text,
-  content: shownIn(row.content),
+  content: shownIn(row.content, row.kind),
   reason: row.reason,
   heldBack: row.held_back,
   belongsTo: row.belongs_to,
@@ -91,6 +99,21 @@ export const entryOf = (row: EntryRow): Entry => ({
   at: row.at.toISOString(),
   changedAt: row.changed_at.toISOString(),
 })
+
+export async function shownEntries(shown: Shown, accountId: AccountId, entries: readonly Entry[]): Promise<Entry[]> {
+  const show = await shown(accountId, entries.flatMap(({ author, text }) => (author === 'legan' && text ? [text] : [])))
+  const rest = resting()
+  const seen: Entry[] = []
+  for (const entry of entries) {
+    if (entry.author !== 'legan' || !entry.text) {
+      seen.push(entry)
+      continue
+    }
+    await rest(entry.text)
+    seen.push({ ...entry, text: show(entry.text) })
+  }
+  return seen
+}
 
 const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
 
@@ -151,10 +174,10 @@ export async function readEntries(db: Queryable, accountId: AccountId, ids: read
   return rows.map(entryOf)
 }
 
-export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null> {
+export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; key: string; itemId: string | null } | null> {
   if (!refs.length) return null
-  const { rows } = await db.query<{ id: string; itemId: string | null }>(
-    'select id, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
+  const { rows } = await db.query<{ id: string; key: string; itemId: string | null }>(
+    'select id, key, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
     [accountId, refs],
   )
   return rows[0] ?? null
@@ -167,12 +190,35 @@ const TO_UNKNOWN = 'toUnknown'
 
 export const repliedTo = (entry: string, to: string): string => `coalesce(${to}, case when ${entry}.content ? '${TO_UNKNOWN}' then 'unknown' end)`
 
-export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
+export async function workspacesOf(db: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Map<string, EntryWorkspace>> {
+  if (!ids.length) return new Map()
+  const { rows } = await db.query<{ id: string; workspace: EntryWorkspace }>('select id, workspace_id as workspace from bot_entries where account_id = $1 and id = any($2)', [accountId, ids])
+  return new Map(rows.map(row => [row.id, row.workspace]))
+}
+
+export async function sharedWorkspace(tx: Queryable, accountId: AccountId, ids: readonly string[]): Promise<EntryWorkspace> {
+  const known = await workspacesOf(tx, accountId, ids)
+  const places = new Set(ids.map(id => known.get(id) ?? null))
+  if (places.has('erased')) return 'erased'
+  return places.size === 1 ? [...places][0] ?? null : null
+}
+
+export async function turnWorkspace(tx: Queryable, accountId: AccountId, turnId: string, belongsTo: string | null = null): Promise<EntryWorkspace> {
+  const { rows } = await tx.query<{ entry_id: string }>('select entry_id from bot_turn_entries where turn_id = $1 union select unnest(carried) from bot_turns where id = $1', [turnId])
+  return sharedWorkspace(tx, accountId, [...rows.map(row => row.entry_id), ...(belongsTo ? [belongsTo] : [])])
+}
+
+export type RecordEntry = (tx: Tx, accountId: AccountId, entry: NewEntry) => Promise<string>
+
+export async function record(identity: Pick<IdentityHandle, 'workspaceToStore'>, tx: Tx, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
-  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const content: Pick<Words, 'replies' | 'quotes'> & Record<string, unknown> = { ...('content' in entry && entry.content), ...(entry.kind === 'notice' && { to: accountId }), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const { replies = [], quotes = [] } = content
+  const workspace = entry.workspace !== undefined || entry.author === 'person' ? entry.workspace : await sharedWorkspace(tx, accountId, [...(belongsTo ? [belongsTo] : []), ...replies, ...quotes])
+  const stored = workspace && workspace !== 'erased' ? await identity.workspaceToStore(tx, workspace) : workspace ?? null
   const made = await tx.query<{ id: string }>(
-    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only, apart, workspace_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19, $20)
      on conflict (account_id, key) do nothing returning id`,
     [
       newId('ent', entry.at.getTime()),
@@ -193,10 +239,19 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.kind === 'question' ? entry.expiresAt : null,
       entry.at,
       entry.ownOnly ?? null,
+      entry.apart ?? false,
+      stored,
     ],
   )
   const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)
   if (!id) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  if (entry.unsent && !made.rowCount) {
+    await tx.query(
+      `update bot_entries set text = $2, content = $3, origin = $5, own_only = $6, apart = $7, version = version + 1, changed_at = $4
+       where id = $1 and (text, content, origin, own_only, apart) is distinct from ($2, $3::jsonb, $5, $6::boolean, $7::boolean)`,
+      [id, 'text' in entry ? entry.text : null, JSON.stringify(content), entry.at, entry.origin, entry.ownOnly ?? null, entry.apart ?? false],
+    )
+  }
   return id
 }
 
@@ -268,6 +323,10 @@ export async function holdBack(tx: Queryable, accountId: AccountId, key: string,
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
 
+export async function arrived(tx: Queryable, accountId: AccountId, key: string): Promise<void> {
+  await tx.query("update bot_entries set held_back = null where account_id = $1 and key = $2 and held_back = 'lost_contact'", [accountId, key])
+}
+
 export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {
   await tx.query(
     `update bot_entries e set content = jsonb_set(content, '{files}', stay.files), version = version + 1, changed_at = $3
@@ -276,6 +335,10 @@ export async function withoutFiles(tx: Queryable, accountId: AccountId, key: str
      where e.id = stay.id and e.content->'files' <> stay.files`,
     [accountId, key, at, but],
   )
+}
+
+export async function reword(tx: Queryable, accountId: AccountId, key: string, text: string, at: Date): Promise<void> {
+  await tx.query("update bot_entries set text = $3, version = version + 1, changed_at = $4 where account_id = $1 and key = $2 and refs = '{}' and text is distinct from $3", [accountId, key, text, at])
 }
 
 export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
@@ -302,12 +365,24 @@ export type Left = { id: string; key: string }
 
 export async function withReplies(tx: Queryable, accountId: AccountId, ids: readonly string[], keys: readonly string[]): Promise<Left[]> {
   const { rows } = await tx.query<Left>(
-    `with recursive gone as (
+    `with recursive links as materialized (
+       select said.belongs_to as target, said.id, said.key from bot_entries said where said.account_id = $1 and said.author = 'legan' and said.belongs_to is not null
+       union all
+       select link.target, said.id, said.key from bot_entries said
+         cross join lateral (values (said.content->'replies'), (said.content->'quotes')) as named(value)
+         cross join lateral (
+           select one.value #>> '{}' as target from jsonb_array_elements(case jsonb_typeof(named.value) when 'array' then named.value else '[]' end) as one(value) where jsonb_typeof(one.value) = 'string'
+           union all select jsonb_object_keys(case jsonb_typeof(named.value) when 'object' then named.value else '{}' end)
+           union all select named.value #>> '{}' where jsonb_typeof(named.value) = 'string') link
+         where said.account_id = $1 and said.author = 'legan'
+       union all
+       select heard.entry_id, said.id, said.key from bot_entries said join bot_turn_entries heard on heard.turn_id = split_part(said.key, ':', 2)
+         where said.account_id = $1 and said.author = 'legan' and said.key like 'turn:%'
+     ), gone as (
        select id, key from bot_entries where account_id = $1 and (id = any($2) or key = any($3))
        union
-       select said.id, said.key from gone join bot_entries said on said.account_id = $1 and said.author = 'legan' and (
-         said.belongs_to = gone.id or said.content->'replies' ? gone.id or said.content->'quotes' ? gone.id
-         or (said.key like 'turn:%' and exists (select 1 from bot_turn_entries m where m.entry_id = gone.id and m.turn_id = split_part(said.key, ':', 2)))))
+       select links.id, links.key from gone join links on links.target = gone.id
+     )
      select id, key from gone`,
     [accountId, ids, keys],
   )

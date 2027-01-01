@@ -194,6 +194,24 @@ test('losing them really tries to sign out, and only an unreachable server keeps
   assert.equal(await again, true)
 })
 
+test('once the login is known to be alive, the question comes back with what is unsaved now', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a', true), item('b', true)], ends: 'unreachable' })
+  leave.resume()
+  const done = leave.press()
+  await pass(100)
+  void leave.lose()
+  await pass(0)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'offline 2 unreachable'])
+  await change({ left: [item('a', true)], ends: true })
+  assert.equal(shown.at(-1), 'offline 2 unreachable')
+  leave.resume()
+  await pass(ASK_AFTER_MS)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'asking 1'])
+  void leave.lose()
+  assert.equal(await done, true)
+  assert.equal(world.ended, 2)
+})
+
 test('a change heard while the state is still being written is looked at afterwards, not inside it', async () => {
   const { leave, world, watchers, pass } = setUp({ left: [item('a')] })
   void leave.press()
@@ -261,7 +279,14 @@ test('a comment that wasn’t saved is named once for its issue, also beside one
 })
 const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
 
-test('whatever was written or attached and not sent is asked about, once for each message, and a record only started is not', () => {
+test('signing out counts a reply waiting for the first run as unsent before and after a reload', () => {
+  const composerDrafts = { 'start:ses-1': 'edited' }
+  const pendingWork = { 'ses-1': { waitingForFirst: true } }
+  assert.deepEqual(countedIn({ composerDrafts, pendingWork }), ['messages/ses-1 stuck'])
+  assert.deepEqual(countedIn({ composerDrafts }), ['messages/ses-1 stuck'])
+})
+
+test('whatever was written or attached and not sent is asked about, once for each message, and so is every started record that has content', () => {
   const file = (state: string) => JSON.stringify([{ key: 'k', name: 'lease.pdf', state }])
   assert.deepEqual(countedIn({ composerDrafts: {
     'work:files:unsent': file('ready'),
@@ -277,7 +302,8 @@ test('whatever was written or attached and not sent is asked about, once for eac
     'factory:p-1:sources': 'd-1 d-2',
     'reply:c-1': '  ',
     'factory:new:requirement:any': '{"title":"started"}',
-  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck', 'unsent/factory:p-1 stuck'])
+    'factory:new:blueprint:any': '',
+  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck', 'unsent/factory:p-1 stuck', 'started/leg stuck', 'started/factory:new:requirement:any stuck'])
 })
 
 test('a stop that is still owed is waited for, and so is one on its way to the server', () => {
@@ -316,3 +342,24 @@ test('text under its own key goes at the next start of anyone after its account 
 })
 
 const locksWith = (held: string[]) => ({ request: async (_name: string, _options: object, work: () => unknown) => work(), query: async () => ({ held: held.map(name => ({ name })) }) })
+
+test('text still at another address is the same line as the started record named there, and only that one', () => {
+  const at = (origin: string, id: string, title?: string): Unsaved => ({ collection: 'started', id, stuck: true, at: origin, ...(title && { title }) })
+  const left = (host: string, ...place: string[]): Unsaved => ({ collection: 'other-address', id: JSON.stringify(place), stuck: true, at: host })
+  const [old, office] = ['https://task.legan.test', 'https://office.legan.test']
+  const named = [at(old, 'eng', 'Cups'), at(old, 'factory:new:requirement:p')]
+  const alone = [left('task.legan.test', 'drafts', 'issueDrafts', 'eng'), left('task.legan.test', 'drafts', 'composerDrafts', 'factory:new:requirement:p')]
+  assert.deepEqual(together([], alone, named), named)
+  assert.deepEqual(together([], alone, []), alone, 'nothing is hidden that no line names')
+  const others = {
+    'another host': left('office.legan.test', 'drafts', 'issueDrafts', 'eng'),
+    'another issue of the team': left('task.legan.test', 'drafts', 'issueDrafts', 'eng:2'),
+    'the files of the issue': left('task.legan.test', 'drafts', 'composerDrafts', 'issue:eng:files:unsent'),
+    'a document with the id of the issue': left('task.legan.test', 'documents', 'eng'),
+    'a change to a record with the id of the issue': left('task.legan.test', 'changes', 'issueDrafts', 'eng'),
+    'other text under the key of the issue': left('task.legan.test', 'drafts', 'composerDrafts', 'eng'),
+    'a place nobody can read': { ...left('task.legan.test'), id: 'eng' },
+  }
+  for (const [what, other] of Object.entries(others)) assert.deepEqual(together([], [other], named), [...named, other], what)
+  assert.deepEqual(together([], [left('task.legan.test', 'drafts', 'issueDrafts', 'eng')], [at(office, 'eng')]).length, 2, 'a record named at one address hides nothing at another')
+})

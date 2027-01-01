@@ -145,7 +145,7 @@ test('an item or a comment from a channel counts as someone else’s, unless the
 test('a copy of an item keeps its words, its place and its marks, and nothing else', () => {
   const kept = { team: 'cl', title: 'VAT', description: 'Due soon', priority: 'high', assignee: 'ln', labels: ['tax'], project: 'follow', parent: 'CL-1' }
   const original: Issue = {
-    ...kept, id: 'CL-9', status: 'done', creator: 'ln', due: 'Jan 20', dueSort: 20, dueDate: '2027-01-20', created: 'Jan 3', createdAt: '2027-01-03T09:00:00.000Z', completedSort: 12, subscribed: false,
+    ...kept, id: 'CL-9', status: 'done', creator: 'ln', due: 'Jan 20', dueSort: 20, dueDate: '2027-01-20', created: 'Jan 3', createdAt: '2027-01-03T09:00:00.000Z', finishedAt: '2027-01-12T09:00:00.000Z', changedAt: '2027-01-12T09:00:00.000Z', subscribed: false,
     drafts: [{ name: 'Letter', revision: 2 }], reviewers: [], links: ['doc-1'], files: [], reactions: { '👍': ['ln'] }, build: { agent: 'claude', model: null, at: 'now' }, delegate: 'legan',
     declined: { reason: 'Twice' }, web: { by: 'me', at: 'now' }, document: 'doc-1',
   }
@@ -177,4 +177,19 @@ test('a branch name keeps the words of a title and never ends with a hyphen', ()
   assert.equal(branchName('Minh', 'ADV-2', 'Đối chiếu công nợ quý bốn với khách mua lớn'), 'minh/adv-2-doi-chieu-cong-no-quy-bon-voi-khach-mua')
   assert.equal(branchName('Minh', 'ADV-3', '年度報告 🎉'), 'minh/adv-3')
   assert.equal(branchName(undefined, 'ADV-4', 'Email'), 'me/adv-4-email')
+})
+
+test('beside others the server takes chats, reviews, comments and history along, so the page sends none of them', () => {
+  const issue = issues[2]!
+  const s = asState({
+    session: { ...session, workspace: 'a' }, workspace: { isShared: true }, issues: [issue], activity: { [issue.id]: ['changed'] }, inbox: [{ issue: issue.id, read: false }],
+    runs: [{ issue: issue.id }], agentSessions: [{ id: 'ses-1', issue: issue.id }], reviews: [{ issue: issue.id }], favorites: [],
+  })
+  const { changes, restore } = detachIssue(s, issue)
+  const left = ['activity', 'runs', 'agentSessions', 'reviews', 'reviewsPending']
+  assert.deepEqual(left.filter(key => key in changes), [])
+  assert.deepEqual([changes.issues, changes.inbox, changes.inboxUnread], [[], [], 0])
+  const back = restore({ ...s, ...changes })!
+  assert.deepEqual(left.filter(key => key in back), [])
+  assert.deepEqual([ids(back.issues!), back.inboxUnread], [[issue.id], 1])
 })

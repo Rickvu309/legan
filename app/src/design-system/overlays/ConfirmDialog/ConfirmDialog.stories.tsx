@@ -31,7 +31,7 @@ function DeleteTemplate({ trigger, delay, fails, onConfirm, ...args }: DeleteTem
   }
   return (
     <Stack align="center" gap={3}>
-      <Button kind={args.danger ? 'danger' : 'secondary'} onClick={open}>{trigger}</Button>
+      <Button kind={args.tone === 'danger' ? 'danger' : 'secondary'} onClick={open}>{trigger}</Button>
       <Text role="status" tone="muted">{result || 'Nothing changed yet'}</Text>
     </Stack>
   )
@@ -47,7 +47,7 @@ const meta = {
     body: 'The project leaves the sidebar and project lists. You can restore it from the Archived view.',
     confirm: 'Archive',
     cancel: 'Cancel',
-    danger: false,
+    tone: 'neutral',
     width: 440,
     delay: 0,
     fails: false,
@@ -58,7 +58,7 @@ const meta = {
     body: { control: 'text', table: { type: { summary: 'ReactNode' } }, description: 'Consequence of the action. Children work too.' },
     confirm: { control: 'text', description: 'Label of the confirming action. Name the action, such as Delete template.' },
     cancel: { control: 'text' },
-    danger: { control: 'boolean', description: 'Red confirm button, alertdialog role and initial focus on Cancel.' },
+    tone: { control: 'inline-radio', options: ['neutral', 'danger'], description: 'Danger uses a red confirm button, the alertdialog role and initial focus on Cancel.' },
     afterFailure: { control: 'object', description: 'After onConfirm fails, the confirm button takes the retry label, and a second button closes the dialog as confirmed without calling onConfirm again.' },
     width: { control: { type: 'range', min: 320, max: 640, step: 20 } },
     onConfirm: { control: false, description: 'Runs on confirm. Return a promise to show a pending button and keep the dialog open until it settles. A rejection shows its message and keeps the dialog open.' },
@@ -81,10 +81,15 @@ export const Playground: Story = {}
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
+    c.getByRole('button', { name: 'Archive project' }).focus()
+    await userEvent.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'Archive Tax alert?' })
     await expect(dialog).toHaveAccessibleDescription(/leaves the sidebar/)
-    await expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus()
+    const confirm = within(dialog).getByRole('button', { name: 'Archive' })
+    await expect(confirm).toHaveClass('btn', 'primary')
+    await expect(confirm).toHaveFocus()
+    await expect(await fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(false)
+    await expect(args.onConfirm).not.toHaveBeenCalled()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('Confirmed'))
     await expect(args.onConfirm).toHaveBeenCalledTimes(1)
@@ -97,13 +102,14 @@ export const Danger: Story = {
     title: 'Delete “Engagement letter”?',
     body: 'Issues and drafts already made from it stay as they are.',
     confirm: 'Delete template',
-    danger: true,
+    tone: 'danger',
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const trigger = c.getByRole('button', { name: 'Delete template' })
     await userEvent.click(trigger)
-    await screen.findByRole('alertdialog', { name: 'Delete “Engagement letter”?' })
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete “Engagement letter”?' })
+    await expect(within(dialog).getByRole('button', { name: 'Delete template' })).toHaveClass('btn', 'danger')
     await expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
@@ -113,13 +119,39 @@ export const Danger: Story = {
   },
 }
 
+function WhereAfterwards() {
+  const [found, setFound] = useState('')
+  return (
+    <Stack align="center" gap={3}>
+      <Button onClick={async ({ currentTarget }) => {
+        await confirmDialog({ title: 'Archive Tax alert?', confirm: 'Archive', onConfirm: async () => {} })
+        const open = document.querySelector('[role=dialog]') ? 'still open' : 'closed'
+        setFound(`The dialog is ${open}. The button ${document.activeElement === currentTarget ? 'has' : 'doesn’t have'} the focus.`)
+      }}>Archive project</Button>
+      <Text role="status" tone="muted">{found}</Text>
+    </Stack>
+  )
+}
+
+export const ClosedBeforeTheAnswer: Story = {
+  name: 'The dialog is closed when the answer arrives',
+  render: () => <WhereAfterwards />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
+    await screen.findByRole('dialog', { name: 'Archive Tax alert?' })
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('The dialog is closed. The button has the focus.'))
+  },
+}
+
 export const Pending: Story = {
   args: {
     trigger: 'Disconnect Gmail',
     title: 'Disconnect Gmail?',
     body: 'Legan stops reading new mail from this inbox. Messages already imported stay in their issues.',
     confirm: 'Disconnect',
-    danger: true,
+    tone: 'danger',
     delay: 1200,
   },
   play: async ({ canvasElement }) => {
@@ -142,7 +174,7 @@ export const Failed: Story = {
     title: 'Delete “Engagement letter”?',
     body: 'Issues and drafts already made from it stay as they are.',
     confirm: 'Delete template',
-    danger: true,
+    tone: 'danger',
     delay: 300,
     fails: true,
   },

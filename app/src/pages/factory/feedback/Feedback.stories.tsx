@@ -28,6 +28,11 @@ const unreachable = () => {
   return () => { standIn.reachable = true }
 }
 
+const answersLost = () => {
+  standIn.losesAnswers = true
+  return () => { standIn.losesAnswers = false }
+}
+
 const saved = (key: string) => getState().feedback?.find(item => item.key === key)
 const savedTheme = (key: string) => getState().feedbackThemes?.find(theme => theme.key === key)
 const rowOf = (canvas: HTMLElement, key: string) => within(canvas).findByText(key).then(node => node.closest<HTMLElement>('[data-row]')!)
@@ -298,6 +303,58 @@ export const AddMany: Story = {
   },
 }
 
+export const CalendarDays: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, calendar dates in the preview',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    await userEvent.click(dialog.getByRole('textbox', { name: 'Feedback' }))
+    await userEvent.paste('text,date\nExport stops,2027-02-29\nSearch is slow,2028-02-29')
+    await expect(await dialog.findByRole('region', { name: 'Preview' })).toBeVisible()
+  },
+}
+
+export const AddManyUnreadableFile: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, an unreadable file leaves the typed feedback in place',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    const box = dialog.getByRole('textbox', { name: 'Feedback' })
+    const typed = 'Phàn hồi của tôi'
+    await userEvent.type(box, typed)
+    const file = new File(['feedback,from\nPh', new Uint8Array([0xe0]), 'n,An'], 'feedback.csv', { type: 'text/csv' })
+    await expect(dialog.getByRole('button', { name: 'Choose a file' })).toBeVisible()
+    await userEvent.upload(dialog.getByLabelText('Feedback file'), file)
+    await expect(await dialog.findByRole('alert')).toHaveTextContent(/CSV UTF-8/)
+    await expect(box).toHaveAccessibleDescription(/CSV UTF-8/)
+    await expect(box).toHaveValue(typed)
+    await expect(within(dialog.getByRole('list', { name: 'Feedback to add' })).getByText(typed)).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  },
+}
+
+export const AddManyFileOpenError: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, a file that cannot open leaves the typed feedback in place',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    const box = dialog.getByRole('textbox', { name: 'Feedback' })
+    const typed = 'Phàn hồi của tôi'
+    await userEvent.type(box, typed)
+    const file = new File(['text'], 'feedback.txt', { type: 'text/plain' })
+    file.arrayBuffer = async () => { throw new Error('Mock browser detail') }
+    await userEvent.upload(dialog.getByLabelText('Feedback file'), file)
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan couldn’t open this file. Choose it again.')
+    await expect(box).toHaveAccessibleDescription('Legan couldn’t open this file. Choose it again.')
+    await expect(box).toHaveValue(typed)
+    await expect(screen.queryByText(/Mock browser detail/)).toBeNull()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  },
+}
+
 export const AddRefused: Story = {
   ...page('/factory/onboarding/feedback', { now, beforeEach: unreachable }),
   name: 'Add feedback, Legan can’t be reached',
@@ -339,6 +396,104 @@ export const TitleIsKept: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(await open()).toHaveValue('Faster exports')
+  },
+}
+
+export const AddAnswerLost: Story = {
+  ...page('/factory/onboarding/feedback', { now, beforeEach: answersLost }),
+  name: 'New feedback, sent again from a new window, is added once',
+  play: async ({ canvasElement }) => {
+    const added = () => getState().feedback?.filter(item => item.project === 'onboarding')
+    const dialog = await openAdd(canvasElement)
+    await userEvent.type(dialog.getByRole('textbox', { name: /What did they say/ }), 'It is slow')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create feedback' }))
+    await expect(await dialog.findByText(/Your text is kept here/)).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    standIn.losesAnswers = false
+    await userEvent.click((await openAdd(canvasElement)).getByRole('button', { name: 'Create feedback' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(added()).toHaveLength(1)
+  },
+}
+
+export const TitleCorrected: Story = {
+  ...page(THEMES, { now, beforeEach: answersLost }),
+  name: 'New theme, a title corrected after a lost connection is saved',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New theme' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New theme' }))
+    await userEvent.type(dialog.getByRole('textbox'), 'Faster exprots{Enter}')
+    await expect(await dialog.findByText(/Your title is kept here/)).toBeVisible()
+    standIn.losesAnswers = false
+    await userEvent.clear(dialog.getByRole('textbox'))
+    await userEvent.type(dialog.getByRole('textbox'), 'Faster exports{Enter}')
+    await waitFor(() => expect(getState().feedbackThemes?.filter(theme => theme.title === 'Faster exports')).toHaveLength(1))
+  },
+}
+
+export const TitleInAnotherStatus: Story = {
+  ...page(THEMES, { now, beforeEach: answersLost }),
+  name: 'New theme, sent again under another status, gets that status',
+  play: async ({ canvasElement }) => {
+    const openUnder = async (status: string) => {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: `New theme to ${status}` }))
+      return within(await screen.findByRole('dialog', { name: 'New theme' })).getByRole('textbox')
+    }
+    await userEvent.type(await openUnder('New'), 'Faster exports{Enter}')
+    await waitFor(() => expect(screen.getByText(/Your title is kept here/)).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    standIn.losesAnswers = false
+    await userEvent.type(await openUnder('Planned'), '{Enter}')
+    await waitFor(() => expect(getState().feedbackThemes?.filter(theme => theme.title === 'Faster exports').map(theme => theme.status).toSorted()).toEqual(['new', 'planned']))
+  },
+}
+
+export const ThemeNotSaved: Story = {
+  ...page(INBOX, { now, beforeEach: unreachable }),
+  name: 'A theme named from the menu, Legan can’t be reached',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-8')).focus()
+    await userEvent.keyboard('t')
+    await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments{Enter}')
+    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+  },
+}
+
+export const ThemeTryAgain: Story = {
+  ...page(INBOX, { now, beforeEach: answersLost }),
+  name: 'A theme named from the menu can be sent again',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-8')).focus()
+    await userEvent.keyboard('t')
+    await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments{Enter}')
+    await waitFor(() => expect(screen.getByText('Legan can’t be reached. The theme “Emails about payments” may not be saved yet.')).toBeVisible())
+    standIn.losesAnswers = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByText(/THM-5 made with 1 quote/)).toBeVisible())
+    await waitFor(() => expect(screen.queryByText(/may not be saved yet/)).toBeNull())
+    await expect(getState().feedbackThemes?.filter(theme => theme.title === 'Emails about payments')).toHaveLength(1)
+  },
+}
+
+export const ThemeMadeAgain: Story = {
+  ...page(INBOX, { now, beforeEach: answersLost }),
+  name: 'A theme sent again from the menu takes the old notice away',
+  play: async ({ canvasElement }) => {
+    const make = async () => {
+      ;(await rowOf(canvasElement, 'FB-8')).focus()
+      await userEvent.keyboard('t')
+      await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments')
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^New theme “Emails about payments”/ }))
+    }
+    await make()
+    await waitFor(() => expect(screen.getByText(/may not be saved yet/)).toBeVisible())
+    standIn.losesAnswers = false
+    await make()
+    await waitFor(() => expect(screen.getByText(/THM-5 made with 1 quote/)).toBeVisible())
+    await waitFor(() => expect(screen.queryByText(/may not be saved yet/)).toBeNull())
+    await expect(getState().feedbackThemes?.filter(theme => theme.title === 'Emails about payments')).toHaveLength(1)
   },
 }
 

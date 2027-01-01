@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { Hono } from 'hono'
-import { startModules, type Env } from './platform/index.ts'
+import { startModules, type Env, type ModuleHandle } from './platform/index.ts'
 import { testPlatform } from './platform/testing/index.ts'
 import { modules } from './modules.ts'
 
@@ -15,33 +15,52 @@ const inside = (dir: string, path: string) => path === dir || path.startsWith(`$
 const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const OWNED_PATHS: Record<string, readonly string[]> = {
-  identity: ['/auth'],
+  identity: ['/auth', '/members'],
   workspace: ['/issues', '/sync'],
+  grants: ['/grants'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/hub-plan', '/machines', '/runner/accounts', '/runner/checks', '/runner/code', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
   factory: ['/factory'],
+  subagents: ['/subagents'],
   needs: ['/needs'],
   bot: ['/bot'],
+  mcp: ['/mcp'],
   channels: ['/channels'],
+}
+
+const OWNED_DIRECT: Record<string, readonly string[]> = {
+  grants: ['/.well-known', '/oauth'],
+  mcp: ['/mcp'],
 }
 
 const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/platform/config.ts': 'server/package.json',
   'server/src/platform/testing/ends-with-test.ts': 'runner/test/only-made-up.cjs',
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
+  'server/src/modules/runs/toolsOff.test.ts': 'runner/tools.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/hub-heard-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/insideTurn-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/testing/grokDesk.ts': 'runner/cli.mjs',
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/heldAgents.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/hub-requests-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/real-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/tailscale-sign-in-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/channels/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
+  'server/src/modules/machines/hubCosts.test.ts': 'runner/hub.mjs',
+  'server/src/modules/decks/demoDecks.test.ts': 'app/src/pages/workspace/documents/demoDecks.json',
+  'server/src/modules/runs/skills.test.ts': 'runner/fixtures/skill-names.json',
   'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',
+  'server/src/modules/runs/work.test.ts': 'runner/fixtures/short-results.json',
 }
 
 const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
@@ -111,28 +130,46 @@ test('a file URL stays inside its own pack, so no module reads another one\'s fi
   assert.deepEqual(found, [], 'Read another pack\'s files through its public interface, not by path.')
 })
 
+const startsRunner = Object.entries(FILE_URLS_OUTSIDE_PACK).filter(([, target]) => target === 'runner/cli.mjs').map(([file]) => file)
+
 test('every test that starts the runner gives it a home folder of its own', () => {
-  const starts = Object.entries(FILE_URLS_OUTSIDE_PACK).filter(([, target]) => target === 'runner/cli.mjs').map(([file]) => file)
-  const without = starts.filter(file => !/\bHOME: [a-z]/.test(readFileSync(join(ROOT, file), 'utf8')))
+  const without = startsRunner.filter(file => !/\bHOME: [a-z]/.test(readFileSync(join(ROOT, file), 'utf8')))
   assert.deepEqual(without, [], 'Add HOME, set to a folder this test made, to the variables the runner starts with.')
+})
+
+test('every test that starts the runner says which Grok Build it has, so none looks for the one of the computer', () => {
+  const without = startsRunner.filter(file => !/\bLEGAN_GROK: [a-z]|`LEGAN_\$\{name\.toUpperCase\(\)\}`/.test(readFileSync(join(ROOT, file), 'utf8')))
+  assert.deepEqual(without, [], 'Add LEGAN_GROK, set to a program this test made or to a file that isn’t there, to the variables the runner starts with.')
 })
 
 const platform = await testPlatform()
 after(() => platform.close())
 
+function strays(name: string, handle: ModuleHandle): string[] {
+  const served = (add: ((app: Hono<Env>) => void) | undefined, owned: readonly string[] = [], before = '') => {
+    const app = new Hono<Env>()
+    add?.(app)
+    return app.routes
+      .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
+      .map(route => `${name} serves ${route.method} ${before}${route.path}`)
+  }
+  return [...served(handle.routes?.bind(handle), OWNED_PATHS[name], '/api'), ...served(handle.direct?.bind(handle), OWNED_DIRECT[name], 'MCP_HOST')]
+}
+
 test('each module serves only the paths it owns', () => {
   const handles = startModules(modules, platform)
   assert.deepEqual(Object.keys(OWNED_PATHS), modules.map(module => module.name))
-  const found = handles.flatMap((handle, i) => {
-    const name = modules[i]?.name ?? ''
-    const api = new Hono<Env>()
-    handle.routes?.(api)
-    const owned = OWNED_PATHS[name] ?? []
-    return api.routes
-      .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
-      .map(route => `${name} serves ${route.method} /api${route.path}`)
-  })
-  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS.')
+  const found = handles.flatMap((handle, i) => strays(modules[i]?.name ?? '', handle))
+  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS, or in OWNED_DIRECT for one at MCP_HOST.')
+})
+
+test('a stray path is found at both names, whichever way a module adds it', () => {
+  const handle: ModuleHandle = {
+    routes: app => void app.get('/grants/list', c => c.body(null)).get('/oauth/token', c => c.body(null)),
+    direct: app => void app.post('/oauth/token', c => c.body(null)).get('/issues/stolen', c => c.body(null)).get('/grants/list', c => c.body(null)),
+  }
+  assert.deepEqual(strays('grants', handle), ['grants serves GET /api/oauth/token', 'grants serves GET MCP_HOST/issues/stolen', 'grants serves GET MCP_HOST/grants/list'])
+  assert.deepEqual(strays('workspace', { direct: app => void app.get('/issues/stolen', c => c.body(null)) }), ['workspace serves GET MCP_HOST/issues/stolen'])
 })
 
 test('server has no pack_todo.yml files and no enforce_*: false in pack.yml', () => {
@@ -176,7 +213,7 @@ test('module start() performs no I/O', () => {
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
-const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'machines:requireMachine'])
+const CONTEXT_ALLOWED = new Set(['identity:confirmedLately', 'identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
 
 function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
   const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)

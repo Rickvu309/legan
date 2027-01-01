@@ -7,12 +7,13 @@ const short = sha => String(sha).slice(0, 7)
 const cell = text => String(text).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ')
 const stopped = (pair, side) => pair[`${side}Play`] ? `${side}: the play stopped at ${pair[`${side}Play`]}` : ''
 const stops = pair => ['before', 'after'].map(side => stopped(pair, side)).filter(Boolean)
+const repeats = pair => ['before', 'after'].filter(side => pair[`${side}Spots`]).map(side => `${side}: the words stand ${pair[`${side}Spots`]} times on the page, shot at the first`)
 
 export const shownPair = pair => !pair.identical || stops(pair).length > 0
 
 export function lineOf(pair) {
   const what = `${pair.restIdentical ? 'identical at rest; after the play, ' : ''}${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`
-  return [`${pair.label}: ${what}`, ...stops(pair), ...(pair.marked ? [`marked in ${pair.marked}`] : []), ...(pair.markedError ? [`could not mark it: ${pair.markedError}`] : [])].join('; ')
+  return [`${pair.label}: ${what}`, ...stops(pair), ...repeats(pair), ...(pair.marked ? [`marked in ${pair.marked}`] : []), ...(pair.markedError ? [`could not mark it: ${pair.markedError}`] : [])].join('; ')
 }
 
 export function tableOf(pairs, urls) {
@@ -33,7 +34,7 @@ export function tableOf(pairs, urls) {
 }
 
 export function noteOf(pair) {
-  const play = stops(pair).map(stop => ` ${stop[0].toUpperCase()}${stop.slice(1)}; the picture shows the page where it stopped.`).join('')
+  const play = stops(pair).map(stop => ` ${stop[0].toUpperCase()}${stop.slice(1)}; the picture shows the page where it stopped.`).join('') + repeats(pair).map(said => ` ${said[0].toUpperCase()}${said.slice(1)}.`).join('')
   const rest = pair.restIdentical ? 'identical at rest, so CI compared it after the play: ' : ''
   const marked = pair.marked ? ' The annotated picture above the table numbers each note on both sides.' : pair.markedError ? ` Not marked: ${pair.markedError}.` : ''
   if (pair.difference) return `- ${pair.label}: ${rest}${pair.difference}.${play}${marked}`

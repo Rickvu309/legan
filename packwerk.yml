@@ -16,14 +16,17 @@ layers:
   - design
   - server-entry
   - server-channels
+  - server-mcp
   - server-bot
   - server-needs
+  - server-subagents
   - server-factory
   - server-documents
   - server-decks
   - server-runs
   - server-machines
   - server-files
+  - server-grants
   - server-workspace
   - server-identity
   - server-platform

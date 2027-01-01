@@ -41,7 +41,8 @@ test('a custom address is named as one, and an address without a token leaves th
   assert.deepEqual([read(gateway).label, read(gateway).address], ['Custom address', { host: 'ai.example.net', custom: true }])
   const through = read({ ...signIn, address: { host: 'ai.example.net', custom: false } })
   assert.deepEqual([through.label, through.mark, through.address], ['m•••@e•••.com', MARK, { host: 'ai.example.net', custom: false }])
-  assert.equal(read({ ...signIn, address: { host: 'ai.example.net/path?key=1', custom: false } }).address, null)
+  assert.equal(read({ ...signIn, address: { host: 'ai.example.net/path?key=1', custom: false } }).address, undefined, 'an address that can’t be read is not known')
+  assert.equal(read({ ...signIn, address: null }).address, null)
   for (const host of ['my_proxy:4000', '[fd00::1]:4000', 'mô-hình.example.net']) assert.equal(read({ ...gateway, address: { host, custom: true } }).address?.host, host)
   assert.equal(read({ ...signIn, address: { host: 'ai.example.net', custom: true } }).address?.custom, false)
 })
@@ -93,6 +94,21 @@ test('places carry both keys, and a sign-in on a computer that is gone is no pla
   const { places, computers } = sourceFacts([on], [facts({ machine: on.id }), facts({ id: 'agac_2', machine: 'mach_gone' })])
   assert.deepEqual(places.map(p => [p.source, p.own, p.machineName]), [[`claude/mark/${MARK}`, 'agac_1/2', 'Desk']])
   assert.deepEqual(computers.map(c => c.repositories), [['a/b']])
+})
+
+const checks = (...agents: object[]) => sourceFacts([computer({ id: 'mach_1', owner: 'acct_1', agents } as unknown as Partial<Computer>)], []).computers
+
+test('a computer says which agents it still checks, and nothing at all when it checks none', () => {
+  const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => (problem: string | null) => ({ id, version: '1.0.0', problem }))
+  const plain = { id: 'mach_1', name: 'Desk', owner: 'acct_1', state: 'ready', repositories: [] }
+  assert.deepEqual(checks(claude!('unchecked'), codex!(null), grok!('unchecked')), [{ ...plain, checking: ['claude', 'grok'] }])
+  for (const problem of [null, 'missing', 'outdated', 'sandbox']) assert.equal(JSON.stringify(checks(claude!(null), grok!(problem))), JSON.stringify([plain]), String(problem))
+})
+
+test('a computer says which agents it reported as signed out, and nothing at all when it reported none', () => {
+  const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => (problem: string | null) => ({ id, version: '1.0.0', problem }))
+  assert.deepEqual(checks(claude!('signed_out'), codex!(null), grok!('signed_out'))[0]?.signedOut, ['claude', 'grok'])
+  for (const problem of [null, 'missing', 'unchecked', 'outdated', 'sandbox']) assert.equal(checks(claude!(null), grok!(problem))[0]?.signedOut, undefined, String(problem))
 })
 
 test('every workspace has one random key of its own, also when two computers ask at once', async t => {

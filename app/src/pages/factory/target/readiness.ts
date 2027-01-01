@@ -1,11 +1,13 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
-import { AGENTS } from '../../../lib/agent/computer.ts'
+import { accountView } from '../../../lib/accounts/accountStates.ts'
+import { AGENTS, firstAble } from '../../../lib/agent/computer.ts'
+import { NOT_YET } from '../../../lib/notYet/notYet.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
-import { NOT_OPEN } from './notOpen.ts'
-import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
+import { NOT_KNOWN, NOT_OPEN } from './notOpen.ts'
+import { explain, noAccounts, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
 
 export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' | 'sandbox'
 
@@ -45,6 +47,10 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_computer_folder: (_, home) => [`${home} uses a wrong folder`, 'How to fix'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
+  agent_cant_build: () => [`Can’t ${NOT_YET.builds} yet`, 'Choose another'],
+  agent_not_for_builds: (agent, home) => [`${agent} can’t build on ${home} yet`, 'Choose another'],
+  runner_outdated_for_agent: (_, home) => [`${home} needs an update`, 'Update'],
+  account_not_lent: agent => [`Legan can’t lend ${agent} yet`, 'Choose another'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
   hub_limit: () => ['Your limit on this hub is reached', 'How to fix'],
   hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],
@@ -60,7 +66,7 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
   if (RESUMES.has(reason)) return { verb, does: 'resume', machine }
   if (CHOOSES.has(reason)) return { verb, does: 'choose_computer' }
   if (reason === 'account_windows') return { verb, does: 'choose_account' }
-  if (command || !action) return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
+  if (command || !action || reason === 'machine_offline' || reason === 'account_unknown') return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
   return { verb, does: action.does, machine, at: action.at }
 }
 
@@ -82,9 +88,21 @@ const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'acc
 
 const IN_STATE: Record<AgentAccount['state'], TargetReason | null> = { ready: null, unknown: null, signed_out: 'account_signed_out', expired: 'account_expired', changed: 'account_changed', disconnected: 'account_disconnected' }
 
+const WITHOUT_NAME: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_unnamed'])
+
+function unnamedBlock(account: AgentAccount, home: Computer): Blocked | null {
+  const { situation, why } = accountView(home, account.agent, account)
+  if (situation !== 'unnamed' || !why) return null
+  const says = account.method === 'api_key' ? why : `${AGENTS[account.agent].label} on ${home.name} doesn’t say which account it uses, so Legan can’t build with it. Check the sign-in there, or choose another account.`
+  return { reason: 'account_unnamed', says, short: says, fix: { text: '', action: { does: 'choose_account', label: 'Choose another account' } } }
+}
+
 function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
   if (!account?.computer) return explain('account_removed')
   const { blocked, computer: home, account: { agent, state } } = account
+  const itsComputer = !!blocked && home.id === computer?.computer.id && !!computer.blocked && ITS_COMPUTER.has(blocked.reason)
+  const unnamed = !blocked || itsComputer || WITHOUT_NAME.has(blocked.reason) ? unnamedBlock(account.account, home) : null
+  if (unnamed) return unnamed
   if (!blocked || !computer?.blocked || home.id !== computer.computer.id || !ITS_COMPUTER.has(blocked.reason)) return blocked
   const reason = IN_STATE[state]
   return reason && explain(reason, { accountComputer: home.name, agent, os: home.os })
@@ -92,17 +110,20 @@ function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
 
 function accountRow(asked: Asked): ReadyRow {
   const { facts, choice, state: { account, computer } } = asked
-  if (!facts.accounts.length && !account) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
+  if (!facts.accounts.length && !account) {
+    const blocked = noAccounts(computer?.computer)
+    return row('account', 'fix', 'None connected', fixOf(blocked, blocked.fix.command ? 'Sign in' : 'Open Computers', computer?.computer.id ?? null))
+  }
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
   const blocked = accountBlock(asked)
-  const agent = AGENTS[account?.account.agent ?? 'claude'].label
+  const agent = AGENTS[account?.account.agent ?? firstAble('builds')].label
   const home = account?.computer
   if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
   if (!blocked && account?.address) return row('account', 'good', account.address.name)
   const hub = isHubSource(account?.account.source) ? account.account.label : null
   if (hub && (!blocked || SANDBOX.has(blocked.reason))) return row('account', 'good', `${agent}, through ${hub}`)
   if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
-  const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
+  const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, blocked.reason === 'account_unnamed' && blocked.fix.action ? 'Choose another' : 'How to fix']
   return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : HUB.has(blocked.reason) ? { verb, text: `${blocked.says} ${blocked.fix.text}`, machine: choice.machine } : fixOf(blocked, verb, account?.account.machine ?? null))
 }
 
@@ -156,16 +177,18 @@ const WAITING = (ids: readonly RowId[], value: string, state: RowState = 'waitin
 const FIVE: readonly RowId[] = ['computer', 'account', 'repository', 'checks', 'github']
 const COUNT = ['', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things']
 
-function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
+function summary(rows: readonly ReadyRow[], mayBuild: boolean | null): string {
   const fixes = rows.filter(one => one.state === 'fix').length
-  if (!mayBuild) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
-  if (fixes) return `${COUNT[fixes]} to fix.`
+  if (mayBuild === false) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
+  const unknown = mayBuild === null ? [NOT_KNOWN] : []
+  if (fixes) return [...unknown, `${COUNT[fixes]} to fix.`].join(' ')
   const without = rows.flatMap(one => one.id === 'sandbox' && one.state === 'unknown' ? ['Legan doesn’t know yet whether your checks can run.'] : one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
+  if (unknown.length) return [...unknown, ...without, ...(rows.every(one => one.state === 'good') ? ['Everything else is set up.'] : [])].join(' ')
   if (without.length) return ['You can build.', ...without].join(' ')
   return rows.every(one => one.state === 'good') ? 'Everything is set up.' : 'You can build.'
 }
 
-export function readinessOf(asked: Asked, mayBuild = true): Readiness {
+function details(asked: Asked, mayBuild: boolean | null): Readiness {
   const { facts, repository, state: { computer, price } } = asked
   const none = !facts.computers.length
   if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
@@ -183,4 +206,10 @@ export function readinessOf(asked: Asked, mayBuild = true): Readiness {
     ...sandboxRow(asked),
   ]
   return { rows, says: summary(rows, mayBuild), note: [price, GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? '']].filter(Boolean).join(' ') || null }
+}
+
+export function readinessOf(asked: Asked, mayBuild: boolean | null) {
+  const setup = details(asked, mayBuild)
+  const ready = mayBuild && !asked.state.blocked && setup.rows.every(one => one.state === 'good')
+  return { ...setup, title: ready ? 'Ready to build' : 'Build setup' }
 }

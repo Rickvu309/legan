@@ -182,7 +182,7 @@ test('deck tools: slides edited while Legan worked stay as they are, and the rep
   assert.equal(edited.status, 200, await edited.clone().text())
   await computer.finish(second, 'The title is changed.')
   await work(s)
-  assert.equal(mails(s)[0]?.text.replace(/https?:\S+/, 'URL'), 'The title is changed.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. The work item has both versions.\n\nOpen ISS-1 in Legan: URL')
+  assert.equal(mails(s)[0]?.text.replace(/https?:\S+/, 'URL'), 'The title is changed.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. The issue has both versions.\n\nOpen ISS-1 in Legan: URL')
   assert.deepEqual(mails(s)[0]?.attachments ?? [], [])
 })
 
@@ -428,7 +428,7 @@ for (const channel of ['email', 'telegram'] as const) test(`on a private issue a
   await work(s)
   assert.equal(gone.mock.callCount(), 1)
   const said = channel === 'email' ? mails(s).map(m => m.text) : chat(s)
-  const asNew = channel === 'telegram' ? ' To make this a new task instead, send /new and your request.' : ''
+  const asNew = channel === 'telegram' ? ' To make this a new issue instead, send /new and your request.' : ''
   assert.deepEqual(said, [`Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.${asNew}\n\nOpen Legan: https://legan.test/an-legal`])
   const { rows } = await s.platform.db.query("select 1 from channels_inbound where strpos(outcome::text, 'Client proposal') > 0 or outcome ? 'why'")
   assert.deepEqual(rows, [])
@@ -442,6 +442,16 @@ for (const channel of ['email', 'telegram'] as const) test(`on a private issue a
   await work(s)
   assert.match((await computer.claim())[0]?.prompt ?? '', /6 March\n[^]*Go on/, 'the message that was saved goes along once the issue is shared')
 })
+
+for (const { points, says } of [{ points: 20, says: LISTED }, { points: 50, says: LISTED.replace(':\n', ':\n- The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.\n  Counted in the PDF that Legan makes\n') }]) {
+  test(`by mail, a brief of ${points} points ${points > 20 ? 'says that it is longer than one page' : 'fits on one page and nothing is said about pages'}`, async t => {
+    const { s, computer, start } = await item(t, 'email')
+    const content = `# Lease\n\n${Array.from({ length: points }, (_, i) => `Point ${i + 1} on the lease.`).join('\n\n')}\n`
+    await computer.finish(await start({ id: 'one-page-brief' }), 'The brief is ready.', [{ path: 'report.md', content }, { path: 'checks.json', content: JSON.stringify({ checks: [POINT] }) }])
+    await work(s)
+    assert.deepEqual(mails(s).map(mail => mail.text.split('\n\nOpen ISS-1')[0]), [`The brief is ready.\n\n${says}\n\nAttached: Lease.docx.`])
+  })
+}
 
 const listOf = (...entries: VersionCheck[]) => checkList({ ran: true, entries }, { unchecked: false, room: TELEGRAM_TEXT_LIMIT })
 
@@ -472,4 +482,12 @@ test('a list shows a few points in their order, or one line when there is no roo
   assert.equal(checkList({ ran: true, entries: [] }, { unchecked: false, room: 4000 }), '\n\nThe check found nothing to flag.')
   assert.equal(checkList({ ran: true, entries: [] }, { unchecked: true, room: 4000 }), '')
   assert.equal(checkList(null, { unchecked: false, room: 4000 }), '')
+  const missed = { ran: false as const, entries: entries.slice(0, 1) }
+  assert.equal(checkList({ ran: false }, { unchecked: true, room: 4000 }), '')
+  assert.equal(checkList(missed, { unchecked: false, room: 4000 }), '\n\nThe check didn’t run. Compare the file with your sources before sending.\n\nCheck before sending:\n- One?\n  Lease.pdf')
+  assert.equal(checkList(missed, { unchecked: true, room: 4000 }), '\n\nCheck before sending:\n- One?\n  Lease.pdf')
+  const all = { ran: false as const, entries }
+  const least = checkList(all, { unchecked: false, room: 0 }).length
+  for (let room = least; room < 400; room++) assert.ok(checkList(all, { unchecked: false, room }).length <= room, `${room}`)
+  assert.equal(checkList(missed, { unchecked: false, room: 60 }), '\n\nThe check didn’t run. Compare the file with your sources before sending.\n\nCheck before sending: 1 point in Legan.')
 })

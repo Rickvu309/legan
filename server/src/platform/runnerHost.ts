@@ -18,16 +18,25 @@ const OPEN = [
   'GET /runner/hub',
   'POST /runner/hub/offer',
   'POST /runner/hub/answer',
+  'POST /runner/hub/moved',
   'POST /runner/hub/usage',
   'POST /runner/hub/used',
+  'POST /runner/hub/requests/start',
+  'POST /runner/hub/requests/answer',
+  'POST /runner/hub/tailscale',
   'POST /runner/connections/start',
   'POST /runner/connections/redeem',
   'POST /runner/connections/answer',
+  'POST /runner/code/open',
+  'POST /runner/code/redeem',
   'POST /runner/grants/open',
   'POST /runner/grants/redeem',
   'POST /runner/grants/beat',
+  'POST /runner/grants/handover',
   'POST /runner/grants/finish',
   'POST /runner/runs/:id/names',
+  'POST /runner/runs/:id/code',
+  'POST /runner/runs/:id/unfinished',
   'POST /runner/runs/:id/events',
   'POST /runner/runs/:id/artifacts',
   'GET /runner/runs/:id/inputs/:fileId',
@@ -37,7 +46,7 @@ const KEPT = new Set(['accept', 'accept-encoding', 'authorization', 'connection'
 
 type Answers = { nothing(c: Context<Env>): Response }
 
-const hostOf = (value: string | undefined) => value?.toLowerCase().replace(/:\d{1,5}$/, '').replace(/\.$/, '')
+export const hostOf = (value: string | undefined) => value?.toLowerCase().replace(/:\d{1,5}$/, '').replace(/\.$/, '')
 
 function createPlaces() {
   let free = LOOKUPS

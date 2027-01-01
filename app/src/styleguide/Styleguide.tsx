@@ -29,7 +29,7 @@ const PAGES = [
   ['Projects', 'Health, lead, progress', '?in#/projects'],
   ['Inbox', 'Notifications with j and k', '?in#/inbox'],
   ['Reviews', 'Approve and send drafts', '?in#/reviews'],
-  ['Work', 'Run an agent task', '?in#/workbench'],
+  ['Work', 'Run an agent task', '?in#/work'],
   ['Settings', 'Account, labels, connections', '?in#/settings'],
   ['Sign in', 'The auth flow from the start', '#/login'],
   ['Empty workspace', 'Every page with no data', '?in&fresh#/issues'],
@@ -161,7 +161,7 @@ export function Styleguide() {
   useHotkey('c', create)
   useHotkey('f', () => go('menus'))
   useHotkey('g i', () => { location.href = '?in#/inbox' })
-  useHotkey('g w', () => { location.href = '?in#/workbench' })
+  useHotkey('g w', () => { location.href = '?in#/work' })
 
   useEffect(() => {
     const els = [...body.current!.querySelectorAll('.sg-section')]
@@ -284,7 +284,7 @@ export function Styleguide() {
                 </Field>
               </div></Card>
             </div>
-            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWork' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
           </Section>
 
           <Section id="chips" title="Tabs, chips and badges">
@@ -380,7 +380,7 @@ export function Styleguide() {
 
           <Section id="empty" title="Empty states, banners and skeletons" text="Linear isometric empty states, notice callouts, footer bars and loading skeletons.">
             <div className="sg-stack">
-              <Banner compact actionLabel="Show options" onAction={() => toast('Display options')}>1 issue hidden by display options</Banner>
+              <Banner size="sm" actionLabel="Show options" onAction={() => toast('Display options')}>1 issue hidden by display options</Banner>
               <Callout tone="accent" title="Linear source of truth">Legan uses Linear’s layout, motion and interaction patterns with Legan logo, Work naming and Legan Green.</Callout>
               <Card title="Skeleton rows" className="flush"><SkeletonRow /><SkeletonRow /></Card>
               <Card className="flush"><div style={{ height: 320 }}><EmptyState illustration="issues" variant="feature" title="Active issues" text="Active issues represent work that is currently in flight or should be worked on next."><Button kind="primary" onClick={create}>Create new issue <EmptyChord keys={['C']} /></Button><Button onClick={() => go('composition')}>Documentation</Button></EmptyState></div></Card>

@@ -1,7 +1,8 @@
 import type { BotEntry, BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
 import { isGone, type ConversationStore, type Source } from './conversation.ts'
-import { dateOf, localDay } from './words.ts'
+import { forgetEveryFact, forgetFact } from './keptFacts.ts'
+import { dateOf, localDay, whyOf } from './words.ts'
 
 const COPIES = 'Copies in Telegram or a mailbox stay too.'
 
@@ -9,7 +10,7 @@ export const removeMessage = ({ id, author, itemId }: Pick<BotEntry, 'id' | 'aut
   title: 'Delete message?',
   body: `You can’t recover this message. My replies to it and anything I remembered from it are deleted too. ${author === 'person' && itemId ? `Its issue stays, with this message’s text in it, and so do notices that show its title. ${COPIES}` : 'Copies in Telegram or a mailbox stay.'}`,
   confirm: 'Delete message',
-  danger: true,
+  tone: 'danger',
   onConfirm: async () => {
     const deleted = await source.remove(id).catch(error => {
       if (isGone(error)) return []
@@ -25,11 +26,11 @@ export async function removeDay(at: string, source: Pick<Source, 'day' | 'remove
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const name = dateOf(at, now)
   for (let changed = false; ;) {
-    const shown = await source.day(localDay(at), zone).catch(() => null)
-    if (!shown) {
-      toast('Couldn’t load this day', { tone: 'error' })
-      return false
-    }
+    const shown = await source.day(localDay(at), zone).catch((error: unknown) => {
+      toast(`Couldn’t load this day. ${whyOf(error)}`, { tone: 'error' })
+      return null
+    })
+    if (!shown) return false
     if (!shown.messages) {
       toast('Nothing to delete on this day')
       await store.refresh()
@@ -41,7 +42,7 @@ export async function removeDay(at: string, source: Pick<Source, 'day' | 'remove
       title: `Delete ${name}?`,
       body: `${again ? 'This day has changed, so nothing was deleted. ' : ''}You can’t recover these messages. ${shown.said}`,
       confirm: 'Delete day',
-      danger: true,
+      tone: 'danger',
       onConfirm: async () => {
         await source.removeDay(shown).catch(error => {
           if (!isChanged(error)) throw error
@@ -61,9 +62,10 @@ export const removeFact = ({ text }: BotFact, versions: readonly string[], sourc
   title: 'Delete what I remember?',
   body: `“${text}” ${versions.length > 1 ? 'What I remembered before you corrected it is deleted too. Your messages stay' : 'Your message stays'} in the conversation.`,
   confirm: 'Delete',
-  danger: true,
+  tone: 'danger',
   onConfirm: async () => {
     for (const id of versions) await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
+    forgetFact(versions)
     done()
   },
 })
@@ -75,9 +77,10 @@ export async function removeConversation(source: Pick<Source, 'facts' | 'removeA
     title: 'Delete conversation?',
     body: `You can’t recover these messages.${memory} Issues stay, with the text you sent. ${COPIES}`,
     confirm: 'Delete conversation',
-    danger: true,
+    tone: 'danger',
     onConfirm: async () => {
       await source.removeAll()
+      forgetEveryFact()
       await store.refresh()
     },
   })

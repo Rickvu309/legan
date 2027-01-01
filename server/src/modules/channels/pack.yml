@@ -2,11 +2,16 @@ layer: server-channels
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
+  - server/src/platform/agents
   - server/src/modules/identity
+  - server/src/modules/identity#testing
   - server/src/modules/workspace
-  - server/src/modules/files
+  - server/src/modules/files#runtime
+  - server/src/modules/files#testing
   - server/src/modules/machines
+  - server/src/modules/machines#testing
   - server/src/modules/runs
+  - server/src/modules/runs#testing
   - server/src/modules/factory
   - server/src/modules/decks
   - server/src/modules/documents
@@ -26,3 +31,4 @@ owns_tables:
   - channels_runs
   - channels_sends
   - channels_stranger_replies
+  - channels_asked

@@ -49,6 +49,7 @@ type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'ass
 }
 
 type StartWorkOptions = {
+  includeIssueInputs?: boolean
   issue?: string | null
   prompt?: string
   project?: string | null
@@ -87,10 +88,10 @@ type FactoryAgent = {
 
 type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
 
-type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me'> }
+type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me' | 'alone'> }
 
 type ComputersAt = {
-  part?: 'computers' | 'ai' | 'work' | 'models'
+  part?: 'computers' | 'ai' | 'work' | 'models' | 'hub'
   defaultOnHome?: boolean
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
   leaves?: (computer: string) => string | null
@@ -122,6 +123,7 @@ type Actions = {
   shortcuts: (() => void) | null
   finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
+  PageBoundary: ComponentType<{ at: string; panel?: boolean; children: ReactNode }> | null
   ProjectResults: ComponentType<{ project: string; query: { q?: string; type?: string } }> | null
   ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
@@ -139,16 +141,21 @@ type Actions = {
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   ComputerState: ComponentType<{ computer: Computer }> | null
+  OrderRows: ComponentType | null
+  openOrder: ((agent: AgentId) => void) | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
   PromptExtras: ComponentType<{ draft: Parameters<typeof useDraft>[0]; project: string; children: (extras: PromptExtras) => ReactNode }> | null
-  BuildSends: ComponentType<{ issueId: string }> | null
+  assigneeInputs: ((state: AppState, ids: readonly string[]) => string) | null
+  BuildSends: ComponentType<{ issueId: string } | { draft: Pick<Issue, 'project' | 'files'> }> | null
   IssueResults: ComponentType<{ issueId: string }> | null
   resultsOf: ((issues: readonly string[], facts: ResultFacts) => IssueResult[]) | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
+  TeamDoor?: ComponentType<{ id: string | undefined; children: ReactNode }> | null
+  joinTeam?: ((team: Team) => void) | null
   toggleTeamFavorite?: ((team: Team) => void) | null
   help?: (() => void) | null
 }
@@ -169,6 +176,7 @@ export const actions: Actions = {
   shortcuts: null,
   finding: null,
   NotFound: null,
+  PageBoundary: null,
   ProjectResults: null,
   ProjectChat: null,
   startWork: null,
@@ -186,10 +194,13 @@ export const actions: Actions = {
   editLabel: null,
   Computers: null,
   ComputerState: null,
+  OrderRows: null,
+  openOrder: null,
   FeedingChannels: null,
   ModelChip: null,
   AccountLine: null,
   PromptExtras: null,
+  assigneeInputs: null,
   BuildSends: null,
   IssueResults: null,
   resultsOf: null,

@@ -89,6 +89,8 @@ const shortPath = url => {
   return pathname.replace(/[A-Za-z0-9_-]{20,}/g, '…')
 }
 
+export const holdsName = (name, wanted) => String(name ?? '').toLowerCase().includes(wanted.toLowerCase())
+
 export async function openBrowser({ width = 1440, height = 900, scale = 2, slot = { label: 'node ci/verify.mjs drive' } } = {}) {
   await heavySlot(slot.label, { alongside: true, reason: slot.reason })
   const chrome = startChrome({ width, height })
@@ -107,7 +109,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const openTab = async target => {
     const cdp = connect(target.webSocketDebuggerUrl)
     await cdp.opened
-    const log = { calls: [], errors: [], failed: [], page: [], loads: 0 }
+    const log = { calls: [], snapshots: [], errors: [], failed: [], page: [], loads: 0 }
+    let documentFrame
     const requests = new Map()
     const inflight = new Map()
     requestCount.watchTab(cdp, target.id)
@@ -116,7 +119,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
       if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
       if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
     })
-    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+    cdp.on('Network.responseReceived', ({ requestId, loaderId, response }) => {
+      if (documentFrame && loaderId === documentFrame.loaderId && response.url === documentFrame.snapshot) log.snapshots.push(response.status)
       if (requests.has(requestId)) log.calls.push(`${requests.get(requestId)} ${response.status}`)
       if (response.status >= 400) log.failed.push(`${response.status} ${shortPath(response.url)}`)
     })
@@ -133,6 +137,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     })
     cdp.on('Page.frameNavigated', ({ frame }) => {
       if (frame.parentId) return
+      documentFrame = { loaderId: frame.loaderId, snapshot: `${frame.securityOrigin}/api/sync/snapshot` }
+      log.snapshots.length = 0
       log.page.length = 0
       log.loads += 1
     })
@@ -237,11 +243,11 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const nodesNamed = async (role, name) => {
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
     const contains = name.startsWith('~')
-    const wanted = contains ? name.slice(1).trim().toLowerCase() : name
+    const wanted = contains ? name.slice(1).trim() : name
     let nodes
     if (contains) {
       const { nodes: all } = await cdp.send('Accessibility.getFullAXTree')
-      nodes = all.filter(n => !n.ignored && n.role?.value === role && String(n.name?.value ?? '').toLowerCase().includes(wanted))
+      nodes = all.filter(n => !n.ignored && n.role?.value === role && holdsName(n.name?.value, wanted))
     } else {
       ({ nodes } = await cdp.send('Accessibility.queryAXTree', { nodeId: root.nodeId, accessibleName: wanted, role }).catch(error => {
         if (/Could not find node/.test(error.message)) return { nodes: [] }
@@ -359,6 +365,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const signedOutAt = async origin => Number((await cdp.send('Network.getCookies', { urls: [`${origin}/`] })).cookies.find(c => c.name === SIGNED_OUT_COOKIE)?.value) || null
   const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
+  const forgetCopies = () => cdp.send('Network.clearBrowserCache')
 
   const close = async () => {
     for (const each of tabs.values()) each.cdp.close()
@@ -367,6 +374,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   return {
     cdp, get log() { return now.log }, tab, closeTab, peek, downloads, requestCount, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, close, sleep, resize, network,
+    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, forgetCopies, close, sleep, resize, network,
   }
 }

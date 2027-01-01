@@ -3,9 +3,11 @@ import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../..
 import { cut } from '../../platform/index.ts'
 import { readableAccounts } from './accounts.ts'
 import { readableLeft } from './left.ts'
+import type { ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { readableNetwork } from './network.ts'
+import { readableStaysOn } from './stays-on.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -17,15 +19,21 @@ const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 const readable = (value: string): boolean => value.isWellFormed() && !UNREADABLE.test(value)
 export const text = (max: number): z.ZodType<string> => z.string().trim().min(1).max(max).refine(readable, 'No control characters.')
 
+const NEEDS_NO_VERSION: ReadonlySet<string | undefined> = new Set(['missing', 'unchecked'])
+
+const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
+
 const agentSchema = z.object({
-  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  id: agentId,
   name: text(80),
-  version: text(40),
+  version: text(40).nullish().transform(version => version ?? null),
   model: modelName.nullable().catch(null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
-}).transform(({ models, settings, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
+  forks: z.boolean().optional().catch(undefined),
+  takesMessages: z.boolean().optional().catch(undefined),
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -71,14 +79,18 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
+const silenceSchema = z.object({ why: z.enum(['asleep', 'restarted', 'not_running', 'no_internet']), agoMs: z.number().min(0) })
+
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
+  agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
+  silence: silenceSchema.optional().catch(undefined),
   looking: z.boolean().optional().catch(undefined),
   version: z.string().regex(VERSION).optional(),
-  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started']) }).optional().catch(undefined),
+  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started', 'needs_command']) }).optional().catch(undefined),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),
@@ -90,7 +102,8 @@ export const pollBody = (loopback: boolean) => z.object({
   hub: z.unknown().optional(),
   checking: z.array(z.string().max(64)).max(200).optional().catch(undefined).transform(value => value ?? []),
   network: z.unknown().optional().transform(readableNetwork),
+  staysOn: z.unknown().optional().transform(readableStaysOn),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 
-export type Report = z.output<ReturnType<typeof pollBody>>
+export type Report = z.output<ReturnType<typeof pollBody>> & { missing?: ComputerAgent[]; open: (agent: string) => boolean }

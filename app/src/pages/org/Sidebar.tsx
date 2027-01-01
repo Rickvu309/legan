@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { ComponentProps } from 'react'
-import type { Team } from '../../../../shared/index.ts'
+import type { SidebarFolder, Team } from '../../../../shared/index.ts'
 import { IconButton, Menu, usePopover, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text, copyText } from '../../design-system/index.ts'
 import { useStore, update, uid, getState, patch } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { pageLink } from '../../lib/pageLink.ts'
+import { teamRights } from '../../lib/teamState.ts'
 import { openNewTeam, setMembership } from './Teams.tsx'
+import { rememberFolder } from './restoreFolder.ts'
 import { sidebarItems } from '../../shell/sidebarItems.ts'
 
 export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.ts'
@@ -56,7 +58,21 @@ function Customize({ close }: { close: () => void }) {
     const hidden = s.sidebar.hidden.includes(key) ? s.sidebar.hidden.filter(k => k !== key) : [...s.sidebar.hidden, key]
     return { sidebar: { ...s.sidebar, hidden } }
   })
-  const removeFolder = (id: string) => update(s => ({ sidebar: { ...s.sidebar, folders: s.sidebar.folders.filter(f => f.id !== id) } }))
+  const removeFolder = (folder: SidebarFolder) => {
+    const before = sidebar.folders
+    update(s => ({ sidebar: { ...s.sidebar, folders: s.sidebar.folders.filter(f => f.id !== folder.id) } }))
+    const undo = rememberFolder('sidebar', before, folder)
+    toast(`Folder “${folder.name}” removed`, {
+      onShow: undo.onShow,
+      action: 'Undo', duration: 6000,
+      onAction: () => {
+        const state = getState()
+        const current = state.sidebar
+        const folders = undo.restore(current.folders)
+        if (folders !== current.folders) update({ sidebar: { ...current, folders } })
+      },
+    })
+  }
   return (
     <Dialog onClose={close} width={440} top={150} title="Customize sidebar" footer={<Button kind="primary" onClick={close}>Done</Button>}>
       <div className="dialog-body" style={{ paddingTop: 8 }}>
@@ -69,8 +85,8 @@ function Customize({ close }: { close: () => void }) {
         {sidebar.folders.length > 0 && <div className="olabel" style={{ marginTop: 16 }}>Folders</div>}
         {sidebar.folders.map(f => (
           <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
-            <Icon name="docRow" /><span style={{ flex: 1 }}>{f.name}</span>
-            <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f.id)} />
+            <Icon name="docRow" /><Text tone="inherit" truncate title={f.name} style={{ flex: 1 }}>{f.name}</Text>
+            <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f)} />
           </div>
         ))}
         <div style={{ marginTop: 12 }}>
@@ -90,6 +106,7 @@ export function homeMenu(p: Popover) {
       { id: 'folder', label: 'Add folder', iconNode: <Icon name="folder" />, onSelect: openAddFolder },
       { separator: true },
       { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
+      { id: 'settings', label: 'Settings', iconNode: <Icon name="railSettings" />, onSelect: () => navigate('/settings') },
     ]} />
   )
 }
@@ -109,7 +126,7 @@ function MoreMenu({ p }: { p: Popover }) {
 export const moreMenu = (p: Popover) => <MoreMenu p={p} />
 
 function TeamMenu({ p }: { p: Popover }) {
-  const other = useStore(s => s.teams).filter(t => t.joined && !t.pinned && !t.archived)
+  const other = useStore(s => s.teams).filter(t => t.members && t.joined && !t.pinned && !t.archived)
   return <Menu anchor={p.anchor} onClose={p.close} align="end" width={224} items={[
     { id: 'create', label: 'Create team', icon: 'plus', onSelect: openNewTeam },
     { id: 'all', label: 'Browse teams', icon: 'teams', onSelect: () => navigate('/teams') },
@@ -129,6 +146,7 @@ export function toggleTeamFavorite(team: Pick<Team, 'id' | 'name'>) {
 export function teamItems(team: Team): MenuItem[] {
   const state = getState()
   const me = state.people.find(p => p.id === state.session.me)
+  const rights = teamRights(team, state.session.me, state.workspace.role)
   const favorite = state.favorites.some(f => f.kind === 'team' && f.id === team.id)
   const copy = (text: string, what: string) => copyText(text).then(ok => toast(ok ? what + ' copied' : 'Couldn’t copy ' + what.toLowerCase()))
   return [
@@ -139,11 +157,11 @@ export function teamItems(team: Team): MenuItem[] {
     { separator: true },
     { id: 'favorite', label: favorite ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleTeamFavorite(team) },
     { separator: true },
-    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate('/settings/teams') },
+    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate(state.workspaceInvites !== undefined && (state.workspace.isShared || state.people.length > 1 || state.workspaceInvites) ? '/settings/teams/' + team.id : '/settings/teams') },
     { id: 'hide', label: 'Hide from sidebar', iconNode: <Icon name="sidebar" />, onSelect: () => { patch('teams', team.id, { pinned: false }); toast(`${team.name} hidden. Add it back from the + next to Your teams.`) } },
-    ...team.members.some(m => m !== me?.id) ? [
+    ...rights.membership(state.session.me) ? [
       { separator: true },
       { id: 'leave', label: 'Leave team', iconNode: <Icon name="leave" size={14} />, disabled: !me, onSelect: () => setMembership(team, me!, false) },
-    ] : [],
+    ] : rights.leaveReason && state.workspace.isShared ? [{ separator: true }, { header: rights.leaveReason }] : [],
   ]
 }

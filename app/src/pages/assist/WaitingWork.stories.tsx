@@ -20,11 +20,11 @@ type Waits = Pick<AgentRun, 'queuedCause' | 'queuedReason'>
 
 const HUB: Waits = { queuedCause: 'hub_off', queuedReason: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.' }
 const LIMIT: Waits = { queuedCause: 'hub_limit', queuedReason: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.' }
-const OFFLINE: Waits = { queuedCause: 'all_offline', queuedReason: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.' }
+const OFFLINE: Waits = { queuedCause: 'all_offline', queuedReason: 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.' }
 const SIGN_IN: Waits = { queuedCause: 'sign_in', queuedReason: 'Claude Code isn’t signed in on Laptop.' }
 const NOTHING: Waits = { queuedCause: null, queuedReason: null }
 
-const WORKING = 'Legan is working on this. Changes show when it finishes.'
+const WORKING = 'Legan is working on this'
 
 const put = (state: AgentRun['state'], waits: Waits) => update(s => ({
   agentRuns: [{ id: RUN, session: 'ses-waits', state, agent: 'claude', document: DOCUMENT, ...waits } as AgentRun, ...(s.agentRuns ?? []).filter(run => run.id !== RUN)],
@@ -118,7 +118,7 @@ export const PanelWaits: Story = {
 }
 
 export const SessionAndDocument: Story = {
-  ...page('/workbench', { setup: waits('/workbench/ses-waits') }),
+  ...page('/work', { setup: waits('/work/ses-waits') }),
   name: 'The work, its document and the tab above it say the same',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Open Công văn/ }))
@@ -159,7 +159,7 @@ export const IssueWaits: Story = {
     await waitFor(() => expect(line).toHaveTextContent(`Waiting for the hub. ${HUB.queuedReason}`))
     await expect(line).not.toHaveTextContent('Legan is working')
     put('running', NOTHING)
-    await waitFor(() => expect(line).toHaveTextContent('Legan is working on this issue.'))
+    await waitFor(() => expect(line).toHaveTextContent('Legan is working'))
     put('queued', HUB)
   },
 }

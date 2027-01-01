@@ -1,3 +1,5 @@
+export type IssueStatusLabel = 'Triage' | 'Backlog' | 'Todo' | 'In Progress' | 'In Review' | 'Done' | 'Canceled'
+
 export type IssueDraftRef = { name: string; revision: number }
 
 export type IssueReviewer = { person: string; role: string }
@@ -35,8 +37,8 @@ export type Issue = {
   subscribed?: boolean
   created?: string
   createdAt?: string
-  updated?: string
-  completedSort?: number
+  changedAt?: string
+  finishedAt?: string | null
   draft?: boolean
   drafts?: IssueDraftRef[]
   reviewers?: IssueReviewer[]
@@ -52,6 +54,10 @@ export type Issue = {
   web?: IssueWeb | null
   document?: string
 }
+
+export type CreatedIssue = Issue & { createdAt: string }
+
+export type NewIssueInput = Issue & Required<Pick<Issue, 'dueDate' | 'dueSort'>>
 
 export type ActivityFile = { fileId: string; name: string; path?: string }
 
@@ -99,11 +105,17 @@ export type ActivityItem = {
   version?: number
 }
 
+export type NewActivityReply = ActivityReply & { at: string }
+
+export type NewActivityItem = ActivityItem & { issue: string; at: string; replies?: NewActivityReply[] }
+
 export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 
 export type InboxCard = { icon: string; title: string; meta: string[]; to: string }
 
 export type InboxBody = { time: string; text: string; card?: InboxCard; actions: string[]; reply: string }
+
+export type NewInboxItem = InboxItem & { at: string }
 
 export type InboxItem = {
   id: string
@@ -121,6 +133,7 @@ export type InboxItem = {
   run?: string
   outcome?: RunOutcome
   detail?: string | null
+  comment?: string
 }
 
 export type ListFilter = {
@@ -213,7 +226,7 @@ export type SavedProjectView = SavedViewBase & {
 
 export type SavedView = SavedIssueView | SavedProjectView
 
-export type WorkRunWith = { agent: string; model: string | null; machine?: string | null }
+export type WorkRunWith = { agent?: string; pickedAgent?: true; model: string | null; machine?: string | null }
 
 export type WorkView = {
   collapseRunning: boolean

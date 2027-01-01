@@ -1,11 +1,11 @@
 sign-in
 move off
-go /workbench
+go /work?home=work
 drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 go /bot/telegram
 drawn
@@ -14,12 +14,12 @@ click button Connect
 see connected
 telegram-start Start in Telegram
 note Before the move, logging out ends at the login page of legan.app
-go /workbench
+go /work?home=work
 drawn
 click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
-signed-out site
+asks-for-sign-in site
 note A login page left open at legan.app still sends a link to legan.app, and that link asks first and signs in at Office's address
 move on
 mail-later
@@ -38,7 +38,7 @@ note Office's address sends a link to itself
 click button ~Workspace menu
 click menuitem ~Log out
 url {office}/login
-signed-out office
+asks-for-sign-in office
 mail-later
 fill textbox Email address = {email}
 click button Continue with email

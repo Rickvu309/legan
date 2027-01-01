@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, confirmDialog, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { agentDocument, canAssign } from '../assist/access.ts'
+import { agentDocument, agentIssue, canAssign } from '../assist/access.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
@@ -13,14 +13,17 @@ import { actions } from '../../shell/actions.ts'
 import './icons.ts'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
-import { me, stamp, dueFields, nextIssueId } from './lib.ts'
+import { me, stamp, dueFields, nextIssueId, useDraft } from './lib.ts'
 import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './OfficeInputs.tsx'
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
-import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
+import { useReplaced } from './useReplaced.ts'
+import { useSplitPaste } from './useSplitPaste.ts'
+import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import type { ActivityItem, Doc, IssueTemplate, Team } from '../../../../shared/index.ts'
+import type { Doc, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
+import { followed } from '../../lib/rights/rights.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -29,7 +32,7 @@ type Opened = Defaults & { team: string }
 type AgentContext = NonNullable<Parameters<NonNullable<typeof actions.askLegan>>[1]>
 type Anchor = ComponentProps<typeof Menu>['anchor']
 type Pop = { kind: string; el: Anchor }
-type ModelPick = { agent: string; model: string | null }
+type ModelPick = { agent: string; model: string | null; chosen?: true }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 const opened = (o: Defaults): o is Opened => !!o.team
@@ -68,21 +71,22 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const [started] = useState(() => startForm(getState().issueDrafts, opts, chosen))
   const [d, setD] = useState(() => (seed && !started.form.title ? { ...started.form, title: seed } : started.form))
   const [slot, setSlot] = useState(started.slot)
+  const { kept, applyTemplate, settle } = useReplaced(d, setD)
   const uploads = useKeptUploads(`issue:${slot}`)
   const { moveTo } = uploads
   const created = useRef(false)
-  const unsent = hasContent(d) || uploads.files.length > 0
+  const uploaded = uploads.files.length
   useLayoutEffect(() => {
     if (created.current) return
-    const kept = keptForm(getState().issueDrafts, slot, unsent ? d : null)
-    update({ issueDrafts: kept.drafts })
-    if (kept.slot === slot) return
-    moveTo(`issue:${kept.slot}`)
-    setSlot(kept.slot)
-  }, [slot, d, unsent, moveTo])
+    const now = keptForm(getState().issueDrafts, slot, worthKeeping(kept, uploaded))
+    update({ issueDrafts: now.drafts })
+    if (now.slot === slot) return
+    moveTo(`issue:${now.slot}`)
+    setSlot(now.slot)
+  }, [slot, kept, uploaded, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
-  const localFiles = available('localFiles')
+  const localFiles = available('localFiles') && !actions.canUseTools?.()
   const fileChips: ChipData[] = localFiles
     ? files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) }))
     : uploads.files.map(f => ({ key: f.key, label: f.name, icon: 'attach', state: f.state, progress: f.progress, error: f.error, rm: () => uploads.remove(f.key) }))
@@ -92,7 +96,10 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     return true
   }
   const [error, setError] = useState(false)
-  const office = useOffice(d.tool ?? null, change => setD(o => ({ ...o, tool: change(o.tool ?? null) })), d.tool ? allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
+  const office = useOffice(d.tool ?? null, change => setD(o => {
+    const now = o.tool ?? null, tool = change(now)
+    return tool === now ? o : { ...o, tool }
+  }), d.tool ? allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
   const title = useRef<HTMLInputElement>(null), desc = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), moreChip = useRef<HTMLButtonElement>(null), subRefs = useRef<(HTMLInputElement | null)[]>([])
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
@@ -106,13 +113,12 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setD(o => ({ ...o, subs: [...o.subs.slice(0, at), '', ...o.subs.slice(at)] }))
     setTimeout(() => subRefs.current[at]?.focus(), 0)
   }
-  const setSub = (i: number, v: string) => setD(o => ({ ...o, subs: o.subs.map((s, j) => j === i ? v : s) }))
   const dropSub = (i: number) => {
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
   }
-  const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
-  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session.me)
+  const linkable = state.documents.filter(doc => documentRole(doc, state.session))
+  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session)
   const dropLink = (link: string) => setD(o => ({ ...o, links: o.links.filter(l => l !== link) }))
   const toggleLink = (id: string) => setD(o => ({ ...o, links: o.links.some(l => documentOf(l)?.id === id) ? o.links.filter(l => documentOf(l)?.id !== id) : [...o.links, id] }))
 
@@ -132,32 +138,35 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
+      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, ...followed(), links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
       ...(ready.length > 0 && { files: ready }),
-    }, true)
+    } satisfies NewIssueInput, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
-        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true, ...(d.importedPrivate && { importedPrivate: true }),
-      }, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }] } }))
+        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, ...followed(), ...(d.importedPrivate && { importedPrivate: true }),
+      } satisfies NewIssueInput, true)
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), issue: subId, kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: ActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
-    attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
+    const feed: NewActivityItem[] = [{ id: uid('act'), issue: id, kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    attached.forEach(n => feed.push({ id: uid('act'), issue: id, kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {
       if (!actions.startWork?.({ issue: id, ...work, toolDraft: JSON.stringify(office.draft) })) toast('Legan doesn’t have access here')
       navigate('/issue/' + id)
-    } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
+    } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id, includeIssueInputs: true })
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
-    update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
-    uploads.clear(ready)
+    settle()
+    finishForm(slot, uploads, ready)
     onCreated()
   }
 
+  const [buildShortcut, setBuildShortcut] = useState(false)
+  const clearShortcut = () => setBuildShortcut(false)
   const keys = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) setBuildShortcut(true)
     const run = canDraft && chord(e, 'ctrl shift', 'KeyB') ? () => create(true)
       : chord(e, 'ctrl shift', 'KeyO') ? () => addSub()
       : chord(e, 'ctrl alt', 'KeyL') ? () => openAt('link')
@@ -189,8 +198,8 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   }
 
   return {
-    office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
-    stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
+    kept, applyTemplate, settle, office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
+    buildShortcut, clearShortcut, stillUploading, title, desc, file, moreChip, subRefs, addSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
   }
 }
 
@@ -209,7 +218,7 @@ function EmbeddedIssue({ opts, seed, autoFocus, onCreated, className }: { opts: 
     f.keys(e)
   }
   return (
-    <div className={'ni-body ' + className} role="group" aria-label="New issue" onKeyDown={onKey}>
+    <div className={'ni-body ' + className} role="group" aria-label="New issue" onKeyDown={onKey} onKeyUp={f.clearShortcut} onBlur={f.clearShortcut}>
       <IssueFields f={f} />
       <input ref={f.file} type="file" aria-label="Attach files" multiple hidden onChange={f.pickFile} />
       <IssueMenus f={f} />
@@ -220,11 +229,13 @@ function EmbeddedIssue({ opts, seed, autoFocus, onCreated, className }: { opts: 
 type Form = ReturnType<typeof useIssueForm>
 
 function IssueFields({ f }: { f: Form }) {
+  const [buildOpen, setBuildOpen] = useState(false)
   const people = useStore(s => s.people)
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
-  const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const { d, set, setError, error, title, desc, subRefs, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const splitting = useSplitPaste(d.subs, subs => set('subs', subs), i => subRefs.current[i]?.focus())
   const missing = useMissingDocument()
   const issueChips = [
     ...(d.tool ? [] : f.fileChips),
@@ -235,6 +246,8 @@ function IssueFields({ f }: { f: Form }) {
   const assignee = people.find(p => p.id === d.assignee)
   const delegated = d.delegate && canDraft
   const parent = issues.find(i => i.id === d.parent)
+  const showInputs = !f.localFiles && !d.tool && (delegated || buildOpen || f.buildShortcut) && !['done', 'canceled'].includes(d.status) && agentIssue(f.state, d)
+  const draft = useMemo(() => ({ project: d.project, files: f.uploads.ready }), [d.project, f.uploads.ready])
   const dueLabel = d.due ? dueFields(d.due).due : null
   const titleProblem = titleTooLong(d.title)
   return (
@@ -254,16 +267,18 @@ function IssueFields({ f }: { f: Form }) {
         {d.tool ? <OfficeInputs office={f.office} /> : <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
           onChange={e => set('description', e.target.value)} />}
         {d.subs.length > 0 && (
-          <div className="ni-subs">
+          <div className="ni-subs" key={splitting.version}>
             {d.subs.map((s, i) => { const problem = titleTooLong(s); return (
               <div key={i} className="ni-sub">
                 <StatusIcon status="backlog" />
                 <Field {...(problem && { error: problem })}><Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
-                  onChange={e => setSub(i, e.target.value)}
+                  onPaste={e => splitting.paste(i, e)}
+                  onChange={e => splitting.change(i, e)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                     else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
                   }} /></Field>
+                {splitting.offered?.index === i && <Button size="sm" className="ni-split-subs" onClick={splitting.split}>Split into {splitting.offered.lines.length} sub-issues</Button>}
                 <IconButton size="sm" icon="close" label={`Remove sub-issue ${i + 1}`} tooltip={false} onClick={() => dropSub(i)} />
               </div>
             ) })}
@@ -271,6 +286,7 @@ function IssueFields({ f }: { f: Form }) {
         )}
       </div>
       {issueChips.length > 0 && <div className="ni-files">{issueChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
+      {showInputs && actions.BuildSends && <actions.BuildSends draft={draft} />}
       <div className="ni-foot">
         <div className="ni-chips">
           <Chip on text={team?.key} aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} /></Chip>
@@ -295,7 +311,7 @@ function IssueFields({ f }: { f: Form }) {
         <div className="ni-submit">
           {d.tool ? <Button kind="primary" size="sm" onClick={() => create(false)}>Create issue</Button> : <>
           <IconButton size="sm" icon="isCAttach" label="Attach file" tooltip={false} onClick={() => file.current?.click()} />
-          <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
+          <SplitButton variant="primary" size="sm" className="ni-split" onMenuOpenChange={setBuildOpen} onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
             menuItems={[
               { id: 'build', label: 'Create issue & build', icon: 'isCode', shortcut: '⌃ ⇧ B', disabled: !canDraft, onSelect: () => create(true) },
             ]}>Create issue</SplitButton>
@@ -315,8 +331,8 @@ function IssueMenus({ f }: { f: Form }) {
   return (
     <>
       {pop?.kind === 'team' && (
-        <Menu anchor={pop.el} onClose={shut} width={'fit-content' as unknown as number} className="ni-team-menu"
-          items={teamList.map(t => ({ id: t.id, label: <>{t.name} <span className="ni-team-key">{t.key}</span></>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
+        <Menu anchor={pop.el} onClose={shut} width={200}
+          items={teamList.map(t => ({ id: t.id, label: <span className="ni-team"><span className="ni-team-name">{t.name}</span> <span className="ni-team-key">{t.key}</span></span>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}
@@ -355,7 +371,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     isOpen = true
     return () => { isOpen = false }
   }, [])
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft('work:new-issue')
   const [wide, setWide] = useState(false)
   const [sources, setSources] = useState<string[]>([])
   const [connection, setConnection] = useState<string | null>(null)
@@ -379,17 +395,19 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     if (!t) { prompt.current?.focus(); return }
     if (stillUploading(uploads)) return
     const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
+    if (actions.canStartWork?.() === false) return
     if (mode === 'chat') {
       if (!actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) return
+      setText('')
       uploads.clear()
       close()
     } else {
-      if (actions.canStartWork?.() === false) return
       const run = actions.startWork?.({ prompt: t, ...context, ...(chosenModel && { agent: chosenModel.agent, model: chosenModel.model, touched: chosenModel }) })
       if (!run) return toast('Legan doesn’t have access here')
+      setText('')
       uploads.clear()
       close()
-      navigate('/workbench/' + (run as string))
+      navigate('/work/' + (run as string))
     }
   }
 
@@ -411,19 +429,16 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
+  const clear = () => { f.settle(); setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) }
+  const askToClear = () => {
+    if (!worthKeeping(f.kept, uploads.files.length + files.length + sources.length) && !text.trim()) return clear()
+    void confirmDialog({ title: 'Clear this form?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Clear form', tone: 'danger', onConfirm: clear })
+  }
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
-  const applyTemplate = (t: IssueTemplate) => {
-    const { team: was, project: held, title: named, description, tool } = d
-    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, team: was, project: held, title: named, description, tool })) })
-    setD(o => ({
-      ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
-      title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
-    }))
-  }
   const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap((g: Team | null): MenuItem[] => {
     const list = issueTemplates.filter(t => g ? t.team === g.id : !t.team)
-    return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => applyTemplate(t) }))] : []
+    return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => f.applyTemplate(t) }))] : []
   })
 
   const tools: MenuItem[] = canDraft && actions.canUseTools?.() ? [{ header: 'Tools' }, ...toolItems(f.openTool)] : []
@@ -432,7 +447,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   return (
     <Dialog width={wide ? 820 : 750} top={wide ? 54 : 117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}
       initialFocus={mode === 'issue' ? title : prompt}>
-      <div className="ni-frame" onKeyDown={onKey}>
+      <div className="ni-frame" onKeyDown={onKey} onKeyUp={f.clearShortcut} onBlur={f.clearShortcut}>
         <div className="ni-head">
           <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
             tabs={enabled ? TABS : TABS.slice(0, 1)} value={mode} onChange={next => { setMode(next as Mode); shut() }} />
@@ -457,14 +472,14 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
               <div className="ni-fields">
                 <Textarea bare autoSize ref={prompt} className="ni-prompt" rows={1} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} value={text}
                   onChange={e => setText(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
+                  onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); send() } }} />
               </div>
               {ctxChips.length > 0 && <div className="ni-files">{ctxChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
               <div className="ni-foot chatbar">
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null) => setChosenModel({ agent, model })} />}
+                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null, mark: Pick<ModelPick, 'chosen'>) => setChosenModel({ agent, model, ...mark })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
@@ -472,7 +487,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 </button>
                 <div className="ni-submit">
                   <IconButton size="sm" icon="plusSmall" label="Add" tooltip={false} aria-expanded={pop?.kind === 'add'} onClick={addMenu} />
-                  <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
+                  <Tooltip label="Send" {...(!typesByTouch() && { keys: '↵' })}><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
                 </div>
               </div>
               {mode === 'action' && AccountLine && <AccountLine pick={chosenModel} about={about} />}
@@ -486,7 +501,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: askToClear },
         ]} />
       )}
       {pop?.kind === 'tpl' && (

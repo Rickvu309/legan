@@ -1,0 +1,7 @@
+metadata:
+  purpose: Read and write the fields a person edits in an activity update.
+layer: platform
+public: [index.ts]
+dependencies:
+  - shared
+max_public_names: 2

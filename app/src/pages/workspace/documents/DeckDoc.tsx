@@ -5,18 +5,19 @@ import type { Block, Doc, Slide, SlideLayout } from '../../../../../shared/index
 import { ActionMenu, Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, Tooltip, useLayer, usePopover } from '../../../design-system/index.ts'
 import { saveDocument } from '../../../lib/remote/index.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
-import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.ts'
+import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutDrops, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.ts'
 import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
 import { deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { rowsOff, splitTableSlide } from './tableEdits.ts'
-import { SlideView, sectionNumber } from './SlideView.tsx'
+import { withLayoutBack, withRowsBack, withSlideBack } from './deckUndo.ts'
+import { chainOf, rowsOff, splitTableSlide } from './tableEdits.ts'
+import { ChainFits, SlideView, sectionNumber } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.ts'
 import { useServerVersions, useVersionContent } from './serverVersions.ts'
-import { contentOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.ts'
+import { contentOf, headerState, localDocumentHeader, newestApplied, numberedSave, refusalText, savedText, saveStatus } from './versionHistory.ts'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.ts'
 import { getState, patch } from '../../../lib/store.ts'
@@ -112,7 +113,7 @@ type SlideFaceProps = { slides: readonly AnySlide[]; index: number; label?: stri
 function SlideFace({ slides, index, label, className, skeleton }: SlideFaceProps) {
   const slide = slides[index]!
   if (isPainted(slide)) return <PaintedSlideView slide={slide} label={label ?? slideName(slide, index)} className={className} />
-  return <SlideView slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
+  return <SlideView slide={slide} language={languageOf(slides)} number={index + 1} chain={chainOf(slides, index)} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
 }
 
 export const slideName = (slide: AnySlide, index: number) => `Slide ${index + 1}${isPainted(slide) ? '' : `, ${layoutLabel(slide.layout)}`}: ${slide.title || 'Untitled'}`
@@ -134,6 +135,10 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
   const [drag, setDrag] = useState<Drag | null>(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const focusAt = (i: number) => requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>('[role=option]')[i]?.focus({ preventScroll: true }))
+  const removeAt = (i: number) => {
+    edits?.onDelete(slides[i]!.id)
+    focusAt(Math.min(i, slides.length - 2))
+  }
   const order = slides.map(s => s.id).join()
   useLayoutEffect(() => { keepInView(list.current, list.current?.querySelector('[aria-selected=true]')) }, [selected, order, row])
 
@@ -153,7 +158,7 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
       focusAt(to)
     } else if (edits && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault()
-      edits.onDelete(slides[i]!.id)
+      removeAt(i)
     } else if (edits && e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       edits.onDuplicate(slides[i]!.id)
@@ -161,13 +166,13 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
     }
   }
 
-  const itemsFor = (slide: AnySlide, i: number, { onDuplicate, onMove, onLayout, onDelete }: SlideEdits) => [
+  const itemsFor = (slide: AnySlide, i: number, { onDuplicate, onMove, onLayout }: SlideEdits) => [
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => onDuplicate(slide.id) },
     { id: 'up', label: row ? 'Move left' : 'Move up', shortcut: row ? '⌥ ←' : '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
     { id: 'down', label: row ? 'Move right' : 'Move down', shortcut: row ? '⌥ →' : '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
     ...(isPainted(slide) ? [] : [{ id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: layoutItems(slide, onLayout), submenuWidth: 200 }]),
     { separator: true },
-    { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => onDelete(slide.id) },
+    { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => removeAt(i) },
   ]
 
   const drop = (to: number) => {
@@ -305,6 +310,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const layout = usePopover<HTMLButtonElement>()
   const [over, setOver] = useState<{ id: string | null; n: number }>({ id: null, n: 0 })
   const [below, setBelow] = useState<HTMLDivElement | null>(null)
+  const layoutToast = useRef<ReturnType<typeof toast>>(undefined)
   const focusFirst = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (!slide || focusFirst.current !== slide.id) return
@@ -312,8 +318,9 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     document.querySelector<HTMLElement>(`.dk-canvas [data-table="${slide.id}"] [data-cell="0,0"]`)?.focus({ preventScroll: true })
   }, [slide?.id])
 
+  const now = () => getDeck(doc.id)?.slides ?? []
   const write = (next: Slide[]) => setSlides(doc.id, next)
-  const editSlide = (id: string, changes: Partial<Slide>) => write(getDeck(doc.id)!.slides!.map(s => s.id === id ? { ...s, ...changes } : s))
+  const editSlide = (id: string, changes: Partial<Slide>) => write(now().map(s => s.id === id ? { ...s, ...changes } : s))
   const move = (from: number, to: number) => {
     const next = [...slides]
     const [item] = next.splice(from, 1)
@@ -337,7 +344,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     const i = before.findIndex(s => s.id === id)
     write(before.filter(s => s.id !== id))
     onSelect((before[i + 1]?.id || before[i - 1]?.id) as string)
-    toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
+    toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(withSlideBack(now(), before[i]!, { after: before[i - 1]?.id, at: i })); onSelect(id) } })
   }
   const moveOver = (id: string) => {
     const before = slides
@@ -349,9 +356,21 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     focusFirst.current = created.id
     write([...before.slice(0, i), kept, created, ...before.slice(i + 1)])
     onSelect(created.id)
-    toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
+    toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => {
+      const back = withRowsBack(now(), kept, created)
+      if (!back) return void toast('These slides changed again, so they stay as they are.', { replaceKey: 'dk-move-rows' })
+      write(back)
+      onSelect(id)
+    } })
   }
-  const setLayout = (id: string, kind: SlideLayout) => write(slides.map(s => s.id === id ? changeLayout(s, kind) : s))
+  const setLayout = (id: string, kind: SlideLayout) => {
+    const before = slides.find(s => s.id === id)!
+    if (before.layout === kind) return
+    const after = changeLayout(before, kind)
+    write(slides.map(s => s.id === id ? after : s))
+    layoutToast.current?.()
+    if (layoutDrops(before, kind)) layoutToast.current = toast(`Layout changed to ${layoutLabel(kind)}`, { replaceKey: 'dk-layout', action: 'Undo', onAction: () => { write(now().map(s => s.id === id ? withLayoutBack(s, before, after) : s)); onSelect(id) } })
+  }
 
   if (!slide) {
     return (
@@ -398,7 +417,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       edits={readOnly ? undefined : { onMove: move, onAdd: add, onDuplicate: duplicate, onDelete: remove, onLayout: setLayout }}>
       <div className="dk-canvas-wrap">
         <div className="dk-canvas">
-          <SlideView key={slide.id} slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)}
+          <SlideView key={slide.id} slide={slide} language={languageOf(slides)} number={index + 1} chain={chainOf(slides, index)} section={sectionNumber(slides, index)}
             label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
             onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
         </div>
@@ -406,7 +425,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       </div>
       {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
       {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} onMove={() => moveOver(slide.id)} />}
-      <div className="dk-notes">
+      <div key={'notes-' + slide.id} className="dk-notes">
         <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
         <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
           placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
@@ -462,8 +481,12 @@ function ServerSave({ doc, readOnly, onOpenHistory }: ServerSaveProps) {
     try {
       const result = await saveDocument(doc.id, { newVersion: true })
       if (!result) return
-      if (result.status === 'conflict') toast(savedText(result as Parameters<typeof savedText>[0], kindOf(doc)), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
-      else setSavedAs({ n: result.version!.n, content: currentOf(doc) })
+      if (!numberedSave(result)) {
+        toast(refusalText(null, 'save'), { tone: 'error' })
+        return
+      }
+      if (result.status === 'conflict') toast(savedText(result, kindOf(doc)), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
+      else setSavedAs({ n: result.version.n, content: currentOf(doc) })
     } catch (error) {
       toast(refusalText(error, 'save'), { tone: 'error' })
     } finally {
@@ -481,14 +504,14 @@ export function localHeader(doc: Pick<Doc, 'versions' | 'slides'>) {
   return headerState(versions, { n: saved[0]!.n, content: saved[0]!.slides }, doc.slides)
 }
 
-export function saveLocalDocument(doc: Pick<Doc, 'id' | 'revisions' | 'body'>) {
+export function saveLocalDocument(doc: Pick<Doc, 'id' | 'title' | 'revisions' | 'body'>) {
   const [top, ...rest] = doc.revisions ?? []
-  if (top && isAutosave(localVersions([top])[0]) && blocksKey(top.body) === blocksKey(doc.body)) {
-    patch('documents', doc.id, { revisions: [{ ...top, kept: true }, ...rest] })
+  if (top && isAutosave(localVersions([top])[0]) && (top.title ?? doc.title) === doc.title && blocksKey(top.body) === blocksKey(doc.body)) {
+    patch('documents', doc.id, { revisions: [{ ...top, title: doc.title, kept: true }, ...rest] })
     return top.n
   }
   const n = (top?.n ?? 0) + 1
-  patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
+  patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), title: doc.title, body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
   return n
 }
 
@@ -557,11 +580,17 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
   const go = (to: number) => { root.current!.focus(); setAt(Math.min(slides.length, Math.max(0, to))) }
   const next = () => { if (end) onClose(); else go(at + 1) }
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const from = e.target as Element
+    if (e.key === ' ' && from.closest('button')) return
+    if (['ArrowUp', 'ArrowDown'].includes(e.key) && from.matches('.dk-present-notes') && from.scrollHeight > from.clientHeight) return
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); next() }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(at - 1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
     else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1) }
-    else if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey) setNotes(v => !v)
+    else if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey) {
+      if (from.closest('.dk-present-notes')) root.current!.focus()
+      setNotes(v => !v)
+    }
   }
   const slide = slides[at]
 
@@ -577,9 +606,10 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         ) : (
           <div className="dk-present-slide"><SlideFace slides={slides} index={at} /></div>
         )}
+        <ChainFits chain={chainOf(slides, at)} shown={slide?.id} />
       </div>
       {notes && !end && (
-        <aside className="dk-present-notes" aria-label="Speaker notes">
+        <aside key={slide!.id} className="dk-present-notes" tabIndex={0} aria-label="Speaker notes">
           {slide!.notes ? <p>{slide!.notes}</p> : <p className="dk-present-notes-empty">No notes for this slide.</p>}
         </aside>
       )}
@@ -588,7 +618,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         <span className="dk-present-count" aria-live="polite">{Math.min(at + 1, slides.length)} / {slides.length}</span>
         <IconButton icon="arrowRight" label="Next slide" keys="→" className="on-fill" disabled={end} onClick={() => go(at + 1)} />
         <span className="dk-present-sep" />
-        <Button kind="ghost" size="sm" className="dk-present-btn" aria-pressed={notes} onClick={() => setNotes(v => !v)}>Notes</Button>
+        <Button kind="ghost" size="sm" className="dk-present-btn" aria-pressed={notes} onClick={e => { if (e.detail) root.current!.focus(); setNotes(v => !v) }}>Notes</Button>
         <Button kind="ghost" size="sm" className="dk-present-btn" kbd="Esc" onClick={onClose}>End show</Button>
       </div>
     </div>,

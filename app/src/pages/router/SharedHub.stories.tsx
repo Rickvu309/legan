@@ -1,13 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, Computer, Hub, HubLimit, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, Computer, Hub, HubLimit, HubUsageWeek, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
+import { Button, OverlayHost } from '../../design-system/index.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
-import { hubCalls } from './hubCalls.ts'
+import { hubCalls, type Former } from './hubCalls.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-shared-hub', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -54,7 +56,7 @@ const calling = (stubs: Partial<Calls>) => () => {
 }
 const at = (path: string, state: Partial<AppState>, calls: Partial<Calls> = {}) =>
   page(path, { setup: () => update({ computers: [DESKTOP, LAPTOP], hubs: [], hubUses: [], agentAccounts: [], agentRuns: [], ...state }), now: atClock(STORY_NOW), beforeEach: calling(calls) })
-const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop', { hubs: [hub(more)], ...state }, calls)
+const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop?open=hub&part=teammates', { hubs: [hub(more)], ...state }, calls)
 const uses = (more: Partial<HubUse> = {}, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/used-hub/laptop', { computers: [LAPTOP], hubUses: [inUse(more)], ...state }, calls)
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
@@ -63,7 +65,7 @@ const rows = async (canvasElement: HTMLElement, name: string) => {
 }
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
 const fits = async (canvasElement: ParentNode) => {
-  const body = canvasElement.querySelector('.s-panel')!
+  const body = canvasElement.querySelector('.s-panel, .side-pane-body')!
   await waitFor(() => expect(cut(canvasElement)).toEqual([]))
   await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
 }
@@ -72,25 +74,28 @@ export const Teammates: Story = {
   ...owns({ guests: TEAM }),
   name: 'Teammates of a hub, and how to invite another',
   play: async ({ canvasElement }) => {
-    await heading(canvasElement, 'Hub on Desktop')
+    await heading(canvasElement, 'Desktop')
     const c = within(canvasElement)
-    await expect(c.getByText('2 accounts. 2 teammates use it.')).toBeVisible()
+    await expect(await c.findByText('2 accounts. 2 teammates use it.')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())
     await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Set limitRemove', 'MinhOn minh-desktop. Not used yet.Set limitRemove'])
-    await expect(c.queryByText('~/.legan/bin/legan hub invite "Their name"')).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Invite teammate' }))
-    await expect(c.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
-    await expect(c.getByText('~/.legan/bin/legan hub join')).toBeVisible()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub join')).toBeVisible())
   },
 }
 
 export const RemoveQuestion: Story = {
-  ...owns({ guests: TEAM }),
+  ...owns({ guests: [guest('an', { computer: 'laptop' }), guest('minh', { name: 'Minh', computer: 'An' })], guestsEnd: true, allowed: [] }),
   name: 'The question before a teammate is removed',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove: An' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove An from this hub?' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeVisible())
-    await expect(dialog).toHaveTextContent('Their key ends as soon as the hub next hears from Legan.')
+    await expect(dialog).toHaveTextContent('Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest.')
+    await expect(dialog).toHaveTextContent('This also ends the access of your teammate Minh (An).')
+    await expect(within(dialog).getByText('~/.legan/bin/legan hub forget "An"')).toBeVisible()
     await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
   },
 }
@@ -138,9 +143,9 @@ export const NoTeammate: Story = {
   name: 'A hub without teammates says how to invite one',
   play: async ({ canvasElement }) => {
     const section = within(await within(canvasElement).findByRole('region', { name: 'Teammates' }))
-    await expect(section.getByText('Invite the first teammate')).toBeVisible()
-    await expect(section.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
-    await expect(section.queryByRole('button', { name: 'Invite teammate' })).toBeNull()
+    await expect(section.getByText('No teammate yet')).toBeVisible()
+    await userEvent.click(section.getByRole('button', { name: 'Invite teammate' }))
+    await expect(within(await screen.findByRole('dialog', { name: 'Invite a teammate' })).getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
   },
 }
 
@@ -160,6 +165,101 @@ export const TeammatesLongNames: Story = {
     const section = await within(canvasElement).findByRole('region', { name: 'Teammates' })
     await expect(within(section).getByText('<b>Lab</b> &amp; **shop** https://example.test')).toBeVisible()
     await expect(section.querySelectorAll('a')).toHaveLength(0)
+    await fits(canvasElement)
+  },
+}
+
+const formerWeek = (names: Former[], gone: string[]): Calls['usage'] => async (_hub, from): Promise<HubUsageWeek> => ({
+  from, first: '2026-12-14', accounts: [{ id: 'key', name: 'Studio key' }],
+  callers: names.map(({ id, name }) => gone.includes(id) ? { id, machine: null, name: null, former: true } : { id, machine: null, name }),
+  rows: names.map(({ id }, i) => ({ day: '2026-12-16', caller: id, account: 'key', model: 'claude-sonnet-5', kind: null, fresh: 1000 * (i + 1), cached: 0, written: 0, output: 500, requests: 2, notCounted: 0 })),
+})
+const LEFT: Former[] = [{ id: 'guest_binh', name: 'Bình' }, { id: 'guest_mai', name: 'Mai' }]
+const leaving = (names: Former[]): Partial<Calls> => {
+  const gone: string[] = []
+  return {
+    former: async () => names.filter(({ id }) => !gone.includes(id)),
+    unname: async (_hub, id) => { gone.push(id) },
+    usage: (hubId, from) => formerWeek(names, gone)(hubId, from),
+  }
+}
+const askUnname = async (canvasElement: HTMLElement, name: string) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: `Remove the name: ${name}` }))
+  return within(await screen.findByRole('alertdialog', { name: `Remove the name ${name}?` }))
+}
+const byComputer = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'All counts' }))
+  const tokens = within(await within(await screen.findByRole('dialog', { name: 'All counts on Desktop' })).findByRole('region', { name: 'Tokens' }))
+  await userEvent.click(await tokens.findByRole('button', { name: /^Group tokens/ }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'By computer' }))
+  return tokens
+}
+
+export const FormerTeammates: Story = {
+  ...owns({ guests: TEAM }, {}, leaving(LEFT)),
+  name: 'People who are gone, and whose names the counts still have',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Remove the name: Mai' })
+    await expect((await rows(canvasElement, 'Teammates')).slice(2)).toEqual(LEFT.map(({ name }) => `${name}This name is still in Legan’s counts, from an access that has ended.Remove the name`))
+    await fits(canvasElement)
+  },
+}
+
+export const RemoveNameQuestion: Story = {
+  ...owns({ guests: [] }, {}, leaving(LEFT)),
+  name: 'The question before a name is removed',
+  play: async ({ canvasElement }) => {
+    const dialog = await askUnname(canvasElement, 'Mai')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Remove the name' })).toBeVisible())
+    await expect(dialog.getByText('The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.')).toBeInTheDocument()
+  },
+}
+
+export const RemoveName: Story = {
+  ...owns({ guests: TEAM }, {}, leaving(LEFT)),
+  name: 'Names are removed, and the counts stay in one line',
+  play: async ({ canvasElement }) => {
+    for (const [name, line] of [['Mai', 'A former teammate'], ['Bình', 'Former teammates']] as const) {
+      const dialog = await askUnname(canvasElement, name)
+      await userEvent.click(dialog.getByRole('button', { name: 'Remove the name' }))
+      await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: `Remove the name: ${name}` })).toBeNull())
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      const tokens = await byComputer(canvasElement)
+      await expect(await tokens.findByText(line)).toBeVisible()
+      await expect(tokens.queryByText(name)).toBeNull()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
+  },
+}
+
+export const RemoveNameFails: Story = {
+  ...owns({ guests: [] }, {}, { ...leaving(LEFT), unname: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } }),
+  name: 'A name that couldn’t be removed keeps its row',
+  play: async ({ canvasElement }) => {
+    const dialog = await askUnname(canvasElement, 'Mai')
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove the name' }))
+    await expect(await dialog.findByText('Legan can’t be reached right now. Check your connection, then try again.')).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await expect(within(canvasElement).getByRole('button', { name: 'Remove the name: Mai', hidden: true })).toBeInTheDocument()
+  },
+}
+
+export const FormerNotLoaded: Story = {
+  ...owns({ guests: TEAM }, {}, { former: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } }),
+  name: 'Former teammates that couldn’t be loaded',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Couldn’t load former teammates')).toBeVisible()
+    await expect(await rows(canvasElement, 'Teammates')).toHaveLength(3)
+  },
+}
+
+export const FormerLongNames: Story = {
+  ...owns({ guests: [] }, {}, leaving([...NAMES, NAMES[0]!].map((name, i) => ({ id: `guest_f${i}`, name })))),
+  name: 'Worst case, former teammates with every kind of name, and two with the same',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findAllByRole('button', { name: 'Remove the name: J' })).toHaveLength(2)
     await fits(canvasElement)
   },
 }
@@ -212,6 +312,14 @@ export const LimitWaits: Story = {
     await expect(an).toContain('Limit: 2,000,000 tokens a day and 3 requests at once.Used 1,254,300 of 2,000,000 tokens today. The count starts again tomorrow, 12:00 AM.New limit: 5,000,000 tokens a week. Waiting for Desktop to come back. Until then, nothing changes.Changing limit…')
     await expect(minh).toContain('Limit: 2 requests at once.The limit ends. Waiting for Desktop to come back. Until then, nothing changes.Changing limit…')
     await expect(await editor(canvasElement, 'Change').then(form => form.getByRole('textbox', { name: 'Tokens' }))).toHaveValue('5,000,000')
+  },
+}
+
+export const TeammatesNotKnownWithACommand: Story = {
+  ...owns({}, { computers: [{ ...DESKTOP, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }, LAPTOP] }),
+  name: 'A hub that may need its next version, which needs a command',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Teammates')).toEqual(['Not known yetLegan on Desktop hasn’t said who joined with a code. It may need its next version. The computer’s page shows the command for it.'])
   },
 }
 
@@ -401,10 +509,18 @@ export const UsedNotKnown: Story = {
 }
 
 export const UsedWithoutClaude: Story = {
-  ...uses({ forms: [{ form: 'responses', kind: 'key' }] }, {}, { used: unused }),
-  name: 'The hub of another person has nothing for Claude Code',
+  ...uses({ forms: [{ form: 'chat', kind: 'key' }] }, {}, { used: unused }),
+  name: 'The hub of another person has nothing for Claude Code or Codex',
   play: async ({ canvasElement }) => {
-    await expect(await rows(canvasElement, 'What it offers')).toEqual(['No account for Claude CodeAsk Mira to turn one on or add one.'])
+    await expect(await rows(canvasElement, 'What it offers')).toEqual(['No account for Claude Code or CodexAsk Mira to turn one on or add one.'])
+  },
+}
+
+export const UsedWithCodex: Story = {
+  ...uses({ forms: [{ form: 'anthropic', kind: 'local' }, { form: 'responses', kind: 'key' }] }, {}, { used: unused }),
+  name: 'The hub of another person has an account for Claude Code and one for Codex',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'What it offers')).toEqual(['Claude CodeLocal model', 'CodexAPI key'])
   },
 }
 
@@ -586,3 +702,58 @@ export const FirstPickLongNameOnAPhone: Story = {
   },
 }
 export const WorstOnRouterOnAPhone: Story = phone('pages-router-shared-hub--worst-on-router', 'Worst case, Router with an unbroken name on a phone', /What happened/)
+
+const GROK = 'grok' as AgentId
+const picks: string[] = []
+const grokBuild = (): Story => ({
+  render: () => <OverlayHost><main style={{ padding: 24 }}><Button onClick={() => beforePick(null, () => { picks.push(GROK) }, { agent: GROK })}>Grok Build</Button></main></OverlayHost>,
+  beforeEach: () => {
+    const { computer, computers, agentRuns, workView } = getState()
+    picks.length = 0
+    update({ computer: { ...computer, agent: 'claude', routes: {} }, computers: [LAPTOP], agentRuns: [], workView: { ...workView, runWith: undefined } })
+    return () => { update({ computer, computers, agentRuns, workView }) }
+  },
+})
+const pressGrokBuild = (canvasElement: HTMLElement) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Grok Build', hidden: true }))
+
+export const FirstGrokBuild: Story = {
+  ...grokBuild(),
+  name: 'The question before Grok Build is used the first time',
+  play: async ({ canvasElement }) => {
+    await pressGrokBuild(canvasElement)
+    const dialog = await question('Use Grok Build?')
+    await expect(dialog).toHaveTextContent('Grok Build writes documents and works in chats.')
+    await expect(dialog).toHaveTextContent('Under your own account, Grok Build sends xAI what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use Grok Build' })).toBeVisible())
+    await expect(picks).toEqual([])
+  },
+}
+export const FirstGrokBuildDark: Story = { ...FirstGrokBuild, globals: { theme: 'dark' } }
+export const FirstGrokBuildNoThenYes: Story = {
+  ...grokBuild(),
+  name: 'A no chooses nothing, a yes chooses Grok Build, and after its first work no question comes',
+  play: async ({ canvasElement }) => {
+    const answer = async (name: string) => {
+      await pressGrokBuild(canvasElement)
+      await userEvent.click(within(await question('Use Grok Build?')).getByRole('button', { name }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    update({ agentRuns: [jobOn('a-teammates', { agent: GROK, machine: 'elsewhere' })] })
+    await answer('Cancel')
+    await expect(picks).toEqual([])
+    await answer('Use Grok Build')
+    await expect(picks).toEqual([GROK])
+    update({ agentRuns: [jobOn('mine', { agent: GROK })] })
+    await pressGrokBuild(canvasElement)
+    await expect(picks).toEqual([GROK, GROK])
+    await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+export const FirstGrokBuildOnAPhone: Story = {
+  ...inFrame('pages-router-shared-hub--first-grok-build', 360, 'The question before Grok Build, on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-router-shared-hub--first-grok-build', (found: Document) => !!found.querySelector('.confirm-dialog'))
+    const dialog = doc.querySelector('.confirm-dialog')!
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth)
+  },
+}

@@ -10,18 +10,18 @@ Delivering pushes the accepted attempt's branch to GitHub and opens one pull req
 
 - You accepted the attempt.
 - The repository is on github.com. Legan opens pull requests nowhere else.
-- The computer that built it is online, with `gh` installed and signed in. The accepted work is on that computer only. See [Get a computer ready](/software-factory/get-a-computer-ready#for-delivery-githubs-command-line).
+- The computer that built it has `gh` installed and signed in. It has to be online for the delivery to start. The accepted work is on that computer only. See [Get a computer ready](/software-factory/get-a-computer-ready#for-delivery-githubs-command-line).
 
 ## Deliver it
 
 <Steps>
 <Step title="Read what it will say">
-Under **Pull request**, select **What it says** to see the text. It holds the acceptance criteria with your answers, what you asked for in review and how it stands now, the files that changed, the checks, and anything you accepted without proof. It also names the revisions the work was built from. On a public repository, anyone can read it.
+Under **Pull request**, select **What it says** to see the text. It holds the acceptance criteria with your answers, what you asked for in review and how it stands now, what you wrote under **Out of scope**, the files that changed, the checks, and anything you accepted without proof. It also names the revisions the work was built from. On a public repository, anyone can read it.
 
-The text you wrote for the agent and the agent's own report stay in Legan. Folders of your computer are left out. If any attempt of the work order seemed to hold a key, your review requests stay in Legan too.
+The pull request's title is the work order's key and title. The rest of the text you wrote for the agent and the agent's own report stay in Legan. Legan takes out the usual path of a home folder, such as `/Users/name` or `C:\Users\name`, but may miss one. It also takes out the start of a path on an extra disk of a Mac, such as `/Volumes/Work`, or in a Mac's temporary folder. A path in your app that looks like a home folder, such as `/home/settings`, goes too. Other paths and web addresses stay, and on a public repository anyone can read them, so read the text before you deliver. If any attempt of the work order seemed to hold a key, your review requests stay in Legan too.
 </Step>
 <Step title="Select Deliver">
-Your computer pushes the branch and opens the pull request, with your own GitHub sign-in.
+Your computer pushes the branch and opens the pull request, with your own GitHub sign-in. If the computer is offline, the delivery starts when it's back. **Stop delivery** ends the wait.
 </Step>
 <Step title="Open it">
 The work order shows **Delivered**. Select **Open pull request** to go on from there on GitHub.
@@ -34,7 +34,9 @@ At the side, **Development** links to the pull request. Under **Pull request**, 
 
 ## After it's open
 
-Your team reviews and merges it on GitHub as usual. Legan shows **Open**, **Merged** or **Closed** from the last time it looked, and when that was. While the pull request is open, the computer that delivered it looks again every 30 minutes for 14 days, or every 5 minutes for a day if another work order waits for this one. It uses no AI, and it needs the computer to be online. Select **Check GitHub** to look now.
+Your team reviews and merges it on GitHub as usual. Legan shows **Open**, **Merged** or **Closed** from the last time it looked, and when that was. On an open pull request it also shows, from that same look, whether it is a draft, whether it conflicts with the default branch, what reviewers decided, and how the checks stand. While the pull request is open, the computer that delivered it looks again every 30 minutes for 14 days, or every 5 minutes for a day if another work order waits for this one or checks are still running. If GitHub lists no checks when the pull request opens, the next look is after 5 minutes, because checks can start a little later. It uses no AI, and it needs the computer to be online. Select **Check GitHub** to look now.
+
+If the checks fail, a reviewer asks for changes, or the pull request conflicts with the default branch, the work order is in **Needs you**. Checks that are still running, a sign-in that can't read checks, and a merge GitHub has not decided yet do not put it there. When the sign-in can't read checks, the work order says **Legan can’t read checks with this GitHub sign-in**. Draft, a review that is still required, and checks that were not read stay off that list too.
 
 In lists and phases, the work order counts as **Delivered** from the moment the pull request is open. If the pull request is closed without a merge, the work order says **Closed without a merge** the next time Legan looks, and it's back in **Needs you**. Open it again on GitHub and select **Check GitHub**, or select **Build again**.
 
@@ -60,13 +62,16 @@ The work order says why, and what to do. Your accepted work stays on the compute
 | GitHub refused the pull request | Read GitHub's reason on the page, fix it, then deliver again |
 | The pull request was closed on GitHub | Open it again there and deliver again, or build again |
 | A pull request is still open after you decided against the work | The computer was out of reach when you asked for changes or canceled. Close the pull request on GitHub if you don't need it |
+| GitHub's hourly limit is used up | The GitHub account on that computer can't send more requests for now. Wait up to an hour, then deliver again. If the page shows a time, wait until then |
 | Someone changed the branch on GitHub | Remove that branch on GitHub and deliver again, or build again |
 | The accepted commit isn't on the computer any more | Build again. The new build needs its own review |
 | The computer was removed | Build again on another computer, and review that build |
 | The computer is paused | Open its page in **Settings**, **Computers**, turn on **Take new work**, then deliver again |
+| The computer can't use the repository | Run `~/.legan/bin/legan repo add .` in its folder there, then deliver again |
 | The computer can't reach GitHub | Check its connection, then deliver again |
 | Lost contact with the computer | Check that it's on and connected, then deliver again |
 | Legan can't check this pull request now | The page says why, such as `gh` being signed out on the computer. Fix that, then select **Check GitHub** |
+| Delivery didn't finish, or Legan couldn't confirm the pull request | Read the reason on the page, then deliver again. It looks on GitHub first |
 | The delivery was stopped, or the computer restarted during it | Deliver again. It looks on GitHub first, and never opens a second pull request |
 | The branch is on a computer, and Legan opens pull requests only on github.com | Push the branch yourself. The work order names it and the computer it's on |
 

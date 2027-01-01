@@ -4,7 +4,7 @@ import { newDeckTheme } from '@airdesign/taste'
 import { loadSubsetter, writePdf } from '@airdesign/pdf'
 import { SlidePaint } from '@airdesign/render'
 import { loadIcon, paintedIcon } from '@airdesign/render/icon-nodes'
-import { type Canvas, createCanvas, loadImage } from '@napi-rs/canvas'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -20,7 +20,9 @@ import { pictureLimits, ServerPictures } from '../src/picture/server-pictures.js
 import { loadMeasure } from '../src/platform/bake-measure.js'
 import { servedFontMetrics } from '../src/platform/font-metrics.js'
 import { FontSource } from '../src/platform/font-source.js'
-import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
+import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, needsEveryNumber, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
+import { withShownBlocks } from './marks.js'
+import { deckName, treeOf } from './slides.js'
 import type { ChartSeries, DeckEngine, DeckEngineOptions, DeckFile, DeckLook, DeckSession, EditOutcome, SlideText } from './engine.js'
 
 const PAGE_NUMBER = 'Page number'
@@ -150,14 +152,16 @@ function svgOf(node: doom.Resolved): string | null {
 
 function iconRenderer() {
   const rendered = new Map<string, Promise<Picture>>()
-  let canvas: Canvas | undefined
+  const canvas = createCanvas(1, 1)
   const draw = async (svg: string, w: number, h: number): Promise<Picture> => {
     const image = await loadImage(Buffer.from(svg))
-    if (!canvas || canvas.width !== w || canvas.height !== h) canvas = createCanvas(w, h)
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
     const context = canvas.getContext('2d')
     context.clearRect(0, 0, w, h)
     context.drawImage(image, 0, 0, w, h)
-    return { bytes: new Uint8Array(canvas.toBuffer('image/png')), type: 'png', w, h, svg: new TextEncoder().encode(svg) }
+    const bytes = new Uint8Array(canvas.toBuffer('image/png'))
+    image.src = new Uint8Array()
+    return { bytes, type: 'png', w, h, svg: new TextEncoder().encode(svg) }
   }
   return (svg: string, box: { w: number; h: number }): Promise<Picture> => {
     const scale = Math.min(ICON_SCALE, ICON_LIMIT / Math.max(box.w, box.h, 1))
@@ -187,11 +191,11 @@ async function picturesOf(slides: readonly Slide[]): Promise<Map<string, Picture
       const svg = svgOf(node)
       if (svg !== null) pictures.set(iconKey(node.id), await iconPicture(svg, node.box))
     }
-    await Promise.all(node.children.map(walk))
+    for (const child of node.children) await walk(child)
   }
   for (const slide of slides) {
     fills(slide.background)
-    await Promise.all(slide.nodes.map(walk))
+    for (const node of slide.nodes) await walk(node)
   }
   return pictures
 }
@@ -307,6 +311,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
         const chart = chartOf(fold, node)
         if (chart === null || !sameSeries(chart.series, edit.was) || JSON.stringify(chart.categories) !== JSON.stringify(edit.categories)) return { status: 'changed' }
         const fits = edit.series.length === chart.series.length && edit.series.every(({ name, values }, at) => name === chart.series[at]!.name && values.length === chart.categories.length && values.every(value => value === null || Number.isFinite(value)))
+        if (fits && needsEveryNumber(fold, node) && edit.series.some(({ values }) => values.includes(null))) return { status: 'refused', why: 'Every step in this chart needs a number.' }
         return fits ? redraw(deck, node, chartProps(fold, node, edit.series)) : { status: 'refused', why: 'A chart keeps its series and categories. Only its numbers can change.' }
       }
       const text = doom.propOf(fold.nodes.get(node), 'text')
@@ -326,9 +331,19 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
     },
 
     start(name) {
-      const fold = doom.applyEdit(doom.emptyDoom, { ...startEdit({ name, theme }), rev: doom.rev(1) })
+      const fold = doom.applyEdit(doom.emptyDoom, { ...startEdit({ ...(name !== undefined && { name }), theme }), rev: doom.rev(1) })
       if (doom.isRefusal(fold)) throw new Error('The deck engine could not start a deck.')
       return written(fold)
+    },
+
+    async fromSlides({ name: title, slides }) {
+      const name = deckName(title)
+      const [started, ready, painted] = [read(engine.start(name)), new Map(), new Map()]
+      const fold = await treeOf(theme, name, slides, async work => {
+        const measured = await loadMeasure(served as never, started, work, () => false, { ready, painted })
+        if (measured === 'fonts') throw new Error('The fonts of this deck could not be loaded.')
+      })
+      return fold && engine.check(written(fold))
     },
 
     check(value) {
@@ -364,14 +379,17 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
         measure: (folds: never, layers: never, extra: never, scope: never) => metrics.measure(folds, FONT_WAIT_MS, layers, extra, scope),
         screenshots: async (_deck: string, fold: doom.Doom, asked: readonly doom.NodeId[]) => {
           const seen = numbered(fold, doom.slidesOf(fold).map(slide => ({ id: slide.id, name: '', nodes: [], background: doom.slideBackground(fold, slide.id) })))
-          const shots = await Promise.all(asked.map(slide => pictures.paint({
-            account: id,
-            key: `${deckId}:${createHash('sha256').update(doom.slideKeyText(seen, slide)).digest('hex')}`,
-            fold: seen,
-            slide,
-            sources: { fonts: source, asset: async () => undefined },
-          })))
-          return new Map(asked.map((slide, at) => [slide, shots[at]]))
+          const shots = new Map<doom.NodeId, Awaited<ReturnType<typeof pictures.paint>>>()
+          for (const slide of asked) {
+            shots.set(slide, await pictures.paint({
+              account: id,
+              key: `${deckId}:${createHash('sha256').update(doom.slideKeyText(seen, slide)).digest('hex')}`,
+              fold: seen,
+              slide,
+              sources: { fonts: source, asset: async () => undefined },
+            }))
+          }
+          return shots
         },
       }
       const session = { agent: 'legan', mint: () => `m${randomUUID().replaceAll('-', '').slice(0, 12)}` }
@@ -432,7 +450,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
 
     async pptx(deck) {
       const { fold, slides } = await drawn(deck)
-      return writePptx({ view: fold, slides, pictures: await picturesOf(slides) })
+      return writePptx({ view: withShownBlocks(fold), slides, pictures: await picturesOf(slides) })
     },
 
     async pdf(deck) {

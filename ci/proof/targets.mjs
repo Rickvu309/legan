@@ -11,6 +11,8 @@ const MAX_STEPS = 80
 const MAX_STEP = 400
 const STORY = /^[a-z0-9][a-z0-9-]*--[a-z0-9][a-z0-9-]*$/
 const ROUTE = /^\/[A-Za-z0-9/_?=&.%~-]*$/
+const WORDS = String.raw`[^"[\]|<>\x60\\\u0000-\u001f\u007f]+`
+const PAGE = new RegExp(String.raw`^(docs|site):(\/[A-Za-z0-9/_.-]*)(?:#(?:([A-Za-z0-9_-]+)|"(?=[^"]*[^"\s])(${WORDS})"))?$`)
 const SHOT = /^shot\s+(\S+)/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
@@ -18,10 +20,15 @@ export function shotName(steps) {
   return String(steps.at(-1) ?? '').trim().match(SHOT)?.[1] ?? null
 }
 
+export function pageOf(target) {
+  const [, site, path, heading, words] = String(target.page).match(PAGE) ?? []
+  return site ? { site, path, heading, ...(words ? { words } : {}) } : null
+}
+
 export function checkTarget(target) {
-  if (!target || typeof target !== 'object' || Array.isArray(target)) return { problem: 'A target is an object with story, route or steps.' }
-  const kinds = ['story', 'route', 'steps'].filter(key => target[key] !== undefined)
-  if (kinds.length !== 1) return { problem: 'A target names exactly one of story, route or steps.' }
+  if (!target || typeof target !== 'object' || Array.isArray(target)) return { problem: 'A target is an object with story, route, page or steps.' }
+  const kinds = ['story', 'route', 'page', 'steps'].filter(key => target[key] !== undefined)
+  if (kinds.length !== 1) return { problem: 'A target names exactly one of story, route, page or steps.' }
   const [kind] = kinds
   const extra = Object.keys(target).filter(key => key !== kind && key !== 'marks' && !(kind !== 'steps' && ['theme', 'width'].includes(key)) && !(kind === 'story' && key === 'played'))
   if (extra.length) return { problem: `A ${kind} target takes no ${extra.join(', ')}.` }
@@ -43,6 +50,7 @@ export function checkTarget(target) {
   if (!Number.isInteger(width) || width < WIDTH.min || width > WIDTH.max) return { problem: `width is a whole number of CSS pixels from ${WIDTH.min} to ${WIDTH.max}.` }
   if (kind === 'story' && !STORY.test(String(target.story))) return { problem: `${JSON.stringify(target.story)} is not a Storybook story id such as components-button--playground.` }
   if (kind === 'route' && (!ROUTE.test(String(target.route)) || target.route.length > 200)) return { problem: `${JSON.stringify(target.route)} is not an app route such as /inbox or /team/mkt/issues?view=board.` }
+  if (kind === 'page' && (!pageOf(target) || target.page.length > 200)) return { problem: `${JSON.stringify(target.page)} is not a page of the guide or the site, such as docs:/your-computer/hub#sign-in, docs:/your-computer/hub#"words on the page" or site:/privacy. The words hold no quote, bracket, bar, backtick or backslash.` }
   return { target: { [kind]: target[kind], theme, width, ...(target.played ? { played: true } : {}), ...marks } }
 }
 
@@ -82,7 +90,7 @@ export function parseMark(text) {
   return { role: space < 0 ? control : control.slice(0, space), name: space < 0 ? '' : control.slice(space + 1).trim(), note: line.slice(at + 3).trim() }
 }
 
-const OPTION_KINDS = { story: 'story', route: 'route', drive: 'steps' }
+const OPTION_KINDS = { story: 'story', route: 'route', page: 'page', drive: 'steps' }
 
 export function targetsOf(tokens) {
   const targets = []
@@ -91,7 +99,7 @@ export function targetsOf(tokens) {
     if (OPTION_KINDS[token.name]) targets.push(parseTarget(OPTION_KINDS[token.name], token.value))
     if (token.name !== 'mark') continue
     const last = targets.at(-1)
-    if (!last) throw new Error(`--mark "${token.value}" comes before any target. Put it after the --story, --route or --drive it marks.`)
+    if (!last) throw new Error(`--mark "${token.value}" comes before any target. Put it after the --story, --route, --page or --drive it marks.`)
     last.marks = [...(last.marks ?? []), parseMark(token.value)]
   }
   return targets
@@ -113,7 +121,9 @@ export function parseTarget(kind, text) {
     }
     return { steps }
   }
-  const [value, ...rest] = String(text).split(':')
+  const [, quoted, after] = kind === 'page' && String(text).match(/^([^"]*"[^"]*")(?::(.*))?$/) || []
+  const [first, ...rest] = quoted ? [quoted, ...(after?.split(':') ?? [])] : String(text).split(':')
+  const value = kind === 'page' && !quoted && rest.length ? `${first}:${rest.shift()}` : first
   const target = { [kind]: value }
   for (const part of rest) {
     if (THEMES.includes(part)) target.theme = part
@@ -126,11 +136,12 @@ export function parseTarget(kind, text) {
 
 export function labelOf(target) {
   if (target.steps) return `drive, ${shotName(target.steps)}`
-  return `${target.story ? 'story' : 'route'} ${target.story ?? target.route}, ${target.theme}, ${target.width}px${target.played ? ', played' : ''}`
+  const kind = ['story', 'route', 'page'].find(key => target[key])
+  return `${kind} ${target[kind]}, ${target.theme}, ${target.width}px${target.played ? ', played' : ''}`
 }
 
 export function slugOf(target, at) {
-  const name = target.steps ? shotName(target.steps) : target.story ?? target.route
-  const slug = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'target'
+  const name = target.steps ? shotName(target.steps) : target.story ?? target.route ?? target.page
+  const slug = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'target'
   return `${String(at + 1).padStart(2, '0')}-${slug}${target.theme && target.theme !== 'light' ? `-${target.theme}` : ''}${target.width && target.width !== WIDTH.fallback ? `-${target.width}` : ''}${target.played ? '-played' : ''}`
 }

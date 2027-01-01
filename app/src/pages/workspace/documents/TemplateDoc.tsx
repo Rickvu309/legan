@@ -1,15 +1,15 @@
 import type { KeyboardEvent } from 'react'
 import type { Doc, DocumentTemplate, TemplateField } from '../../../../../shared/index.ts'
-import { Button, Textarea, openDialog, toast } from '../../../design-system/index.ts'
+import { Button, Textarea, openDialog } from '../../../design-system/index.ts'
 import { bareEnter, enterAddsNoLine, oneLine } from './oneLineKeys.ts'
 import { available } from '../../../lib/available.ts'
-import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { getState, patch } from '../../../lib/store.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
 import { missingFields } from './documentBlocks.ts'
 import { templateOf } from './documentWork.ts'
-import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
+import { downloadFile, makeFile, type DownloadOptions } from './downloadFile.ts'
+import { downloadRefusal } from './saveFile.ts'
 
 type FieldsProps = {
   doc: Pick<Doc, 'id' | 'fields'>
@@ -80,26 +80,22 @@ function MissingDialog({ missing, file, close, onFill, onExport }: MissingProps)
   )
 }
 
-export async function exportTemplated(docId: string, { onFill, format, force = false }: { onFill?: (() => void) | undefined; format?: 'pdf' | undefined; force?: boolean } = {}) {
+export async function exportTemplated(docId: string, options: DownloadOptions & { force?: boolean } = {}) {
+  const { onFill, format, force } = options
   const state = getState()
   const doc = state.documents.find(d => d.id === docId)
   const template = templateOf(doc, state)
   const missing = missingFields(doc ?? {}, template)
-  const run = async () => {
-    try {
-      if (available('localDocuments')) {
-        const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
-        return await saveWord(documentContent(getState().documents.find(d => d.id === docId)!, getState()))
-      }
-      await flushDocument(docId)
-      await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-      const file = await api().documents.export(docId, undefined, format && '?format=' + format)
-      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + (format ? '.pdf' : '.docx'))
-    } catch (caught) {
-      const { message, ...button } = downloadRefusal(caught as Failure, 'document', run, format && (() => exportTemplated(docId, { onFill, force: true })))
-      toast(message, { tone: 'error', ...button })
+  const run = () => makeFile(docId, options, async () => {
+    if (available('localDocuments')) {
+      const { saveWord } = await import('./documentWord.ts')
+      const current = getState()
+      const latest = current.documents.find(d => d.id === docId)
+      if (!latest) throw new Error('The document is gone')
+      return saveWord({ doc: latest, state: current, template: templateOf(latest, current) })
     }
-  }
+    await downloadFile(docId, format, 'docx')
+  }, error => downloadRefusal(error, 'document', run, format && (() => exportTemplated(docId, { ...options, format: undefined, force: true }))))
   if (missing.length && !force) {
     openDialog(close => <MissingDialog missing={missing} file={format ? 'PDF' : 'Word file'} close={close} onExport={run}
       onFill={() => { onFill?.(); requestAnimationFrame(() => document.getElementById(`tf-${docId}-${missing[0]!.id}`)?.focus()) }} />)

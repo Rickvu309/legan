@@ -161,7 +161,7 @@ test('work that waits is looked at again when what it waits for changes', async 
     const desk = await s.computer('Desk')
     s.platform.clock.advance(10 * 60_000)
     const run = await s.start()
-    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins.'])
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'])
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
   await t.test('paused, then resumed', async () => {
@@ -221,7 +221,7 @@ test('work goes to a Mac or a Linux computer with the same account, and waits on
   const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
   await s.set({ machine: pc.machineId })
   const waiting = await s.start()
-  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.')
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.')
   assert.deepEqual(await s.claim(pc), [])
   const desk = await s.pair(s.person.accountId, 'Desk')
   assert.deepEqual((await s.claim(desk)).map(r => r.id), [waiting.id])
@@ -230,6 +230,40 @@ test('work goes to a Mac or a Linux computer with the same account, and waits on
   assert.deepEqual(await s.claim(pc), [])
   s.platform.mayTryWindows(s.person.accountId)
   assert.deepEqual((await s.claim(pc)).map(r => r.id), [elsewhere.id])
+})
+
+for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}: work sent to a Windows computer begins on another one only once it is sent again`, async () => {
+  const s = await bench({ router })
+  const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const on = (computer: Paired) => (router ? { pick: { source: SHARED, machine: computer.machineId } } : { machineId: computer.machineId })
+  const waiting = await s.start(on(pc))
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again.')
+  const desk = await s.computer('Desk')
+  for (const computer of [desk, pc]) assert.deepEqual(await s.claim(computer), [])
+  await s.settled()
+  assert.equal((await s.run(waiting.id)).state, 'queued')
+  const again = await s.start(on(desk))
+  assert.deepEqual((await s.claim(desk)).map(run => run.id), [again.id])
+})
+
+test('work that names no computer waits on Windows, and begins by itself only where the same account is', async () => {
+  const s = await bench()
+  await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const waiting = await s.start()
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.')
+  const other = await s.pair(s.person.accountId, 'Other')
+  assert.deepEqual((await s.poll(other, [account('claude', OTHER)])).filter(command => command.type === 'run'), [])
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  assert.deepEqual((await s.claim(desk)).map(run => run.id), [waiting.id])
+})
+
+test('ROUTER=off: work that names no computer waits on Windows, and begins on any Mac or Linux computer', async () => {
+  const s = await bench({ router: false })
+  await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const waiting = await s.start()
+  assert.equal(waiting.queuedReason, 'Your computer runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.')
+  const other = await s.pair(s.person.accountId, 'Other')
+  assert.deepEqual((await s.poll(other, [account('claude', OTHER)])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [waiting.id])
 })
 
 test('a chat turn goes to a computer whose Legan knows chats, and an older one says so while other work still runs there', async () => {
@@ -243,7 +277,7 @@ test('a chat turn goes to a computer whose Legan knows chats, and an older one s
   const turn = await s.start({ mode: 'chat' })
   assert.deepEqual([turn.queuedReason, turn.choice?.computer], [null, 'same_source'])
   const there = { source: SHARED, machine: desk.machineId }
-  const asked = await s.runs.resolve(s.person.accountId, { kind: 'thread', pick: there })
+  const asked = await s.runs.resolve(s.person.accountId, { kind: 'thread', pick: there }, { person: s.person.accountId })
   assert.deepEqual([asked.chosen?.source, asked.waiting?.text], [SHARED, 'Legan on “Desk” is too old. It updates itself when it is idle, and the work begins.'])
   await assert.rejects(s.start({ mode: 'chat', pick: there }), { code: 'computer_too_old' })
   const other = await s.start({ kind: 'thread' })
@@ -260,7 +294,7 @@ test('an account that was refused once still takes a chat, and a build goes to a
   const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
   await s.set({ machine: desk.machineId })
   await s.poll(desk, [account('claude', MARK, { expiresAt: s.platform.clock.now().toISOString(), refused: true })])
-  const at = async (kind: 'chat' | 'build') => (await s.runs.resolve(s.person.accountId, { kind, ...(kind === 'build' && { repository: REPO }) })).chosen?.machine
+  const at = async (kind: 'chat' | 'build') => (await s.runs.resolve(s.person.accountId, { kind, ...(kind === 'build' && { repository: REPO }) }, { person: s.person.accountId })).chosen?.machine
   assert.deepEqual([await at('chat'), await at('build')], [desk.machineId, laptop.machineId])
 })
 
@@ -270,10 +304,10 @@ test('when only another computer has the repository, a build nobody picked names
   const laptop = await s.pair(s.person.accountId, 'Laptop')
   await s.poll(laptop, [account('claude', OTHER)], [], AGENTS, { repos: [] })
   await s.set({ machine: laptop.machineId })
-  const asked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
+  const asked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO }, { person: s.person.accountId })
   assert.deepEqual([asked.chosen, asked.refused?.machine, asked.refused?.account], [null, desk.machineId, null])
   const { source } = await s.keyOf(laptop, 'claude')
-  const picked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source, machine: laptop.machineId } })
+  const picked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source, machine: laptop.machineId } }, { person: s.person.accountId })
   assert.equal(picked.refused?.machine, laptop.machineId)
 })
 
@@ -302,7 +336,7 @@ test('a build stores why it runs there, its answer stays there, and a delivery u
   await s.finish(desk, build.id, spec!.leaseToken, { type: 'question', text: 'Which?' })
   s.platform.clock.advance(10 * 60_000)
   await s.machines.sweep()
-  const answered = await s.runs.answer(s.person.accountId, build.id, { text: 'This' })
+  const answered = await s.runs.answer(s.person.accountId, build.id, { startedBy: s.person.accountId, text: 'This' })
   assert.deepEqual([answered.choice?.reason, answered.requestedMachineId, answered.queuedCause], ['continues', desk.machineId, 'chosen_offline'])
   const [next] = await s.claim(desk)
   await s.finish(desk, answered.id, next!.leaseToken, { type: 'failed', error: 'No.' })
@@ -327,7 +361,7 @@ for (const [kind, input] of Object.entries(KINDS)) {
   })
 }
 
-test('with ROUTER=off a build and a Factory chat that wait for an offline computer name Settings, Computers, also when they are looked at again', async () => {
+test('with ROUTER=off a build and a Factory chat that wait for an offline computer say how to start Legan there, also when they are looked at again', async () => {
   const s = await bench({ router: false })
   const desk = await s.computer('Desk')
   const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: (await s.keyOf(desk, 'claude')).id, proxy: null } as WorkSpec
@@ -335,7 +369,7 @@ test('with ROUTER=off a build and a Factory chat that wait for an offline comput
   await s.machines.sweep()
   for (const input of [{ prompt: 'Build it.', work }, KINDS.factory_chat]) {
     const run = await s.start({ ...input, machineId: desk.machineId })
-    const text = '“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'
+    const text = '“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'
     assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', text])
     await s.settled()
     assert.equal((await s.run(run.id)).queuedReason, text)
@@ -381,7 +415,7 @@ test('thread: a turn takes the account and the Claude model of the setting, keep
   for (const [{ token }, running] of [[desk, []], [laptop, [run!.id]]] as const) {
     assert.equal((await s.request('POST', '/api/runner/poll', { token, body: { ...RUNNER, version: '0.2.30', agents: AGENTS, running, accounts: [account('claude', MARK)] } })).status, 200)
   }
-  assert.deepEqual([await turns.waits(s.person.accountId), await turns.queue(s.person.accountId, 'turn_2')], Array.from({ length: 2 }, () => ({ state: 'runner_outdated', computer: 'Laptop' })))
+  assert.deepEqual([await turns.waits(s.person.accountId), await turns.queue(s.person.accountId, 'turn_2')], Array.from({ length: 2 }, () => ({ agent: 'claude', state: 'runner_outdated', computer: 'Laptop' })))
   assert.equal((await rows()).length, 1)
 })
 
@@ -392,7 +426,7 @@ for (const router of [true, false]) test(`thread: with ${router ? 'the rule on' 
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
   await s.platform.outbox.drain()
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'disconnected', computer: 'Desk' })
   assert.equal((await s.platform.db.query('select 1 from runs_runs')).rowCount, 0)
 })
 test('thread: every turn is new work: it follows the setting, and waits for that computer instead of going to another account', async () => {
@@ -412,7 +446,7 @@ test('thread: every turn is new work: it follows the setting, and waits for that
   assert.deepEqual(rows, Array.from({ length: 2 }, () => ({ kind: 'thread', source: SHARED, computer_reason: 'your_default' })))
   s.platform.clock.advance(5 * 60_000)
   await s.poll(laptop)
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { state: 'offline', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { agent: 'claude', state: 'offline', computer: 'Desk' })
 })
 
 test('thread: a turn waits when the setting names an account that is disconnected, also while another one is ready', async () => {
@@ -422,7 +456,7 @@ test('thread: a turn waits when the setting names an account that is disconnecte
   await s.set({ routes: { thread: { agent: 'claude', source: SHARED, model: null } } })
   assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
   for (const computer of [desk, laptop]) await s.poll(computer)
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'disconnected', computer: 'Desk' })
   assert.deepEqual(await s.poll(laptop), [])
 })
 

@@ -1,4 +1,5 @@
 import type { DeckTemplate, DeckTemplateSlide, Doc, Slide, SlideChart, SlideColumn, SlideLayout, SlideTable } from '../../../../../shared/index.ts'
+import { deckLanguage } from './documentLanguage.ts'
 import { OLD_DEFAULTS } from './starterText.ts'
 export const LAYOUTS: { id: SlideLayout; label: string; icon: string; hint: string }[] = [
   { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
@@ -30,9 +31,9 @@ export function slideFrom(fields: Partial<Slide>, id: string): Slide {
   return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(rest), id }
 }
 
-const SHOWS: Record<SlideLayout, Field[]> = { title: ['body'], section: ['body', 'source'], action: ['body', 'source'], chart: ['body', 'chart', 'source'], twoColumn: ['columns', 'source'], table: ['table', 'source'] }
+export const SHOWS: Record<SlideLayout, Field[]> = { title: ['body'], section: ['body', 'source'], action: ['body', 'source'], chart: ['body', 'chart', 'source'], twoColumn: ['columns', 'source'], table: ['table', 'source'] }
 const linesOf = (text: string | undefined) => (text || '').split('\n').map(l => l.trim()).filter(Boolean)
-const AS_LINES: Record<Field, (s: Slide) => string[]> = {
+export const AS_LINES: Record<Field, (s: Slide) => string[]> = {
   body: s => linesOf(s.body),
   source: s => linesOf(s.source),
   chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${chartValues(s)(p.value)}`)].filter(Boolean) : [],
@@ -40,10 +41,11 @@ const AS_LINES: Record<Field, (s: Slide) => string[]> = {
   table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
 }
 const CLEARED: Record<Field, string | undefined> = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const placeholder = (slide: Slide, field: Field) => same(slide[field], DEFAULT_FIELDS[slide.layout]?.[field]) || same(slide[field], OLD_DEFAULTS[slide.layout]?.[field])
 
 export const CHART_POINTS = 200
+export const isEstimate = (label: string) => /\d\s?E$/.test(label)
 export const chartPoints = (chart: SlideChart | undefined) => chart?.series ?? []
 
 function columnsFrom(lines: string[]): SlideColumn[] {
@@ -74,6 +76,10 @@ export function changeLayout(slide: Slide, layout: SlideLayout): Slide {
   return next
 }
 
+const PARTS: readonly Field[] = ['chart', 'columns', 'table']
+export const layoutDrops = (slide: Slide, layout: SlideLayout) => slide.layout !== layout
+  && (SHOWS[slide.layout] ?? SHOWS.action).some(f => PARTS.includes(f) && !SHOWS[layout].includes(f) && !placeholder(slide, f) && AS_LINES[f](slide).length > 0)
+
 export const slidesKey = (slides: readonly (Slide | undefined)[] | undefined) => JSON.stringify(slides)
 type Versioned = Pick<Doc, 'versions' | 'slides'>
 
@@ -87,25 +93,26 @@ type NewDeck = { id: string; template: DeckTemplate; title?: string | undefined;
 export function newDeckDoc({ id, template, title, me, at, place = {}, newId, history = true }: NewDeck): Doc & { slides: Slide[] } {
   const slides = template.slides.map(s => slideFrom(s, newId()))
   if (title && slides[0]?.layout === 'title') slides[0].title = title
+  const name = title || coverTitle(slides) || 'Untitled deck'
   return {
-    id, kind: 'deck', title: title || coverTitle(slides) || 'Untitled deck', autoTitle: !title, template: template.id,
+    id, kind: 'deck', title: name, autoTitle: !title, template: template.id,
     owner: me, pinned: false, body: [], ...place, updatedAt: at, updatedBy: me, slides,
-    ...(history ? { versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, slides }] } : {}),
+    ...(history ? { versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, title: name, slides }] } : {}),
   }
 }
 
 type Stamp = { by: string; at: string }
 
-export function withVersion(deck: Versioned, { note, by, at }: Stamp & { note: string }) {
+export function withVersion(deck: Versioned & Pick<Doc, 'title'>, { note, by, at }: Stamp & { note: string }) {
   const versions = versionsOf(deck)
   const n = (versions[0]?.n || 0) + 1
-  return { versions: [{ n, at, by, note, slides: deck.slides as Slide[] }, ...versions], updatedAt: at, updatedBy: by }
+  return { versions: [{ n, at, by, note, title: deck.title, slides: deck.slides as Slide[] }, ...versions], updatedAt: at, updatedBy: by }
 }
 
-export function restoredTo(deck: Versioned, n: number, { by, at }: Stamp) {
+export function restoredTo(deck: Versioned & Pick<Doc, 'title'>, n: number, { by, at }: Stamp, title = deck.title) {
   const version = versionsOf(deck).find(v => v.n === n)
   if (!version) return null
-  return { slides: version.slides, ...withVersion({ ...deck, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
+  return { title, slides: version.slides, ...withVersion({ ...deck, title, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
 }
 
 export const withSlide = (slides: Slide[], id: string, changes: Partial<Slide>) => slides.map(s => s.id === id ? { ...s, ...changes } : s)
@@ -121,6 +128,18 @@ const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 
 
 export const numberLocale = (slide: Worded) => localeOf(slideText(slide))
 
+const BARE_SYLLABLE = /^(?:ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnpqrstvx])?[aeiouy]{1,3}(?:ch|ng|nh|[cmnpt])?$/
+
+const bare = (word: string) => word.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
+
+function inEnglish(texts: readonly (string | undefined)[]) {
+  if (deckLanguage(texts.map(body => ({ body }))) === 'vi') return false
+  const words = texts.join(' ').normalize('NFC').match(/\p{L}{2,}/gu)?.filter(word => word !== word.toUpperCase()) ?? []
+  const either = words.filter(word => BARE_SYLLABLE.test(bare(word)))
+  const foreign = words.some(word => /\P{ASCII}/u.test(word) && !either.includes(word))
+  return words.length > 0 && !foreign && either.length * 2 <= words.length
+}
+
 export function localeOf(texts: readonly (string | undefined)[]) {
   let dot = 0, comma = 0
   for (const text of texts) {
@@ -128,7 +147,8 @@ export function localeOf(texts: readonly (string | undefined)[]) {
     dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
     comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)
   }
-  return dot > comma ? 'en-US' : 'vi-VN'
+  if (dot !== comma) return dot > comma ? 'en-US' : 'vi-VN'
+  return inEnglish(texts) ? 'en-US' : 'vi-VN'
 }
 
 const UNIT_BEFORE = /^[$£€¥]$/

@@ -50,7 +50,7 @@ async function mailbox(t: TestContext) {
   const held = async () => (await history()).flatMap(entry => entry.heldBack ?? [])
   const remove = async (id: string) => (await s.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
   const mailed = async () => (await history()).find(entry => entry.kind === 'card' && entry.author === 'legan')
-  const card = async () => (await mailed())?.content.files
+  const card = async () => (await mailed())?.content.files.map(file => typeof file === 'string' ? file : file.name)
   return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, delivery, told, held, mailed, card, history, remove }
 }
 
@@ -96,7 +96,7 @@ test('a result mail that was refused and is tried again follows the state of wha
   await c.computer.finish(c.work, 'Read it.')
   await c.settle()
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Rent', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await c.s.runs.start(c.accountId, { sessionId: c.work.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: c.work.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
   const next = await c.claimed()
   c.tries.length = 0
   c.answers.push(REFUSED)
@@ -351,7 +351,7 @@ test('the issue says that only part of a result went when something its work was
   await c.computer.finish(c.next, TOLD)
   await c.settle()
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await c.s.runs.start(c.accountId, { sessionId: c.next.sessionId, issueId: 'ISS-2', agent: 'claude', message: 'Use the salary', sources: ['ABC-1'] })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: c.next.sessionId, issueId: 'ISS-2', agent: 'claude', message: 'Use the salary', sources: ['ABC-1'] })
   await c.computer.finish(await c.claimed(), TOLD)
   await c.settle()
   await postUpdate(c.s, privateMessage(an, { text: 'And the total.', reply_to_message: { message_id: c.asked, chat: { id: an.id } } }))
@@ -544,7 +544,7 @@ test('a receipt by mail that was refused follows its issue’s state on the next
   c.answers.push(REFUSED)
   await sendEmail(c.s, NEW)
   await c.settle()
-  assert.match(c.tries[0]?.text ?? '', /^Legan saved your request as work item ISS-1/)
+  assert.match(c.tries[0]?.text ?? '', /^Legan saved your request as ISS-1/)
   await c.isPrivate('ISS-1', true)
   await c.again()
   assert.deepEqual(said(c).slice(1), [['Work on one of your issues has started. Open Legan to see it.', []]])

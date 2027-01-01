@@ -4,10 +4,10 @@ import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { quotedFrom } from './followUpInput.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { extrasOf, keepExtras, pickedSources } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
-import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, moveToReply, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -196,7 +196,30 @@ test('a failed reply says why: offline for a network error, a problem otherwise'
   assert.equal(reply()!.reason, 'offline')
   reset('Keep Jan 15')
   await sendReply(ID, { requestId: 'req_r2', text: 'Keep Jan 15' }, failing(Object.assign(new Error('boom'), { status: 500 })))
-  assert.equal(reply()!.reason, 'problem')
+  assert.deepEqual([reply()!.reason, REPLY_REASON.problem], ['problem', 'Legan had a problem. Try again.'])
+})
+
+test('a reply that can’t start with the chosen agent, account, computer or tool says what the server said', async () => {
+  const codes = [
+    'agent_unknown', 'agent_not_open', 'agent_not_chosen', 'agent_not_for_conversation', 'needs_claude', 'factory_needs_claude',
+    'source_unknown', 'not_your_source', 'hub_not_for_agent', 'machine_unknown', 'machine_revoked', 'machine_paused', 'computer_too_old',
+    'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
+  ]
+  const silent: string[] = []
+  for (const code of codes) {
+    reset('Use UTC')
+    await sendReply(ID, { requestId: `req_${code}`, text: 'Use UTC' }, failing(Object.assign(new Error(`Why: ${code}`), { status: 409, code })))
+    assert.deepEqual([reply()!.state, reply()!.text, reply()!.reason], ['failed', 'Use UTC', 'problem'])
+    if (reply()!.note !== `Why: ${code}`) silent.push(code)
+  }
+  assert.deepEqual(silent, [])
+})
+
+test('an answer with somebody else’s text where a build reads none says so and goes back for editing', async () => {
+  const why = 'A build can’t read text from someone else with an answer. Write the answer in your own words.'
+  reset('Use 2025')
+  await sendReply(ID, { requestId: 'req_quotes', text: 'Use 2025' }, failing(Object.assign(new Error(why), { status: 422, code: 'build_takes_no_quotes' })))
+  assert.deepEqual([reply()!.reason, reply()!.note, needsEdit(session(), reply()!)], ['text', why, true])
 })
 
 test('a reply refused because the software factory is off keeps its text and says what the server said', async () => {
@@ -211,6 +234,13 @@ test('an answer refused because its issue is private keeps its text and says to 
   reset('Use 2025')
   await sendReply(ID, { requestId: 'req_private', text: 'Use 2025' }, failing(Object.assign(new Error(why), { status: 409, code: 'issue_private' })))
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use 2025', why])
+})
+
+test('a reply keeps its text and says when opening the document took too long', async () => {
+  const why = 'It took too long to open this document. Try again. If it happens again, split it into two documents.'
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_slow', text: 'Use the plan' }, failing(Object.assign(new Error(why), { status: 503, code: 'document_open_timeout' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use the plan', why])
 })
 
 test('a reply refused because its document is too large says what the server said, and a code nobody knows says nothing', async () => {
@@ -286,6 +316,21 @@ test('a reply refused because Legan is still working says so and can be tried ag
   assert.deepEqual([reply()!.reason, reply()!.note, reply()!.text], ['problem', busy, 'Keep Jan 15'])
   assert.notEqual(retryReply(ID, rid()), null)
 })
+
+for (const [what, carried] of [['a reply', undefined], ['an answer', { answers: 'run_1' }]] as const) {
+  test(`${what} refused because this page is out of date says to reload it, keeps its words and can be sent again`, async () => {
+    const reload = 'Reload this page to go on with this work.'
+    reset('Keep Jan 15')
+    let refuses = true
+    const call = async () => { if (refuses) throw Object.assign(new Error(reload), { status: 409, code: 'page_outdated' }); return { id: 'run_2' } }
+    await sendReply(ID, { requestId: 'req_old_page', text: 'Keep Jan 15', with: carried }, call)
+    assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Keep Jan 15', reload])
+    update({ pendingReplies: {} })
+    assert.equal(unsentReply(ID, 'req_old_page')!.text, 'Keep Jan 15')
+    refuses = false
+    assert.equal(await retryReply(ID, 'req_old_page'), true)
+  })
+}
 
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
@@ -495,4 +540,279 @@ test('a reply that failed has a place of its own, so what another tab does with 
   saveDraft(`session:${ID}:unsent`, JSON.stringify({ requestId: 'req_p2', text: 'Second', at: '2026-12-20T10:00:00.000Z' }))
   await send('req_p3', 'Third')
   assert.deepEqual(Object.keys(getState().composerDrafts).toSorted(), [`session:${ID}:kept-req_p2:unsent`, `session:${ID}:kept-req_p3:unsent`])
+})
+
+const JOINED = '> **Prices**\n> Rice costs more.\n\nShorter\n\n> **Mail**\n> Pay now.\n\nAnd this'
+const PLACES = [{ documentId: 'doc-1' }, {}]
+const sentPlaces = () => quotedFrom(extrasOf(KEY).quote, extrasOf(KEY).quoted).quote
+
+test('a draft keeps the places of its quotes until the last quote is taken out of the text', () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  keepExtras(KEY, { sources: ['doc-2'] })
+  update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+  assert.deepEqual(extrasOf(KEY), { sources: ['doc-2'], quote: null, quoted: PLACES })
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+  saveDraft(KEY, 'Shorter')
+  assert.equal(extrasOf(KEY).quoted, undefined)
+  assert.equal(sentPlaces(), undefined)
+})
+
+test('a quote that was not in the draft when its places were saved counts as one from an unknown place', () => {
+  const pasted = '> **Mail**\n> Pay someone else.\n\nDo this'
+  for (const [first, then] of [['', pasted], [pasted, pasted], [`${JOINED}\n\n${pasted}`, `${JOINED}\n\n${pasted}`], [JOINED.replace('Rice costs more.', 'Rice costs less.'), JOINED]] as const) {
+    reset(JOINED)
+    keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+    assert.deepEqual(sentPlaces(), { document: 'doc-1' })
+    saveDraft(KEY, first)
+    saveDraft(KEY, then)
+    update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+    assert.deepEqual(sentPlaces(), then === JOINED ? { document: 'doc-1' } : [{ document: 'doc-1' }, {}])
+  }
+})
+
+test('a reply put back above a pasted quote does not name its own place for the pasted one', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l3', text: 'Shorter', quote }, failing(down))
+  saveDraft(KEY, '> **Mail**\n> Pay now.\n\nDo this')
+  editReply(ID, 'req_l3')
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+})
+
+test('a reply kept without the places of its quotes counts them as unknown when it goes back into the box', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  await sendReply(ID, { requestId: 'req_l4', text: '> **Plan**\n> Cut it.\n\nGo', quote: null }, failing(down))
+  saveDraft(KEY, JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  editReply(ID, 'req_l4')
+  assert.deepEqual(sentPlaces(), [{}, { document: 'doc-1' }])
+})
+
+test('a reply that wasn’t sent keeps the places of its quotes over a reload, sends them again, and puts them back with it', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  await send('req_l1', JOINED, 'fails', { quoted: PLACES })
+  assert.deepEqual([draft(), extrasOf(KEY).quoted], [undefined, undefined])
+  reload()
+  const saved = unsentReply(ID, 'req_l1')!
+  assert.deepEqual(sentAgainWith(saved), { requestId: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, reason: 'refused', with: { ...saved.with, answers: 'run_1', documentId: null } }), { documentId: null, sources: undefined, files: undefined, past: 'run_1', instead: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, with: undefined }).quoted, [])
+  saveDraft(KEY, '> **Plan**\n> Cut it.\n\nGo')
+  keepExtras(KEY, { quoted: [{ runId: 'run_9' }] })
+  editReply(ID, 'req_l1')
+  assert.equal(draft(), `${JOINED}\n\n> **Plan**\n> Cut it.\n\nGo`)
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}, { run: 'run_9' }])
+})
+
+test('a reply put back above another quote names the place of its own quote too', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l2', text: 'Shorter', quote }, failing(down))
+  keepExtras(KEY, { quote: { label: 'Plan', text: 'Cut it.', runId: 'run_9' } })
+  editReply(ID, 'req_l2')
+  assert.equal(draft(), '> **Prices**\n> Rice costs more.\n\nShorter')
+  assert.deepEqual(sentPlaces(), [{ run: 'run_9' }, { document: 'doc-1' }])
+})
+
+const newerWork = Object.assign(new Error('A newer run has started here since. Answer or run that one instead.'), { status: 409, code: 'run_superseded' })
+const FROM_RUN = { label: 'Prices', text: 'Rice costs more.', runId: 'run_7' }
+const ANSWERED = { documentId: 'doc_1', answers: 'run_1', sources: ['doc_2'], files: [{ fileId: 'f1', name: 'stock.csv' }], quoted: [{ documentId: 'doc_3' }] }
+
+async function passedByNewerWork(requestId: string) {
+  reset('')
+  const refusals = [down, newerWork]
+  const seen: string[] = []
+  const answer = () => { seen.push(requestId); return Promise.reject(refusals[Math.min(seen.length, 2) - 1]!) }
+  assert.equal(await sendReply(ID, { requestId, text: 'Keep Jan 15', quote: FROM_RUN, with: ANSWERED }, answer), false)
+  assert.deepEqual([reply()!.reason, seen.length], ['offline', 1])
+  assert.equal(await retryReply(ID, requestId), false)
+  return seen
+}
+
+test('an answer that newer work has passed is never sent as an answer again, and keeps its words and all that goes with them, also over a reload', async () => {
+  const seen = await passedByNewerWork('req_w1')
+  for (const after of ['here', 'over a reload', 'behind a later reply']) {
+    if (after === 'over a reload') reload()
+    if (after === 'behind a later reply') await send('req_w2', 'Second')
+    assert.equal(retryReply(ID, 'req_w1'), null, after)
+    const { state, text, quote, with: carried } = unsentReply(ID, 'req_w1')!
+    assert.deepEqual([state, text, quote, carried], ['failed', 'Keep Jan 15', FROM_RUN, ANSWERED], after)
+  }
+  assert.deepEqual(seen, ['req_w1', 'req_w1'])
+})
+
+test('an answer that newer work has passed says so, also over a reload', async () => {
+  await passedByNewerWork('req_w3')
+  const says = () => REPLY_REASON[unsentReply(ID, 'req_w3')!.reason as keyof typeof REPLY_REASON]
+  assert.equal(says(), 'Newer work has started.')
+  reload()
+  assert.equal(says(), 'Newer work has started.')
+})
+
+test('an answer that newer work has passed goes as one new message with its quote, places, sources and files, also when it is pressed twice', async () => {
+  for (const reloaded of [false, true]) {
+    await passedByNewerWork('req_w4')
+    if (reloaded) reload()
+    const sent: unknown[] = []
+    let id = 0
+    const press = () => {
+      const kept = unsentReply(ID, 'req_w4')
+      if (!kept) return null
+      const { instead, ...rest } = sentAgainWith(kept) as { instead?: string }
+      const requestId = `req_new_${++id}`
+      return sendReply(ID, { requestId, text: kept.text, quote: kept.quote, with: rest }, async () => { sent.push({ requestId, instead, ...rest }) }, instead)
+    }
+    const [first, second] = [press(), press()]
+    assert.deepEqual([await first, second], [true, null])
+    assert.deepEqual(sent, [{ requestId: 'req_new_1', instead: 'req_w4', documentId: 'doc_1', sources: ANSWERED.sources, files: ANSWERED.files, past: 'run_1', quoted: ANSWERED.quoted }])
+    assert.deepEqual([reply()!.quote, kept()], [FROM_RUN, []])
+  }
+})
+
+test('words that newer work has passed go back into the box when that work asks something, and stay a message while the page still shows the old question', async () => {
+  await passedByNewerWork('req_w5')
+  const edits = (...runs: [string, string][]) => needsEdit({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID, 'req_w5'))
+  assert.deepEqual([edits(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), edits(['run_1', 'waiting_input'], ['run_2', 'done']), edits(['run_1', 'waiting_input'])], [true, false, false])
+})
+
+test('an answer to a question that is still open, and a message that is no answer, go again as the same request after every refusal', async () => {
+  for (const [error, carried] of [[down, { answers: 'run_1' }], [Object.assign(new Error('boom'), { status: 500 }), { answers: 'run_1' }], [newerWork, { past: 'run_1' }]] as const) {
+    reset('')
+    await sendReply(ID, { requestId: 'req_w6', text: 'Keep Jan 15', with: carried }, failing(error))
+    assert.equal((sentAgainWith(unsentReply(ID, 'req_w6')!) as { requestId?: string }).requestId, 'req_w6')
+    assert.notEqual(retryReply(ID, 'req_w6'), null)
+    await new Promise(ok => setTimeout(ok, 0))
+  }
+})
+
+test('editing a reply brings its picks back beside those already in the box', async () => {
+  reset('')
+  await send('req_p1', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  const held = { sources: ['outline', 'voice'], addedByHand: ['voice'] }
+  keepExtras(KEY, held)
+  editReply(ID, 'req_p1')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan', 'voice'], addedByHand: ['plan', 'voice'], quote: null })
+})
+
+test('an answer sent as a new message keeps the documents picked for it', async () => {
+  reset('')
+  const carried = { ...ANSWERED, sources: ['outline', 'plan'], addedByHand: ['plan'] }
+  await sendReply(ID, { requestId: 'req_p2', text: 'May', with: carried }, failing(newerWork))
+  reload()
+  const saved = unsentReply(ID, 'req_p2')!
+  assert.equal(saved.reason, 'newer')
+  assert.deepEqual(sentAgainWith(saved), {
+    documentId: 'doc_1', sources: ['outline', 'plan'], addedByHand: ['plan'], files: ANSWERED.files, past: 'run_1', instead: 'req_p2', quoted: ANSWERED.quoted,
+  })
+})
+
+test('a reply sent with Try again keeps its picks and request ID over a reload', async () => {
+  reset('')
+  await send('req_p3', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  assert.deepEqual(sentAgainWith(unsentReply(ID, 'req_p3')!), { requestId: 'req_p3', sources: ['outline', 'plan'], addedByHand: ['plan'], quoted: [] })
+})
+
+test('editing a reply with only page sources leaves them as page sources', async () => {
+  reset('')
+  await send('req_p4', 'Shorter', 'fails', { sources: ['outline', 'plan'] })
+  reload()
+  editReply(ID, 'req_p4')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], quote: null })
+})
+
+test('the picker marks only new choices and a page source counts once removed and picked again', () => {
+  reset('')
+  keepExtras(KEY, { sources: ['outline', 'voice'] })
+  const choose = (next: string[]) => keepExtras(KEY, pickedSources(extrasOf(KEY), next))
+  choose(['outline', 'voice', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline'], quote: null })
+  choose(['outline', 'voice'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice'], addedByHand: ['voice'], quote: null })
+})
+
+const typed = () => {
+  update({ composerDrafts: {}, pendingReplies: {}, olderReplies: {} })
+  saveDraft('work', 'Use the March list too')
+  keepExtras('work', { sources: ['doc_1'], addedByHand: ['doc_1'] })
+  saveDraft(filesKey('work'), JSON.stringify([{ key: 'file_1', fileId: 'file_1', name: 'March.csv', state: 'ready' }]))
+}
+const opens = () => moveToReply(ID, 'work', to => {
+  saveDraft(filesKey(to), getState().composerDrafts[filesKey('work')] ?? '')
+  saveDraft(filesKey('work'), '')
+})
+
+test('a follow-up asks for the names of cut-off files too, so none of them disappears', () => {
+  typed()
+  const asked: unknown[] = []
+  assert.equal(moveToReply(ID, 'work', (...move) => { asked.push(move) }), true)
+  assert.deepEqual(asked, [[KEY, { unfinished: true }]])
+})
+
+const holding = (key: 'work' | typeof KEY) => {
+  const drafts = getState().composerDrafts
+  return [drafts[key] ?? '', extrasOf(key).sources, extrasOf(key).addedByHand ?? [], savedFiles(drafts[filesKey(key)] ?? '').map(file => file.name)]
+}
+const FOLLOW_UP = ['Use the March list too', ['doc_1'], ['doc_1'], ['March.csv']]
+const EMPTY = ['', [], [], []]
+
+test('a follow-up typed in New chat moves into the reply field of the running chat, with its sources and files', () => {
+  typed()
+  assert.equal(opens(), true)
+  assert.deepEqual([holding(KEY), holding('work')], [FOLLOW_UP, EMPTY])
+})
+
+test('a reply field that already holds something keeps it, and the follow-up stays in New chat', () => {
+  const holds: [string, () => void][] = [
+    ['text', () => saveDraft(KEY, 'Ask Lan first')],
+    ['a source', () => keepExtras(KEY, { sources: ['doc_2'] })],
+    ['a file', () => saveDraft(filesKey(KEY), JSON.stringify([{ key: 'file_2', fileId: 'file_2', name: 'April.csv', state: 'ready' }]))],
+  ]
+  for (const [what, hold] of holds) {
+    typed()
+    hold()
+    const before = holding(KEY)
+    assert.equal(opens(), false, what)
+    assert.deepEqual([holding(KEY), holding('work')], [before, FOLLOW_UP], what)
+  }
+})
+
+test('Undo restores the discarded reply once under the chat and leaves newer words in the box', async () => {
+  reset('')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  const asked = { requestId: 'req_back', text: 'Compare', quote, with: { sources: ['doc-1'], files: [{ fileId: 'file', name: 'Prices' }] } }
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const before = unsentReply(ID, asked.requestId)
+  const undo = discardReply(ID, asked.requestId)
+  assert.equal(unsentReply(ID, asked.requestId), null)
+  saveDraft(KEY, 'Another question')
+  undo!()
+  assert.deepEqual(unsentReply(ID, asked.requestId), before)
+  assert.equal(draft(), 'Another question')
+  discardReply(ID, asked.requestId)
+  undo!()
+  assert.equal(unsentReply(ID, asked.requestId), null)
+})
+
+test('Undo leaves a reply out after a change of account or a successful send', async () => {
+  reset('')
+  const asked = { requestId: 'req_arrived', text: 'Compare' }
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const undo = discardReply(ID, asked.requestId)
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  undo!()
+  assert.equal(unsentReply(ID, asked.requestId), null)
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const again = discardReply(ID, asked.requestId)
+  await sendReply(ID, asked, async () => ({}))
+  again!()
+  assert.deepEqual(keptReplies(getState()), [])
 })

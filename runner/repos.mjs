@@ -10,6 +10,7 @@ import { repository, unnamed } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
 import { MAX_REPO_NAME } from './home.mjs'
+import { dropAllUnfinished } from './unfinished.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -71,12 +72,16 @@ async function remoteOf(path) {
   return { remote, key }
 }
 
-async function defaultBranchOf(path, remote) {
-  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS })
+export async function defaultBranchOf(path, remote, signal) {
+  signal?.throwIfAborted()
+  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS, signal })
+  signal?.throwIfAborted()
   const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ok ? stdout : '')?.[1]
   if (branch) return branch
   if (ok) throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
-  throw new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  const error = new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  error.detail = timedOut ? 'it took too long' : redact(stderr.trim())
+  throw error
 }
 
 export async function unsupported(path, revision, env) {
@@ -291,14 +296,19 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   return 0
 }
 
-function remove(home, named, print) {
+export async function dropCode(home) {
+  for (const { path } of home.readRepos()) await dropAllUnfinished(path)
+}
+
+async function remove(home, named, print) {
   const repos = home.readRepos()
   const path = resolve(named)
   const exact = repos.filter(repo => repo.key === named || repo.path === path)
   const gone = exact.length ? exact : repos.filter(repo => repo.name === named)
   if (gone.length !== 1) throw new Error(gone.length ? `${gone.length} repositories are named ${named}. Use the folder instead.` : `Legan has no repository ${named} on this computer. Run ${leganHere()} repo list to see them.`)
   home.writeRepos(repos.filter(repo => repo !== gone[0]))
-  print(`Legan can no longer build in ${gone[0].key}. Nothing in ${gone[0].path} was changed.`)
+  const dropped = await dropAllUnfinished(gone[0].path)
+  print(`Legan can no longer build in ${gone[0].key}. ${dropped ? `The unfinished code that Legan kept in ${gone[0].path} is removed. Your files and branches there stay.` : `Nothing in ${gone[0].path} was changed.`}`)
   return 0
 }
 
@@ -333,7 +343,7 @@ export async function repo(home, argv, print) {
   const asked = tokens.filter(({ kind, name }) => kind === 'option' && /^(?:online-)?check$/.test(name)).map(({ name, value }) => ({ command: value, online: name === 'online-check' }))
   try {
     if (command === 'list' && !target) return await list(home, print)
-    if (command === 'remove' && target && !extra.length) return remove(home, target, print)
+    if (command === 'remove' && target && !extra.length) return await remove(home, target, print)
     if (command === 'add' && target && !extra.length) {
       if (process.platform === 'win32') throw new Error('Legan builds in repositories on Linux and macOS.')
       return await add(home, target, { ...values, asked }, print)

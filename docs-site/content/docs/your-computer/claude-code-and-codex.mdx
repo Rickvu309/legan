@@ -1,27 +1,27 @@
 ---
-title: Claude Code and Codex
+title: Claude Code, Codex and Grok Build
 description: Choose which agent does your work, which model it uses, and what each one needs on your computer.
 icon: bot
 ---
 
-Legan does not run its own model. Your work runs with Claude Code or Codex, installed on your computer and signed in with your own plan. You choose which one Legan uses, and which model.
+Legan does not run its own model. Your work runs with Claude Code, Codex or Grok Build, installed on your computer and signed in with your own account. You choose which one Legan uses, and which model.
 
 ## What each agent needs
 
 Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal.
 
-| | Claude Code | Codex |
-| --- | --- | --- |
-| Made by | Anthropic | OpenAI |
-| Install | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` |
-| Sign in | Run `claude` and follow the steps | Run `codex login` |
-| Oldest version | 2.1.319 | 0.156 on a Mac, 0.139 on other systems |
-| Plan | Your Claude plan or Anthropic account | Your ChatGPT plan or OpenAI account |
-| Install guide | [Claude Code setup](https://code.claude.com/docs/en/setup) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+| | Claude Code | Codex | Grok Build |
+| --- | --- | --- | --- |
+| Made by | Anthropic | OpenAI | xAI |
+| Install | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` | [One command](/your-computer/grok-build#install-it) |
+| Sign in | Run `claude` and follow the steps | Run `codex login` | Run `grok login` |
+| Oldest version | 2.1.319, or 2.1.341 for builds in the Factory | 0.156 on a Mac, 0.139 on other systems | 1.0.121 |
+| Plan | Your Claude plan or Anthropic account | Your ChatGPT plan or OpenAI account | Your own grok.com account, not a sign-in of a team or an organization |
+| Install guide | [Claude Code setup](https://code.claude.com/docs/en/setup) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | [Install Grok Build](/your-computer/grok-build#install-it) |
 
-Usage counts against your own plan with Anthropic or OpenAI, the same as when you use the agent yourself. If you gave the agent a key or another address, it counts there instead.
+Usage counts against your own plan with Anthropic, OpenAI or xAI, the same as when you use the agent yourself. If you gave Claude Code or Codex a key or another address, it counts there instead.
 
-You can install both. Legan then uses the one you choose, and you can switch at any time. Drafting in the Factory and the newest decks need Claude Code.
+You can install more than one. Legan then uses the one you choose, and you can switch at any time. Legan starts work with Grok Build only on Linux. Legan can't use Grok Build in the Factory. Drafting in the Factory and the newest decks need Claude Code.
 
 ## Sign in on each computer
 
@@ -33,14 +33,15 @@ If the computer has no screen, connect to it over SSH and sign in with a browser
 | --- | --- | --- |
 | Claude Code | `claude auth login` | Open the link it prints on any device and sign in. If the page shows a code, paste it into the terminal. |
 | Codex | `codex login --device-auth` | Open the link it prints on any device, sign in and enter the one-time code. |
+| Grok Build | `grok login --device-auth` | Enter the code it shows on another device. |
 
 For Codex, first turn on device code login in the security settings of your ChatGPT account. In a shared ChatGPT workspace, an admin turns it on. If a sign-in doesn't work, see the guides from [Anthropic](https://code.claude.com/docs/en/authentication) and [OpenAI](https://learn.chatgpt.com/docs/auth).
 
 ## See the accounts Legan can use
 
-Open **Settings**, then **Router**. **My AI** lists each account, the computers it is on, and whether your plan covers its use or your provider charges per use. Only you can use your accounts.
+Open **Settings**, then **Router**. **My AI** lists each account and the computers it is on. It also says whether your plan covers its use or your provider charges per use, if Legan can tell. For a Claude or ChatGPT plan it also shows how much is left and when it resets, if Claude Code or Codex reported it. For Grok Build, Legan can't show this. Only you can use your Claude Code, Codex or Grok Build sign-in.
 
-To stop Legan from using one, open the menu next to it and select **Disconnect account**. Work that uses the account on that computer stops, and Legan starts nothing new with it there. Claude Code or Codex stays signed in on the computer. If another account is signed in later, Legan asks before it uses that one. With an API key or a token, Legan can't see such a change.
+To stop Legan from using one, open the menu next to it and select **Disconnect account**. Work that uses the account on that computer stops, and Legan starts nothing new with it there. The agent stays signed in on the computer. After that, Legan uses no account of that agent there until you select **Connect**, whoever is signed in. If you didn't disconnect and another account is signed in, **Router** asks before Legan uses the new one. With an API key or a token for Claude Code or Codex, Legan can't see such a change.
 
 ## Check that an agent is ready
 
@@ -50,10 +51,12 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 | --- | --- |
 | **Ready** | Nothing. It can take work. |
 | **Installed**, with **Ready for documents and chats** | Nothing. You see this in place of **Ready** when the Factory is turned on. |
+| **Installed**, with **Documents and chats don’t start** | Claude Code's own settings on that computer add a folder. Run `~/.legan/bin/legan status` there to see which, and remove it from those settings. |
+| **Installed**, with **Its sign-in doesn’t work now** | See **Accounts** on the same page. |
 | **Not installed** | Install it, using **How to install**. The line updates by itself once it is installed. |
-| **Not signed in** | On that computer, run the command shown, such as `claude` or `codex login`, and sign in. |
+| **Not signed in** | On that computer, run the command shown, such as `claude`, `codex login` or `grok login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
-| **Can't start** | The agent's safety sandbox does not work on that computer, so Legan will not run it there. Use the other agent, or see [Troubleshooting](/your-computer/troubleshooting). |
+| **Can't start** | The agent's safety sandbox does not work on that computer, so Legan gives it no work there. Use another agent, or see [Troubleshooting](/your-computer/troubleshooting). |
 | **Wrong folder** | The line names a folder setting: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `LEGAN_HOME`. Set it to a folder of its own. The steps are under **An agent is not ready** in [Troubleshooting](/your-computer/troubleshooting). |
 
 <Screenshot story="pages--computer-paused" alt="A computer's page in Router: Take new work is turned off, and Claude Code and Codex are installed and ready for documents and chats" />
@@ -64,10 +67,10 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 
 <Steps>
 <Step title="Pick the default agent">
-Open **Settings**, then **Router**, and select **Models and permissions**. Under **Models**, set **Default agent** to **Claude Code** or **Codex**.
+Open **Settings**, then **Router**, and select **Models and permissions**. Under **Models**, set **Default agent** to **Claude Code**, **Codex** or **Grok Build**. If the default agent isn't ready on your computers but another one is, **Home** in Office can offer to use that one instead.
 </Step>
 <Step title="Pick a model for each agent">
-Set **Claude Code model** and **Codex model**. Each agent keeps its own choice, so switching agents does not lose it.
+Set **Claude Code model**, **Codex model** and **Grok Build model**. Each agent keeps its own choice, so switching agents does not lose it.
 </Step>
 </Steps>
 
@@ -75,32 +78,65 @@ Set **Claude Code model** and **Codex model**. Each agent keeps its own choice, 
 | --- | --- | --- |
 | Claude Code | **Claude Opus**, **Claude Sonnet**, **Claude Haiku** | Opus is best for drafting and review. Sonnet is faster and uses less of your plan. Haiku suits quick lookups and summaries. |
 | Codex | **Codex default**, then the models Codex offers on your computer | Codex default is the model Codex picks for your account. The others depend on how you signed in to Codex. |
+| Grok Build | The models Grok Build offers on your computer | Legan shows what that computer reports. |
 
 New work uses these unless you pick others when you start it, or choose an account for that kind of work.
 
 ## Choose an account for each kind of work
 
-With two or more AI accounts, **Router** shows **What goes where**. Claude Code and Codex on one computer are two accounts.
+With two or more AI accounts, **Router** shows **What goes where**. Two agents on one computer are two accounts.
 
 <Steps>
 <Step title="Open Router">
 Open **Settings**, then **Router**, and find **What goes where**.
 </Step>
 <Step title="Choose the account">
-Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. **Default** uses the default agent and its model. With **Default**, a task with text from someone else goes to Claude Code, even when your default agent is Codex.
+Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. A Telegram message that you type yourself can use Grok Build. Email and forwarded messages can't. **Default** uses the default agent and its model. With **Default**, a task with text from someone else goes to Codex if Codex is your default agent and Legan has opened such tasks to it in your workspace. If Codex or Legan on your computer is too old for it, the task waits for the update. In all other cases it goes to Claude Code. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 </Step>
 <Step title="Choose the model">
 Once you pick an account, you can also set the model for that kind of work.
 </Step>
 </Steps>
 
-The change applies to new work. Work in line and open conversations keep their account.<When open="conversation"> Only your conversation with Legan takes the account that is set, for each message.</When> If the account can't work now, new work waits for it and the page says why. Legan never moves it to another account. A teammate's hub that you can no longer use counts as not chosen. See [Use a teammate's hub](/your-computer/hub#use-a-teammates-hub).
+The change applies to new work. Work in line and open conversations keep their account.<When open="conversation"> Only your conversation with Legan takes the account that is set, for each message.</When> If the account can't work now, new work waits for it and the page says why. Legan moves it to another account only if the account has reached its limit and you set [an order of accounts](#when-an-account-reaches-its-limit). A teammate's hub that you can no longer use counts as not chosen. See [Use a teammate's hub](/your-computer/hub#use-a-teammates-hub).
+
+## When an account reaches its limit
+
+You can put your accounts of one agent in an order. When the account that a job would use has reached the limit of its plan, new work goes to the first account in the order that hasn't reached its limit. If that account is signed out, or its computer is off, work waits there. Without an order, nothing moves.
+
+To set the order:
+
+<Steps>
+<Step title="Open the order">
+Open **Settings**, then **Router**. Under **What goes where**, find **Order of accounts for Claude Code** and select **Change order**. An agent has this line when you have two or more accounts for it. You can also select an account on the page of your hub and, under **At its limit**, select **Change order**.
+</Step>
+<Step title="Add your accounts">
+Select **Add** next to each account that Legan may use. If an account costs money for each use, Legan asks first. Select **Add** with its name there to say yes, or **Cancel**.
+</Step>
+<Step title="Put them in order">
+Drag an account, or use its arrows. With the keyboard, press **Alt+↑** or **Alt+↓**. Each change is saved at once.
+</Step>
+</Steps>
+
+A job says which account rests and until when, and which one was next. If a job stopped at a limit, **Go on with** and the name of the next account sends it there. If work waits for a yes to a cost, it says so, and **Change order** opens the order. **Use** and the name of the account it waits at sends that conversation there, also its next messages. **Go on with** does the same. Your order doesn't change. If the account costs money for each use, those messages cost money too.
+
+- **Where work begins.** Work begins at the account that is set for its kind. If none is set, it begins at the first account in the order. If you set an account that isn't in the order, its work stays there.
+- **What counts as a limit.** The agent itself said that a limit of the whole plan is reached, and when it ends. If an account is signed out, or its computer is off, work waits for it as before.
+- **What is never moved.** A job that is running, work that you sent to an account yourself, and a build that already waits. To move such a build, stop it, choose another account in the work order, then build again. That choice counts for the work order: later builds use the same account until you choose another. If the account costs money, the page says so before you build.
+- **Same agent only.** Work for Claude Code never goes to Codex, and the hub of a teammate is never used.
+- **What costs money per use.** A key is used only if you put it in the order and said yes to its cost. If you change the key, Legan skips it until you select **Allow** next to it and say yes again. If you take a key out of the order, or it needs a new yes, work that the order sent there doesn't begin. It goes to the account that your settings and your order name now. A build that waits for such a key stays, and says why.
+- **When the limit ends.** New work begins at its first account again. A conversation that moved stays where it is, as long as its account is in the order and you said yes to its cost.
+- **When every account is at its limit.** Work waits, and begins when the first account is back. A build doesn't wait: it starts at its account and stops there.
+
+A conversation moves when you write in it while its account is at its limit. If it goes on at another computer, the text of your earlier messages and Legan's answers goes along. What the agent read, and the steps it took in between, does not.
+
+The order counts for work that you start. The work of your teammates keeps its own accounts.
 
 ## See the tokens your jobs used
 
 In **Router**, **Tokens** adds up a week by day, computer, kind of work, account or model. **What happened** shows the tokens of each job.
 
-The numbers come from Claude Code or Codex, which report them when a job ends. If the program gave no count that Legan could use, the job says **Tokens not counted** and the totals leave it out. Jobs from before the counting started have no numbers.
+The numbers come from Claude Code, Codex or Grok Build, which report them when a job ends. If the program gave no count that Legan could use, the job says **Tokens not counted** and the totals leave it out. Jobs from before the counting started have no numbers.
 
 | Column | What it counts |
 | --- | --- |
@@ -110,18 +146,21 @@ The numbers come from Claude Code or Codex, which report them when a job ends. I
 | **Saved to cache** | Text it keeps to read again |
 | **Output** | What the AI wrote |
 
-A job that goes through [a hub](/your-computer/hub) counts here and on the hub's page, so don't add the two.
+A job that goes through [a hub](/your-computer/hub) counts here and in **All counts** of the hub, so don't add the two.
 
 ## What the agent may do
 
 Legan starts the agent inside the task's own folder on your computer, `.legan/tasks`, and limits what it can use:
 
-- **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
+- **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and none of your own MCP servers. For a deck, it also gets Legan's own slide tools.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
+- **Grok Build** can read and write files in the task folder, and search the web where Legan allows it. It can't run commands or read other files of yours.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
+When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Claude Code can do such a task, and so can Codex where Legan has opened this for your workspace. Grok Build can't. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 
 Codex also follows the instructions in your own Codex settings, `~/.codex/config.toml`, and your own rules, `~/.codex/AGENTS.md`, if you have those files. It sees the names of your own skills, and it can use one that your request names. All of these can change what Codex writes. Legan can't switch the rules file off. If your Codex settings name your own model provider, Codex still uses it.
+
+For Grok Build, Legan uses a Grok folder of its own, inside Legan's folder. The record of each conversation is there too, not in your own `~/.grok`, and Legan removes it about 30 days after its last use, while the runner is on. Your hooks, plugins, skills and MCP servers don't take part, and Legan doesn't change your settings.
 
 Before Legan gives Codex any work, it checks on your computer that the limits hold. If Codex is too old for them, or its safety sandbox can't start, the work doesn't start and Legan tells you what to do.
 
@@ -131,7 +170,7 @@ Before Legan gives Codex any work, it checks on your computer that the limits ho
 
 If your default computer can't take the work, another of your computers that uses the same AI account does it. If none can, the work waits instead of failing, and Legan says what it waits for. It starts by itself once that is solved. Email and Telegram tell you once when this happens.
 
-Legan never moves work to a different account by itself. To use the other agent, stop the work and send it again with a model of that agent.
+Legan moves work to a different account by itself only when an account reaches its limit and you set [an order of accounts](#when-an-account-reaches-its-limit). To use another agent for work that waits, failed or was stopped, select **Send to another account** and pick an account of that agent. If the work is running, stop it first. For a build, choose the account in the work order instead, under **Build with**.
 
 ## See also
 

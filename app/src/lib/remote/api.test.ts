@@ -31,6 +31,20 @@ function recorder(answer: (url: string, init: RequestInit) => Response | Promise
   return { calls, fetch }
 }
 
+test('a text that is still being read is asked for again until it is there, in one request for everybody who asks', async () => {
+  const answers = [{ status: 'waiting', lines: [], reading: true }, { status: 'waiting', lines: [], reading: true }, { status: 'ok', lines: [{ text: 'hi' }] }]
+  const { fetch, calls } = recorder(() => json(200, answers[calls.length - 1]))
+  const { files } = createApi({ fetch })
+  const left = new AbortController()
+  const asks = [files.text('file_1'), files.text('file_1'), files.text('file_1', { signal: left.signal })]
+  assert.equal((await files.text('file_1', { once: true }))['reading'], true)
+  left.abort()
+  const [first, second, third] = await Promise.allSettled(asks)
+  assert.deepEqual([first, second].map(ask => ask?.status === 'fulfilled' && ask.value['status']), ['ok', 'ok'])
+  assert.equal(third?.status === 'rejected' && third.reason.name, 'AbortError')
+  assert.equal(calls.length, 3)
+})
+
 test('every route goes to its path with its method and body, and unwraps its answer', async () => {
   const run = { id: 'run_1', state: 'queued' }
   const { calls, fetch } = recorder((url, init) => {
@@ -99,6 +113,21 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
 })
 
+test('the answer about an earlier computer names it and goes to the new one', async () => {
+  const { calls, fetch } = recorder(() => json(204))
+  assert.equal(await createApi({ fetch }).machines.answerSame('mach_2', 'mach_1', true), undefined)
+  assert.deepEqual(calls.map(({ method, url, body }) => [method, url, body]), [['POST', '/api/machines/mach_2/same', { earlier: 'mach_1', same: true }]])
+})
+
+test('the answer about the web for a document names the version the person saw', async () => {
+  const { calls, fetch } = recorder(() => json(200, {}))
+  assert.equal(await createApi({ fetch }).documents.allowWeb('doc 1', true, 4), undefined)
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [['POST', '/api/documents/doc%201/web']])
+  const sent = calls.map(({ body }) => body as { requestId: string })
+  assert.match(sent[0]?.requestId ?? '', /^web-/)
+  assert.deepEqual(sent, [{ requestId: sent[0]?.requestId, allowed: true, seen: 4 }])
+})
+
 test('a mutating call refuses to run without a requestId, so a retry can never make a second run', async () => {
   const api = createApi({ fetch: async () => assert.fail('nothing is sent') })
   await assert.rejects(api.runs.start(withoutId({ sessionId: 's1', agent: 'claude' })), TypeError)
@@ -133,6 +162,43 @@ test('the server refusal becomes one typed error with code, message and status',
   const opaque = await caught(createApi({ fetch: async () => json(502) }).machines.list())
   assert.equal(opaque.code, 'http_502')
   assert.equal(opaque.status, 502)
+})
+
+const REFUSED_WORDS = {
+  400: 'That didn’t work.',
+  403: 'Legan didn’t allow this.',
+  404: 'Legan couldn’t find this. It may be gone.',
+  408: 'That didn’t work. Try again.',
+  409: 'This changed in the meantime. Look at it again, then try once more.',
+  413: 'This is too large to send. Make it smaller, then try again.',
+  429: 'Too many tries right now. Wait a minute, then try again.',
+  500: 'Something went wrong on our side. Try again.',
+  502: 'Something went wrong on our side. Try again.',
+}
+
+const refusedWith = async (status: number, reply: () => Response) => {
+  const error = await caught(createApi({ fetch: async () => reply() }).runs.rerun('run_1', { requestId: 'r1' }))
+  assert.equal(error.status, status)
+  return error
+}
+
+test('a refusal without a sentence gets a plain one, and keeps its code and status', async () => {
+  for (const [key, words] of Object.entries(REFUSED_WORDS)) {
+    const status = Number(key)
+    const error = await refusedWith(status, () => new Response('', { status }))
+    assert.deepEqual([error.message, error.code], [words, `http_${status}`])
+    assert.equal((await refusedWith(status, () => new Response('<html>', { status }))).message, words)
+    const named = await refusedWith(status, () => json(status, { error: { code: 'waits' } }))
+    assert.deepEqual([named.message, named.code, named.wordless, error.wordless], [words, 'waits', true, true])
+    assert.equal((await refusedWith(status, () => json(status, { error: { code: 'waits', message: 'It waits.' } }))).wordless, false)
+  }
+})
+
+test('a text about the form of a request is not shown to a person', async () => {
+  for (const [code, message] of [['invalid_request', 'body: Expected string'], ['invalid_json', 'The request body is not valid JSON.']]) {
+    const error = await refusedWith(400, () => json(400, { error: { code, message } }))
+    assert.deepEqual([error.message, error.code], [REFUSED_WORDS[400], code])
+  }
 })
 
 test('a network failure is its own named case and never a redirect', async () => {
@@ -411,4 +477,20 @@ test('a stream reads its events, opens again after a refused connection, and sta
   leave()
   t.mock.timers.tick(60_000)
   assert.deepEqual([opened.length, opened[1]!.closed], [2, true])
+})
+
+test('a conversation preview reads and downloads through its own entry even while the issue reads the same file', async () => {
+  const { fetch, calls } = recorder(() => json(200, { status: 'ok', lines: [] }))
+  const { files } = createApi({ fetch })
+  await Promise.all([files.text('file_1'), files.text('file_1', { entry: 'ent_2' })])
+  assert.deepEqual(calls.map(call => call.url), ['/api/files/file_1/text', '/api/bot/entries/ent_2/files/file_1/text'])
+  assert.equal(files.downloadUrl('file_1', 'ent_2'), '/api/bot/entries/ent_2/files/file_1')
+})
+
+test('a saved picture uses only the version file address with each id encoded separately', () => {
+  const { files } = createApi({ base: '/custom', fetch: async () => assert.fail('no lookup') })
+  const file = 'file /?#%'
+  assert.equal(files.downloadUrl(file, { documentId: 'a/b #?', version: 17 }), '/custom/documents/a%2Fb%20%23%3F/versions/17/files/file%20%2F%3F%23%25')
+  assert.equal(files.downloadUrl(file), '/custom/files/file%20%2F%3F%23%25')
+  assert.equal(files.downloadUrl(file, 'entry/1'), '/custom/bot/entries/entry%2F1/files/file%20%2F%3F%23%25')
 })

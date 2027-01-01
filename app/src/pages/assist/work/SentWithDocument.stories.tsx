@@ -57,14 +57,14 @@ const deckThread = () => {
       ],
     }, ...s.agentSessions],
   }))
-  return '/workbench/story-deck'
+  return '/work/story-deck'
 }
 
 const lineUnder = (canvasElement: HTMLElement, text: string) => waitFor(() =>
   within(within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest<HTMLElement>('.ses-prompt')!).getByRole('group', { name: 'Sent with' }))
 
 export const SentWithDeckStill: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: deckThread }),
+  ...page('/work', { now: atClock(STORY_NOW), setup: deckThread }),
   name: 'Sent with a deck, a follow-up, still',
   play: async ({ canvasElement }) => {
     const follow = await lineUnder(canvasElement, FOLLOW)
@@ -103,11 +103,11 @@ const roomThread = (title: string) => () => {
       }, ...s.agentSessions],
     }
   })
-  return '/workbench/story-room'
+  return '/work/story-room'
 }
 
-export const SentWithChipRoom: Story = { ...page('/workbench', { now: atClock(STORY_NOW), setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
-export const SentWithChipRoomLong: Story = { ...page('/workbench', { now: atClock(STORY_NOW), setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
+export const SentWithChipRoom: Story = { ...page('/work', { now: atClock(STORY_NOW), setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
+export const SentWithChipRoomLong: Story = { ...page('/work', { now: atClock(STORY_NOW), setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
 
 const rowAt320 = async (canvasElement: HTMLElement, base: string) => {
   const { doc } = await frameReady(canvasElement, base, (found: Document) => !!found.querySelector('.ses-sent'))
@@ -221,6 +221,49 @@ export const SentWithRunCardAt320: Story = {
   play: async ({ canvasElement }) => {
     const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card')
     await headWhole(row)
+  },
+}
+
+const lineTops = (el: HTMLElement, from: number, to: number) => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const tops = new Set<number>()
+  let at = 0
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    for (let i = 0; i < node.length; i++, at++) {
+      if (at < from || at >= to) continue
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      tops.add(Math.round(range.getBoundingClientRect().top))
+    }
+  }
+  return tops.size
+}
+
+export const SentWithRunCardKeyAt320: Story = {
+  ...inFrame('pages--sent-with-run-card', 320, 'Run card prompt with an issue key'),
+  name: 'Run card from 320 to 380, the prompt keeps the issue key HAR-2 on one line',
+  play: async ({ canvasElement }) => {
+    const { frame, doc, win } = await frameReady(canvasElement, 'pages--sent-with-run-card', (found: Document) => !!found.querySelector('li.ses-card .ses-prompt .as-bubble'))
+    await doc.fonts.ready
+    const from = CARD_ASK.indexOf('HAR-2')
+    const split: number[] = []
+    let wrapped = 0
+    try {
+      for (let width = 320; width <= 380; width++) {
+        frame.style.width = width + 'px'
+        await new Promise<void>(done => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done())))
+        const bubble = doc.querySelector<HTMLElement>('li.ses-card .ses-prompt .as-bubble')!
+        await expect(bubble.textContent).toBe(CARD_ASK)
+        if (lineTops(bubble, 0, CARD_ASK.length) > 1) wrapped++
+        if (lineTops(bubble, from, from + 'HAR-2'.length) > 1) split.push(width)
+      }
+    } finally {
+      frame.style.width = '320px'
+    }
+    await expect(wrapped, 'the prompt wraps at some width from 320 to 380').toBeGreaterThan(0)
+    await expect(split, 'the widths at which HAR-2 is split over two lines').toEqual([])
   },
 }
 

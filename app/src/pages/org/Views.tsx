@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { Issue, OrgView, Project, SavedView, ViewsView } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
+import { DataTable, CellText, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore, update } from '../../lib/store.ts'
 import { keptView } from '../workspace/kit/listView.ts'
@@ -13,6 +13,7 @@ import { matchingRows } from './viewRules.ts'
 import { Who, useMe } from './common.tsx'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
+import { dueFields } from '../../lib/issueFields.ts'
 import { whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
@@ -84,8 +85,8 @@ const viewColumns: ComponentProps<typeof DataTable<ListedView>>['columns'] = [
     <span className="oview-name">
       <Icon name="orgLayers" size={16} />
       <span className="oview-text">
-        <b>{view.name}{view.favorite && <Icon name="star" className="oview-star" />}</b>
-        <span>{view.description || view.filters.join(', ')}</span>
+        <span className="oview-title"><b><CellText>{view.name}</CellText></b>{view.favorite && <><Icon name="star" className="oview-star" /><span className="sr-only">Favorite</span></>}</span>
+        <span className="oview-about">{view.description || view.filters.join(', ')}</span>
       </span>
     </span>
   ) },
@@ -139,14 +140,13 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
   return (
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
-        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'} text="Views you create show up here."
+        <EmptyState title={kind === 'projects' ? 'You haven’t created any project views' : 'You haven’t created any issue views'}
           action={<Button onClick={() => setView({ mine: false })}>Show all views</Button>} />
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
-          text={kind === 'projects' ? 'Saved project filters show up here.' : 'Saved issue filters show up here.'}
           action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
-        <DataTable label="Saved views" className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
+        <DataTable stackOnNarrow label="Saved views" minWidth={690} className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
           rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
       )}
     </Collection>
@@ -154,11 +154,13 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
 }
 
 export function ViewPage({ params, query }: { params: { id: string }; query: Record<string, string> }) {
+  const sharing = useStore(s => available('sharing', s))
   const views = useViews()
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
   const me = useMe()
   const view = views.find(v => v.id === params.id)
+  const sharedTeam = useStore(s => s.teams.find(t => t.id === view?.shared))
   const index = useReviewIndex()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const menu = usePopover<HTMLButtonElement>()
@@ -174,13 +176,13 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
   if (!view) {
     return wait ?? (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <EmptyState title="View not found" text="It may have been deleted."
-          action={<Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>} />
+        <EmptyState title="View not found"
+          action={<Button kind="primary" onClick={() => navigate('/views')}>Back to views</Button>} />
       </Panel>
     )
   }
   const actions = <>
-    {available('members') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
+    {sharing && view.shared && <span className="il-shared">Shared with {sharedTeam?.name ?? view.shared}</span>}
     <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
     <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
@@ -202,7 +204,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
       trailing={<>{i.lead && <Avatar id={i.lead} size={18} />}<span className="date">{i.target}</span></>} />
   ) : (
     <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title}
-      status={i.status} priority={i.priority} assignee={i.assignee} due={i.due} />
+      status={i.status} priority={i.priority} assignee={i.assignee} due={dueFields(i).due} />
   )
   return (
     <Panel className="oview-detail"
@@ -210,8 +212,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
       actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}</>}>
       {rows.length === 0 ? (
-        <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
-          text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
+        <EmptyState title={view.kind === 'projects' ? 'No matching projects' : 'No matching issues'} />
       ) : groups.map(g => {
         if (!grouped) return g.items.map(row)
         const key = view.id + ':' + g.id

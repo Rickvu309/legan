@@ -1,6 +1,7 @@
-import type { AgentId, PlanLimit, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunMove, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
+import type { ByOrder } from './router.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
@@ -63,6 +64,29 @@ export type SpecRevision = {
 }
 
 export type SpecRevisionContent = SpecRevision & { body: Block[] }
+
+export type SpecVersionReason = 'saved' | 'before' | 'suggestion' | 'undo' | 'restore'
+
+export type SpecTextPlace = { version: number } | { revision: number }
+
+export type SpecVersion = {
+  n: number
+  title: string
+  mark: string
+  reason: SpecVersionReason
+  by: string
+  session: string | null
+  restoredFrom: SpecTextPlace | null
+  revision: number | null
+  openedAt: string
+  at: string
+}
+
+export type SpecVersionContent = SpecVersion & { body: Block[]; criteria: Criterion[] }
+
+export type SpecVersionPage = { versions: SpecVersion[]; before: number | null }
+
+export type SpecRestored = { status: 'restored' | 'unchanged'; version: SpecVersion | null }
 
 export type WorkOrderStage =
   | 'draft'
@@ -163,7 +187,9 @@ export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure
 
 export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
 
-export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[]; short?: ShortSaid }
+
+export type ShortSaid = { texts?: number; places?: number }
 
 export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
@@ -197,6 +223,8 @@ export type ChangedFile = {
   removed: number | null
 }
 
+export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
+
 export type WorkEvidence = {
   repository: string
   base: string
@@ -212,6 +240,10 @@ export type WorkEvidence = {
   without?: WithoutChange
   fits?: WorkFits
   packages?: { changed: string[] }
+  patchWhole?: true
+  since?: { patch: string | null; files: number; cut?: true }
+  left?: LeftOut
+  unread?: { files: string[]; more?: number }
   again?: { at: string; install: WorkCheck | null }
 }
 
@@ -226,11 +258,36 @@ export type CheckPress = {
   error: string | null
 }
 
-export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
+export type PullChecks =
+  | { state: 'none' }
+  | { state: 'unreadable' }
+  | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
+
+export type PullRequest = {
+  url: string
+  number: number
+  title: string
+  branch: string
+  head: string
+  state: 'open' | 'merged' | 'closed'
+  seenAt: string
+  lost?: true
+  draft?: true
+  merge?: 'clean' | 'conflicts' | 'unknown'
+  review?: 'approved' | 'changes_requested' | 'required' | 'none'
+  checks?: PullChecks
+  pushed?: string
+}
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
+
+export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; unfinished?: true; prompt?: string }
+
+export type WorkUnfinished = { commit: string; files?: number; left?: number; finished?: true; until: string } | { why: string; left?: number; there?: true }
+
+export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 
 export type WorkSpec =
   | {
@@ -243,8 +300,11 @@ export type WorkSpec =
     from: string | null
     account: string
     proxy: WorkProxy | null
+    byOrder?: ByOrder
     acceptUnchanged?: true
     branch?: string
+    code?: WorkCode
+    onto?: { number: number; head: string }
   }
   | {
     action: 'deliver'
@@ -259,6 +319,7 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
     quiet?: true
+    onto?: { number: number; head: string }
   }
   | {
     action: 'checks'
@@ -312,21 +373,28 @@ export type WorkFailure =
   | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
+  | 'account_not_lent'
   | 'computer_folder'
   | 'hub_off'
   | 'hub_limit'
   | 'hub_left'
   | 'hub_refused'
   | 'hub_no_account'
+  | 'hub_outdated'
   | 'hub_account_refused'
   | 'machine_revoked'
   | 'machine_offline'
   | 'machine_paused'
   | 'machine_unsupported'
   | 'runner_outdated'
+  | 'runner_outdated_for_agent'
   | 'agent_missing'
   | 'agent_outdated'
   | 'agent_signed_out'
+  | 'agent_not_for_builds'
+  | 'model'
+  | 'conversation_too_long'
+  | 'source_unreachable'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -347,12 +415,16 @@ export type WorkFailure =
   | 'pull_request_refused'
   | 'pull_request_closed'
   | 'branch_moved'
+  | 'pull_request_moved'
   | 'commit_missing'
+  | 'unfinished_not_here'
   | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'
 
-export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary' }
+export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsAt: string | null }
+
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; unfinished?: true; noReport?: true }
 
 export type WorkAttempt = {
   id: string
@@ -379,8 +451,11 @@ export type WorkAttempt = {
   error: string | null
   reason: WorkFailure | string | null
   limit?: PlanLimit | null
+  hold?: WorkHold
   review: string | null
   press?: CheckPress
+  unfinished?: WorkUnfinished
+  moving?: RunMove
   startedAt: string
   endedAt: string | null
 }
@@ -398,7 +473,8 @@ export type ReviewGap =
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
   | { kind: 'check_doubt'; name: string; reason: string }
   | { kind: 'weak_tests' }
-  | { kind: 'unseen'; files: string[] }
+  | { kind: 'unseen'; files: string[]; more?: number }
+  | { kind: 'unread_tests'; files: string[]; more?: number }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
 
@@ -466,7 +542,7 @@ export type WorkDelivery = {
   unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
-export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
+export type CheckedCommit = { commit: string; branch?: string; install: WorkCheck | null; checks: WorkCheck[] }
 
 export type CheckTry = {
   id: string
@@ -477,6 +553,7 @@ export type CheckTry = {
   reason: WorkFailure | string | null
   error: string | null
   commit: string | null
+  branch?: string
   at: string
   install: WorkCheck | null
   checks: WorkCheck[]
@@ -525,7 +602,9 @@ export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'uns
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
-export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
+export type TailscaleSignInEnd = { endsAt: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null; signIn?: TailscaleSignInEnd | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 
@@ -554,13 +633,14 @@ export type AgentAccount = {
   person?: string | null
   source?: string
   address?: AccountAddress | null
+  whose?: 'team' | 'organization' | 'unclear'
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null
   expiresAt: string | null
 }
 
-export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string; reached?: boolean }
 
 export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
 

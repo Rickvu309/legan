@@ -8,9 +8,34 @@ export const nfc = (text: string): string => text.replace(/\p{M}(?<=\p{M}{31})/g
 
 const isPlain = (value: unknown): value is Data => isData(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
-export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
-
 const signs = new Intl.Segmenter('und', { granularity: 'grapheme' })
+const LONGEST_SIGN = 100
+const NEAR = 1_000
+
+const isLow = (text: string, at: number) => /^[\uDC00-\uDFFF]/.test(text.charAt(at))
+const isFlagHalf = (text: string, at: number) => text.charCodeAt(at) === 0xd83c && text.charCodeAt(at + 1) >= 0xdde6 && text.charCodeAt(at + 1) <= 0xddff
+
+function nearStart(text: string, max: number): number {
+  const near = Math.max(0, max - NEAR)
+  const from = near > 0 && isLow(text, near) ? near - 1 : near
+  let flags = from
+  while (flags >= 2 && isFlagHalf(text, flags - 2)) flags -= 2
+  return from - ((from - flags) % 4)
+}
+
+function signStart(text: string, max: number): number {
+  const from = nearStart(text, max)
+  const sign = signs.segment(text.slice(from, max + LONGEST_SIGN + 2)).containing(max - from)
+  return sign && sign.segment.length <= LONGEST_SIGN ? from + sign.index : max
+}
+
+const withoutHalf = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
+
+export function cut(text: string, max: number): string {
+  const whole = text.length > max && max > 0 ? withoutHalf(text.slice(0, signStart(text, max))) : ''
+  const most = text.slice(0, max)
+  return whole || withoutHalf(most) || most
+}
 
 export function shortened(text: string, max: number): string {
   if (text.length <= max) return text

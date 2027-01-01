@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentProps, type Compon
 import type { Settings } from '../../../../shared/index.ts'
 import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
 import { update, getState } from '../../lib/store.ts'
+import { downloadText } from '../../lib/csv/csv.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { docsUrl, type DocsPage } from '../../lib/docs/docs.ts'
 
@@ -18,19 +19,19 @@ export { logAudit } from '../../lib/audit.ts'
 export const initialsOf = (n: string) => {
   const w = n.split(/\s+/).filter(Boolean)
   if (!w.length) return 'ME'
-  return (w.length === 1 ? w[0]!.slice(0, 2) : w[0]![0]! + w[w.length - 1]![0]!).toUpperCase()
+  return (w.length === 1 ? [...w[0]!].slice(0, 2).join('') : [...w[0]!][0]! + [...w[w.length - 1]!][0]!).toUpperCase()
 }
 export const me = () => getState().people.find(p => p.id === getState().session.me) || getState().people[0]!
-export const nameOf = (id: string) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : getState().people.find(p => p.id === id)?.name ?? id
+export const nameOf = (id: string, people = getState().people) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : people.find(p => p.id === id)?.name ?? id
 
 export function download(name: string, text: string, type = 'text/csv') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+  const url = URL.createObjectURL(new Blob([downloadText(text, type)], { type }))
   const a = document.createElement('a')
   a.href = url; a.download = name
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-export const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+export { csvCell } from '../../lib/csv/csv.ts'
 
 type Crumbs = { to: string; label: ReactNode; icon?: string; current?: string }
 
@@ -67,6 +68,8 @@ export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }: { children?: ReactNode; strong?: boolean }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
 
+export const FieldError = ({ id, children }: { id: string; children: string }) => <div id={id} role="alert" className="s-err" style={{ padding: '6px 0 0' }}>{children}</div>
+
 type MenuProps = ComponentProps<typeof Menu>
 
 type MenuRowProps = {
@@ -76,7 +79,7 @@ type MenuRowProps = {
   items: MenuProps['items']
   icon?: ComponentProps<typeof SettingsRow>['icon']
   width?: MenuProps['width']
-  compact?: boolean
+  size?: ComponentProps<typeof SettingsRow>['size']
   chevron?: boolean
   search?: boolean
   placeholder?: string
@@ -84,11 +87,11 @@ type MenuRowProps = {
 
 const AnchoredRow: ComponentType<ComponentProps<typeof SettingsRow> & { ref: Ref<HTMLElement> }> = SettingsRow
 
-export function MenuRow({ label, help, value, items, icon, width = 200, compact, chevron = true, search, placeholder }: MenuRowProps) {
+export function MenuRow({ label, help, value, items, icon, width = 200, size, chevron = true, search, placeholder }: MenuRowProps) {
   const p = usePopover()
   return (
     <>
-      <AnchoredRow ref={p.ref} icon={icon} label={label} description={help} compact={compact}
+      <AnchoredRow ref={p.ref} icon={icon} label={label} description={help} size={size}
         aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         <Val>{value}</Val>{chevron && <Go />}
       </AnchoredRow>

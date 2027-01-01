@@ -1,22 +1,29 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { listed } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
-import { runs, type RunView } from '../runs/index.ts'
+import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
+import { mayFit, type OldSlides } from './legacyReader.ts'
 import { DECK_FONT } from './look.ts'
+import toolList from './toolList.json' with { type: 'json' }
 import { asksForDeck } from './wants.ts'
+import { MAX_DECK_BYTES } from './wire.ts'
+
+type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
 
 export { asksForDeck, DECK_FONT, DeckEngineError }
 export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string; opened?: (tx: Tx) => Promise<void> }
-type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
+type TargetRun = { runId: string; readDocument(id: string, rev: number): Promise<void> } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
   on: boolean
   check(accountId: AccountId, deck: unknown): Promise<DeckFile | null>
+  fromSlides(accountId: AccountId, key: string, old: OldSlides): Promise<DeckFile | null>
   outline(accountId: AccountId, deck: DeckFile): Promise<DeckOutline>
   paint(accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck>
   edit(accountId: AccountId, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
@@ -34,9 +41,7 @@ const nameIn = (names: readonly string[], name: unknown): string | undefined => 
 
 const TOOLS_PATH = '/api/decks/tools'
 const DECK_RUNNER = [0, 2, 21]
-const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
-const MAX_DECK_BYTES = 800_000
 const PAINTED_KEPT = 20
 const PASSED_HEADERS = new Set(['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'])
 
@@ -51,8 +56,14 @@ function atLeast(version: string | null, least: readonly number[]): boolean {
   return at < 0 || (have[at] as number) > (least[at] as number)
 }
 
+const TOO_LARGE = 'That change was too large for the slide tools, so it was not made. The deck is as it was before it. Make the change in smaller steps, with fewer slides or screenshots at a time.'
+
 const FAILED: Readonly<Record<string, string>> = {
   no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
+  over_message: TOO_LARGE,
+  over_text: TOO_LARGE,
+  over_waiting: TOO_LARGE,
+  over_from_painter: TOO_LARGE,
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
   limit: 'That change asked for something the slide tools may not do, so it was not made. The deck is as it was before it. Make the change in another way.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
@@ -105,6 +116,32 @@ export const decks: Module<DecksHandle> = {
       return made
     }
 
+    const read = new Map<string, Promise<DeckFile | null>>()
+    const fromSlides: DecksHandle['fromSlides'] = (accountId, key, old) => {
+      const held = read.get(key)
+      if (held) return held
+      const convert = async () => {
+        const began = performance.now()
+        try {
+          const design = mayFit(old) && (await engine.fromSlides(accountId, old))
+          if (design) {
+            log.info('decks.old_read', { slides: old.slides.length, ms: Math.round(performance.now() - began) })
+            return design
+          }
+          log.info('decks.stays_old', { reason: design === null ? 'not_whole' : 'too_large' })
+        } catch (error) {
+          read.delete(key)
+          log.warn('decks.stays_old', error instanceof DeckEngineError ? error.kind : { reason: 'other' })
+          throw error
+        }
+        return null
+      }
+      const made = convert()
+      read.set(key, made)
+      for (const first of [...read.keys()].slice(0, -PAINTED_KEPT)) read.delete(first)
+      return made
+    }
+
     const paint = (accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck> => {
       const held = painted.get(key)
       if (held) return held
@@ -115,9 +152,17 @@ export const decks: Module<DecksHandle> = {
       return made
     }
 
-    agentRuns.tools(async (tx, run) => {
-      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+    async function begin(tx: Tx, run: ToolsRun): Promise<DeckTarget | null> {
+      const agent = listed(run.agent)
+      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !agent?.can.slideTools || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, agent.oldest.split('.').map(Number))) return null
       const wanted = await target?.(run.accountId, run, { tx })
+      if (!wanted) return null
+      run.expects('slides')
+      return wanted
+    }
+
+    agentRuns.tools(async (tx, run) => {
+      const wanted = await begin(tx, run)
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
@@ -131,7 +176,7 @@ export const decks: Module<DecksHandle> = {
       engine.close(run.runId)
       engine.warm(run.accountId, run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
-    })
+    }, { path: TOOLS_PATH, ...toolList }, async (tx, run) => void await begin(tx, run))
 
     agentRuns.slidesReady(async (accountId, runId) => {
       await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
@@ -234,6 +279,7 @@ export const decks: Module<DecksHandle> = {
         return platform.config.decks.on
       },
       check: engine.check,
+      fromSlides,
       outline: engine.outline,
       paint,
       edit: engine.edit,
@@ -251,12 +297,13 @@ export const decks: Module<DecksHandle> = {
       routes(app) {
         app.all('/decks/tools', takesUpTo(MAX_REQUEST_BYTES, 'This change to the deck is too large. Make it in smaller steps.'), c => tools(c))
         app.get('/decks/runs/:id', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const runId = parseId('run', c.req.param('id'))
-          const found = runId && (await draft(accountId, runId))
+          const found = runId && (await agentRuns.openToStarter(accountId, runId, person)) && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
           const [drawn, outline] = await Promise.all([paint(accountId, `run:${runId}:${found.rev}`, found.deck), outlineOf(accountId, `${runId}:${found.rev}`, found.deck)])
+          if (!await agentRuns.openToStarter(accountId, runId, person)) throw notFound()
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
           return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(({ texts: _texts, charts: _charts, ...slide }) => ({ ...slide, ready: ready.has(slide.id) })) })
         })

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -23,6 +23,43 @@ const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ i
 const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
 
 export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
+export const InboxUnreadOrder: Story = {
+  ...page('/inbox', { setup: () => update(s => ({
+    inboxView: { ...s.inboxView, unreadFirst: true },
+    inboxUnread: 3,
+    inbox: [
+      notice('past', { line: 'Already read', read: true }),
+      notice('first', { line: 'First update', issue: 'ADV-79' }),
+      notice('second', { line: 'Second update', issue: 'ADV-81' }),
+      notice('waiting', { line: 'Needs a reply', issue: 'FIN-32', outcome: 'waiting_input' }),
+    ].map((n, i) => ({ ...n, at: new Date(Date.now() - i * 60e3).toISOString() })),
+  })) }),
+  name: 'Unread first keeps the reading order until you return to the list',
+  play: async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByRole('listbox', { name: 'Notifications' })
+    const open = async (key: string, id: string, unread: number) => {
+      await userEvent.keyboard(key)
+      await waitFor(() => {
+        expect(list.querySelector('[aria-selected=true]')).toHaveAttribute('data-id', id)
+        expect(list.querySelectorAll('.as-unread')).toHaveLength(unread)
+      })
+    }
+    await open('j', 'first', 2)
+    await open('{ArrowDown}', 'second', 1)
+    await open('k', 'first', 1)
+    await open('e', 'second', 1)
+    await open('j', 'waiting', 1)
+    const order = () => [...list.querySelectorAll('.in-row')].map(row => row.getAttribute('data-id'))
+    await expect(order()).toEqual(['second', 'waiting', 'past'])
+    update(s => ({ inbox: s.inbox.map(n => n.id === 'waiting' ? { ...n, read: true } : n) }))
+    await waitFor(() => expect(list.querySelectorAll('.as-unread')).toHaveLength(0))
+    await expect(order(), 'a notification you answer while it is open keeps its place').toEqual(['second', 'waiting', 'past'])
+    await userEvent.keyboard('u')
+    await waitFor(() => expect(list.querySelectorAll('.as-unread')).toHaveLength(1))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(list.querySelector('.in-row')).toHaveAttribute('data-id', 'waiting'))
+  },
+}
 export const InboxProjectFilter: Story = {
   ...page('/inbox', { setup: prepend(notice('archived', { issue: 'ADV-85', archived: true })) }),
   name: 'Inbox, project filters follow the notifications and stay current',
@@ -42,6 +79,28 @@ export const InboxProjectFilter: Story = {
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Updated tax alert' })).toHaveAttribute('aria-checked', 'true')
   },
 }
+export const InboxArchiveRead: Story = {
+  ...page('/inbox', { setup: prepend(notice('n-read', { issue: 'ADV-85', read: true }), notice('n-before', { issue: 'ADV-85', read: true, archived: true })) }),
+  name: 'Inbox, Archive read can be undone',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const archived = () => getState().inbox.filter(n => n.archived).map(n => n.id)
+    const archiveRead = async () => {
+      await userEvent.click(await c.findByRole('button', { name: 'Inbox options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive read' }))
+      await expect(archived()).toContain('n-read')
+    }
+    await c.findByRole('button', { name: 'Inbox options' })
+    const before = archived()
+    await expect(before).toContain('n-before')
+    await archiveRead()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(archived()).toEqual(before)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    await archiveRead()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+  },
+}
 export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }
 export const InboxIssueChat: Story = {
   ...page('/inbox/n-asked', { setup: prepend(notice('n-asked', { session: 'brief', line: 'Legan needs your input' })) }),
@@ -54,6 +113,87 @@ export const InboxLongEvent: Story = {
     body: { text: '@Tuấn could you check whether the second paragraph still promises the Jan 15 date, since the briefing moved to Jan 19 and the client list was refreshed this morning?' },
   })) }),
   name: 'Inbox long event',
+}
+
+const LONG_THREAD = Array.from({ length: 14 }, (_, i): AppState['activity'][string][number] => ({
+  id: 'talk-' + i, kind: 'comment', who: i % 2 ? 'mv' : 'ln', text: `Client group ${i + 1} is checked against the list.`, at: new Date(Date.UTC(2026, 11, 1, 8, i)).toISOString(),
+}))
+const withMention = () => update(s => ({
+  activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), ...LONG_THREAD] },
+  inbox: [
+    notice('n-comment', { who: 'ln', kind: 'mention', line: 'Lan mentioned you', comment: 'talk-6', body: { text: 'Client group 7 is checked against the list.' } }),
+    ...s.inbox.filter(n => n.issue !== 'ADV-1'),
+  ],
+}))
+const commentWith = (doc: Document, text: string) => [...doc.querySelectorAll<HTMLElement>('.iss-activity article')].find(one => one.textContent.includes(text))
+const inPane = (el: Element) => {
+  const [box, pane] = [el, el.closest('.iss-body')!].map(one => one.getBoundingClientRect()) as [DOMRect, DOMRect]
+  return box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1
+}
+const atMention = async (doc: Document) => {
+  const comment = await waitFor(() => {
+    const found = commentWith(doc, 'Client group 7 ')
+    expect(found, 'the comment is in the issue').toBeTruthy()
+    return found!
+  }, { timeout: 5000 })
+  await waitFor(() => expect(inPane(comment), 'the comment is in sight').toBe(true))
+  return comment
+}
+
+export const InboxMention: Story = {
+  ...page('/inbox/n-comment', { setup: withMention }),
+  name: 'Inbox mention opens at its comment',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const comment = await atMention(doc)
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
+export const InboxMentionAt320: Story = {
+  ...inFrame('pages--inbox-mention', 320, 'Inbox mention at 320px'),
+  name: 'Inbox mention opens at its comment at 320px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-mention', (found: Document) => !!commentWith(found, 'Client group 7 '))
+    const comment = await atMention(doc)
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
+export const InboxMentionEarlier: Story = {
+  ...page('/inbox/n-later', { setup: () => {
+    withMention()
+    prepend(notice('n-later', { who: 'ln', kind: 'mention', line: 'Lan replied', comment: 'talk-1', body: { text: 'Client group 2 is checked against the list.' } }))()
+    update(s => ({ inbox: s.inbox.map(n => n.id === 'n-comment' ? { ...n, at: new Date(Date.now() - 3_600_000).toISOString() } : n) }))
+  } }),
+  name: 'Open comment on an earlier notice closes the notices and leads to its comment',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /1 earlier/ }))
+    const notices = await screen.findByRole('dialog', { name: 'Notifications for this issue' })
+    await userEvent.click(within(notices).getByRole('link', { name: 'Open comment' }))
+    const comment = await atMention(doc)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications for this issue' })).toBeNull())
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
+export const InboxMentionStepping: Story = {
+  ...page('/inbox', { setup: withMention }),
+  name: 'Stepping through the Inbox keeps the focus in the list',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const row = await waitFor(() => {
+      const found = rowOf(doc, 'Lan mentioned you')
+      expect(found).toBeTruthy()
+      return found!
+    })
+    row.focus()
+    await userEvent.keyboard('j')
+    const comment = await atMention(doc)
+    await expect(doc.activeElement).toBe(rowOf(doc, 'Lan mentioned you'))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(doc.activeElement).toBe(rowOf(doc, 'Follow up on invoice')))
+  },
 }
 
 export const InboxPhone: Story = {
@@ -111,6 +251,86 @@ export const InboxNothingYetAt390: Story = {
 export const InboxAt320 = atPhone(320)
 export const InboxAt390 = atPhone(390)
 
+const chatMenu = async (doc: Document) => {
+  const options = await waitFor(() => {
+    const found = doc.querySelector<HTMLElement>('.as-sess button[aria-label="Chat options"]')
+    expect(shown(found), 'the chat is open').toBe(true)
+    return found!
+  })
+  options.click()
+  const item = (label: RegExp) => [...doc.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => label.test(el.textContent.trim()) && shown(el))
+  await waitFor(() => expect(item(/^Rename/), 'the menu of the chat is open').toBeTruthy())
+  return item
+}
+const chatAtPhone = (width: number): Story => ({
+  ...inFrame('pages--inbox-phone', width, `A chat notification at ${width}px`),
+  name: `Inbox at ${width}px: the menu of a chat puts its notification away`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', (found: Document) => !!rowOf(found, 'Draft the client tax alert'))
+    rowOf(doc, 'Draft the client tax alert')!.click()
+    const item = await chatMenu(doc)
+    await expect(!!item(/^Mark as done/), 'Mark as done').toBe(true)
+    await expect(!!item(/^Snooze/), 'Snooze').toBe(true)
+    await expect(doc.querySelector('.menu-label')?.textContent, 'what the two act on').toBe('Notification')
+    for (const label of [/^Mark as done/, /^Snooze/]) {
+      const { left, right } = item(label)!.getBoundingClientRect()
+      await expect(left >= 0 && right <= width, `${label} is on the screen`).toBe(true)
+    }
+  },
+})
+export const InboxChatToolsAt390 = chatAtPhone(390)
+export const InboxChatToolsAt360 = chatAtPhone(360)
+
+export const InboxChatPutAway: Story = {
+  ...page('/inbox/n-chat', { setup: () => update({ inbox: [
+    notice('n-chat', { issue: null, session: 'email', line: 'Legan finished working on this' }),
+    notice('n-next', { line: 'The next one' }),
+  ] }) }),
+  name: 'Mark as done and Snooze in the menu of a chat act on its notification, as E and H do',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const chat = () => getState().inbox.find(n => n.id === 'n-chat')!
+    const opened = (id: string) => waitFor(() => expect(doc.querySelector('.in-row[aria-selected=true]')?.getAttribute('data-id')).toBe(id))
+    const undo = async (says: RegExp) => {
+      const said = await waitFor(() => {
+        const found = [...doc.querySelectorAll<HTMLElement>('.toast')].find(el => says.test(el.textContent))
+        expect(found, String(says)).toBeTruthy()
+        return found!
+      })
+      await userEvent.click(within(said).getByRole('button', { name: 'Undo' }))
+    }
+    const before = JSON.stringify(getState().agentSessions.find(x => x.id === 'email'))
+    const item = await chatMenu(doc)
+    const sign = (label: RegExp) => item(label)!.querySelector('svg')!.innerHTML
+    await expect(sign(/^Mark as done/), 'a sign of its own beside Archive').not.toBe(sign(/^Archive/))
+    item(/^Mark as done/)!.click()
+    await waitFor(() => expect(chat().archived, 'the notification is put away').toBe(true))
+    await opened('n-next')
+    await undo(/^Archived/)
+    await waitFor(() => expect(chat().archived).toBe(false))
+    await opened('n-chat')
+    await userEvent.keyboard('h')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tomorrow' }))
+    await waitFor(() => expect(chat().snoozed, 'the notification is snoozed').toBeTruthy())
+    await opened('n-next')
+    await undo(/^Snoozed/)
+    await waitFor(() => expect(chat().snoozed).toBeNull())
+    const { archivedAt, doneAt, snooze } = getState().agentSessions.find(x => x.id === 'email')!
+    const was = JSON.parse(before)
+    await expect([archivedAt ?? null, doneAt ?? null, snooze ?? null], 'the chat itself is as it was').toEqual([was.archivedAt ?? null, was.doneAt ?? null, was.snooze ?? null])
+  },
+}
+
+export const ChatToolsFromWork: Story = {
+  ...page('/work/email'),
+  name: 'The menu of a chat opened from Work has no Mark as done and no Snooze',
+  play: async ({ canvasElement }) => {
+    const item = await chatMenu(canvasElement.ownerDocument)
+    await expect([item(/^Mark as done/), item(/^Snooze/)]).toEqual([undefined, undefined])
+    await expect(canvasElement.ownerDocument.querySelector('.menu-label')).toBeNull()
+  },
+}
+
 const OUTCOMES: Outcome[] = [
   ['waiting_input', 'om-asked', 'Pick the briefing list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt!, type: 'elicitation', body: 'Which list should get the invite?' }] })],
   ['done', 'om-done', 'Draft the bakery newsletter', 'Legan finished working on this', (run, ask) => ({ runs: [run], doneAt: run.endedAt, activities: [ask, { id: 'om-done-r', runId: run.id, at: run.endedAt!, type: 'response', body: 'The draft is ready.' }] })],
@@ -161,7 +381,7 @@ export const InboxOutcomeMarksMatchWork: Story = {
     const plain = ['waiting_input', 'done', 'failed', 'stopped'].map(o => inbox[o])
     await expect(new Set(plain).size, JSON.stringify(inbox)).toBe(plain.length)
     await expect(inbox['lost']).toBe(inbox['failed'])
-    navigate('/workbench/email')
+    navigate('/work/email')
     await within(canvasElement).findByRole('navigation', { name: 'Chats' })
     const work = within(canvasElement)
     for (const [outcome, , title] of OUTCOMES) {

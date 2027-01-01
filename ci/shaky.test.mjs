@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -35,7 +36,7 @@ test('a shaky story the pull request did not touch passes with a loud mark', () 
   assert.deepEqual(judged, { own: [], known: [], unrelated: [story], unread: false, listError: null })
   const result = verdict(passing(), shakyReport(judged))
   assert.equal(result.error, null)
-  assert.deepEqual(result.notes, ['Shaky, not this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more. First failure: color-contrast (1) at .toast'])
+  assert.deepEqual(result.notes, ['Shaky, not this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more. First failure: `color-contrast (1) at .toast`'])
 })
 
 test('on main every shaky entry passes with the mark, so it opens no main is red issue', () => {
@@ -73,6 +74,36 @@ test('the rerun state names only leaf tests that passed on the second attempt', 
   assert.deepEqual(passedOnRetry(state), [{ name: 'inner goes once', file: 'sub/b.test.mjs' }])
 })
 
+test('a test that passed in the first run is not shaky, whatever attempt its pass was saved with', () => {
+  const refusal = ['src/runnerRefusal.test.ts:143:5', { name: 'the runner reads the refusal of poll just over its limit, whether or not it says the length', children: [], passed_on_attempt: 1 }]
+  const news = ['src/modules/bot/live.test.ts:64:1', { name: 'a change to many entries at once tells the page one time to read again', children: [], passed_on_attempt: 1 }]
+  assert.deepEqual(passedOnRetry([Object.fromEntries([refusal]), Object.fromEntries([refusal, news])]).map(test => test.name), [news[1].name])
+})
+
+test('a test that starts a test run of its own makes no later file shaky, and the one that failed is still named', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shaky-nested-'))
+  const write = (name, body) => writeFileSync(join(dir, name), `import test from 'node:test'\n${body}`)
+  write('a.test.mjs', `import { existsSync, writeFileSync } from 'node:fs'
+    test('goes once', () => { if (!existsSync('ran')) { writeFileSync('ran', ''); throw new Error('first') } })`)
+  write('b.test.mjs', `import { spawnSync } from 'node:child_process'
+    test('starts a run', () => { const { NODE_TEST_CONTEXT, ...env } = process.env; spawnSync(process.execPath, ['--test', 'inner.mjs'], { env }) })`)
+  write('inner.mjs', `test('inner', () => {})`)
+  write('c.test.mjs', `for (const n of [1, 2]) test('steady ' + n, () => {})`)
+  const noted = []
+  const attempt = async env => {
+    const { NODE_TEST_CONTEXT, ...clean } = env
+    const { status, stdout } = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', 'a.test.mjs', 'b.test.mjs', 'c.test.mjs'], { cwd: dir, env: clean, encoding: 'utf8' })
+    return { ok: status === 0, ms: 1, output: stdout }
+  }
+  try {
+    const result = await rerunFailures({ lane: 'server', step: { name: 'nested', tests: 'server' }, env: { ...process.env, NODE_OPTIONS: '' }, attempt, note: record => noted.push(record) })
+    assert.equal(result.ok, true)
+    assert.deepEqual(noted, [{ lane: 'server', name: 'goes once', files: ['server/a.test.mjs'], error: 'Error: first (a.test.mjs:3)' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('shaky files from every lane are read once each, the last line winning', () => {
   const dir = mkdtempSync(join(tmpdir(), 'shaky-read-'))
   for (const [lane, records] of [['shaky-a11y-0', [story]], ['shaky-ui-0', [film, film]]]) {
@@ -100,9 +131,34 @@ test('the issue counts each name across runs, skips a run it has seen and drops 
   assert.deepEqual(Object.keys(data.entries), ['a11y pages--toast-inside-agent-panel'])
   assert.deepEqual(Object.keys(data.seen).sort(), ['1', '2'])
   const body = render(data)
-  assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| color-contrast \(1\) at \.toast \|/)
+  assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| `color-contrast \(1\) at \.toast` \|/)
   assert.equal(render(dataOf(body)), body)
   assert.deepEqual(dataOf('no data here'), { entries: {}, seen: {} })
+})
+
+test('an entry that names a test which never failed leaves the list, and a run that still sends one adds none', () => {
+  const now = new Date('2026-12-29T09:00:00Z')
+  const at = '2026-12-28T20:42:00.000Z'
+  const url = 'https://github.com/o/r/actions/runs/7'
+  const real = { lane: 'server', name: 'main records stop_failed once when closing raises an error', error: 'AssertionError: not equal' }
+  const never = { lane: 'server', name: 'the runner reads the refusal of poll just over its limit, whether or not it says the length', error: 'the first run\'s log names it' }
+  const listed = Object.fromEntries([real, never].map(({ lane, name, error }) => [`${lane} ${name}`, { lane, name, times: [{ at, url, pr: 5, own: false, error }] }]))
+  const list = dataOf(render({ entries: listed, seen: {} }))
+  assert.deepEqual(Object.values(list.entries).map(entry => entry.name), [real.name])
+  const again = merge(list, [{ artifact: 9, at, run: { url, pr: 6, at, records: [never, real].map(record => ({ ...record, own: false })) } }], now)
+  assert.deepEqual(Object.values(again.entries).map(({ name, times }) => [name, times.length]), [[real.name, 2]])
+})
+
+test('what a test compared stands as code in the public list and in the notes, so it names nobody and links nothing', () => {
+  const error = "Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> `code` a|b'"
+  const at = '2026-12-28T20:42:00.000Z'
+  const entries = { 'server mail': { lane: 'server', name: 'mail', times: [{ at, url: 'https://github.com/o/r/actions/runs/7', pr: null, own: false, error }] } }
+  const shown = "`Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> 'code' a|b'`"
+  assert.equal(render({ entries, seen: {} }).split('\n').find(line => line.startsWith('| `mail`')).split(' UTC | ')[1], `[run](https://github.com/o/r/actions/runs/7) | \`Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> 'code' a\\|b'\` |`)
+  for (const changed of [['server/a.test.mjs'], ['docs/a.md']]) {
+    const { notes } = shakyReport(judge([{ lane: 'server', name: 'mail', files: ['server/a.test.mjs'], error }], { event: 'pull_request', changed }))
+    assert.ok(notes[0].endsWith(`First failure: ${shown}`), notes[0])
+  }
 })
 
 test('a merge group is judged by the pull request its queue ref names, like that pull request', () => {
@@ -116,9 +172,22 @@ test('a merge group is judged by the pull request its queue ref names, like that
 test('the first failure of a test is read from the failing tests list, not the summary', () => {
   const output = ['✔ steady (1ms)', '✖ goes once (0.6ms)', 'ℹ tests 2', '', '✖ failing tests:', '', 'test at a.test.mjs:4:1', '✖ goes once (0.6ms)', '  Error: first', '      at TestContext'].join('\n')
   assert.equal(firstFailureOf(output, 'goes once'), 'Error: first')
-  assert.equal(firstFailureOf(output, 'missing'), 'the first run\'s log names it')
+  assert.match(firstFailureOf(output, 'missing'), /^it did not run the first time/)
   const colored = '\u001b[31m✖ goes once \u001b[90m(0.4ms)\u001b[39m\u001b[39m\r\n  Error: first in a terminal\r\n'
   assert.equal(firstFailureOf(colored, 'goes once'), 'Error: first in a terminal', 'Nx runs a task in a terminal, so its log is colored')
+})
+
+test('the first failure says where it was and what differed, in one line', () => {
+  const failed = (...said) => ['✖ goes once (0.6ms)', ...said.map(line => `  ${line}`)].join('\n')
+  const at = (where, line) => `    at ${where} (file:///home/runner/work/legan/legan/server/src/${line}:7)`
+  const inner = '    at Test.run (node:internal/test_runner/test:1432:25)'
+  assert.equal(firstFailureOf(failed('AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:', '+ actual - expected', '', '  [', '    1,', '+   null', '-   {', "-     until: 'x'", '-   }', '  ]', '', at('TestContext.<anonymous>', 'hub.test.ts:222'), inner, '  actual: [ 1, null ],'), 'goes once'),
+    "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: (hub.test.ts:222) + null - { - until: 'x' - }")
+  assert.equal(firstFailureOf(failed('AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:', '', "'left' !== 'right'", '', at('TestContext.<anonymous>', 'hub.test.ts:9'), inner), 'goes once'),
+    "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: (hub.test.ts:9) 'left' !== 'right'")
+  assert.equal(firstFailureOf(failed('Error: waited for it', at('until', 'helper.ts:3'), '    at async file:///D:/a/legan/legan/server/src/hub.test.ts:12:5', inner), 'goes once'), 'Error: waited for it (hub.test.ts:12)', 'the line of the test, not of the helper it called')
+  assert.equal(firstFailureOf(failed('Error: waited for it', inner, at('until', 'helper.ts:3')), 'goes once'), 'Error: waited for it (helper.ts:3)', 'a helper, when the trace names no test')
+  assert.equal(firstFailureOf(`${failed('Error: said nothing more')}\n\ntest at b.test.mjs:9:1\n✖ another (1ms)\n  Error: not mine\n      at a (file:///b.test.mjs:9:1)`, 'goes once'), 'Error: said nothing more', 'never the lines of the next test')
 })
 
 test('a test step reruns only when its first try fails and leaves a rerun state, and a second failure keeps the first log with both durations', async () => {
@@ -170,7 +239,7 @@ test('#667: a story shaky on main in stories and parity before is known shaky, n
   assert.equal(judged.known[0].sighting.url, runUrl(50505622752))
   const report = shakyReport(judged)
   assert.equal(report.error, null)
-  assert.deepEqual(report.notes, [`Known shaky, not this PR: a11y pages--agent-panel-issue-suggestions failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in parity on main at 2026-12-19 15:38 UTC, in a run that did not touch it: ${runUrl(50505622752)}. First failure: expected <div class="ap-start"> to be null`])
+  assert.deepEqual(report.notes, [`Known shaky, not this PR: a11y pages--agent-panel-issue-suggestions failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in parity on main at 2026-12-19 15:38 UTC, in a run that did not touch it: ${runUrl(50505622752)}. First failure: \`expected <div class="ap-start"> to be null\``])
   assert.deepEqual(runRecord({ GITHUB_RUN_ID: '1', GITHUB_EVENT_NAME: 'pull_request', PR: '667' }, judged).records.map(r => r.own), [false])
 })
 

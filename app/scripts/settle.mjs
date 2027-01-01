@@ -1,5 +1,5 @@
 export async function settleVisuals(ceiling = 5000) {
-  const start = Date.now()
+  const start = performance.now()
   let changed = null
   const observer = new MutationObserver(records => { changed = records[records.length - 1].target })
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
@@ -7,8 +7,8 @@ export async function settleVisuals(ceiling = 5000) {
   let longest = 0
   let over = false
   const drew = () => {
-    longest = Math.max(longest, Date.now() - lastFrame)
-    lastFrame = Date.now()
+    longest = Math.max(longest, performance.now() - lastFrame)
+    lastFrame = performance.now()
   }
   const onFrame = () => {
     drew()
@@ -24,7 +24,7 @@ export async function settleVisuals(ceiling = 5000) {
     animation.playState === 'running'
     && animation.timeline === document.timeline
     && Number.isFinite(animation.effect?.getComputedTiming().endTime))
-  const left = () => Math.max(0, ceiling - (Date.now() - start))
+  const left = () => Math.max(0, ceiling - (performance.now() - start))
   const until = promise => Promise.race([promise, new Promise(ok => setTimeout(ok, left()))])
   try {
     await until(document.fonts.ready)
@@ -60,6 +60,19 @@ export async function settleVisuals(ceiling = 5000) {
     over = true
     observer.disconnect()
   }
+}
+
+export async function iconsDrawn(ceiling = 5000) {
+  const start = performance.now()
+  const empty = () => [...document.querySelectorAll('span.ico')].some(icon => !icon.innerHTML.trim() && icon.checkVisibility())
+  while (empty() && performance.now() - start < ceiling) await new Promise(ok => requestAnimationFrame(() => ok()))
+}
+
+export const MISSING_ICON = 'missing icon'
+
+export async function readAgainForIcons(read) {
+  const first = await read()
+  return first.integrity.some(said => said.startsWith(MISSING_ICON)) ? read() : first
 }
 
 export function watchChanges() {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Slide } from '../../../../../shared/index.ts'
 import * as edits from './tableEdits.ts'
+import { slideFrom } from './deckSlides.ts'
 
 const table = () => ({ columns: ['Item', 'Plan', 'Actual'], rows: [['Cups', '1000', '1240'], ['Margin', '18%', '22%']] })
 
@@ -40,6 +42,9 @@ test('a deleted row or column goes back with its cells into the table as it is n
 test('rows past a slide read as one row or many', () => {
   assert.equal(edits.rowsMore(1), '+1 row')
   assert.equal(edits.rowsMore(4), '+4 rows')
+  assert.deepEqual([edits.rowsMore(1200), edits.pointsMore(1200), edits.pointsMore(1)], ['+1,200 rows', '+1,200 points', '+1 point'])
+  assert.deepEqual([edits.counted(249950, 'cell'), edits.counted(1, 'cell'), edits.counted(5000, 'row')], ['249,950 cells', '1 cell', '5,000 rows'])
+  assert.deepEqual([edits.rowsOver(1200), edits.rowsMove(1200)], ['1,200 rows aren’t on this slide.', 'Move 1,200 rows to a new slide'])
   assert.equal(edits.rowsOver(1), '1 row isn’t on this slide.')
   assert.equal(edits.rowsOver(3), '3 rows aren’t on this slide.')
 })
@@ -55,4 +60,31 @@ test('splitting a table slide keeps the first rows and moves the rest to a conti
   assert.equal(edits.splitTableSlide({ ...slide, title: 'Kế hoạch' }, 2, 'vi')[1].title, 'Kế hoạch (tiếp theo)')
   assert.equal(edits.rowsMove(1), 'Move 1 row to a new slide')
   assert.equal(edits.rowsMove(6), 'Move 6 rows to a new slide')
+})
+
+const slideOf = (id: string, title: string, columns = ['Item', 'Plan']): Slide => slideFrom({ layout: 'table', title, table: { columns, rows: [] } }, id)
+const chainIds = (slides: Parameters<typeof edits.chainOf>[0], at: number) => edits.chainOf(slides, at).map(s => s.id)
+
+test('a table slide and the slides that continue it form one chain, by the rule of the PowerPoint export', () => {
+  const slides = [slideFrom({ layout: 'action', title: 'Intro' }, 'a'), slideOf('b', 'Plan'), slideOf('c', 'Plan (continued)'), slideOf('d', 'Plan (tiếp theo)'), slideOf('e', 'Plan (continued)', ['Item', 'Actual']), slideOf('f', 'Another table')]
+  for (const at of [1, 2, 3]) assert.deepEqual(chainIds(slides, at), ['b', 'c', 'd'])
+  assert.deepEqual(chainIds(slides, 0), ['a'])
+  assert.deepEqual(chainIds(slides, 4), ['e'])
+  assert.deepEqual(chainIds(slides, 5), ['f'])
+  assert.deepEqual(chainIds(slides, 6), [])
+})
+
+test('a renamed, moved or parted slide leaves the chain, and a move taken back joins it again', () => {
+  const [first, next, last] = [slideOf('a', 'Plan'), slideOf('b', 'Plan (continued)'), slideOf('c', 'Plan (continued)')]
+  const between = slideFrom({ layout: 'action', title: 'Why' }, 'x')
+  assert.deepEqual(chainIds([first, { ...next, title: 'New districts' }, last], 0), ['a'])
+  assert.deepEqual(chainIds([first, { ...next, title: 'New districts' }, last], 2), ['c'])
+  assert.deepEqual(chainIds([next, first], 0), ['b'])
+  assert.deepEqual(chainIds([first, between, next], 0), ['a'])
+  assert.deepEqual(chainIds([first, { id: 'p', title: 'Plan (continued)', notes: '', html: '' }, next], 0), ['a'])
+  assert.deepEqual(chainIds([first, next, last], 1), ['a', 'b', 'c'])
+})
+
+test('a title typed with separate accents continues the same title typed with joined ones', () => {
+  assert.deepEqual(chainIds([slideOf('a', 'Kế hoạch'.normalize('NFD')), slideOf('b', 'Kế hoạch (tiếp theo)')], 1), ['a', 'b'])
 })

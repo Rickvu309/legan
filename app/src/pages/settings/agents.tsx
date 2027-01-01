@@ -5,6 +5,8 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system/index.ts'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.tsx'
 import { PLANS } from './billing.tsx'
+import { OtherChatsSetting } from './otherChatsSetting.tsx'
+import { SubagentSettings } from './subagentSettings.tsx'
 import { APPROVERS } from './features.tsx'
 
 type Assigner = AgentSettings['assigners']
@@ -24,7 +26,7 @@ export function Agents() {
   const set = (c: Partial<AgentSettings>) => setIn('agent', c)
   const access = available('agentAccess')
   return (
-    <Page title={"AI & agents"} sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : 'Agents work on your issues, documents and projects.'}>
+    <Page title={"AI & agents"} sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : undefined}>
       <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
           <SettingsRow href={access ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
@@ -34,6 +36,8 @@ export function Agents() {
             items={ASSIGNER_NAMES.map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />}
         </SettingsCard>
       </SettingsSection>
+      <OtherChatsSetting />
+      <SubagentSettings />
       {(access || available('usage')) && <SettingsSection className="s-section" title="Usage">
         <SettingsCard flush>
           {available('usage') && <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
@@ -63,11 +67,11 @@ export function AgentSetup() {
   return (
     <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'AI & agents', current: 'Legan' }}
       icon={<LeganLogo size={24} />} title="Legan" sub="Prepares emails, summaries and project updates."
-      actions={<Button disabled={!a.enabled} onClick={() => navigate('/workbench')}>Test with a brief</Button>}>
+      actions={<Button disabled={!a.enabled} onClick={() => navigate('/work')}>Test with a brief</Button>}>
 
       <SettingsSection className="s-section" title="Access">
         <SettingsCard flush>
-          <SettingsRow label="Enable Legan" description="Pause tasks and draft suggestions across the workspace.">
+          <SettingsRow label="Enable Legan" description="Allow Legan to take tasks and suggest drafts across the workspace.">
             <Toggle size="lg" checked={a.enabled} onChange={v => set({ enabled: v })} label="Enable Legan" />
           </SettingsRow>
           <MenuRow label="Teams" help="Legan can take work in these teams." value={picked.join(', ') || 'No teams'} width={220}

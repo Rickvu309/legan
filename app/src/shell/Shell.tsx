@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
-import { Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
+import { Button, Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, WorkspaceAvatar, usePopover, useHotkey } from '../design-system/index.ts'
 import { available } from '../lib/available.ts'
 import { hrefTo, navigate, useRoute } from '../lib/router.ts'
 import { useNavigationLabel } from '../lib/presentation.ts'
@@ -38,34 +38,35 @@ type NavItemProps = {
   name?: string
   tip?: string
   keys?: string | undefined
+  end?: ReactNode
 }
-
-const TEAM_MENU_WIDTH = 'max-content' as unknown as number
 
 const teamStyle = (color: string | undefined): TeamStyle | undefined => color ? { '--team': color } : undefined
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
   { id: 'inbox', icon: 'railInbox', label: 'Inbox', to: '/inbox', keys: 'G I' },
-  { id: 'workbench', icon: 'railWorkbench', label: 'Work', to: '/workbench', keys: 'G W' },
+  { id: 'work', icon: 'railWork', label: 'Work', to: '/work', keys: 'G W' },
   { id: 'reviews', icon: 'railReviews', label: 'Reviews', to: '/reviews', keys: 'G R' },
   { id: 'search', icon: 'railSearch', label: 'Search', to: '/search', keys: '/' },
 ]
 
 export function WorkspaceFrame({ area, children, sidebar }: { area?: string; children?: ReactNode; sidebar?: ReactNode }) {
   const label = useNavigationLabel()
+  const { path, query } = useRoute()
+  const office = path === '/work' && officeHome(query)
   const ws = useStore(s => s.workspace)
   const showWork = useStore(s => s.settings.features?.work?.enabled !== false)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
-  const rail = RAIL.filter(item => (item.id !== 'workbench' || showWork) && !hiddenPath(item.to))
+  const rail = RAIL.filter(item => (item.id !== 'work' || showWork) && !hiddenPath(item.to))
   useHotkey('g h', () => navigate('/workspace'))
   useHotkey('g i', () => navigate('/inbox'))
-  useHotkey('g w', () => navigate('/workbench'))
+  useHotkey('g w', () => navigate('/work'))
   useHotkey('g r', () => navigate('/reviews'), { enabled: !hiddenPath('/reviews') })
   useHotkey('/', () => navigate('/search'))
-  useHotkey('b', () => navigate('/workbench'), { enabled: showWork, fallback: true })
-  useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1]!.to), { fallback: true })
+  useHotkey('b', () => navigate('/work'), { enabled: showWork, fallback: true })
+  useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1]!.to), { enabled: !office, fallback: true })
   const wsMenu = usePopover<HTMLButtonElement>()
   const help = usePopover<HTMLButtonElement>()
   const navigation: FrameProps['navigation'] = {
@@ -82,7 +83,7 @@ export function WorkspaceFrame({ area, children, sidebar }: { area?: string; chi
     ],
   }
   return (
-    <Frame navigation={navigation} sidebar={sidebar}>
+    <Frame navigation={office ? undefined : navigation} sidebar={sidebar}>
       {wsMenu.open && actions.workspaceMenu?.(wsMenu)}
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
       {children}
@@ -90,8 +91,8 @@ export function WorkspaceFrame({ area, children, sidebar }: { area?: string; chi
   )
 }
 
-function NavItem({ to, icon, size, children, current, is, name, tip, keys, count }: NavItemProps) {
-  const link = <SidebarItem to={to} icon={<Icon name={icon} size={size} />} aria-label={name} current={current ?? is!(to)} count={count}>{children}</SidebarItem>
+function NavItem({ to, icon, size, children, current, is, name, tip, keys, count, end }: NavItemProps) {
+  const link = <SidebarItem to={to} icon={<Icon name={icon} size={size} />} aria-label={name} current={current ?? is!(to)} count={count} end={end}>{children}</SidebarItem>
   return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
@@ -179,7 +180,7 @@ function TeamRow({ team, active, expanded, onToggle }: { team: Team; active: boo
         current={!expanded && active} onClick={onToggle} end={<Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />}>{team.name}</SidebarItem>
       <IconButton ref={button.ref} icon="more" size="sm" className="home-team-more" label={label('Team menu')} tooltip={false}
         aria-haspopup="menu" aria-expanded={button.open} onClick={() => { setPoint(null); button.toggle() }} />
-      {anchor && <Menu anchor={anchor} onClose={close} width={TEAM_MENU_WIDTH} className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
+      {anchor && <Menu anchor={anchor} onClose={close} width={200} className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
     </div>
   )
 }
@@ -192,9 +193,10 @@ type TeamLinksProps = {
   waiting: number | undefined
   route: ReturnType<typeof useRoute>
   currentIssue: 'issues' | 'triage' | null
+  office?: boolean
 }
 
-const TeamLinks = memo(function TeamLinks({ team, expanded, toggle, is, waiting, route, currentIssue }: TeamLinksProps) {
+const TeamLinks = memo(function TeamLinks({ team, expanded, toggle, is, waiting, route, currentIssue, office }: TeamLinksProps) {
   const label = useNavigationLabel()
   const { path, query } = route
   const base = '/team/' + team.id
@@ -204,23 +206,30 @@ const TeamLinks = memo(function TeamLinks({ team, expanded, toggle, is, waiting,
     <TeamRow team={team} active={is(base) || !!currentIssue} expanded={expanded} onToggle={() => toggle(team.id, expanded)} />
     <Collapse open={expanded}>
       <div className="home-team-pages">
-        <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
-        {waiting !== undefined && (
-          <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || currentIssue === 'triage'} count={waiting}>
-            {label('Triage')}
-          </NavItem>
-        )}
-        <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || currentIssue === 'issues'}>{label('Issues')}</NavItem>
-        <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
-        <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
+        {office ? <>
+          <NavItem to={base} name={named('Home')} icon="home" current={path === base}>{label('Home')}</NavItem>
+          <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || currentIssue === 'issues'}>{label('Issues')}</NavItem>
+          <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
+          <NavItem to="/views" name={named('Views')} icon="views" is={is}>{label('Views')}</NavItem>
+        </> : <>
+          <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
+          {waiting !== undefined && (
+            <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || currentIssue === 'triage'} count={waiting}>
+              {label('Triage')}
+            </NavItem>
+          )}
+          <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || currentIssue === 'issues'}>{label('Issues')}</NavItem>
+          <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
+          <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
+        </>}
       </div>
     </Collapse>
   </div>
 })
 
-type PinnedTeamsProps = Pick<TeamLinksProps, 'is' | 'route' | 'toggle'> & { teamOpen: TeamsOpen }
+type PinnedTeamsProps = Pick<TeamLinksProps, 'is' | 'route' | 'toggle' | 'office'> & { teamOpen: TeamsOpen }
 
-function PinnedTeams({ is, route, teamOpen, toggle }: PinnedTeamsProps) {
+function PinnedTeams({ is, route, teamOpen, toggle, office }: PinnedTeamsProps) {
   const label = useNavigationLabel()
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
@@ -228,15 +237,94 @@ function PinnedTeams({ is, route, teamOpen, toggle }: PinnedTeamsProps) {
   const pinned = useMemo(() => teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name)), [teams])
   const counts = useMemo(() => pinned.length ? triageCounts({ issues, channels, teams }) : null, [pinned.length, issues, channels, teams])
   if (!pinned.length) return <NavItem to="/teams" icon="teamClient" current={false}>{label('Browse teams')}</NavItem>
-  return pinned.map(team => {
+  return pinned.map((team, index) => {
     const issue = team.key && route.path.startsWith('/issue/' + team.key + '-')
     const triaging = issue && issues.find(i => i.id === route.path.slice(7))?.status === TRIAGE
-    return <TeamLinks key={team.id} team={team} is={is} expanded={teamOpen[team.id] ?? true} toggle={toggle}
+    return <TeamLinks key={team.id} team={team} is={is} expanded={teamOpen[team.id] ?? (office ? index === 0 : true)} toggle={toggle} office={office}
       route={route} currentIssue={triaging ? 'triage' : issue ? 'issues' : null} waiting={counts?.get(team.id)} />
   })
 }
 
+function officeHome(query: Record<string, string | undefined>): boolean {
+  if (query['home'] === 'office') return true
+  if (query['home'] === 'work') return false
+  return typeof window === 'undefined' || !('__STORYBOOK_ADDONS_CHANNEL__' in window)
+}
+
 export function HomeSidebar() {
+  const { path, query } = useRoute()
+  if (path === '/work') return officeHome(query) ? <OfficeSidebar /> : null
+  return <HomeNav />
+}
+
+function OfficeSidebar() {
+  const label = useNavigationLabel()
+  const route = useRoute()
+  const { path } = route
+  const [open, setOpen] = useState({ workspace: true, teams: true })
+  const [teamOpen, setTeamOpen] = useState(loadTeams)
+  const toggle = useCallback((id: string, expanded: boolean) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next }), [])
+  const addTeam = usePopover<HTMLButtonElement>()
+  const help = usePopover<HTMLButtonElement>()
+  const more = usePopover<HTMLButtonElement>()
+  const workspaceMenu = usePopover<HTMLButtonElement>()
+  const is = useCallback((p: string): boolean => path === p || path.startsWith(p + '/'), [path])
+  const unread = useStore(s => s.inboxUnread ?? 0)
+  const pending = useStore(s => s.reviewsPending ?? 0)
+  const name = useStore(s => s.workspace?.name) || label('Home')
+  const items = sidebarItems(useStore(s => s.settings.features))
+  const workspace = ['home', 'projects', 'views', 'automations'].flatMap(key => {
+    const item = items.find(entry => entry.key === key)
+    return item ? [item] : []
+  })
+  return (
+    <Sidebar className="office-side" initial={235} id={SIDEBARS.home.id} label={label('Home')} navigation>
+      <div className="side-head">
+        <Button ref={workspaceMenu.ref} kind="ghost" className="side-title" aria-haspopup="menu" aria-expanded={workspaceMenu.open} onClick={workspaceMenu.toggle}>
+          <span aria-hidden="true" style={{ display: 'inline-flex', flex: 'none' }}><WorkspaceAvatar size={20} label={name.replace(/\s/g, '').slice(0, 2).toUpperCase()} /></span>
+          <Text tone="inherit" truncate title={name}>{name}</Text>
+          <Icon name="chevronDown" />
+        </Button>
+        <IconButton icon="search" label={label('Search')} onClick={() => navigate('/search')} />
+        <IconButton kind="secondary" icon="compose" label={label('New issue')} onClick={() => actions.newIssue?.()} />
+      </div>
+      {workspaceMenu.open && actions.workspaceMenu?.(workspaceMenu)}
+      {!hiddenPath('/inbox') && <NavItem is={is} to="/inbox" icon="railInbox" count={unread || undefined} tip={label('Go to inbox')} keys="G then I">{label('Inbox')}</NavItem>}
+      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues'} tip={label('Go to my issues')} keys="G then M">{label('Issues')}</NavItem>
+      {!hiddenPath('/reviews') && <NavItem is={is} to="/reviews" icon="railReviews" end={pending > 0 && <span className="office-pending"><span className="sr-only">{pending} pending</span></span>} tip={label('Go to reviews')} keys="G then R">{label('Reviews')}</NavItem>}
+      <NavItem is={is} to="/documents" icon="documents" tip={label('Go to my documents')}>{label('Documents')}</NavItem>
+      <NavItem is={is} to="/work" icon="agent" current={path === '/work'} tip={label('New chat')}>{label('Agent')}</NavItem>
+      <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>
+      <Collapse open={open.workspace}>
+        {workspace.map(item => (
+          <NavItem is={is} key={item.key} to={item.to} icon={item.icon} tip={label(item.tip)} keys={item.keys}>{label(item.label)}</NavItem>
+        ))}
+        <SidebarItem ref={more.ref as Ref<HTMLElement>} icon="more" aria-haspopup="menu" aria-expanded={more.open} onClick={more.toggle}>{label('More')}</SidebarItem>
+        {more.open && (
+          <Menu anchor={more.anchor} onClose={more.close} items={[
+            { id: 'initiatives', label: label('Initiatives'), icon: 'initiatives', onSelect: () => navigate('/initiatives') },
+            { id: 'members', label: label('Members'), icon: 'people', onSelect: () => navigate('/members') },
+            { id: 'teams', label: label('Teams'), icon: 'teamClient', onSelect: () => navigate('/teams') },
+          ]} />
+        )}
+      </Collapse>
+      <div className="home-teams-heading">
+        <SidebarSection open={open.teams} onToggle={() => setOpen(o => ({ ...o, teams: !o.teams }))}>{label('Your teams')}</SidebarSection>
+        <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
+        {addTeam.open && actions.teamMenu!(addTeam)}
+      </div>
+      <Collapse open={open.teams}><PinnedTeams is={is} route={route} teamOpen={teamOpen} toggle={toggle} office /></Collapse>
+      <div className="office-links">
+        <IconButton ref={help.ref} icon="help" label={label('Help')} aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
+        {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
+        <Button kind="ghost" to="/agent" aria-label={label('Legan agent')}><LeganLogo size={14} color="currentColor" /></Button>
+      </div>
+    </Sidebar>
+  )
+}
+
+function HomeNav() {
+  const conversation = useStore(s => available('conversation', s))
   const label = useNavigationLabel()
   const route = useRoute()
   const { path } = route
@@ -277,12 +365,12 @@ export function HomeSidebar() {
         <IconButton icon="compose" label={label('New issue')} kind="tinted" className="home-compose" onClick={() => actions.newIssue?.()}
           tooltip={<span className="tip-lines">
             <span><Kbd>C</Kbd>{label('to create an issue')}</span>
-            <span><Kbd>B</Kbd>{label('to start a chat in Work')}</span>
+            <span><Kbd>B</Kbd>{label('to start a chat')}</span>
           </span>} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
-      {available('conversation') && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
+      {conversation && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
       {nav('documents')}
 
       <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>

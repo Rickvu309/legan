@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import type { Computer, HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { howItUpdates } from '../../platform/updates/updates.ts'
 import { LEGAN } from './availability.ts'
 import { checksFrom, connectionOf, type Way } from './connections.ts'
 import { freshness } from './freshness.ts'
-import { isBehind } from './install.ts'
+import { isBehind, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
+import { ownComputer } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EXPIRES_SOON_MS = 14 * DAY_MS
@@ -31,6 +33,7 @@ export type Side = {
   lastSeenAt: Date | null
   paused: boolean
   version: string | null
+  command?: boolean
   address: boolean
   accounts: boolean
   facts: NetworkFacts | null
@@ -39,9 +42,9 @@ export type Side = {
 type Verdict = Pick<OtherComputer, 'reason' | 'on' | 'text' | 'warning'>
 type Found = { reason: OtherReason; text: string }
 
-function tailscaleReason({ name, version, facts }: Side, now: Date): Found | null {
+export function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
   if (!facts) return isBehind(version)
-    ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. It updates itself when it’s online and not working.` }
+    ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. ${howItUpdates('online', command)}` }
     : { reason: 'not_reported', text: `${name} hasn’t said yet if Tailscale works there. Look again in a minute.` }
   const { tailscale, keyExpiresAt } = facts
   if (tailscale === 'missing') return { reason: 'tailscale_missing', text: `Legan can’t find Tailscale on ${name}. Install it there.` }
@@ -129,21 +132,21 @@ export function reachOf(own: Side, other: Side, open: boolean, now: Date): Verdi
   return reason ?? { reason: null, on: null, text: `${own.name} can use the accounts on ${other.name}, as far as Legan knows.`, warning: expiryWarning([own, other], now) }
 }
 
-type Row = { id: MachineId; owner: AccountId; name: string; os: string; last_seen_at: Date | null; paused: boolean; runner_version: string | null; address: boolean; accounts: boolean; facts: NetworkFacts | null }
+type Row = { id: MachineId; owner: AccountId; name: string; os: string; last_seen_at: Date | null; paused: boolean; runner_version: string | null; not_taken: Computer['notTaken'] | null; address: boolean; accounts: boolean; facts: NetworkFacts | null }
 
-const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: row.last_seen_at, paused: row.paused, version: row.runner_version, address: row.address, accounts: row.accounts, facts: row.facts })
+const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: row.last_seen_at, paused: row.paused, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken), address: row.address, accounts: row.accounts, facts: row.facts })
 
 type JoinRow = HubJoin & { hub: MachineId }
 
 export type Networks = { part: Part; others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> }
 
-export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Networks {
+export function createNetworks({ platform, requireReader, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Networks {
   const { db, clock } = platform
 
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
     const now = clock.now()
     const { rows } = await tx.query<Row>(
-      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.proxy is not null as address, n.facts,
+      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.not_taken, c.proxy is not null as address, n.facts,
          exists (select 1 from machines_accounts a where a.machine_id = c.id and a.choice = 'on' and a.detected is not null
            and (a.detected->>'expiresAt' is null or (a.detected->>'expiresAt')::timestamptz > $2)) as accounts
        from machines_computers c left join machines_networks n on n.machine_id = c.id
@@ -157,7 +160,7 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
       `select j.hub_id as hub, j.state, h.answering is true as answering,
          coalesce(j.refusal, (select one->>'refused' from jsonb_array_elements(h.report->'callers') one where one->>'join' = j.id)) as refusal,
          exists (select 1 from jsonb_array_elements(h.report->'accounts') one where one->>'on' = 'true') as accounts
-       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1`,
+       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1 and j.place = 'current'`,
       [own.id],
     )
     const holder = rows.find(row => row.id === join?.hub)
@@ -169,6 +172,7 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
     return {
       others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now), 'accounts')),
       hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now), 'hub') : null,
+      signIn: own.facts?.tailscale === 'running' ? { endsAt: own.facts.keyExpiresAt } : null,
     }
   }
 
@@ -189,8 +193,9 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
     },
     routes(app) {
       app.get('/machines/:id/others', async c => {
-        const accountId = await requireAccount(c)
-        const answer = await db.tx(tx => others(tx, accountId, parseId('mach', c.req.param('id'))))
+        const { workspace: accountId, person } = await requireReader(c)
+        const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
+        const answer = machineId ? await db.tx(tx => others(tx, accountId, machineId)) : null
         if (!answer) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return c.json(answer, 200, { 'cache-control': 'no-store' })
       })

@@ -1,8 +1,9 @@
+import { textLeft } from './leftText.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VALID, draftedOn, hasAside, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
-import { forgetDrafts } from './leave.ts'
+import { forgetDrafts, namedDrafts } from './leave.ts'
 import { MOST_TEXT } from './stored.ts'
 import { putBack, putBackAlone } from './takeover.ts'
 import type { Data } from './records.ts'
@@ -72,10 +73,10 @@ test('a test result that waits belongs to one account: a second one on the same 
   mine.store.update(s => ({ composerDrafts: { ...s.composerDrafts, [KEY]: '{"result":{}}' } }))
   mine.close()
   const theirs = open('acct_2')
-  assert.deepEqual([theirs.store.getState().composerDrafts, storedDrafts(storage, 'acct_2')], [{}, {}])
+  assert.deepEqual([theirs.store.getState().composerDrafts, storedDrafts(storage, 'acct_2').composerDrafts], [{}, {}])
   theirs.store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:requirement:x': 'Theirs' } }))
   theirs.close()
-  assert.deepEqual([storedDrafts(storage, 'acct_1'), open('acct_1').store.getState().composerDrafts], [{ [KEY]: '{"result":{}}' }, { [KEY]: '{"result":{}}' }])
+  assert.deepEqual([storedDrafts(storage, 'acct_1').composerDrafts, open('acct_1').store.getState().composerDrafts], [{ [KEY]: '{"result":{}}' }, { [KEY]: '{"result":{}}' }])
 })
 
 test('unreadable storage starts with no drafts', () => {
@@ -155,6 +156,40 @@ test('when the device is full, only drafts nobody can send any more make room, a
   assert.deepEqual(Object.keys(saved(storage).composerDrafts), ['comment:DELETED-1', 'comment:ENG-1'])
   type('comment:ENG-2', 'z'.repeat(60))
   assert.deepEqual([Object.keys(saved(storage).composerDrafts), said], [['comment:ENG-1', 'comment:ENG-2'], 0])
+})
+
+function fullDevice(limit: number) {
+  const storage = smallStorage(limit)
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  const said: string[] = []
+  const gone = ['comment:DELETED-1', 'factory:edit:feedback:gone-1', 'factory:edit:feedback:gone-2']
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, useless: key => gone.includes(key), onFull: () => { said.push('full') } })
+  const type = (id: string, text: string) => store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } }))
+  return { said, type, kept: () => Object.keys(saved(storage).composerDrafts).toSorted() }
+}
+
+test('on a full device the text of a deleted Factory record stays while removing the other drafts makes enough room', () => {
+  const { said, type, kept } = fullDevice(300)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('comment:DELETED-1', 'y'.repeat(60))
+  type('comment:ENG-1', 'z'.repeat(80))
+  assert.deepEqual([kept(), said], [['comment:ENG-1', 'factory:edit:feedback:gone-1'], []])
+})
+
+test('when that is not enough, the text of a deleted Factory record makes room too, and no more of it than needed', () => {
+  const { said, type, kept } = fullDevice(400)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('factory:edit:feedback:gone-2', 'x'.repeat(60))
+  type('comment:DELETED-1', 'y'.repeat(20))
+  type('comment:ENG-1', 'z'.repeat(170))
+  assert.deepEqual([kept(), said], [['comment:ENG-1', 'factory:edit:feedback:gone-2'], []])
+})
+
+test('the text of a deleted Factory record is not removed for a draft that does not fit anyway', () => {
+  const { said, type, kept } = fullDevice(300)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('comment:ENG-1', 'z'.repeat(400))
+  assert.deepEqual([kept(), said], [['factory:edit:feedback:gone-1'], ['full']])
 })
 
 test('when that is not enough, everything stored stays, the new text stays in the tab, and it is said once until there is room again', () => {
@@ -480,4 +515,74 @@ test('on a full device typing over text that cannot be read leaves that text whe
   keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
   store.update({ composerDrafts: { work: 'New' } })
   assert.deepEqual([own(storage as ReturnType<typeof memoryStorage>), storage.getItem(ONE), said], [[ONE], text, 1])
+})
+
+test('after a restart a stale move respects a removal and keeps the other tab’s upload', () => {
+  const storage = memoryStorage()
+  const a = memoryStore()
+  const b = memoryStore()
+  const source = 'issue:eng:files:unsent'
+  const target = 'issue:ops:files:unsent'
+  const report = { key: 'a', name: 'report', state: 'ready', fileId: 'f' }
+  const running = { key: 'b', name: 'notes', state: 'uploading' }
+  const original = { [source]: JSON.stringify([report, running]) }
+  const close = keepDrafts({ store: a, storage, account: 'acct_1', timers: INSTANT })
+  a.update({ composerDrafts: original })
+  const leave = keepDrafts({ store: b, storage, account: 'acct_1', timers: INSTANT })
+  a.update({ composerDrafts: { ...original, [target]: JSON.stringify([report]) } })
+  a.update({ composerDrafts: original })
+  close()
+  moveOlder(storage, 'acct_1')
+  b.update({ composerDrafts: { [target]: JSON.stringify([report]) } })
+  leave()
+  assert.deepEqual(saved(storage).composerDrafts, { [source]: JSON.stringify([running]) })
+})
+
+test('each project and initiative keeps its own unfinished comment until it is posted', () => {
+  const storage = memoryStorage()
+  const store = memoryStore()
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  const first = 'activity:comment:project:p'
+  const others = { 'activity:comment:project:q': 'Second', 'activity:comment:initiative:p': 'Plan' }
+  store.update({ composerDrafts: { [first]: 'First', ...others } })
+  assert.equal(namedDrafts(storedDrafts(storage, 'acct_1')).length, 3)
+  store.update({ composerDrafts: others })
+  stop()
+  assert.deepEqual(saved(storage).composerDrafts, others)
+  assert.deepEqual(draftedOn(first), ['projects', 'p'])
+  assert.deepEqual(draftedOn('activity:comment:initiative:p'), ['initiatives', 'p'])
+})
+
+test('a project comment from another address keeps both paragraphs', () => {
+  const id = 'activity:comment:project:p'
+  const storage = memoryStorage({
+    [ASIDE + 'composerDrafts.' + id]: JSON.stringify({ composerDrafts: { [id]: 'First' } }),
+    ...oldValue({ [id]: 'Second' }),
+  })
+  putBack(storage, 'acct_1')
+  assert.equal(saved(storage).composerDrafts[id], 'First\n\nSecond')
+})
+
+test('an unfinished update and a comment on the same project are listed separately at logout', () => {
+  const storage = memoryStorage()
+  const store = memoryStore()
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  const id = 'activity:update:project:p'
+  const comment = { 'activity:comment:project:p': 'Ready?' }
+  const update = JSON.stringify({ version: 2, by: null, author: null, lines: ['Yes', 'Next week'], health: 'On track', links: [{ type: 'doc', id: 'd' }] })
+  store.update({ composerDrafts: { ...comment, [id]: update, 'activity:update:initiative:p': '{' } })
+  assert.deepEqual(namedDrafts(storedDrafts(storage, 'acct_1')).map(item => item.id), [...Object.keys(comment), id])
+  assert.deepEqual(textLeft(storage, 'acct_1').map(item => item.text), ['Ready?', 'Yes\nNext week'])
+  assert.deepEqual(draftedOn(id), ['projects', 'p'])
+  assert.deepEqual(draftedOn('activity:update:initiative:p'), ['initiatives', 'p'])
+  store.update({ composerDrafts: comment })
+  stop()
+  assert.deepEqual(saved(storage).composerDrafts, comment)
+})
+
+test('logout counts a linked update but no health choice on its own', () => {
+  const fields = { version: 2, by: null, author: null, health: 'At risk', lines: [''], links: [] }
+  const id = 'activity:update:project:p'
+  const composerDrafts = { [id]: JSON.stringify({ ...fields, links: [{ type: 'doc', id: 'd' }] }), 'activity:update:project:q': JSON.stringify(fields) }
+  assert.deepEqual(namedDrafts({ composerDrafts }).map(item => item.id), [id])
 })

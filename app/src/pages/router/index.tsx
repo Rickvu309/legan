@@ -1,11 +1,12 @@
-import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import { Suspense, lazy, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
-import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, useHotkey } from '../../design-system/index.ts'
+import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
-import { navigate } from '../../lib/router.ts'
+import { hrefTo, navigate } from '../../lib/router.ts'
+import { useOrder } from '../../lib/order/useOrder.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { factoryOn } from '../../lib/available.ts'
@@ -13,35 +14,72 @@ import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
 import { headlineOf } from './headline.ts'
-import { HubHome, HubPage } from './hub.tsx'
+import { HubHome } from './hub.tsx'
 import { UsedHubPage } from './hubUsed.tsx'
 import { thisWeek } from './hubTokens.ts'
 import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
-import { jobsOn, runningNow, type Job } from './jobs.ts'
-import { useMyComputers } from './mine.ts'
-import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
+import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
+import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
 
-type Route = { params: Record<string, string>; path: string }
+type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 actions.sidebars['router'] = RouterSidebar
+actions.OrderRows = OrderRows
+actions.openOrder = openOrder
+
+const HubScreen = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubScreen })))
+const HubHead = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubHead })))
 
 const NONE: never[] = []
 
-const stop = ({ run, title }: Job) => confirmDialog({
-  title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', danger: true, confirm: 'Stop job',
+const stop = ({ run, title }: Pick<Job, 'run' | 'title'>) => confirmDialog({
+  title: `Stop “${title}”?`, body: 'Work that isn’t finished, such as an answer, a document or a deck, may not be saved.', tone: 'danger', confirm: 'Stop job',
   onConfirm: () => api().runs.stop(run).catch((error: ApiError) => {
-    throw new Error(error.network ? 'Legan can’t be reached right now, so this job still runs. Try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
+    throw new Error(error.network ? 'Legan couldn’t confirm the stop. Check the job and try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
   }),
 })
 
+function restoreJobFocus(control: HTMLElement) {
+  const row = control.closest('.pc-row')
+  const card = row?.closest<HTMLElement>('.setlist-card')
+  const link = row?.querySelector<HTMLElement>('.pc-link')
+  const links = card && link ? [...card.querySelectorAll<HTMLElement>('.pc-link')] : []
+  const heading = card?.closest('.setlist-section')?.querySelector<HTMLElement>('h2')
+  const page = card?.closest('.setlist-page')?.querySelector<HTMLElement>('h1')
+  return () => requestAnimationFrame(() => {
+    if (control === link && row?.isConnected) return
+    if (hasOpenLayer() || document.activeElement !== document.body && document.activeElement !== control) return
+    const target = link?.isConnected ? link : link ? jobFocus(links, link, heading, page) : card
+    if (!target?.isConnected) return
+    if (!target.matches('a')) target.tabIndex = -1
+    target.focus({ preventScroll: true })
+  })
+}
+
+function watchJobLink(link: HTMLAnchorElement | null) {
+  if (!link) return
+  return () => {
+    if (document.activeElement === link && !hasOpenLayer()) restoreJobFocus(link)()
+  }
+}
+
+const StopButton = ({ job }: { job: Pick<Job, 'run' | 'title'> }) => (
+  <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={async ({ currentTarget }) => {
+    const restore = restoreJobFocus(currentTarget)
+    if (await stop(job)) restore()
+  }}>Stop</Button>
+)
+
 const JobRow = ({ job }: { job: Job }) => (
-  <SettingsRow className="pc-row" label={job.title} description={job.says}>
-    {job.stops && <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={() => stop(job)}>Stop</Button>}
+  <SettingsRow className="pc-row" label={job.to ? <a ref={watchJobLink} className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
+    {job.stops && <StopButton job={job} />}
   </SettingsRow>
 )
 
@@ -49,7 +87,8 @@ function Jobs({ id, around = rows => rows }: { id: string; around?: ((rows: Reac
   const computer = useStore(s => s.computers?.find(one => one.id === id))
   const runs = useStore(s => s.agentRuns) ?? NONE
   const sessions = useStore(s => s.agentSessions) ?? NONE
-  const jobs = computer ? jobsOn(computer, runs, sessions) : NONE
+  const factory = useStore(factoryOn)
+  const jobs = computer ? jobsOn(computer, runs, sessions, factory) : NONE
   return jobs.length > 0 && around(jobs.map(job => <JobRow key={job.run} job={job} />))
 }
 
@@ -65,11 +104,16 @@ function stayInList({ currentTarget }: MouseEvent<HTMLElement>) {
   })
 }
 
-const PastRow = ({ job: { title, state, at, says, to }, time }: { job: Past; time: (text: string) => string }) => {
+const PastRow = ({ job: { run, title, state, at, says, to, stops }, time }: { job: Past; time: (text: string) => string }) => {
   const when = recentText(at) ?? time(whenText(at))
+  const description = `${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`
+  const [startedWithStop] = useState(stops)
+  const separate = startedWithStop || stops
+  const label = separate && to ? <a className="pc-link" href={hrefTo(to)}>{title}</a> : title
   return (
-    <SettingsRow className="pc-row pc-past" label={title} description={`${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`} {...(to && { to })}>
+    <SettingsRow className="pc-row pc-past" label={label} description={description} {...(!separate && to && { to })}>
       <span className="pc-state">{state}</span>
+      {stops && <StopButton job={{ run, title }} />}
     </SettingsRow>
   )
 }
@@ -81,7 +125,7 @@ function useNewestEnd(): string {
 function Work() {
   const current = thisWeek()
   const now = useHubWeek('', current, 'jobs', useNewestEnd())
-  const hub = useStore(s => !!(s.hubs?.length || s.hubUses?.length))
+  const hub = [useMyHubs(), useMyHubUses()].some(hubs => hubs.length)
   return (
     <>
       <WhatHappened since={now.answer?.week?.since ?? null} />
@@ -98,12 +142,13 @@ function WhatHappened({ since }: { since: string | null }) {
   const sessions = useStore(s => s.agentSessions) ?? NONE
   const computers = useStore(s => s.computers)
   const factory = useStore(factoryOn)
-  const jobs = useMemo(() => happened({ runs, sessions, computers, factory, since }), [runs, sessions, computers, factory, since])
+  const { names, at } = useOrder(runs.some(({ choice }) => choice?.order))
+  const jobs = useMemo(() => happened({ runs, sessions, computers, factory, since, names, now: at }), [runs, sessions, computers, factory, since, names, at])
   return (
     <SettingsSection className="s-section" title="What happened" description="Your latest jobs, and why each ran where it did.">
       <SettingsCard flush>
         {jobs.length ? jobs.slice(0, shown).map(job => <PastRow key={job.run} job={job} time={time} />) : <SettingsRow label="No jobs yet" description="They show here when Legan starts one." />}
-        {jobs.length > shown && <SettingsRow compact label="Show more" onClick={event => { stayInList(event); setShown(shown + MORE) }} />}
+        {jobs.length > shown && <SettingsRow size="sm" label="Show more" onClick={event => { stayInList(event); setShown(shown + MORE) }} />}
       </SettingsCard>
     </SettingsSection>
   )
@@ -135,7 +180,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
         <SettingsSection className="s-section" title="My computers">
           <SettingsCard flush>
             <Parts at={COMPUTERS_AT} id={null} />
-            <SettingsRow compact to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
+            <SettingsRow size="sm" to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
           </SettingsCard>
         </SettingsSection>
       )}
@@ -147,22 +192,32 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   )
 }
 
-function Router({ params, path }: Route) {
+function HubScreenPage({ params: { id }, query }: Pick<Route, 'params' | 'query'>) {
+  const synced = useStore(s => computersOf(s).synced)
+  const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
+  useHotkey('escape', () => id && query['open'] ? navigate(hubPath(id), { replace: true }) : navigate(ROUTER))
+  const waiting = <div aria-busy="true" />
+  return (
+    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: id ? crumbLabel(name) : 'Set up a hub' }]} />} actions={id && synced && <Suspense fallback={null}><HubHead id={id} /></Suspense>}>
+      {synced ? <Suspense fallback={waiting}><HubScreen key={id} id={id} query={query} /></Suspense> : waiting}
+    </Panel>
+  )
+}
+
+function Router({ params, path }: Omit<Route, 'query'>) {
   const { id } = params
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
   const owner = useStore(s => s.hubUses?.find(use => use.machine === id)?.name)
-  const hub = !!id && path === hubPath(id)
   const used = !!id && path === usedHubPath(id)
   useHotkey('escape', () => navigate(ROUTER), { enabled: path !== ROUTER })
   const { Computers: Parts } = actions
   if (!Parts) return <Panel title="Router" aria-busy="true" />
   let title: ReactNode = 'Router'
-  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
+  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
     <Panel key={path} title={title} bodyClassName="s-panel">
-      {hub ? <HubPage id={id} />
-        : used ? <UsedHubPage id={id} />
+      {used ? <UsedHubPage id={id} />
         : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />
           : path === MODELS ? <Parts at={MODELS_AT} id={null} />
@@ -171,17 +226,22 @@ function Router({ params, path }: Route) {
   )
 }
 
-function Moved({ params }: Route) {
-  const to = movedTo(params)
+function Moves({ to }: { to: string }) {
   useLayoutEffect(() => navigate(to, { replace: true }), [to])
   return <Panel title="Router" aria-busy="true" />
 }
+
+const Moved = ({ params }: Pick<Route, 'params'>) => <Moves to={movedTo(params)} />
+
+const HubDetailsMoved = ({ params: { id }, query: { part } }: Route) => <Moves to={detailsMovedTo(id!, part)} />
 
 export const routes = [
   { path: '/router', area: 'router', layout: 'router', Component: Router },
   { path: '/router/models', area: 'router', layout: 'router', Component: Router },
   { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
-  { path: '/router/hub/:id', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/hub', area: 'router', layout: 'router', Component: HubScreenPage },
+  { path: '/router/hub/:id', area: 'router', layout: 'router', Component: HubScreenPage },
+  { path: '/router/hub/:id/details', area: 'router', layout: 'router', Component: HubDetailsMoved },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },

@@ -23,6 +23,10 @@ const description: Ask = { id: 'e', collection: 'issues', record: 'ADV-16', kind
 const emptied: Ask = { id: 'f', collection: 'issues', record: 'ADV-17', kind: 'changed', mine: { description: 'Ask the landlord about the second key.' }, theirs: { title: 'Move the office', description: '' } }
 const priority: Ask = { id: 'g', collection: 'issues', record: 'ADV-18', kind: 'changed', mine: { priority: 'high' }, theirs: { title: 'Renew the insurance', priority: 'none' } }
 const assignee: Ask = { id: 'h', collection: 'issues', record: 'ADV-19', kind: 'changed', mine: { assignee: 'ln' }, theirs: { title: 'Send the invoices', assignee: null } }
+const dueDate: Ask = { id: 'q', collection: 'issues', record: 'ADV-27', kind: 'changed', mine: { due: 'Jan 22', dueFull: 'Jan 22', dueSort: 22, dueDate: '2027-01-22' }, theirs: { title: 'Order the winter coats', due: 'Jan 20', dueFull: 'Jan 20', dueSort: 20, dueDate: '2027-01-20' } }
+const noDueDate: Ask = { id: 'r', collection: 'issues', record: 'ADV-28', kind: 'changed', mine: { due: 'Jan 5', dueFull: 'Jan 5', dueSort: 377, dueDate: '2028-01-05' }, theirs: { title: 'Repair the roof', due: null, dueFull: null, dueSort: null, dueDate: null } }
+const project: Ask = { id: 's', collection: 'issues', record: 'ADV-29', kind: 'changed', mine: { project: 'winter-stock' }, theirs: { title: 'Count the gloves', project: null } }
+const unknownProject: Ask = { id: 't', collection: 'issues', record: 'ADV-30', kind: 'changed', mine: { project: 'p-hidden' }, theirs: { title: 'Paint the door', project: 'winter-stock' } }
 
 const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft_final_v12_signed_2026.pdf'
 const HEBREW = 'שליחת החשבונית ללקוח!'
@@ -39,8 +43,10 @@ const onlyFiles = comment('o', 'ADV-25', { what: 'comment', why: 'other' }, '', 
 
 const people: AppState['people'] = [{ id: 'ln', name: 'Linh Nguyen', first: 'Linh', initials: 'LN', color: '#5B7F6A', email: 'linh@example.com', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }]
 
+const projects: AppState['projects'] = [{ id: 'winter-stock', name: 'Winter stock', team: 'mkt', health: 'On track', priority: 'none', lead: 'ln', target: '', issues: 0, progress: 0, status: 'active', initiative: null }]
+
 function Page({ asks }: { asks: Ask[] }) {
-  useState(() => update({ askedChanges: asks, people }))
+  useState(() => update({ askedChanges: asks, people, projects }))
   return (
     <OverlayHost>
       <KeptChanges />
@@ -117,12 +123,51 @@ export const LongDescription: Story = {
   },
 }
 
+const flags = '🇻🇳'.repeat(40)
+const flagDescription: Ask = { ...description, mine: { description: `Option A ${flags}` }, theirs: { title: 'Choose a banner', description: `Option B ${flags}` } }
+
+export const LongDescriptionWithFlags: Story = {
+  render: () => <Page asks={[flagDescription]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const row = await dialog.findByText(/Option B/)
+    await waitFor(() => expect(row).toBeVisible())
+    const shown = '🇻🇳'.repeat(32)
+    await expect(row).toHaveTextContent(`Now “Option B ${shown}…” Yours was “Option A ${shown}…”`)
+  },
+}
+
 export const OneNewerDescription: Story = {
   render: () => <Page asks={[description]} />,
   play: async ({ canvasElement }) => {
     const notice = await page(canvasElement).findByText('Description wasn’t saved')
     await waitFor(() => expect(notice).toBeVisible())
     await expect(linesOf(notice), 'the notice fits on one line').toBe(1)
+  },
+}
+
+export const OneNewerDueDate: Story = {
+  render: () => <Page asks={[dueDate]} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(page(canvasElement).getByText('Due date of ADV-27 wasn’t saved')).toBeVisible())
+    await userEvent.click(page(canvasElement).getByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await waitFor(() => expect(dialog.getByText('Now Jan 20. Yours was Jan 22.')).toBeVisible())
+    await expect(dialog.getByText('Due date of “Order the winter coats”')).toBeVisible()
+    await expect(dialog.getAllByRole('button', { name: /^Use mine/ })).toHaveLength(1)
+  },
+}
+
+export const NewerDueDatesAndProjects: Story = {
+  render: () => <Page asks={[dueDate, noDueDate, project, unknownProject]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await waitFor(() => expect(dialog.getByText('Now no due date. Yours was Jan 5, 2028.')).toBeVisible())
+    await expect(dialog.getByText('Now no project. Yours was “Winter stock”.')).toBeVisible()
+    await expect(dialog.getByText('Now “Winter stock”. Yours was a project you can’t open now.')).toBeVisible()
+    await expect(dialog.getByText('Project of “Count the gloves”')).toBeVisible()
   },
 }
 
@@ -221,6 +266,27 @@ export const CommentsNotSaved: Story = {
     } finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
       else delete removable.clipboard
+    }
+  },
+}
+
+export const PhaseNameTaken: Story = {
+  render: () => <Page asks={[{ id: 'phase', collection: 'factoryPhases', record: 'one', kind: 'changed', mine: { name: 'Ship' }, theirs: { name: 'Build' } }]} />,
+  play: async ({ canvasElement }) => {
+    const body = page(canvasElement)
+    await userEvent.click(await body.findByRole('button', { name: 'Review' }))
+    const dialog = within(await body.findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const before = getState().factoryPhases
+    const phase = { id: 'one', name: 'Build', project: 'p', start: null, end: null, order: 1 }
+    try {
+      update({ factoryPhases: [phase, { ...phase, id: 'two', name: 'SHIP', order: 2 }] })
+      await userEvent.click(dialog.getByRole('button', { name: 'Use mine: Name' }))
+      await expect(await body.findByText('“Ship” is taken. Not renamed.')).toBeVisible()
+      await expect(getState().askedChanges).toHaveLength(1)
+      await userEvent.click(dialog.getByRole('button', { name: 'Keep current: Name' }))
+      await expect(getState().askedChanges).toEqual([])
+    } finally {
+      update({ factoryPhases: before })
     }
   },
 }

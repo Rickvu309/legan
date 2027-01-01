@@ -88,6 +88,7 @@ test('a changed requirement becomes a revision the person accepts, approves and 
   assert.deepEqual((await t.order()).pins, first.pins)
   const read = async (n: number) => (await t.call<{ revision: SpecRevisionContent }>(t.an, 'GET', `/factory/revisions/${t.requirement.id}/${n}`)).body.revision
   assert.deepEqual([(await read(1)).criteria, (await read(2)).criteria, (await read(2)).cause], [CRITERIA, criteria, 'proposal'])
+  assert.deepEqual((await t.call(t.an, 'GET', `/factory/versions/${t.requirement.id}`)).body, { versions: [], before: null })
 
   await t.approve(t.an, t.blueprint.id, 'a2')
   assert.deepEqual((await t.order()).pins, first.pins)
@@ -182,6 +183,10 @@ test('an accept names the gap when the evidence contradicts itself or leaves som
     ['there is no commit', { head: null }, {}, [{ kind: 'changes' }]],
     ['the commit is the base', { head: 'aaa' }, {}, [{ kind: 'changes' }]],
     ['a file has no text to show', { files: [{ path: 'run.sh', change: 'modified', added: null, removed: null }] }, {}, [{ kind: 'unseen', files: ['run.sh'] }]],
+    ['only the list was cut, and the changes were sent whole', { patchTruncated: true, patchWhole: true, left: { files: 40 }, redacted: true }, {}, [{ kind: 'redacted' }]],
+    ['the list was cut, and nothing says the changes are whole', { patchTruncated: true, left: { files: 40 } }, {}, [{ kind: 'changes' }]],
+    ['files without text fell out of the list', { patchTruncated: true, patchWhole: true, left: { files: 40, unseen: 3 } }, {}, [{ kind: 'unseen', files: [], more: 3 }]],
+    ['a changed test could not be read', { unread: { files: ['a.test.js'], more: 2 } }, {}, [{ kind: 'unread_tests', files: ['a.test.js'], more: 2 }]],
     ['a file is listed twice', { files: [{ path: 'a', change: 'modified', added: 1, removed: 0 }, { path: 'a', change: 'modified', added: 1, removed: 0 }] }, {}, [{ kind: 'changes' }]],
   ]
   for (const [name, evidence, more, gaps] of cases) {

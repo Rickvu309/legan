@@ -18,19 +18,58 @@ jobs:
   settle:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       actions: write
+    concurrency:
+      group: red-main-settle-${{ inputs.branch || 'main' }}
+      cancel-in-progress: false
     outputs:
       state: ${{ steps.settle.outputs.state }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          sparse-checkout: |
+      - &checkout-report
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &report-options
+          sparse-checkout: &settle-sparse-checkout |
             ci
             .node-version
           sparse-checkout-cone-mode: false
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - &retry-report
+        id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *report-options
+      - &fallback-report
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          SPARSE: *settle-sparse-checkout
+        run: &fetch |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -53,7 +92,7 @@ jobs:
     needs: settle
     if: needs.settle.outputs.state == 'green' || needs.settle.outputs.state == 'red'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       issues: write
@@ -66,12 +105,10 @@ jobs:
       search: ${{ steps.report.outputs.search }}
       run: ${{ steps.report.outputs.run }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          sparse-checkout: |
-            ci
-            .node-version
-          sparse-checkout-cone-mode: false
+      - *checkout-report
+      - *clean-checkout
+      - *retry-report
+      - *fallback-report
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -96,12 +133,10 @@ jobs:
       group: red-main-culprit-${{ inputs.branch || 'main' }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          sparse-checkout: |
-            ci
-            .node-version
-          sparse-checkout-cone-mode: false
+      - *checkout-report
+      - *clean-checkout
+      - *retry-report
+      - *fallback-report
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -116,7 +151,7 @@ jobs:
   rerun:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       actions: write
@@ -125,13 +160,29 @@ jobs:
       group: red-main-rerun-${{ inputs.branch || 'main' }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          sparse-checkout: |
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &rerun-options
+          sparse-checkout: &rerun-sparse-checkout |
             ci/not-yours.mjs
             ci/failing-lines.mjs
             .node-version
           sparse-checkout-cone-mode: false
+      - *clean-checkout
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *rerun-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          SPARSE: *rerun-sparse-checkout
+        run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version

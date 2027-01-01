@@ -28,3 +28,13 @@ test('it stops at 200 and says how many are left', () => {
 test('a quote that never closes keeps the rest as one cell', () => {
   assert.deepEqual(tableOf('a,"b\nc', ','), [['a', 'b\nc']])
 })
+
+test('the feedback preview checks calendar days before applying time offsets', () => {
+  const { rows } = readPasted('text,date\nOne,2027-02-29\nTwo,2028-2-29\nThree,2027-04-31T10:00:00Z\nFour,2028-02-29T01:00:00+07:00')
+  assert.deepEqual(rows.map(row => [row.problem, row.item.receivedAt]), [
+    ['Write the date as 2027-01-31', null],
+    [null, '2028-02-29T12:00:00.000Z'],
+    ['Write the date as 2027-01-31', null],
+    [null, '2028-02-28T18:00:00.000Z'],
+  ])
+})

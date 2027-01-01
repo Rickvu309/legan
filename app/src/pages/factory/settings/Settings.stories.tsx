@@ -5,7 +5,7 @@ import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { TASK_NAME } from '../frame/paths.ts'
-import { NO_RECORDS } from '../home/storyRecords.ts'
+import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 
 const meta = { title: 'Pages/Factory settings', id: 'pages-factory-settings', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -257,8 +257,6 @@ export const ReviewLimit: Story = {
   },
 }
 
-export const ReviewLimitDark: Story = { ...page(GENERAL, { setup: fill }), name: 'General, dark', globals: { theme: 'dark' } }
-
 export const Empty: Story = {
   ...page(GENERAL, { setup: () => update({ ...NO_RECORDS, computers: [], labels: [] }) }),
   name: 'Nothing set up yet',
@@ -303,3 +301,123 @@ export const GeneralAt390 = fits('pages-factory-settings--worst-general', 390, '
 export const GeneralAt320 = fits('pages-factory-settings--worst-general', 320, '.fac-set-detail')
 export const LabelsAt390 = fits('pages-factory-settings--worst-labels', 390, '.fac-set-dot')
 export const LabelsAt320 = fits('pages-factory-settings--worst-labels', 320, '.fac-set-dot')
+
+const hideModule = (id: string) => update(s => ({
+  projects: s.projects.map(one => one.id === 'invoices' ? { ...one, factoryModules: { order: [id], hidden: [id] } } : one),
+}))
+
+export const HiddenWork: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    update(NO_RECORDS)
+    hideModule('work-orders')
+  } }),
+  name: 'New work in a hidden module appears on Home and in Needs you',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const side = within(await canvas.findByRole('complementary', { name: 'Factory' }))
+    await expect(side.queryByRole('link', { name: /^Work orders/ })).toBeNull()
+    smallProject()
+    const home = within(await canvas.findByRole('region', { name: 'Needs you' }))
+    await expect(home.getByRole('link', { name: /WO-1/ })).toBeVisible()
+    await userEvent.keyboard('gw')
+    await expect(getRoute().path).toBe('/factory/invoices')
+    await userEvent.click(side.getByRole('button', { name: /^Needs you/ }))
+    const list = within(await screen.findByRole('dialog', { name: 'Needs you' }))
+    await userEvent.click(list.getByRole('link', { name: /Work orders \/ WO-1/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
+  },
+}
+
+export const HiddenPage: Story = {
+  ...page('/requirement/REQ-1', { setup: smallProject }),
+  name: 'A hidden module keeps its open page and stays out of the switcher',
+  play: async ({ canvasElement }) => {
+    const side = within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
+    const button = await side.findByRole('button', { name: 'Requirements, switch module' })
+    hideModule('requirements')
+    await userEvent.click(button)
+    const menu = within(await screen.findByRole('menu', { name: 'Switch module' }))
+    await expect(menu.queryByRole('menuitem', { name: /^Requirements/ })).toBeNull()
+    await expect(getRoute().path).toBe('/requirement/REQ-1')
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Home/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices'))
+  },
+}
+
+const MODULE_PAGE = `${GENERAL}/modules`
+
+export const Modules: Story = {
+  ...page(MODULE_PAGE, { setup: smallProject }),
+  name: 'A module moves across groups and Undo restores the order',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const grip = await canvas.findByRole('button', { name: 'Reorder Documents' })
+    await expect(canvas.getAllByRole('switch')).toHaveLength(7)
+    const names = [...canvasElement.querySelectorAll('.fac-set-module > span:not([class])')].map(name => Math.round(name.getBoundingClientRect().left))
+    await expect(names).toHaveLength(7)
+    await expect(new Set(names).size, 'names start on one line').toBe(1)
+    grip.focus()
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() => expect(project()?.factoryModules?.order[0]).toBe('documents'))
+    await waitFor(() => expect(grip).toHaveFocus())
+    const side = await sidebar(canvasElement)
+    await expect(side.getByRole('link', { name: 'Documents' })).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(side.getByRole('link', { name: /^Agents/ })).toBeVisible())
+  },
+}
+
+export const WaitingModule: Story = {
+  ...page(MODULE_PAGE, { setup: smallProject }),
+  name: 'Cancel or confirm hiding a module with waiting work',
+  play: async ({ canvasElement }) => {
+    const toggle = await within(canvasElement).findByRole('switch', { name: 'Show Work orders' })
+    await userEvent.click(toggle)
+    const question = within(await screen.findByRole('dialog', { name: 'Hide Work orders?' }))
+    await waitFor(() => expect(question.getByText('2 things need you in Work orders. They stay on Home and in Needs you.')).toBeVisible())
+    await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
+    await expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    await userEvent.click(await screen.findByRole('button', { name: 'Hide' }))
+    await waitFor(() => expect(toggle).not.toBeChecked())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(toggle).toBeChecked())
+  },
+}
+
+export const LaterChange: Story = {
+  ...page(MODULE_PAGE, { setup: smallProject }),
+  name: 'Undo explains why a newer module setting stays',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('switch', { name: 'Show Blueprints' }))
+    await waitFor(() => expect(screen.getByText('1 thing needs you in Blueprints. It stays on Home and in Needs you.')).toBeVisible())
+    await userEvent.click(await screen.findByRole('button', { name: 'Hide' }))
+    await waitFor(() => expect(canvas.getByRole('switch', { name: 'Show Blueprints' })).not.toBeChecked())
+    hideModule('tests')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.getByText('This setting changed again, so it stays as it is.')).toBeVisible())
+    await expect(canvas.getByRole('switch', { name: 'Show Tests' })).not.toBeChecked()
+  },
+}
+
+export const CustomModules: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    smallProject()
+    update(s => ({ projects: s.projects.map(one => one.id === 'invoices' ? { ...one, factoryModules: { order: ['work-orders', 'documents', 'requirements', 'blueprints', 'agents', 'tests', 'feedback'], hidden: ['tests', 'feedback'] } } : one) }))
+  } }),
+  name: 'Work orders first with Tests and Feedback hidden',
+}
+
+export const ShortPhaseName: Story = {
+  ...page(PATH, { setup: () => update({ factoryPhases: [phase(1, null, null, { name: 'A' }), phase(2, null, null, { name: LONG })] }) }),
+  name: 'A one-letter phase name beside a long name',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const short = await c.findByRole('button', { name: 'A, rename' })
+    const long = c.getByRole('button', { name: LONG + ', rename' })
+    const box = short.getBoundingClientRect()
+    await expect(box.width).toBeGreaterThanOrEqual(box.height)
+    await expect(box.left).toBeCloseTo(long.getBoundingClientRect().left)
+  },
+}

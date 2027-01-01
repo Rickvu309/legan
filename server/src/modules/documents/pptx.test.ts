@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import JSZip from 'jszip'
 import type { Deck } from './model.ts'
@@ -27,6 +28,15 @@ const chartOf = (parts: Parts, slide: number) => {
   const target = /Target="(?:\.\.|\/ppt)\/charts\/(chart\d+\.xml)"/.exec(relsOf(parts, `ppt/slides/slide${slide}.xml`))?.[1]
   return target ? `ppt/charts/${target}` : null
 }
+
+test('the title of every slide and of its layout stands on the left', async () => {
+  const { parts } = await exported('Báo cáo', SAMPLE.slides)
+  const aligned = (folder: string) => [...parts].filter(([path]) => new RegExp(`^ppt/${folder}/[^/]+\\.xml$`).test(path))
+    .flatMap(([, xml]) => (xml.match(/<p:sp>.*?<\/p:sp>/gs) ?? []).filter(shape => /<p:ph [^>]*type="title"/.test(shape)))
+    .map(shape => [...shape.matchAll(/<a:pPr\b[^>]*>/g)].map(([properties]) => /algn="(\w+)"/.exec(properties)?.[1]))
+  assert.deepEqual(aligned('slides'), SAMPLE.slides.map(() => ['l']))
+  assert.deepEqual(aligned('slideLayouts'), Array.from({ length: 6 }, () => ['l']))
+})
 
 test('every layout exports as editable PowerPoint objects', async () => {
   const { file, parts } = await exported('Báo cáo: thẩm định / Phúc An', SAMPLE.slides)
@@ -397,4 +407,60 @@ test('a table slide that is not part of a chain keeps full size when it fits', a
   assert.equal(got.pages, 2)
   const { parts } = await exported('Tuyến', [beatSlide('a', 'The pilot beat plan', beat(1, 4))])
   assert.deepEqual(bodySizes(parts, slidePaths(parts)[0] ?? ''), [1540])
+})
+
+test('a deck exported twice is the same file, and every chart keeps its own numbers', async () => {
+  const slides: Deck['slides'] = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i), layout: 'chart', title: 'chart10.xml', body: '', notes: '', source: '',
+    chart: { label: 'Harvest', unit: '', series: [{ label: 'Apple', value: 32 + i }, { label: 'Pear', value: 73 + i }] },
+  }))
+  const title = 'Fruit'
+  const { file, parts } = await exported(title, slides)
+  const zip = await JSZip.loadAsync(file.bytes)
+  for (const [i, slide] of slides.entries()) {
+    const n = i + 1
+    const path = `ppt/slides/slide${n}.xml`
+    const chartPath = `ppt/charts/chart${n}.xml`
+    assert.equal(chartOf(parts, n), chartPath)
+    assert.ok(texts(part(parts, path)).includes('chart10.xml'))
+    const id = /<c:chart [^>]*r:id="([^"]+)"/.exec(part(parts, path))?.[1]
+    assert.ok(relsOf(parts, path).includes(`Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="/${chartPath}"`))
+    const book = `embeddings/Microsoft_Excel_Worksheet${n}.xlsx`
+    const data = /<c:externalData r:id="([^"]+)"/.exec(part(parts, chartPath))?.[1]
+    assert.ok(relsOf(parts, chartPath).includes(`Id="${data}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../${book}"`))
+    const values = slide.chart?.series.map(p => String(p.value))
+    const cache = /<c:val>([\s\S]*?)<\/c:val>/.exec(part(parts, chartPath))?.[1] ?? ''
+    assert.deepEqual([...cache.matchAll(/<c:v>([^<]+)<\/c:v>/g)].map(m => m[1]), values)
+    const bytes = await zip.file('ppt/' + book)?.async('uint8array')
+    assert.ok(bytes)
+    const sheet = await unzip(bytes)
+    assertPackage(sheet)
+    assert.deepEqual([...part(sheet, 'xl/worksheets/sheet1.xml').matchAll(/<c r="B\d+"><v>([^<]+)<\/v>/g)].map(m => m[1]), values)
+    for (const entry of Object.values((await JSZip.loadAsync(bytes)).files)) assert.equal(+entry.date, +AT)
+    for (const tag of ['created', 'modified']) assert.ok(part(sheet, 'docProps/core.xml').includes(`2026-12-16T09:00:00Z</dcterms:${tag}>`))
+  }
+  const other = await exported(title, slides.slice(0, 2))
+  assert.ok(!Buffer.from(file.bytes).equals(other.file.bytes))
+  assert.ok(Buffer.from(file.bytes).equals((await exported(title, slides)).file.bytes))
+  const fresh = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { exportPptx } from '${new URL('./pptx.ts', import.meta.url).href}'
+    process.stdout.write((await exportPptx(JSON.parse(process.argv[1]), { at: new Date(process.argv[2]) })).bytes)
+  `, JSON.stringify({ title, slides }), AT.toISOString()])
+  assertPackage(await unzip(fresh))
+  assert.ok(fresh.equals(file.bytes))
+})
+
+test('speaker notes keep their lines in the PowerPoint file', async () => {
+  const { parts } = await exported('Coffee shop', [{ id: 'a', layout: 'action', title: 'The idea', body: 'A small shop', notes: 'Greet the guests\nPrice < 5 & more\n\nAsk for the decision', source: '' }])
+  const xml = part(parts, 'ppt/notesSlides/notesSlide1.xml')
+  const spoken = [...xml.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map(([paragraph]) => texts(paragraph).join(''))
+  assert.deepEqual(spoken.slice(0, 4), ['Greet the guests', 'Price &lt; 5 &amp; more', '', 'Ask for the decision'])
+  assertPackage(parts)
+})
+
+test('only a year with an E after it is drawn as an estimate, and a word in capitals is not', async () => {
+  const { parts } = await exported('Coffee shop', [
+    { id: 'c1', layout: 'chart', title: 'Coffee sells most', body: '', notes: '', source: '', chart: revenue([['COFFEE', 150], ['TEA', 90], ['2027E', 60], ['2027 E', 50], ['Plan E', 40]]) },
+  ])
+  assert.deepEqual(barFills(part(parts, chartOf(parts, 1) ?? '')), ['288164', 'BFC3C8', 'A3C9BC', 'A3C9BC', 'BFC3C8'])
 })

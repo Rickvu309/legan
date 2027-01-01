@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, MouseEvent, ReactNode, Ref } from 'react'
-import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system/index.ts'
+import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { getState, uid } from '../../lib/store.ts'
+import { cutText } from '../../lib/cutText.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { answer } from './match.ts'
 import { clock } from './runs.ts'
@@ -57,7 +58,7 @@ export function copyChatItem(run: CopyRun | null | undefined) {
   const text = { id: 'text', label: 'Copy chat', onSelect: copyText }
   if (run.sessionOnly) return { ...text, icon: 'copy' }
   return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-    { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },
+    { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/work/' + run.id), 'Link copied') },
     text,
   ] }
 }
@@ -85,7 +86,7 @@ export function Cite({ c }: { c: ChatCite }) {
 
 
 function stepsFor(prompt: string, reply: Answer) {
-  const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
+  const short = cutText(prompt, 33)
   const steps: ChatStep[] = [{ title: 'Searched your work', detail: `“${short}”` }]
   const kinds = [...new Set((reply.cites || []).map(c => c.kind))]
   for (const k of kinds) {
@@ -299,14 +300,16 @@ export function Thread({ messages, stream, arrived, onTask, onEdit, onReply, onB
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
+export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, keeps = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
   onStop?: (() => unknown) | undefined
+  stopLabel?: string | undefined
   busy: boolean
   sending?: boolean
   stopping?: boolean
+  keeps?: boolean
   placeholder?: string
   label?: string
   inputRef?: Ref<HTMLTextAreaElement> | undefined
@@ -318,10 +321,10 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
 }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}), { onFiles: uploads?.add })
   const { tools, selected, chips }: Partial<typeof picker> = onSourcesChange ? picker : {}
-  const busy = working || sending
   const stuck = failedFiles(uploads?.files ?? [])
   const typed = value.trim().length > 0
   const ready = typed && !uploads?.uploading && !stuck
+  const busy = (working && !(keeps && ready)) || sending
   const field = useRef<HTMLTextAreaElement | null>(null)
   const setField = useCallback((node: HTMLTextAreaElement | null) => {
     field.current = node
@@ -346,7 +349,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
     setPressedStop(false)
   }
   const halting = busy && (stopping || pressedStop)
-  const stopLabel = halting ? stateLine('stopping') : 'Stop responding'
+  const stopName = halting ? stateLine('stopping') : stopLabel ?? 'Stop responding'
   const stop = () => {
     if (halting) return
     setPressedStop(true)
@@ -366,7 +369,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
           onSelect={mention.look} onBlur={mention.close}
           onKeyDown={e => {
             if (mention.key(e)) return
-            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+            if (!sendsMessage(e)) return
             e.preventDefault()
             if (busy ? ready : stuck && typed) setHeld(true)
             else if (!busy && !stuck && !uploads?.uploading) onSend()
@@ -385,8 +388,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
           )}
           {tools}
           {busy
-            ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
-            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
+            ? <Tooltip label={stopName}><button key="stop" type="button" className={circle} aria-label={stopName} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
+            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && !typesByTouch() && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
     </>
@@ -400,6 +403,6 @@ export function startTask(prompt: string, issue: string | null | undefined, cont
     toast('Legan doesn’t have access here')
     return false
   }
-  navigate('/workbench/' + id)
+  navigate('/work/' + id)
   return true
 }

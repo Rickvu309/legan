@@ -1,18 +1,20 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent } from 'react'
 import type { BotAnswering, BotEntry, Need } from '../../../../shared/index.ts'
 import { ActionMenu, Button, Divider, Icon, Inline, SettingsCard, Spinner, Stack, Text, copyWithToast, toast } from '../../design-system/index.ts'
+import { openFilePreview } from '../../lib/files/FileView.tsx'
 import { saveDraft } from '../../lib/drafts.ts'
 import { newRequestId } from '../../lib/remote/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { putBackFiles, useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { Markdown } from '../assist/kit/Markdown.tsx'
-import { PromptBubble, Shimmer } from '../assist/kit/bubbles.tsx'
+import { AttachedFiles, PromptBubble, Shimmer } from '../assist/kit/bubbles.tsx'
 import { LatestPill, useFollow } from '../assist/kit/follow.tsx'
 import type { Conversation as Loaded, ConversationStore, Source } from './conversation.ts'
-import { Left } from './Left.tsx'
+import { Left, deleteMessage } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
 import { removeDay, removeMessage } from './removing.tsx'
+import { mayConnect, phoneIn } from './welcome.ts'
 import { WorkHead } from './Work.tsx'
 import { workFor, type Work } from './work.ts'
 import { channelName, dayOf, heldWhy, noticeWhy, recapOf, sameDay, timeOf } from './words.ts'
@@ -22,7 +24,8 @@ const PAUSE_MS = 60 * 60_000
 const NEAR_END = 400
 const AGAIN_FOR_MS = 7 * 24 * 60 * 60_000
 
-type Mail = { subject?: string | null; from?: { address: string; name: string | null }; to?: string | null; files?: string[] }
+type Attachment = string | { name: string; fileId?: string }
+type Mail = { subject?: string | null; from?: { address: string; name: string | null }; to?: string | null; files?: Attachment[] }
 type Choice = { id: string; label: string }
 type Give = (entry: BotEntry, choice: Choice) => void
 type Press = () => Promise<string | null>
@@ -30,11 +33,13 @@ type Press = () => Promise<string | null>
 const canPress = ({ kind, reason, expiresAt, answer }: BotEntry): boolean =>
   kind === 'question' && (reason === 'step' || reason === 'still_wanted') && answer === null && expiresAt !== null && Date.parse(expiresAt) > Date.now()
 
-const filesOf = ({ content }: BotEntry): string[] => ((content['files'] ?? []) as (string | { name: string })[]).map(file => (typeof file === 'string' ? file : file.name))
+const filesOf = ({ content, id }: BotEntry) => ((content as { files?: Attachment[] }).files ?? []).map(file => {
+  if (typeof file === 'string') return file
+  const { name, fileId } = file
+  return fileId ? { name, open: () => openFilePreview({ name, fileId, entry: id }) } : name
+})
 
 const Said = ({ text }: { text: string }) => <div className="as-prose"><Markdown text={text} breaks links={false} /></div>
-
-const Files = ({ names }: { names: readonly string[] }) => names.map((name, i) => <span className="as-attached" key={i}><Icon name="attach" />{name}</span>)
 
 function MailCard({ entry, work }: { entry: BotEntry; work: Work | null }) {
   const { subject, from, to } = entry.content as Mail
@@ -45,7 +50,7 @@ function MailCard({ entry, work }: { entry: BotEntry; work: Work | null }) {
       <Stack className="bot-content" gap={0}>
         <Inline gap={2} className="bot-subject"><span className="bot-mark"><Icon name="mail" /></span><Text weight="medium" tone="heading">{subject || 'No subject'}</Text></Inline>
         {who && <Text tone="muted" className="bot-address">{who}</Text>}
-        <div className="bot-address"><Files names={filesOf(entry)} /></div>
+        <div className="bot-address"><AttachedFiles files={filesOf(entry)} /></div>
       </Stack>
     </SettingsCard>
   )
@@ -90,16 +95,16 @@ function Act({ label, press }: { label: string | null; press: Press }) {
 }
 
 function Body({ entry, work, give, press }: { entry: BotEntry; work: Work | null; give: Give | null; press: Press }) {
-  const names = filesOf(entry)
+  const files = filesOf(entry)
   if (entry.subkind === 'deleted') return <SettingsCard flush className="bot-card">{work && <WorkHead work={work} />}<div className="bot-content"><Text tone="muted">Deleted message</Text></div></SettingsCard>
   if (entry.kind === 'card') return entry.subkind === 'mail' ? <MailCard entry={entry} work={work} /> : work && <SettingsCard flush className="bot-card"><WorkHead work={work} /></SettingsCard>
   if (entry.author === 'person') return (
     <>
-      <PromptBubble text={entry.text ?? (names.length ? '' : 'This message can’t be shown here.')} files={names} />
+      <PromptBubble text={entry.text ?? (files.length ? '' : 'This message can’t be shown here.')} files={files} />
       {work && <SettingsCard flush className="bot-card"><WorkHead work={work} /></SettingsCard>}
     </>
   )
-  const said = <><Said text={entry.text ?? ''} /><Files names={names} /><Answers entry={entry} give={give} /><Act label={actOf(entry)?.label ?? null} press={press} /></>
+  const said = <><Said text={entry.text ?? ''} /><AttachedFiles files={files} /><Answers entry={entry} give={give} /><Act label={actOf(entry)?.label ?? null} press={press} /></>
   return work ? <SettingsCard flush className="bot-card"><WorkHead work={work} /><Stack className="bot-content" gap={3}>{said}</Stack></SettingsCard> : said
 }
 
@@ -139,7 +144,7 @@ function Waiting({ message, outbox, edit }: { message: Unsent; outbox: Outbox; e
         <Inline wrap gap={2} className="bot-unsent">
           <Text size="sm" tone="error" role="alert">{why ? `Not sent. ${why}` : 'Not sent'}</Text>
           {why ? <Button size="sm" aria-label="Edit this message" onClick={edit}>Edit</Button> : <Button size="sm" aria-label="Send this message" onClick={() => outbox.again(message)}>Send</Button>}
-          <Button size="sm" aria-label="Delete this message" onClick={() => outbox.remove(id)}>Delete</Button>
+          <Button size="sm" aria-label="Delete this message" onClick={() => deleteMessage(outbox, id)}>Delete</Button>
         </Inline>
       ) : <div className="bot-meta"><Text size="xs" tone="muted" tabular role={state === 'late' ? 'status' : undefined}>{state === 'late' ? 'Not sent yet. Trying again…' : timeOf(at)}</Text></div>}
     </article>
@@ -160,14 +165,14 @@ function Break({ entry, before, needs, now, remove }: { entry: Pick<BotEntry, 'a
 }
 
 function Welcome() {
-  const connected = useStore(s => s.channels.telegram.status === 'connected')
+  const phone = useStore(s => phoneIn({ connected: s.channels.telegram.status === 'connected', mayConnect: mayConnect(s) }))
   return (
     <article className="as-msg agent" aria-label="Legan">
       <Said text={'Hi, I’m Legan. Ask me a question, or give me work to do. I do the work on your computer and tell you when I need you.\n\nI read what you send me here. I also read your issues, projects and documents.'} />
-      {!connected && <Said text="Would you like to talk to me on your phone too? Connect Telegram, and this conversation continues there." />}
-      <Inline wrap className="bot-welcome">
-        {connected ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/bot/telegram')}>Connect Telegram</Button>}
-      </Inline>
+      {phone === 'invite' && <Said text="Would you like to talk to me on your phone too? Connect Telegram, and this conversation continues there." />}
+      {phone && <Inline wrap className="bot-welcome">
+        {phone === 'connected' ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/bot/telegram')}>Connect Telegram</Button>}
+      </Inline>}
     </article>
   )
 }
@@ -300,7 +305,7 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
             {newer === 'loading' && <Spinner label="Loading later messages" />}
             {newer === 'failed' && <><Text tone="muted">Couldn’t load later messages.</Text><Button size="sm" onClick={() => void store.loadNewer()}>Try again</Button></>}
           </div>}
-          {!on && isLive && <Left uploads={uploads} here={here} />}
+          {!on && isLive && <Left outbox={outbox} uploads={uploads} here={here} />}
           {answering && <Answering key={answering.run ?? answering.turn} run={answering.run} source={source} />}
         </div>
       </section>

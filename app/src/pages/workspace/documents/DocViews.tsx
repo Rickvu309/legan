@@ -1,19 +1,22 @@
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, Ref, RefObject } from 'react'
 import type { Block, HeadingBlock } from '../../../../../shared/index.ts'
 import { useHotkey } from '../../../design-system/index.ts'
+import { headingsOf, type LiveHeadings } from './liveHeadings.ts'
 import { scrollerOf } from './scroller.ts'
 import './DocViews.css'
 
 type SavedPosition =
   | { top: true; end?: undefined; id?: undefined; progress?: undefined }
   | { end: true; top?: undefined; id?: undefined; progress?: undefined }
-  | { id: string | undefined; progress: number; top?: undefined; end?: undefined }
+  | { id: string | undefined; progress: number; gap: number; top?: undefined; end?: undefined }
+
+const ROUNDING = 0.01
 
 function fragments(root: HTMLElement, id: string | undefined) {
   return [...root.querySelectorAll<HTMLElement>('[data-block]')].filter(el => el.dataset['block'] === id).map(el => el.getBoundingClientRect())
 }
-export function rememberPosition(root: HTMLElement): SavedPosition {
+export function rememberPosition(root: HTMLElement, { keepGap = false } = {}): SavedPosition {
   const pane = scrollerOf(root)!
   if (pane.scrollTop < 2) return { top: true }
   const bounds = pane.getBoundingClientRect()
@@ -26,7 +29,7 @@ export function rememberPosition(root: HTMLElement): SavedPosition {
   const rects = fragments(root, id)
   const total = rects.reduce((h, r) => h + r.height, 0)
   const above = rects.reduce((h, r) => h + Math.max(0, Math.min(line - r.top, r.height)), 0)
-  return { id, progress: above / total }
+  return { id, progress: above / total, gap: keepGap ? Math.max(0, block.getBoundingClientRect().top - line) : 0 }
 }
 export function restorePosition(root: HTMLElement, pending: { current: SavedPosition | null }) {
   const saved = pending.current
@@ -37,8 +40,8 @@ export function restorePosition(root: HTMLElement, pending: { current: SavedPosi
   const rects = fragments(root, saved.id)
   let offset = saved.progress * rects.reduce((h, r) => h + r.height, 0)
   for (const rect of rects) {
-    if (offset < rect.height) {
-      pane.scrollTop += rect.top + offset - pane.getBoundingClientRect().top - 84
+    if (offset < rect.height - ROUNDING) {
+      pane.scrollTop += rect.top + offset - saved.gap - pane.getBoundingClientRect().top - 84
       return
     }
     offset -= rect.height
@@ -50,13 +53,16 @@ const shows = (el: HTMLElement) => (el.checkVisibility ? el.checkVisibility() : 
 type RailOutline = { headings: { id: string; text: string; level: number }[]; jump: (id: string) => void }
 
 type RailProps = {
-  blocks: Block[]
+  live: LiveHeadings
+  shown?: Block[] | null | undefined
   root: RefObject<HTMLElement | null>
   ref?: Ref<{ outline: () => RailOutline | null }>
 }
 
-export function DocRail({ blocks, root, ref }: RailProps) {
-  const headings = blocks.filter((b): b is HeadingBlock => b.type === 'h' && !!b.text.trim())
+export function DocRail({ live, shown, root, ref }: RailProps) {
+  const typed = useSyncExternalStore(live.subscribe, live.read)
+  const other = useMemo(() => (shown ? headingsOf(shown) : null), [shown])
+  const headings = other ?? typed
   const top = Math.min(...headings.map(b => b.level || 2))
   const depthOf = (b: HeadingBlock): CSSProperties & { '--dr-depth': number } => ({ '--dr-depth': (b.level || 2) - top })
   const shape = headings.map(b => b.id).join()

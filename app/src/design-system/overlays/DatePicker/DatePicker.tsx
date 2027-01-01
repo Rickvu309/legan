@@ -22,8 +22,10 @@ const endOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth() + 1, 0)
 
 function calendarDay(year: number, month: number, day: number): Date | null {
   const date = new Date(year, month, day)
-  return date.getMonth() === month && date.getDate() === day ? date : null
+  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day ? date : null
 }
+
+const upTo9999 = (date: Date): Date | null => date.getFullYear() <= 9999 ? date : null
 
 export function toDate(value: DateInput, today?: Date): Date | null {
   if (!value) return null
@@ -35,6 +37,20 @@ export function toDate(value: DateInput, today?: Date): Date | null {
 
 export const formatDate = (d: Date, today = startOfDay(new Date())) =>
   `${MONTHS[d.getMonth()]!.slice(0, 3)} ${d.getDate()}${d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : ''}`
+
+function slashDates(text: string, today: Date): Date[] | null {
+  const slashes = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/.exec(text)
+  if (!slashes) return null
+  const [first, second] = [+slashes[1]!, +slashes[2]!]
+  const digits = slashes[3]!
+  const earliest = today.getFullYear() - 50
+  const year = digits.length === 2 ? earliest + (+digits + 100 - earliest % 100) % 100 : +digits
+  return [calendarDay(year, second - 1, first), first === second ? null : calendarDay(year, first - 1, second)].filter(date => date !== null)
+}
+
+export function parseDates(text: string, today = startOfDay(new Date()), start = 0): Date[] {
+  return slashDates(text, today) ?? [parseDate(text, today, start)].filter(date => date !== null)
+}
 
 export function parseDate(text: string, today = startOfDay(new Date()), start = 0): Date | null {
   const t = String(text).trim().toLowerCase().replace(/\s+/g, ' ')
@@ -49,10 +65,10 @@ export function parseDate(text: string, today = startOfDay(new Date()), start = 
   let m = /^(?:in )?(\d+|a|an|one) ?(h|hrs?|hours?|d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
   if (m) {
     const n = /^\d+$/.test(m[1]!) ? +m[1]! : 1
-    if (m[2]![0] === 'h') return addDays(today, Math.max(1, Math.ceil(n / 24)))
-    if (m[2]![0] === 'd') return addDays(today, n)
-    if (m[2]![0] === 'w') return addDays(today, n * 7)
-    return moveMonth(today, n)
+    if (m[2]![0] === 'h') return upTo9999(addDays(today, Math.max(1, Math.ceil(n / 24))))
+    if (m[2]![0] === 'd') return upTo9999(addDays(today, n))
+    if (m[2]![0] === 'w') return upTo9999(addDays(today, n * 7))
+    return upTo9999(moveMonth(today, n))
   }
   m = /^(next |this )?([a-z]{2,})$/.exec(t)
   if (m) {
@@ -72,9 +88,9 @@ export function parseDate(text: string, today = startOfDay(new Date()), start = 
       return !m[3] && (!date || date < today) ? calendarDay(year + 1, mo, day) : date
     }
   }
-  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t) || /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)
-  if (m) return t.includes('/') ? calendarDay(+m[3]!, +m[1]! - 1, +m[2]!) : calendarDay(+m[1]!, +m[2]! - 1, +m[3]!)
-  return null
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
+  if (m) return calendarDay(+m[1]!, +m[2]! - 1, +m[3]!)
+  return slashDates(t, today)?.[0] ?? null
 }
 
 export interface DatePreset {
@@ -208,7 +224,7 @@ export function DatePicker({
   const selected = confirm && pending ? pending : current
   useLayoutEffect(() => { setPending(null) }, [current?.getTime()])
   const start = Math.max(0, WEEKDAYS.indexOf(String(weekStart).toLowerCase()))
-  const guess = query ? parseDate(query, today, start) : null
+  const guesses = query ? parseDates(query, today, start) : []
   const blocked = (d: Date | null) => !d || (!!min && d < min)
   const commit = (d: Date | null) => {
     if (blocked(d)) return
@@ -233,14 +249,14 @@ export function DatePicker({
           <Icon name="calendar" className="dpick-field-icon" />
           <Input bare aria-label="Due date" placeholder="Try “next friday” or “in 2 weeks”…" value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(guess) } }} />
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(guesses.find(d => !blocked(d)) ?? null) } }} />
         </div>
-        {query && (
-          <button type="button" className="dpick-guess" disabled={blocked(guess)} onClick={() => commit(guess)}>
+        {query && (guesses.length ? guesses : [null]).map(guess => (
+          <button key={guess?.getTime() ?? 'none'} type="button" className="dpick-guess" disabled={blocked(guess)} onClick={() => commit(guess)}>
             {guess ? <><span>{formatDate(guess, today)}</span><span className="dpick-guess-meta">{WEEKDAYS[weekday(guess)]!.replace(/^./, c => c.toUpperCase())}</span></>
               : <span className="dpick-guess-meta">No matching date</span>}
           </button>
-        )}
+        ))}
         {!query && presets.length > 0 && (
           <div className="dpick-presets" role="group" aria-label="Quick dates">
             {presets.map(p => {

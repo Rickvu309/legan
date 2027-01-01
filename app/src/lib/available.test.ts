@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { available, factoryOn } from './available.ts'
 
 const src = join(import.meta.dirname, '..')
 const own = readFileSync(join(import.meta.dirname, 'available.ts'), 'utf8')
@@ -29,3 +30,15 @@ test('every available(feature) names a feature available.ts knows, so a typo can
   }
   assert.deepEqual(unknown, [])
 })
+
+for (const role of ['Owner', 'Admin', 'Member'] as const) {
+  test(`${role} access to personal features in a shared workspace`, () => {
+    const workspace = { role, isShared: true }
+    for (const workspaceInvites of [true, false]) {
+      const state = { workspace, workspaceInvites, people: [] }
+      assert.equal(available('personalWorkspace', state), role === 'Owner')
+      assert.equal(available('conversation', state), role === 'Owner')
+      assert.equal(factoryOn({ ...state, settings: {} }), role === 'Owner')
+    }
+  })
+}

@@ -1,5 +1,5 @@
 import type { startStore } from './lib/store.ts'
-import type { InboxItem, Issue, Synced } from '../../shared/index.ts'
+import type { Issue, NewInboxItem, Synced } from '../../shared/index.ts'
 
 const TEAMS = ['mkt', 'cl', 'fin', 'ops']
 const PEOPLE = ['mv', 'ln', 'hp', 'tn']
@@ -33,10 +33,11 @@ export function addBenchRecords(state: Pick<Synced, 'labels' | 'projects' | 'iss
 export function addBenchInbox(state: Pick<Synced, 'issues' | 'inbox'>, size: number): Pick<Synced, 'inbox'> {
   const people = ['ln', 'hp', 'tn', 'legan']
   const issues = state.issues.filter(i => /^ADV-\d{4}$/.test(i.id))
-  const items = Array.from({ length: Math.floor((size * 3) / 20) }, (_, i): InboxItem => {
+  const now = Date.now()
+  const items = Array.from({ length: Math.floor((size * 3) / 20) }, (_, i): NewInboxItem => {
     const issue = issues[i % issues.length]!.id
     return {
-      id: 'bench-n' + i, issue, who: people[i % 4]!, kind: i % 2 ? 'mention' : 'assigned', line: 'Update ' + i + ' on ' + issue, time: (1 + (i % 9)) + 'h',
+      id: 'bench-n' + i, issue, who: people[i % 4]!, kind: i % 2 ? 'mention' : 'assigned', line: 'Update ' + i + ' on ' + issue, at: new Date(now - (1 + (i % 9)) * 3600000).toISOString(), time: (1 + (i % 9)) + 'h',
       read: i % 3 === 0, archived: false, snoozed: null, body: { time: '8:00 AM', text: 'Notification ' + i + ' about ' + issue, actions: ['issue'], reply: 'Reply' },
     }
   })

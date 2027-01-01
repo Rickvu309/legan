@@ -1,6 +1,8 @@
 import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
+import { holdersBeside, type Holds } from '../../platform/holders/holders.ts'
 
 export type RunMode = 'chat' | 'outside' | 'work'
 
@@ -27,8 +29,8 @@ export const heldReach = (reach: Reach): Reach => (outsideRules.on || reach.mode
 export const needsClaude = (run: { work: unknown; mode: RunMode | null }): boolean =>
   outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside'
 
-export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }): boolean =>
-  needsClaude(run) && run.agent !== 'claude'
+export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }, holds: Holds): boolean =>
+  needsClaude(run) && !holds(run.agent)
 
 export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolean =>
   !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
@@ -53,6 +55,8 @@ export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins:
 
 const NAMED = 5
 
+export const inWords = (parts: readonly string[]): string => new Intl.ListFormat('en-GB').format(parts)
+
 export function leftOutNote(names: readonly string[], issueId: string | null): string | null {
   if (!names.length) return null
   const shown = names.slice(0, NAMED).map(name => `“${name}”`)
@@ -61,9 +65,36 @@ export function leftOutNote(names: readonly string[], issueId: string | null): s
   return `Legan did not use ${shown.join(', ')}${more ? ` and ${more} more` : ''} from this project, because ${theyCome} from someone else and this work can use the web. To use ${them}, attach ${them} to ${issueId ?? 'an issue'} and ask again.`
 }
 
+const UNREAD = 'Legan left one or more documents out of this work, because there was too much text.'
+const UNREAD_END = ', because there was too much text for this work.'
+
+export function unreadWithoutNames(note: string | null): string | null {
+  return note?.split('\n\n').some(line => line === UNREAD || (line.startsWith('Legan didn’t read “') && line.endsWith(UNREAD_END))) ? UNREAD : null
+}
+
+export function notReadNote(names: readonly string[]): string | null {
+  if (!names.length) return null
+  const more = names.length - NAMED
+  return `Legan didn’t read ${inWords([...names.slice(0, NAMED).map(name => `“${name}”`), ...(more > 0 ? [`${more} more`] : [])])}${UNREAD_END}`
+}
+
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
 
-export const NOT_HELD = {
-  reason: 'not_held',
-  error: 'This work includes a file or text from someone else, and Legan gives such work only to Claude Code for now. Choose Claude Code for this work, then run it again.',
+export const WEB_HELD = 'Legan did not use the web, because this chat includes text from someone else and text from your other chats.'
+export const WEB_HELD_RULE = 'You cannot use the web in this work, because it holds text from someone else and text from other chats of the person. If the request needs the web, say so in your answer.'
+
+const SOMEONE_ELSE = 'because it includes a file or text from someone else'
+
+export type WhoMay = { why: string; step: string | null }
+
+export function whoMay(agent: string, holds: Holds): WhoMay {
+  const name = nameOf(agent)
+  if (!holds(agent)) return { why: `${name} can’t do this work now, ${SOMEONE_ELSE}. Stop this work, then send it again with ${holdersBeside(null, holds)}.`, step: null }
+  const names = holdersBeside(agent, holds)
+  return { why: `Only ${names} may do this work for now, ${SOMEONE_ELSE}.`, step: names === name ? 'Set it up' : `Set up ${name}` }
+}
+
+export function notHeldBy(holds: Holds): { reason: 'not_held'; error: string } {
+  const names = holdersBeside(null, holds)
+  return { reason: 'not_held', error: `This work includes a file or text from someone else, and Legan gives such work only to ${names} for now. Choose ${names} for this work, then run it again.` }
 }

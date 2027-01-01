@@ -3,14 +3,16 @@ import type { ImportField, Team } from '../../../../shared/index.ts'
 import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { stamped, whenText } from '../../lib/when.ts'
-import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
+import { readImport } from '../../lib/importText/importText.ts'
+import { readCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
-import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
-import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
+import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
+import { FieldError, Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
-const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Priority']
+const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Creation date', 'Priority']
 const FIELDS: string[] = [...IMPORT_FIELDS, 'Skip column']
 const FINISHED = 'Jan 15, 2027, 9:14 AM ICT'
 const STARTED = 'Jan 15, 2027, 9:12 AM'
@@ -23,12 +25,12 @@ type ImportDraft = NonNullable<AppState['importDraft']>
 
 function sampleDraft(source = 'CSV file'): ImportDraft {
   const { people, teams } = getState()
-  const email = people.find(p => p.id === 'ln')?.email || me().email
+  const email = people.find(p => p.id === 'ln')?.email || me().email || ''
   const team = teams.find(t => availableTeam(t) && t.id === 'cl') ?? teams.find(availableTeam)
   const miss = new Map(MISSING)
   const rows = Array.from({ length: 212 }, (_, i) => {
-    const n = i + 1
-    return [miss.get(n) ?? (n === 1 ? 'Send kickoff notes' : `Client task ${n}`), miss.has(n) ? '' : email, team?.name || '', '2027-01-19', `CL-${1041 + n}`]
+    const n = i + 1, missing = miss.get(n + 1)
+    return [missing ?? (n === 1 ? 'Send kickoff notes' : `Client task ${n}`), missing ? '' : email, team?.name || '', '2027-01-19', `CL-${1041 + n}`]
   })
   return { file: 'clients.csv', source, headers: ['task', 'assignee', 'group', 'deadline', 'internal_id'], rows }
 }
@@ -36,7 +38,7 @@ function sampleDraft(source = 'CSV file'): ImportDraft {
 export function ImportWorker() {
   const job = useStore(s => s.importJob)
   useEffect(() => {
-    if (job?.status !== 'running') return
+    if (job?.status !== 'running' || !may('importJob')) return
     const timer = setTimeout(() => {
       const state = getState()
       if (state.importJob !== job) return
@@ -51,7 +53,7 @@ export function ImportWorker() {
         issues: [...issues, ...state.issues],
         importJob: { ...result, created: issues.length, status: 'done', finished: stamped(FINISHED) },
       })
-      logAudit(job.startedBy, `Imported ${issues.length} issues from ${job.file}`)
+      logAudit(job.startedBy, `Imported ${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} from ${job.file}`)
       toast('Import complete', { action: 'View results', onAction: () => navigate('/settings/import/results') })
     }, 350)
     return () => clearTimeout(timer)
@@ -60,6 +62,7 @@ export function ImportWorker() {
 }
 
 const skippedLabel = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'} skipped`
+const undatedNote = (n: number, total: number) => n === 0 ? '' : ` ${total === 1 ? 'The issue' : `${n} of the issues`} will have no creation date, because Legan can’t read the date in the file. Write it as YYYY-MM-DD.`
 const teamLabel = (teams: readonly Team[], id: string | null | undefined) => teams.find(t => t.id === id)?.name ?? 'multiple teams'
 
 type StepProps = { icon: string; title: ReactNode; sub?: ReactNode; children?: ReactNode; onClick?: () => void; last?: boolean }
@@ -78,17 +81,22 @@ export function ImportPage() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState('')
   const teamName = teamLabel(teams, job?.team)
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
-    let rows
-    try { rows = parseCsv(await f.text()) } catch (err) { toast(errorText(err)); return }
+    setFileError('')
+    const result = await readImport(f)
     if (!fileRef.current?.isConnected) return
+    if ('error' in result) return setFileError(result.error)
+    let read
+    try { read = readCsv(result.text) } catch (err) { toast(errorText(err)); return }
+    const { rows, spreadsheetRows } = read
     if (rows.length < 2) { toast('That file has no rows to import'); return }
-    update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1) } })
+    update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1), spreadsheetRows: spreadsheetRows.slice(1) } })
     navigate('/settings/import/map')
   }
   const sheets = () => { update({ importDraft: sampleDraft('Google Sheets') }); toast('Google Sheets connected'); navigate('/settings/import/map') }
@@ -120,11 +128,18 @@ export function ImportPage() {
 
       <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
-          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
+          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date." style={fileError ? { paddingBottom: 0 } : undefined}>
+            <Button style={{ width: 100 }} disabled={running} aria-describedby={fileError ? 'import-file-error' : undefined} onClick={() => fileRef.current?.click()}>Choose file</Button>
+          </SettingsRow>
+          {fileError && (
+            <div style={{ marginInline: 'var(--space-4)', paddingBottom: 'var(--space-4)', overflowWrap: 'anywhere', boxShadow: '0 1px 0 var(--hairline)' }}>
+              <FieldError id="import-file-error">{fileError}</FieldError>
+            </div>
+          )}
           {available('integrations') && <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>}
           {available('localWorkspace') && <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>}
         </SettingsCard>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
+        <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
       </SettingsSection>
     </Page>
   )
@@ -173,7 +188,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
 
   const titleAt = map.indexOf('Title'), ownerAt = map.indexOf('Owner')
   const dupes = IMPORT_FIELDS.filter(f => map.filter(m => m === f).length > 1)
-  const { ready, skipped } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team }), [draft, map, open, people, team])
+  const { ready, skipped, undated } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team, spreadsheetRows: draft.spreadsheetRows }), [draft, map, open, people, team])
   const total = ready.length
   const destinations = new Set([...ready, ...skipped].map(row => row.team).filter(Boolean))
   const destination = destinations.size > 1 ? null : [...destinations][0] ?? team?.id
@@ -199,16 +214,16 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
           <div>{h}</div>
-          <div className="val" style={{ minWidth: 0, overflow: 'var(--shorten)', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 12 }}>{draft.rows[0]?.[i]}</div>
+          <div className="val"><CutText className="s-clip">{draft.rows[0]?.[i] ?? ''}</CutText></div>
           <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}
-      <SettingsCard flush className="s-note-card">
+      <SettingsCard className="s-note-card">
         <Icon name={problem ? 'sSkip' : 'statusInProgress'} />
         <div>
-          {problem ? <><div className="a">{problem}</div><div className="b">Pick a field for each column you want to bring in.</div></> :
-            skipped.length > 0 ? <><div className="a">{skippedLabel(skipped.length)}</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.</div></> :
-            <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.</div></>}
+          {problem ? <><div className="a">{problem}</div>{!running && <div className="b">Pick a field for each column you want to bring in.</div>}</> :
+            skipped.length > 0 ? <><div className="a">{skippedLabel(skipped.length)}</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.{undatedNote(undated, total)}</div></> :
+            <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.{undatedNote(undated, total)}</div></>}
         </div>
       </SettingsCard>
       <div className="s-actions" style={{ marginTop: 24 }}>
@@ -233,8 +248,9 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
       issues: [...issues, ...state.issues],
       importJob: { ...job, created: job.created + issues.length, total: job.total + issues.length, skipped: job.skipped.filter(row => !needsOwner(row)) },
     })
-    logAudit(me().id, `Imported ${count} corrected rows from ${job.file}`)
-    toast(`${count} corrected row${count === 1 ? '' : 's'} imported`)
+    const corrected = `${count} corrected row${count === 1 ? '' : 's'}`
+    logAudit(me().id, `Imported ${corrected} from ${job.file}`)
+    toast(`${corrected} imported`)
     close()
   }
   return (
@@ -252,7 +268,7 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
 export function ImportResults() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
-  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No import yet" text="Import a CSV file to see results here." /></Page>
+  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No imports yet" /></Page>
   const done = job.status === 'done'
   const teamName = teamLabel(teams, job.team)
   const correctable = job.skipped.filter(needsOwner).length

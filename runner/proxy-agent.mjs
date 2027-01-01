@@ -10,6 +10,7 @@ import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { LookTookTooLong, MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
+import { skillsOff } from './turn-skills.mjs'
 
 function lentProfile(command, temp) {
   const { reads, closesHome } = lentPlace(command)
@@ -55,7 +56,7 @@ async function keepsOutOf(folder, look) {
   }
 }
 
-async function codexHolds(command, { home, work, temp, model, signal, answerMs, lookMs }) {
+async function codexHolds(command, { home, work, prompt, temp, model, signal, answerMs, lookMs }) {
   const inCopy = await skillsInCopy(work, { signal })
   if (inCopy === 'many') throw unsafe('The skill folders of this repository (.agents/skills or .codex/skills) hold too many folders to look through, so nothing was run on the computer with the account. Build with an account on the computer that has the code.')
   if (inCopy !== 'inside') throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
@@ -85,9 +86,10 @@ async function codexHolds(command, { home, work, temp, model, signal, answerMs, 
     if (error instanceof LookTookTooLong) throw unsafe('A folder with personal Codex skills on the computer with the account didn’t answer in time, so nothing was run there. It may be on a network drive. The runner’s log on that computer names it. Build again when it answers, or use a Claude Code account.', { cause: error })
     throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. The runner’s log on that computer names the folder and what is wrong with it. Repair that, or use a Claude Code account.', { cause: error })
   }
-  const skills = withoutSkills(files)
-  if (Buffer.byteLength(skills) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
-  return skills
+  if (Buffer.byteLength(withoutSkills(files)) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
+  const { settings: [skills], prompt: request, unread } = await skillsOff(work, prompt, { everyFile: true, signal, lookMs })
+  if (unread) throw unsafe('The folders with Codex skills on the computer with the account couldn’t be read in full, so nothing was run there. Build again, or use a Claude Code account.', { cause: new Error(unread) })
+  return { skills, request }
 }
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
@@ -95,7 +97,7 @@ const HOLDS = { claude: claudeHolds, codex: codexHolds }
 export async function startAgent({ agent, model, prompt, work, temp = null, home, commands, signIn, signal, stallMs, graceMs, answerMs, lookMs, onKept }) {
   const wide = agentFolderProblem(agent, commands[agent])
   if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
-  const skills = await HOLDS[agent](commands[agent], { home, work, temp, signIn, model, signal, answerMs, lookMs })
+  const { skills, request = prompt } = await HOLDS[agent](commands[agent], { home, work, prompt, temp, signIn, model, signal, answerMs, lookMs }) ?? {}
   const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
@@ -103,10 +105,10 @@ export async function startAgent({ agent, model, prompt, work, temp = null, home
   if (!found) throw missing()
   const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills, temp, command: commands[agent] })], cwd: work, env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
-  child.stdin.end(prompt)
-  const exited = kept.ended.then(({ code, signal, error }) => {
+  child.stdin.end(request)
+  const exited = kept.ended.then(({ code, signal, left, error }) => {
     if (error) throw missing()
-    return { code, signal }
+    return { code, signal, left }
   })
   exited.catch(() => {})
   return { stop, exited, out: reading(child.stdout, exited, stallMs), err: reading(child.stderr, exited, stallMs) }
@@ -117,15 +119,15 @@ async function* reading(stream, exited, stallMs) {
   let over = false
   exited.catch(() => {}).finally(() => {
     over = true
-    since &&= Date.now()
-    const watch = setInterval(() => { if (since && Date.now() - since >= stallMs) stream.destroy() }, stallMs / 4)
+    since &&= performance.now()
+    const watch = setInterval(() => { if (since && performance.now() - since >= stallMs) stream.destroy() }, stallMs / 4)
     watch.unref()
     stream.once('close', () => clearInterval(watch))
   })
   const input = stream[Symbol.asyncIterator]()
   try {
     for (;;) {
-      since = Date.now()
+      since = performance.now()
       const { done, value } = await input.next()
       since = null
       if (done) return

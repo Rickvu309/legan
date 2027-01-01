@@ -8,7 +8,7 @@ import { freshness } from './freshness.ts'
 import { CONNECT_FROM, isBehind } from './install.ts'
 import type { Side } from './network.ts'
 import type { Part, PartContext } from './parts.ts'
-import { CHECK, REVOKED_CHANNEL } from './store.ts'
+import { CHECK, ownComputer, REVOKED_CHANNEL } from './store.ts'
 
 const START_WITHIN_MS = 7_000
 const ANSWER_WITHIN_MS = 20_000
@@ -119,7 +119,7 @@ export type Connecting = { part: Part; asks(machineId: MachineId, checking: read
 
 type Others = (tx: Tx, accountId: AccountId, machineId: MachineId | null) => Promise<OtherComputers | null>
 
-export function createConnecting({ platform, requireAccount, requireMachine }: PartContext, others: Others): Connecting {
+export function createConnecting({ platform, requireReader, requireMachine }: PartContext, others: Others): Connecting {
   const { db, clock } = platform
 
   const start = (machineId: MachineId, id: string): Promise<ConnectionStart | null> => db.tx(async tx => {
@@ -156,9 +156,10 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
       },
       routes(app) {
         app.post('/machines/:id/connections/:holderId/check', async c => {
-          const accountId = await requireAccount(c)
-          const callerId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await requireReader(c)
+          const callerId = await ownComputer(db, accountId, person, c.req.param('id'))
           const holderId = parseId('mach', c.req.param('holderId'))
+          if (!callerId || !holderId) throw new HttpError(404, 'not_found', 'Nothing is here.')
           const { way } = pressBody.parse(await c.req.json())
           await db.tx(async tx => {
             const { rowCount: here } = await tx.query('select 1 from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share', [accountId, [callerId, holderId]])
@@ -169,7 +170,7 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
             if (!line.connection?.mayCheck) throw new HttpError(409, 'not_checkable', line.connection?.text ?? line.text)
             const now = clock.now()
             const { rowCount } = await tx.query(
-              `insert into machines_connection_checks as k (account_id, caller_id, holder_id, way, id, asked_at, join_id) values ($1, $2, $3, $4, $5, $6, (select id from machines_hub_joins where caller_id = $2 and hub_id = $3 and $4 = 'hub'))
+              `insert into machines_connection_checks as k (account_id, caller_id, holder_id, way, id, asked_at, join_id) values ($1, $2, $3, $4, $5, $6, (select id from machines_hub_joins where caller_id = $2 and hub_id = $3 and place = 'current' and $4 = 'hub'))
                on conflict (caller_id, holder_id, way) do update set id = excluded.id, join_id = excluded.join_id, asked_at = excluded.asked_at, started_at = null, ticket_hash = null, redeemed_at = null, word_hash = null, caller_mark = null, result = null, checked_at = null, told = null
                  where k.result is not null or k.asked_at <= $7`,
               [accountId, callerId, holderId, way, newCheckId('con'), now, ago(now, ANSWER_WITHIN_MS)],

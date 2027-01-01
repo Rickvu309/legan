@@ -60,3 +60,16 @@ test('a document with no text yet gets writing suggestions, not edits', () => {
   assert.equal(blankDocument({}), false)
   assert.deepEqual(suggestionsFor({ document: 'd1', documentKind: 'blank' }).map(s => s.label), ['Draft it from the title', 'Outline the sections'])
 })
+
+test('work from the panel keeps the person’s picks except for the issue and the open document', () => {
+  const picks = { sources: ['ACC-10', 'outline', 'voice', 'plan'], addedByHand: ['ACC-10', 'outline', 'plan'] }
+  assert.deepEqual(panelWork({ prompt: 'Check it', issue: 'ACC-10', document: 'outline', ...picks }), {
+    prompt: 'Check it', issue: 'ACC-10', document: 'outline', project: null, sources: ['voice', 'plan'], addedByHand: ['plan'], files: [],
+  })
+})
+
+test('work from the panel with only page sources keeps them as they came', () => {
+  assert.deepEqual(panelWork({ prompt: 'Check it', document: 'outline', sources: ['outline', 'voice'] }), {
+    prompt: 'Check it', issue: null, document: 'outline', project: null, sources: ['voice'], files: [],
+  })
+})

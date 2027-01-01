@@ -3,7 +3,10 @@ import type { FormEvent, ReactNode } from 'react'
 import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
 import { COPY, UNREACHABLE } from './copy.ts'
+import { resendLabel } from '../lib/mailCode/index.ts'
+import { DOCS_ORIGIN } from '../lib/docs/docs.ts'
 import { shownHost } from '../lib/mode.ts'
+import { SignedInAs } from './join/Join.tsx'
 import { Horizon } from './Horizon.tsx'
 import './auth.css'
 
@@ -98,6 +101,10 @@ function MethodButton({ label, recent, busy, onClick }: { label: string; recent:
   )
 }
 
+const Lead = ({ name, docs }: NonNullable<EmailProps['product']>) => (
+  <><span id="email-lead">{COPY.emailLead(name)}</span> <a href={DOCS_ORIGIN + docs} target="_blank" rel="noreferrer" aria-label={`${COPY.aboutLink} about ${name}, opens in a new tab`}>{COPY.aboutLink}</a></>
+)
+
 export function EmailStep({
   email = '', notice = '', product, error = '', busy = false, focus = 0, signup = false, switchHref = '/signup',
   lastMethod, onEmailChange, onSubmit, onGoogle,
@@ -107,11 +114,12 @@ export function EmailStep({
   const recent = !signup && !busy && onGoogle && lastMethod
   return (
     <>
-      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && COPY.emailLead(product))} />
+      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice ? <span id="email-lead">{notice}</span> : product && <Lead {...product} />} />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={error}>
           <Input size="lg" pill ref={ref} id="email" name="email" type="email" autoComplete="email" inputMode="email"
-            autoCapitalize="off" spellCheck={false} placeholder="Email address" aria-label="Email address" readOnly={busy}
+            autoCapitalize="off" spellCheck={false} placeholder="Email address" aria-label="Email address"
+            aria-describedby={notice || product ? 'email-lead' : undefined} readOnly={busy}
             value={email} onChange={e => onEmailChange(e.target.value)} />
         </Field>
         <MethodButton label={emailLabel} busy={busy} recent={recent === 'email'} />
@@ -135,24 +143,25 @@ function Address({ email }: { email: string }) {
 }
 
 export function CodeStep({
-  email = '', code = '', error = '', status = '', busy = false, focus = 0, wait = 0, resending = false,
+  email = '', code = '', error = '', retryCode = false, status = '', busy = false, focus = 0, wait = 0, resending = false,
   onCodeChange, onSubmit, onResend, onChangeEmail,
 }: CodeProps) {
   const ref = useFocus(focus, true)
   const [cursor, setCursor] = useState(0)
   const locked = busy || resending
-  const resendLabel = resending ? 'Sending…' : wait > 0 ? `Resend code in ${wait}s` : 'Resend code'
+  const resends = resending ? 'Sending…' : resendLabel(wait)
   return (
     <>
       <Head title="Check your email" />
       <div className="auth-edit">
         <Address email={email} />
+        <span id="code-address" hidden>Email address: {email}</span>
         <Button kind="ghost" id="change-email" aria-label="Change email" disabled={locked} onClick={onChangeEmail}>Change</Button>
       </div>
       <Stack as="form" gap={3} fullWidth noValidate onSubmit={submitWith(locked, onSubmit)}>
         <div className="auth-code">
           <Input bare ref={ref} id="code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code"
-            pattern="[0-9]*" aria-label="Sign-in code" aria-invalid={!!error} aria-describedby={error ? 'code-error' : 'code-status'}
+            pattern="[0-9]*" aria-label="Sign-in code" aria-invalid={!!error} aria-describedby={(error ? 'code-error' : 'code-status') + ' code-address'}
             readOnly={locked} value={code} onChange={e => onCodeChange(e.target.value)}
             onSelect={e => setCursor(e.currentTarget.selectionStart ?? 0)}
             onClick={e => {
@@ -172,8 +181,8 @@ export function CodeStep({
           ))}
         </div>
         {error && <Text as="p" size="sm" tone="error" role="alert" id="code-error">{error}</Text>}
-        {code.length === 6 && !error && <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>}
-        <Button kind="ghost" id="resend" onClick={onResend} disabled={busy || wait > 0} loading={resending}>{resendLabel}</Button>
+        {code.length === 6 && (!error || retryCode) && <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>}
+        <Button kind="ghost" id="resend" onClick={onResend} disabled={busy || wait > 0} loading={resending}>{resends}</Button>
         <Text as="p" size="xs" tone="muted" role="status" id="code-status">{status}</Text>
       </Stack>
     </>
@@ -182,11 +191,12 @@ export function CodeStep({
 
 export function WorkspaceStep({
   name = '', address, slug = '', editing = false, nameError = '', slugError = '', busy = false, focus = 0,
-  onNameChange, onSlugChange, onSubmit,
+  onNameChange, onSlugChange, onSubmit, email, onChangeEmail, notice,
 }: WorkspaceProps) {
   const ref = useFocus(focus, editing)
   return (
     <>
+      {notice && <Text role="alert" tone="error">{notice}</Text>}
       <Head title="Name your workspace" />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={nameError} description={editing || !name.trim() ? undefined : `${shownHost()}/${address}`}>
@@ -201,6 +211,7 @@ export function WorkspaceStep({
         )}
         <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Creating…' : 'Create workspace'}</Button>
       </Stack>
+      {onChangeEmail && <SignedInAs email={email ?? ''} busy={busy} onChangeEmail={onChangeEmail} />}
     </>
   )
 }
@@ -253,13 +264,16 @@ export function AgainStep({ onRetry }: AgainProps) {
   )
 }
 
-export function StillInStep({ href }: StillInProps) {
+export function StillInStep(props: StillInProps) {
   useEffect(() => { document.title = COPY.stillInPage }, [])
+  if ('busy' in props && props.busy) return <Head title="Logging out…" />
   return (
     <>
       <Head title={COPY.stillInTitle} lead={COPY.stillInLead} />
       <Stack gap={3} fullWidth>
-        <Button kind="primary" size="lg" href={href} referrerPolicy="origin">Try again</Button>
+        {'retry' in props
+          ? <Button kind="primary" size="lg" onClick={props.retry}>Try again</Button>
+          : <Button kind="primary" size="lg" href={props.href} referrerPolicy="origin">Try again</Button>}
       </Stack>
     </>
   )

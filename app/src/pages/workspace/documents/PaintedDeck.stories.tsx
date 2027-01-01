@@ -3,8 +3,11 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { ActionMenu, OverlayHost } from '../../../design-system/index.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { getDeck, setSlides } from './deckModel.ts'
+import { slideFrom } from './deckSlides.ts'
 import { downloadItems } from './documentMenu.ts'
-import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve, serveDemoDeck } from '../../../lib/remote/testing/paintedDeck.ts'
+import { addDeck } from './storySetups.ts'
+import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
   title: 'Pages/Slide deck',
@@ -51,7 +54,7 @@ export const Opened: Story = {
     await expect(canvas.getByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('Revenue was under budget in all five')
     for (const name of ['New slide', 'Duplicate slide', 'Delete slide', 'Save version', /^Layout: /]) await expect(canvas.queryByRole('button', { name })).toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Ask Legan about slide 2' }))
-    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent('Slide 2'))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent(SECOND))
   },
 }
 
@@ -85,6 +88,34 @@ export const Loading: Story = {
 }
 
 export const LoadingHeld: Story = { ...Loading, parameters: { held: true } }
+
+const LONG_NOTES = Array.from({ length: 8 }, (_, i) => `${i + 1}. Say what changed since the last quarter, then stop for questions.`).join('\n')
+const withNotes = { ...paintedSample, slides: paintedSample.slides.map((slide, i) => ({ ...slide, notes: i ? '' : LONG_NOTES })) }
+
+export const NotesArrive: Story = {
+  ...deckPage('slides-notes', { '/documents/slides-notes/slides': () => ({ body: withNotes, wait: new Promise<void>(done => { release = done }) }) }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const place = () => {
+      const { left, top, width } = canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect()
+      return [left, top, width].map(Math.round)
+    }
+    await waitFor(() => expect(canvasElement.querySelector('.pd-held .dk-canvas')).toBeVisible())
+    const held = place()
+    release()
+    const notes = await canvas.findByRole('note', { name: 'Slide 1 speaker notes' })
+    await expect(place(), 'the slide stays where it was when long notes arrive').toEqual(held)
+    notes.scrollTop = notes.scrollHeight
+    await expect(notes.scrollTop, 'long notes scroll in their own place').toBeGreaterThan(0)
+    const strip = within(canvas.getByRole('listbox', { name: 'Slides' }))
+    await userEvent.click(strip.getByRole('option', { name: SECOND }))
+    await expect(await canvas.findByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('No notes for this slide.')
+    await expect(place(), 'a slide without notes stands in the same place').toEqual(held)
+    await userEvent.click(strip.getByRole('option', { name: `Slide 1: ${first.title}` }))
+    await expect((await canvas.findByRole('note', { name: 'Slide 1 speaker notes' })).scrollTop, 'the notes of a slide start at their first line').toBe(0)
+    await expect(place()).toEqual(held)
+  },
+}
 
 let reachable = false
 
@@ -145,7 +176,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
   return {
     ...deckPage(id, {
       [`/documents/${id}/slides`]: () => ({ body: paintedSample }),
-      [`/documents/${id}/export`]: () => ({ status: button === 'How to split it' ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
+      [`/documents/${id}/export`]: () => ({ status: code.includes('_too_') ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
     }),
     play: async ({ canvasElement }) => {
       await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download' }))
@@ -158,7 +189,8 @@ const refused = (code: string, line: string, button: string | null): Story => {
 }
 
 export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
-export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
+export const DeckTooLargeForPowerPoint = refused('deck_too_large', 'Too large for PowerPoint', 'Download PDF')
+export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'Try again')
 export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
 export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
 
@@ -248,12 +280,93 @@ export const History: Story = {
   },
 }
 
+const storedSlides = ['Plan for July', 'Open on Monday'].map((title, i) => ({ id: `old-${i}`, layout: 'action', title, body: 'Two people at the counter', notes: '', source: '' }))
+
+export const HistoryOfStoredSlides: Story = {
+  ...deckPage('slides-stored', {
+    '/documents/slides-stored/slides': () => ({ body: paintedSample }),
+    '/documents/slides-stored/versions/2/slides': () => ({ body: paintedSample }),
+    '/documents/slides-stored/versions/1': () => ({ body: { version: { ...paintedVersion('slides-stored', 1), slides: storedSlides } } }),
+  }, { versions: [paintedVersion('slides-stored', 1), paintedVersion('slides-stored', 2)] }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('group', { name: `Slide 1: ${first.title}` })
+    await userEvent.click(canvas.getByRole('button', { name: 'Version history' }))
+    const dialog = within(await screen.findByRole('dialog', { name: /^History for/ }))
+    await userEvent.click(await dialog.findByRole('option', { name: /version 1/i }))
+    await expect((await dialog.findAllByText('Open on Monday'))[0]).toBeVisible()
+    await expect(server!.asked).toContain('GET /documents/slides-stored/versions/1')
+    await expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
+
+const noRequests = () => {
+  server = serve({})
+  return () => server?.restore()
+}
+
 export const DemoDeck: Story = {
-  ...page('/document/mekong-dd-view', { beforeEach: serveDemoDeck }),
+  ...page('/document/mekong-dd-view', { beforeEach: noRequests }),
   play: async ({ canvasElement }) => {
     const deck = within(canvasElement)
     await expect(await deck.findByText('Slide 1 of 9')).toBeVisible()
     await userEvent.click(await deck.findByRole('option', { name: /^Slide 4: Recurring EBITDA is 24,5 tỷ đồng/ }))
     await expect(await deck.findByText('Slide 4 of 9')).toBeVisible()
+    await expect(textIn(canvasOf(canvasElement))).toContain('27,3')
+    await expect(deck.getByRole('note', { name: 'Slide 4 speaker notes' })).toHaveTextContent('The insurance payment came once')
+    await expect(deck.getByText('The slides in this demo are read-only.')).toBeVisible()
+    await expect(deck.queryByRole('button', { name: 'Version history' })).toBeNull()
+    await expect(deck.getByRole('button', { name: 'Download as PowerPoint' })).toBeVisible()
+    await userEvent.click(deck.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.ps')?.shadowRoot?.querySelector('.page')).toHaveTextContent('Recurring EBITDA is 24,5'))
+    await userEvent.keyboard('{Escape}')
+    await expect(server!.asked, 'requests a demo deck tries').toEqual([])
+  },
+}
+
+export const DemoDeckStill: Story = page('/document/mekong-dd-view', { beforeEach: noRequests })
+
+export const DemoPlanDeck: Story = {
+  ...page('/document/q1-launch-plan', { beforeEach: noRequests }),
+  play: async ({ canvasElement }) => {
+    const deck = within(canvasElement)
+    await userEvent.click(await deck.findByRole('option', { name: /^Slide 3: Last year’s alert/ }))
+    await waitFor(() => expect(textIn(canvasOf(canvasElement))).toContain('236'))
+    await expect(server!.asked, 'requests a demo deck tries').toEqual([])
+  },
+}
+
+const dataDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')!
+  setSlides(deck.id, [
+    deck.slides![0]!,
+    slideFrom({ layout: 'chart', title: 'Sales grew every year', chart: { label: 'Sales', unit: '', series: [{ label: '2025', value: 40 }, { label: '2026', value: 55 }] } }, 'data-chart'),
+    slideFrom({ layout: 'table', title: 'The pilot beat its plan', table: { columns: ['Item', 'Plan'], rows: [['Cups', '1000']] } }, 'data-table'),
+    slideFrom({ layout: 'action', title: 'Open the second shop', body: 'The lease is ready' }, 'data-text'),
+  ])
+}
+
+export const DataLeavesWithItsSlide: Story = {
+  ...page('/document/market-entry-deck', { setup: dataDeck }),
+  name: 'The data under a chart or a table goes away with its slide',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const open = async (n: number) => userEvent.click(await canvas.findByRole('option', { name: new RegExp(`^Slide ${n},`) }))
+    const only = (name: string | null) => waitFor(() => expect(canvas.queryAllByRole('region', { name: /^(Chart data|Table)$/ }).map(one => one.querySelector('h2')!.textContent)).toEqual(name ? [name] : []))
+    await open(2)
+    await only('Chart data')
+    await open(4)
+    await canvas.findByRole('button', { name: 'Layout: Action title' })
+    await only(null)
+    await open(3)
+    await only('Table')
+    await open(2)
+    await only('Chart data')
+    await userEvent.click(canvas.getByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Action title' }))
+    await canvas.findByRole('button', { name: 'Layout: Action title' })
+    await only(null)
   },
 }

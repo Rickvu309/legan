@@ -1,3 +1,5 @@
+import type { AppState } from '../store.ts'
+import { draftFiles, removedFiles } from './draftFiles.ts'
 import { ONE_WRITER, PREFIX, keysOf } from './device.ts'
 import { OWNERS, REST } from './owners.ts'
 import type { TabLocks } from './tabs.ts'
@@ -27,12 +29,14 @@ export const TAKEN_PREFIX = 'legan.taken.'
 export const ownerOf = (key: string, owners: typeof OWNERS = OWNERS) => owners.find(([, words]) => words.some(word => key === word || key.startsWith(`${word}:`)))?.[0] ?? REST
 
 const ALONE_WITHIN_MS = 1000
+const SHOWN_WHEN_GONE = 'factory:edit:'
 const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })
 
 const COMMENTED: Record<string, string> = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' }
 
 export function draftedOn(key: string): [collection: string, id: string] | null {
   const [first, second = '', third = '', id = ''] = key.split(':')
+  if (first === 'activity' && (second === 'comment' || second === 'update') && id && (third === 'project' || third === 'initiative')) return [third + 's', id]
   if (first === 'comment' && second) return ['issues', second]
   if (first !== 'factory' || !id) return null
   if (second === 'edit') return Object.values(COMMENTED).includes(third) ? [third, id] : null
@@ -85,27 +89,27 @@ function dropSpent(storage: DraftStorage, account: string): void {
     const prefix = keyOf(account, slice, '')
     if (!key.startsWith(prefix)) continue
     const id = key.slice(prefix.length)
-    if (unreadOwn(storage, account, slice, id) === null && read(storage, key)[slice]?.[id] === undefined) storage.removeItem(key)
+    if (unreadOwn(storage, account, slice, id) === null && read(storage, key)[slice]?.[id] === undefined && !removedFiles(storage, key).length) storage.removeItem(key)
   }
 }
 
 type Written = boolean | 'full' | 'most'
 
-export function writeDraft(storage: DraftStorage, account: string, slice: Slice, id: string, value: unknown, older = olderOf(storage, account), moving: string | null = null): Written {
+export function writeDraft(storage: DraftStorage, account: string, slice: Slice, id: string, value: unknown, older = olderOf(storage, account), moving: string | null = null, marks: string[] = []): Written {
   const key = keyOf(account, slice, id)
   const before = older[slice]?.[id]
   const over = before === undefined ? {} : { over: printOf(before) }
   const unread = unreadOwn(storage, account, slice, id)
   let beside: string | null = null
   try {
-    if (!VALID[slice](value) && before === undefined) {
+    if (!VALID[slice](value) && before === undefined && !marks.length) {
       if (unread === null) storage.removeItem(key)
       return true
     }
     if (unread !== null) beside = setBeside(storage, account, slice, id, unread, key)
-    if (VALID[slice](value)) {
+    if (VALID[slice](value) || marks.length) {
       moveUnreadOlder(storage, account, slice, id)
-      putText(storage, account, key, JSON.stringify({ [slice]: { [id]: value }, ...over }), moving)
+      putText(storage, account, key, JSON.stringify({ [slice]: { [id]: value, ...(marks.length && { removedFiles: marks }) }, ...over }), moving)
     } else putText(storage, account, key, JSON.stringify(over), moving)
     return true
   } catch (error) {
@@ -139,7 +143,7 @@ export function moveOlder(storage: DraftStorage, account: string): void {
 const keepers = new Set<() => void>()
 const flushers = new Set<() => boolean>()
 export const flushDrafts = (): boolean => [...flushers].map(flush => flush()).every(Boolean)
-export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? readDrafts(storage, account).composerDrafts : {}) as Record<string, string>
+export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? readDrafts(storage, account) : Object.fromEntries(SLICES.map(slice => [slice, {}]))) as Pick<AppState, 'issueDrafts' | 'composerDrafts'>
 const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
 export type KeepDraftsOptions = {
@@ -160,31 +164,50 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   const current = store.getState()
   store.update(Object.fromEntries(SLICES.map(slice => [slice, { ...saved[slice], ...current[slice] }])))
   const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}])) as Record<Slice, Data>
+  const attachments = draftFiles(storage, account)
   const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
   let timer: unknown = null
   let told = false
-  const dropUseless = () => {
-    const drafts = Object.keys(readDrafts(storage, account).composerDrafts).filter(useless)
-    for (const id of drafts) writeDraft(storage, account, 'composerDrafts', id, undefined)
-    return drafts.length > 0
+  const makeRoom = (put: () => Written): Written => {
+    const drafts = Object.entries(readDrafts(storage, account).composerDrafts).filter(([id]) => useless(id))
+    const shown = drafts.filter(([id]) => id.startsWith(SHOWN_WHEN_GONE))
+    const others = drafts.filter(one => !shown.includes(one))
+    for (const [id] of others) writeDraft(storage, account, 'composerDrafts', id, undefined)
+    let done: Written = others.length ? put() : 'full'
+    const removed: typeof shown = []
+    for (const one of shown) {
+      if (done !== 'full') return done
+      writeDraft(storage, account, 'composerDrafts', one[0], undefined)
+      removed.push(one)
+      done = put()
+    }
+    if (done !== 'full') return done
+    const kept = readDrafts(storage, account).composerDrafts
+    for (const [id, text] of removed) if (!(id in kept)) writeDraft(storage, account, 'composerDrafts', id, text)
+    return done
   }
   const flush = () => {
     if (timer !== null) timers.clear(timer)
     timer = null
     if (!SLICES.some(slice => dirty[slice].size)) return true
     const older = olderOf(storage, account)
+    attachments.prepare()
     const put = () => {
       let done: Written = true
       const all = SLICES.flatMap(slice => [...dirty[slice]].map(id => ({ slice, id, gone: !VALID[slice](last[slice][id]) })))
       for (const { slice, id } of all.sort((a, b) => Number(b.gone) - Number(a.gone))) {
-        const stored = writeDraft(storage, account, slice, id, last[slice][id], older)
-        if (stored === true) dirty[slice].delete(id)
-        else if (done !== 'full' && (stored || done !== 'most')) done = stored
+        const marks: string[] = []
+        const value = slice === 'composerDrafts' ? attachments.merge(id, last[slice][id], marks) : last[slice][id]
+        const stored = writeDraft(storage, account, slice, id, value, older, null, marks)
+        if (stored === true) {
+          dirty[slice].delete(id)
+          if (slice === 'composerDrafts') attachments.saved(id)
+        } else if (done !== 'full' && (stored || done !== 'most')) done = stored
       }
       return done
     }
     const first = put()
-    const done = first === 'full' && dropUseless() ? put() : first
+    const done = first === 'full' ? makeRoom(put) : first
     const full = done === 'full' || done === 'most'
     if (full && !told) onFull()
     told = full
@@ -208,6 +231,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       if (after === before) continue
       for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
         if (before[id] === after[id]) continue
+        if (slice === 'composerDrafts') attachments.change(id, before[id], after)
         dirty[slice].delete(id)
         dirty[slice].add(id)
         any = true

@@ -7,7 +7,7 @@ const SENDS_FILES_MS = 10 * 60_000
 
 type LateEnd = { type: 'done' | 'question' | 'failed' | 'stopped'; at: string; text?: string; files?: RunFile[]; missing?: true }
 
-export type Late = { lease: string | null; since: string; again: boolean; seq: number; heard?: string; caught?: true; uploading?: string; session?: string; read?: RunRead; end?: LateEnd }
+export type Late = { lease: string | null; since: string; again: boolean; seq: number; heard?: string; caught?: true; uploading?: string; session?: string; began?: true; read?: RunRead; end?: LateEnd }
 
 export type Newer = { queued: boolean; stopped: boolean; here: boolean }
 

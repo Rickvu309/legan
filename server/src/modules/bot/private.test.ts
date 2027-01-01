@@ -218,7 +218,7 @@ test('an open issue is read without what Legan said about a document it may not 
   await c.item('SHUT-1', 'Pay', { importedPrivate: true })
   await c.put('documents', 'doc-1', { title: 'Lease memo', issue: 'OPEN-1', body: [] })
   await c.put('documents', 'doc-9', { title: 'Salary memo', issue: 'OPEN-1', copiedFor: ['SHUT-1'], body: [] })
-  const made = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go' })
+  const made = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go' })
   const [spec] = await c.poll()
   assert.ok(spec)
   await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
@@ -250,7 +250,7 @@ test('a document of a private issue is not found, opened or named until the issu
   const notes = await turn.use('read_work', { id: 'doc-4' })
   assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
   assert.doesNotMatch(notes, /Salary/)
-  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const reader = createReader({ db: c.db, records: c.records, documents: { markedProposal: async () => false, usedWeb: async () => new Map(), unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
   assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
 
@@ -368,7 +368,7 @@ test('an open issue is read without what Legan wrote there from a private source
   await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
   await c.put('documents', 'doc-9', { title: 'Salary memo', issue: 'SHUT-1', body: body('Secret pay') })
   const work = async (sessionId: string, text: string, more: object = {}) => {
-    const run = await c.runs.start(c.accountId, { sessionId, issueId: 'OPEN-1', agent: 'claude', message: 'Go', ...more })
+    const run = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId, issueId: 'OPEN-1', agent: 'claude', message: 'Go', ...more })
     const [spec] = await c.poll()
     assert.equal(spec?.id, run.id)
     await c.report(spec, [{ type: 'started' }, { type: 'done', text, files: [] }])
@@ -402,7 +402,7 @@ test('a new issue with the number of a deleted private one is read without the c
   await c.item('SHUT-1', 'Salary review', { importedPrivate: true, project: 'p-1' })
   const comment = (id: string, text: string) => c.put('activity', id, { issue: 'SHUT-1', kind: 'comment', who: c.accountId, text, at: c.platform.clock.now().toISOString(), replies: [], attach: [] })
   await comment('old', 'Secret comment')
-  await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Go' })
+  await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Go' })
   const [spec] = await c.poll()
   assert.ok(spec)
   await c.report(spec, [{ type: 'started' }])
@@ -529,13 +529,14 @@ for (const closes of [false, true]) test(`an answer that began in one version an
 for (const [what, error, shows] of [['work under “Now” that was given it', 'It broke at nine.', true], ['its number', 'SHUT-1 broke at nine.', false]] as const) test(`what Legan says about an answer that failed goes with an issue that it knew only by ${what}`, async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)
-  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const { id: run } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
   const [spec] = await c.poll()
   assert.ok(spec)
   await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
   if (shows) c.work.needs = [{ ...row('OPEN-1', 'finished'), key: null, issue: null, title: 'Raise', behind: { issues: [], documents: [], runs: [run] } }]
   const turn = await c.turn('What is new?')
-  assert.equal(turn.run.prompt.includes('Raise'), shows)
+  assert.doesNotMatch(turn.run.prompt, /Raise/)
+  assert.equal(turn.run.prompt.includes('no id, name left out: finished, ready to check'), shows)
   await c.report(turn.run, [{ type: 'started' }, { type: 'failed', error }])
   await c.platform.outbox.drain()
   c.work.needs = []
@@ -584,7 +585,7 @@ test('an open issue is read without the number of a document that may not be rea
   await c.item('SHUT-1', 'Pay review', SHARED)
   await c.put('documents', 'doc-9', { title: 'Pay memo', issue: 'SHUT-1', body: body('Nine') })
   await c.item('OPEN-1', 'Lease', { document: 'doc-9' })
-  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const { id: run } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
   const [spec] = await c.poll()
   assert.ok(spec)
   await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
@@ -606,7 +607,7 @@ for (const how of ['read', 'named', 'was told of under “Now”', 'read a comme
   await c.put('documents', 'doc-9', { title: 'Pay memo', issue: 'SHUT-1', body: body('Nine') })
   if (how === 'was told of under “Now”') c.work.needs = [{ ...row('OPEN-2'), key: null, issue: null, title: 'Pay memo', behind: { issues: [], documents: ['doc-9'] } }]
   if (how === 'read a comment about') {
-    const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['doc-9'] })
+    const { id: run } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['doc-9'] })
     const [spec] = await c.poll()
     assert.ok(spec)
     await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
@@ -634,7 +635,7 @@ test('an answer goes with what a comment by Legan was made from', async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)
   await c.item('OPEN-1', 'Lease')
-  const { id: run } = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
+  const { id: run } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'OPEN-1', agent: 'claude', message: 'Go', sources: ['SHUT-1'] })
   const [spec] = await c.poll()
   assert.ok(spec)
   await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
@@ -664,7 +665,7 @@ test('work in “Now” goes by what it was given, before the question and after
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)
   const work = async (sessionId: string, sources: string[]) => {
-    const { id } = await c.runs.start(c.accountId, { sessionId, title: sessionId, agent: 'claude', message: 'Go', sources })
+    const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId, title: sessionId, agent: 'claude', message: 'Go', sources })
     const [spec] = await c.poll()
     assert.ok(spec)
     await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])

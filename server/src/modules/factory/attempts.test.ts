@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkReview } from '../../../../shared/index.ts'
+import type { WorkReview, WorkAttempt } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { HttpError } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { branchFor, LISTS_FROM } from './attempts.ts'
+import { branchFor, LISTS_FROM, oneBuild } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
@@ -301,13 +302,13 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   await accept(2)
   await deliveryFailed(2, 'commit_missing')
   const third = await s.press('three')
-  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
   const again = only(await s.desk.claim())
   assert.deepEqual([buildOf(again).from, buildOf(again).acceptUnchanged], [null, undefined])
   assert.match(again.prompt, /<earlier-attempt attempt="2">\nWhat that agent reported:\n> Nothing to change\.\n\nWhat the person found:[^]*- Met: A client gets one reminder/)
   await s.desk.report(again, [{ seq: 1, type: 'failed', error: 'x' }])
   await laptop.claim()
-  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
 })
 
 test('a build that reports nothing changed after changes were requested does not count as done', async () => {
@@ -463,7 +464,7 @@ for (const router of [false, true]) test(`a build in a repository with an online
   const waits = async () => (await s.runs.get(s.person.accountId, run as RunSpec['id']))?.queuedReason
   assert.equal(await waits(), 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.')
   assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
-  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const chat = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   const other = only(await s.desk.claim([], older))
   assert.equal(other.id, chat.id, 'other work does not wait for it')
   await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
@@ -582,6 +583,26 @@ test('a criterion a later review marked met is not sent as not met yet, an uncle
   await askedAfter(s, 3, criteria.map(({ id }) => ({ id, verdict: 'met' as const })), 'Name the job after what it does.')
   await s.press('four')
   assert.deepEqual(sectionsOf(only(await s.desk.claim()).prompt, 'feedback'), ['Name the job after what it does.'])
+})
+
+test('a build that took too long to read names its inputs and the same press can start the first attempt', async () => {
+  const s = await setupBuilds()
+  const { markdown } = s.documents
+  s.documents.markdown = () => Promise.reject(new HttpError(503, 'document_open_timeout', 'Document timeout.'))
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.error], [503, { code: 'document_open_timeout', message: 'It took too long to read WO-1 with its blueprint and requirements. Try again. If it happens again, make them shorter.' }])
+  const { stage, attempts, latestAttempt } = await s.order()
+  assert.deepEqual([stage, attempts, latestAttempt, await s.attempt(1), await s.desk.claim()], ['ready', 0, null, undefined, []])
+  assert.equal(await s.inTx(tx => s.runs.buildOf(tx, s.person.accountId, { order: s.id, attempt: 1 })), null)
+  s.documents.markdown = markdown
+  assert.deepEqual([(await s.press('go')).body.attempt.n, (await s.order()).attempts, (await s.desk.claim()).length], [1, 1, 1])
+})
+
+test('a build keeps the reason when the converter is unavailable', async () => {
+  const s = await setupBuilds()
+  s.documents.markdown = () => Promise.reject(new HttpError(503, 'document_not_ready', 'Try again.'))
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.error], [503, { code: 'document_not_ready', message: 'Try again.' }])
 })
 
 test('a work order that is too long names the part that is long, and how to shorten it', async () => {
@@ -712,6 +733,29 @@ test('with ROUTER=off a build uses the computer, the account and the model the p
   assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
 })
 
+for (const router of [false, true]) test(`a build runs with the agent of its account, with the router ${router ? 'on' : 'off'}`, async () => {
+  const s = await setupBuilds({}, { router })
+  const programs = { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
+  const accounts = [
+    { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), expiresAt: null },
+    { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'c•••@e•••.com', fingerprint: 'c'.repeat(64), expiresAt: null },
+  ]
+  const claim = () => s.desk.claim([], { ...programs, accounts })
+  await claim()
+  const shown = (await s.records.snapshot(s.person.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['agent'] === 'codex')
+  const connected = await s.call<{ account: { id: string } }>(s.person, 'POST', `/machines/${s.desk.machineId}/accounts`, { agent: 'codex', method: 'chatgpt', label: 'c•••@e•••.com', person: shown?.data?.['person'] ?? null })
+  assert.equal(connected.status, 200)
+  for (const [n, [agent, account, model]] of ([['codex', connected.body.account.id, null], ['claude', s.desk.account, 'opus']] as const).entries()) {
+    const named = router ? { pick: { source: `${account}/1`, machine: s.desk.machineId, model } } : { machine: s.desk.machineId, account, model }
+    const pressed = await s.call<{ attempt: WorkAttempt }>(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: agent, ...named })
+    assert.equal(pressed.status, 200)
+    const spec = only(await claim())
+    assert.deepEqual([spec.agent, buildOf(spec).account, spec.model, pressed.body.attempt.target.agent], [agent, account, model, agent])
+    assert.equal(await s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'x' }]), 200)
+    assert.equal((await s.attempt(n + 1)).state, 'failed')
+  }
+})
+
 const SAID = {
   criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/nhắc việc.ts', found: true }, { path: 'src/gone.ts', found: false }] }, { n: 2, claim: 'done', places: [] }],
   decisions: [{ chose: 'An hourly job', instead: 'A queue', why: 'The app has one already.', path: null }], differs: [], notRun: ['The browser tests'], missing: [], alsoFound: [],
@@ -768,7 +812,29 @@ test('an attempt that waits for an answer has no list, and gets the one of the r
   const asked = only(await s.desk.claim())
   await s.desk.report(asked, [{ seq: 1, type: 'question', text: 'Which time zone?', said: SAID }])
   assert.equal((await s.attempt(1)).said, undefined)
-  await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
+  await s.settle(s.runs.answer(s.person.accountId, asked.id, { startedBy: s.person.accountId, text: 'UTC' }))
   await s.desk.report(only(await s.desk.claim()), finished(SAID))
   assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
+})
+
+test('a build started from a page that was opened before its computer was paired again goes to that computer', async () => {
+  const s = await setupBuilds()
+  const desk = await s.computer(s.person, 'Desk', s.desk.token)
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.attempt?.target.machine, body.attempt?.target.accountMachine], [200, desk.machineId, desk.machineId])
+  assert.equal(await s.platform.db.tx(tx => oneBuild(s, tx, s.person.accountId, s.person.accountId).owns(s.desk.machineId)), true)
+  const twice = await s.press('go')
+  assert.deepEqual([twice.status, twice.body.attempt.id, (await s.order()).attempts], [200, body.attempt.id, 1])
+  assert.equal(buildOf(only(await desk.claim())).attempt, 1)
+})
+
+test('a press sent once before and once after its computer was paired again stays one build', async () => {
+  const s = await setupBuilds()
+  const first = await s.press('go')
+  const desk = await s.computer(s.person, 'Desk', s.desk.token)
+  const second = await s.press('go')
+  assert.deepEqual([first.status, second.status, second.body.attempt.id, second.body.attempt.startedAt], [200, 200, first.body.attempt.id, first.body.attempt.startedAt])
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal((await s.runs.latest(s.person.accountId)).length, 1)
+  assert.deepEqual(await desk.claim(), [])
 })

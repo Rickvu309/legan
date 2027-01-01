@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { Socket } from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
+import { REPLY_FD, REPLY_HEAD_BYTES, requestHead } from './frame.ts'
 
 type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; dataMb?: number; spareMs?: number }
 type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null; stays: () => void }
@@ -177,12 +177,7 @@ export function createPool<T>({ args, home, limits, read, stays }: Program<T>): 
   function dispatch(worker: Worker<T>, { kind, bytes, ms, resolve: done }: Job<T>) {
     const job = (jobs = (jobs + 1) % MAX_JOB)
     worker.active = { job, timer: setTimeout(() => end(worker, 'timeout'), ms), resolve: done, chunks: [], held: 0 }
-    const text = Buffer.from(kind)
-    const head = Buffer.alloc(REQUEST_HEAD_BYTES)
-    head.writeUInt32LE(job, 0)
-    head.writeUInt32LE(text.length, 4)
-    head.writeUInt32LE(bytes.byteLength, 8)
-    worker.input.write(Buffer.concat([head, text]))
+    worker.input.write(requestHead(job, kind, bytes.byteLength))
     worker.input.write(bytes)
   }
 

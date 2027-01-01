@@ -4,6 +4,8 @@
   const TAKEN = 'legan.taken.'
   const PLACE = 'legan.place.'
   const CHOICE = 'legan.choose.last.'
+  const LAST_WORKSPACE = 'legan.workspace.last.'
+  const UNSENT = 'legan.unsent.'
   const REST = 'task'
   const OWNERS = [["factory",["factory","factory-chat","attempt"]]]
   const HERE = `${location.protocol}//${location.host}`
@@ -12,6 +14,7 @@
   const APPS = said('legan-places')
   const APP_LIVES_HERE = APPS?.some(place => place.endsWith(`=${HERE}`)) ?? false
   const NOBODY_LOGS_OUT_HERE = !!APPS && !APP_LIVES_HERE
+  const MAY_HAVE_OPENED = !!said('legan-ready')
   const memories = new Map()
   const MOST_LOOKS = 8
   let looks = 0
@@ -27,23 +30,34 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
-  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { handed: new Map(), looks: new Map(), agreed: new Map() }).get(asker)
+  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { takes: asker === 'taking', seen: new Map(), handed: new Map(), looks: new Map(), exits: new Map(), earlier: new Map(), answered: new Set(), agreed: new Map() }).get(asker)
   const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, words]) => words.some(word => parts[2] === word || parts[2].startsWith(`${word}:`)))?.[0]) || REST
   const belongsTo = app => parts => !app || ownerOf(parts) === app
+
+  const STORES = ['one', 'changes', 'documents']
+  const belongs = (key, account) => key === account || key.startsWith(`${account}~`)
+  function draftOwner(name) {
+    if (!name.startsWith(PREFIX)) return ''
+    const [store, owner = ''] = name.slice(PREFIX.length).split('.')
+    return STORES.includes(store) ? owner : store
+  }
 
   const heldNames = async () => (navigator.locks?.query ? (await navigator.locks.query()).held.map(lock => lock.name) : null)
   async function locksOf(account) {
     const names = await heldNames()
-    const prefix = `${PREFIX}changes.${account}.`
-    return names?.filter(name => name.startsWith(prefix) && !names.includes(`legan.visit.${name.slice(prefix.length)}`)) ?? null
+    return names?.filter(name => name.startsWith(`${PREFIX}changes.`) && belongs(draftOwner(name), account) && !names.includes(`legan.visit.${name.split('.').at(-1)}`)) ?? null
   }
 
   const markOf = account => (/^\d{13}$/.test(localStorage.getItem(LEFT + account) ?? '') ? localStorage.getItem(LEFT + account) : null)
   const mayBeLeaving = async account => (await heldNames())?.includes(`legan.leaving.${account}`) ?? true
 
+  const askHere = path => fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
   async function signedInHere() {
-    const res = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
-    return res.status === 200 ? (await res.json())?.account?.id : null
+    const res = await askHere('/api/auth/session')
+    if (res.status === 200) return (await res.json())?.account?.id
+    if (res.status !== 409 || (await res.json())?.error?.code !== 'workspace_needed') return null
+    const list = await askHere('/api/auth/workspaces')
+    return list.status === 200 ? (await list.json())?.person : null
   }
 
   const newTabs = (account, names, split) => names.filter(name => name.startsWith(`${NEW_TAB}${split ? 'split' : 'one'}.${account}.`)).map(name => name.split('.').at(-1))
@@ -116,13 +130,16 @@
   const EMPTY = /^(?:null|"\s*"|"\[\]")$/
   const changesIn = saved => (isData(saved) && saved.format === 1 && Array.isArray(saved.changes) ? saved.changes : null)
 
-  const STORES = ['one', 'changes', 'documents']
+  const isBare = value => value === null || (Array.isArray(value) ? !value.length : isData(value) ? Object.entries(value).every(([name, part]) => name === 'over' || name === 'format' || isBare(part)) : EMPTY.test(JSON.stringify(value)))
+  const joinedNames = account => Object.keys(localStorage).filter(name => draftOwner(name).startsWith(`${account}~`))
+  const holdsText = name => !isData(parsed(name)) || !isBare(parsed(name))
 
-  function unreadable(account) {
+  function unreadable(account, exact = false) {
     const one = ownKey(account, '', '').slice(0, -1)
     const documents = `${PREFIX}documents.${account}`
-    const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: printOf(value) })
-    return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
+    const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: exact ? JSON.stringify(value) : printOf(value) })
+    const joined = joinedNames(account).filter(holdsText).map(name => part(name, localStorage.getItem(name)))
+    return joined.concat(Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
       const saved = parsed(name)
       const whole = [part(name, localStorage.getItem(name))]
       if (name === PREFIX + account) return isData(saved) ? Object.entries(saved).filter(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts)).map(([slice, drafts]) => part(name, drafts, slice)) : whole
@@ -134,7 +151,7 @@
       if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.filter(change => typeof change?.id !== 'string').map(change => part(name, change, printOf(change))) ?? whole
       const [store, owner] = name.slice(PREFIX.length).split('.')
       return owner === account && !STORES.includes(store) ? whole : []
-    })
+    }))
   }
 
   const isBeyond = account => Object.keys(localStorage).some(name => {
@@ -145,7 +162,7 @@
 
   const tellUnread = (account, handed) => {
     const found = unreadable(account)
-    for (const { place, print } of found) handed.set(`${account}\n${place}`, print)
+    for (const { place, print } of unreadable(account, true)) handed.set(`${account}\n${place}`, print)
     const beyond = isBeyond(account)
     return found.length || beyond ? { unread: true, unreadable: found, beyond } : {}
   }
@@ -223,7 +240,7 @@
     return done
   }) : work())
 
-  const nowThere = account => new Map([...listed(account, []).map(({ place, value }) => [place, value]), ...unreadable(account).map(({ place, print }) => [place, print])])
+  const nowThere = account => new Map([...listed(account, []).map(({ place, value }) => [place, value]), ...unreadable(account, true).map(({ place, print }) => [place, print])])
 
   function remove(account, places, handed) {
     const now = nowThere(account)
@@ -265,9 +282,13 @@
     going.delete(account)
   }
 
+  function forgetPersonal(account) {
+    for (const name of Object.keys(localStorage)) if (name === CHOICE + account || name === LAST_WORKSPACE + account || name.startsWith(`${UNSENT}${account}.`)) localStorage.removeItem(name)
+  }
+
   function wipe(account) {
-    const own = [PREFIX + account, `${PREFIX}documents.${account}`, CHOICE + account]
-    for (const name of Object.keys(localStorage)) if (own.includes(name) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${PREFIX}one.${account}.`].some(prefix => name.startsWith(prefix))) localStorage.removeItem(name)
+    forgetPersonal(account)
+    for (const name of Object.keys(localStorage)) if (belongs(draftOwner(name), account)) localStorage.removeItem(name)
   }
 
   async function sweep(account) {
@@ -310,6 +331,45 @@
     hold('tab', `${PREFIX}changes.${account}.${tab}`, {})
   }
 
+  function recordOf(key, value) {
+    const [store, slot] = JSON.parse(key.slice(key.indexOf('\n') + 1))
+    if (store === 'documents') return `documents\n${slot.split('\n')[0]}`
+    if (store !== 'changes') return null
+    const { collection, record } = JSON.parse(value)
+    return `${collection}\n${record}`
+  }
+
+  function addSeen({ values, records }, handed) {
+    const before = new Set(records)
+    for (const [key, value] of handed) {
+      const record = recordOf(key, value)
+      if (!values.has(key)) values.set(key, before.has(record) ? null : value)
+      else if (values.get(key) !== value) values.set(key, null)
+      if (record !== null) records.add(record)
+    }
+  }
+
+  function snapshot(account, drafts, memory, store) {
+    const handed = new Map(drafts.map(({ place, value }) => [`${account}\n${place}`, value]))
+    const unread = tellUnread(account, handed)
+    for (const [key, value] of handed) memory.handed.set(key, value)
+    const isFirst = memory.answered.delete(account)
+    if (isFirst || !memory.seen.has(account)) memory.seen.set(account, { values: new Map(), records: new Set() })
+    addSeen(memory.seen.get(account), handed)
+    const prior = isFirst ? undefined : memory.earlier.get(account)
+    const matches = prior === undefined || (prior && prior.size === handed.size && [...prior].every(([key, value]) => handed.get(key) === value))
+    memory.earlier.set(account, matches ? handed : null)
+    store.set(++looks, { account, handed })
+    if (store.size > MOST_LOOKS) store.delete(store.keys().next().value)
+    return { drafts, look: looks, ...unread }
+  }
+
+  function consent(memory, account, look) {
+    if (look === undefined) return memory.takes ? memory.seen.get(account)?.values : memory.earlier.get(account)
+    const seen = memory.exits.get(look) ?? memory.looks.get(look)
+    return seen?.account === account ? seen.handed : null
+  }
+
   const VISITS = {
     async visit({ account, tab }, _memory, origin) {
       if (!navigator.locks || typeof tab !== 'string' || !/^[\d-]+$/.test(tab)) return null
@@ -334,14 +394,15 @@
       return {}
     },
     async all({ account }, memory) {
-      const drafts = listed(account, [])
-      for (const { place, value } of drafts) memory.handed.set(`${account}\n${place}`, value)
-      return { drafts, ...tellUnread(account, memory.handed) }
+      return snapshot(account, listed(account, []), memory, memory.exits)
     },
-    async mark({ account, on, places = [] }, { handed }) {
+    async mark({ account, on, places = [], look }, memory) {
+      if (on === false) { localStorage.removeItem(LEFT + account); return { left: isLeft(account) } }
+      const handed = consent(memory, account, look)
+      if (!handed) return { left: true }
       const unnamed = [...nowThere(account)].some(([place, value]) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
       if (on === true && !unnamed) localStorage.setItem(LEFT + account, String(Date.now()))
-      else if (on !== true && (on === false || unnamed)) localStorage.removeItem(LEFT + account)
+      else if (on !== true && unnamed) localStorage.removeItem(LEFT + account)
       return { left: localStorage.getItem(LEFT + account) === null && isLeft(account) }
     },
     async leave() {
@@ -355,18 +416,13 @@
       const left = localStorage.getItem(LEFT + account)
       const givenUp = NOBODY_LOGS_OUT_HERE && left !== null && left !== '1'
       if ((APP_LIVES_HERE && left !== null) || (givenUp && (await locksOf(account))?.length !== 0)) return { drafts: [], held: [] }
-      if (givenUp) wipe(account)
+      if (givenUp && !MAY_HAVE_OPENED) wipe(account)
       if (!APP_LIVES_HERE) localStorage.removeItem(LEFT + account)
       if (!NOBODY_LOGS_OUT_HERE) await sweep(account)
       const open = await locksOf(account)
       const wanted = belongsTo(app)
       const drafts = listed(account, open, wanted)
-      const handed = new Map(drafts.map(({ place, value }) => [`${account}\n${place}`, value]))
-      const unread = tellUnread(account, handed)
-      for (const [key, value] of handed) memory.handed.set(key, value)
-      memory.looks.set(++looks, handed)
-      if (memory.looks.size > MOST_LOOKS) memory.looks.delete(memory.looks.keys().next().value)
-      return { drafts, held: heldBack(account, open, wanted), look: looks, ...unread }
+      return { ...snapshot(account, drafts, memory, memory.looks), held: heldBack(account, open, wanted) }
     },
     async 'came-back'({ account }) {
       const mark = markOf(account)
@@ -375,7 +431,7 @@
       return {}
     },
     async confirm({ account, places, look }, memory) {
-      const handed = look === undefined ? new Map(memory.handed) : memory.looks.get(look) ?? new Map()
+      const handed = look === undefined ? new Map(memory.handed) : memory.looks.get(look)?.handed ?? new Map()
       memory.looks.delete(look)
       const gone = await removeQuietly(account, places, handed)
       const later = places.filter(place => !gone.includes(place))
@@ -383,11 +439,21 @@
       if (!APP_LIVES_HERE && (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
-    async forget({ account, places }, { handed }) {
-      localStorage.removeItem(CHOICE + account)
-      if (!APPS) localStorage.setItem(LEFT + account, '1')
-      const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed))
-      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+    async forget({ account, places, look }, memory) {
+      const handed = consent(memory, account, look)
+      if (!handed && (look !== undefined || places?.length !== 0)) return { gone: [], left: true }
+      if (look === undefined) memory.answered.add(account)
+      forgetPersonal(account)
+      for (const name of joinedNames(account)) if (!holdsText(name)) localStorage.removeItem(name)
+      const marks = !APPS && look === undefined
+      const mark = () => localStorage.setItem(LEFT + account, '1')
+      if (marks && !memory.takes) mark()
+      const gone = await writing(() => {
+        const removed = remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed)
+        if (marks && memory.takes && !isLeft(account)) mark()
+        return removed
+      })
+      if ((look === undefined && !APP_LIVES_HERE) || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }
     },
   }

@@ -2,18 +2,20 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Collapse, Icon, Tooltip, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { recordPath, type RecordKind } from '../kit/kinds.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { Section } from '../kit/RecordPage.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { revisionPath } from '../work-orders/links.ts'
 import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { checkState, ENDED_BADLY } from './askIds.ts'
-import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
+import { useAsk, useDelivering, useReader } from './useDelivery.tsx'
+import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullFacts, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -23,15 +25,15 @@ type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { buildAgain?: BuildAgain }) {
   const found = useDelivering(order, attempts)
   const last = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery))
-  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} />
+  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} delivers={mayDeliver(attempts.find(one => one.id === last.attempt))} />
   if (!found || !onGitHub(found.attempt.repository)) return late || null
   const { attempt, delivery } = found
   return (
     <>
       {late}
-      {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} />}
-      {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} />}
-      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
+      {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} delivers={mayDeliver(attempt)} />}
+      {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} delivers={mayDeliver(attempt)} />}
+      {delivery && order.stage === 'delivery_failed' && !late && <Failure order={order} delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
@@ -64,7 +66,7 @@ export function DeliverySlot({ order, attempts }: SlotProps) {
   const pull = delivery?.pullRequest
   const above = pull && (isLate(delivery) || pullTrouble(pull, delivery.head))
   return (
-    <Section title="Pull request" action={pull && !above && pull.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
+    <Section title="Pull request" action={pull && !above && mayDeliver(attempt) && pull.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
       <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
       <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
     </Section>
@@ -80,8 +82,8 @@ function PullActs({ delivery, pullRequest: { number, url }, computer, check = tr
   )
 }
 
-function Trouble({ delivery, pullRequest, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; computer: string }) {
-  const trouble = pullTrouble(pullRequest, delivery.head)
+function Trouble({ delivery, pullRequest, computer, delivers }: { delivery: WorkDelivery; pullRequest: PullRequest; computer: string; delivers: boolean }) {
+  const trouble = pullTrouble(pullRequest, delivery.head, delivers)
   if (!trouble) return null
   const { title, text, tone, check } = trouble
   return (
@@ -92,8 +94,8 @@ function Trouble({ delivery, pullRequest, computer }: { delivery: WorkDelivery; 
   )
 }
 
-function Unseen({ unseen, computer, repository }: { unseen: NonNullable<WorkDelivery['unseen']>; computer: string; repository: string }) {
-  const { title, text, command } = unseenWords(unseen, { computer, repository })
+function Unseen({ unseen, computer, repository, delivers }: { unseen: NonNullable<WorkDelivery['unseen']>; computer: string; repository: string; delivers: boolean }) {
+  const { title, text, command } = unseenWords(unseen, { computer, repository }, delivers)
   return (
     <Callout tone="pending" size="sm" icon="alert" title={title}>
       <p>{text}</p>
@@ -102,31 +104,35 @@ function Unseen({ unseen, computer, repository }: { unseen: NonNullable<WorkDeli
   )
 }
 
-function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string }) {
-  const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository })
+function Late({ delivery, pullRequest, stage, computer, delivers }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string; delivers: boolean }) {
+  const time = useTime()
+  const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository }, delivers)
   return (
     <Callout tone="pending" size="sm" icon="alert" title={title}>
-      <p>{text}{stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
-      <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} />
+      <p>{time(text)}{delivers && stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
+      <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} check={delivers} />
     </Callout>
   )
 }
 
-function Failure({ delivery, attempt, buildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
+function Failure({ order, delivery, attempt, buildAgain }: { order: WorkOrder; delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
-  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
+  const time = useTime()
+  const reader = useReader(order)
+  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository }, mayDeliver(attempt), buildsYourself(order, delivery.pullRequest, { ...reader, open: reader.open && !!buildAgain }))
   const build = (act === 'build' || act === 'either') && buildAgain
   return (
     <Callout tone="error" size="sm" title={title}>
-      <p>{text}</p>
+      <p>{time(text)}</p>
       {(command || link || build) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
-          {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</Button>}
+          {build && <ReasonButton size="sm" reason={build.reason} kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</ReasonButton>}
         </div>
       )}
+      {build && build.note}
     </Callout>
   )
 }
@@ -154,10 +160,32 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         </div>
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
+      {pullRequest && <PullFacts pullRequest={pullRequest} />}
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}
       <WhatItSays attempt={attempt.id} />
     </div>
+  )
+}
+
+function PullFacts({ pullRequest }: { pullRequest: PullRequest }) {
+  const facts = pullFacts(pullRequest)
+  if (!facts.length) return null
+  return (
+    <ul className="dlv-facts">
+      {facts.map(fact => (
+        <li key={fact.text} className="dlv-fact" {...(fact.look ? { 'data-tone': fact.look } : {})}>
+          <span>{fact.text}</span>
+          {fact.names && fact.names.length > 0 && (
+            <span className="dlv-names">
+              {fact.names.map((one, i) => one.url?.startsWith('https://')
+                ? <a key={i} href={one.url} target="_blank" rel="noreferrer">{one.name}</a>
+                : <span key={i}>{one.name}</span>)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 

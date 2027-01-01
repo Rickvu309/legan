@@ -12,7 +12,7 @@ const STALE_CLAIM_MS = MINUTE
 const PAUSES_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE]
 const AT_ONCE = 100
 export const WAITING_EVERY_MS: number = MINUTE
-export const STORE_LIMITS = { ms: 20_000 }
+export const STORE_LIMITS = { ms: 20_000, answerMs: 25_000 }
 
 export type FileSource = 'upload' | 'run' | 'channel' | 'export'
 
@@ -27,9 +27,9 @@ export type FileRef = {
 
 export type FileMeta = FileRef & { contentType: string; source: FileSource; outside: boolean | null; createdAt: string }
 
-export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true }
+export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true; reading?: true }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; uploader?: AccountId; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
 type FileRow = {
   id: FileId
@@ -54,7 +54,7 @@ type FileRow = {
 const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_claimed_at, text_line_count, text_truncated, text_damaged, created_at'
 
 const GONE = new Set<unknown>(['ENOENT', 'NoSuchKey'])
-const isGone = (error: unknown) => error instanceof Error && 'code' in error && GONE.has(error.code)
+export const isGone = (error: unknown): boolean => error instanceof Error && 'code' in error && GONE.has(error.code)
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message.slice(0, 200) : 'unknown')
 const failed = (error: unknown): Extracted => ({ status: 'failed', lines: [], truncated: false, reason: reasonOf(error) })
 
@@ -84,15 +84,33 @@ export function toRef(meta: FileMeta): FileRef {
   return { id: meta.id, name: meta.name, kind: meta.kind, size: meta.size, sha256: meta.sha256, text: meta.text }
 }
 
+type CheckUpload = {
+  mayUpload(tx: Tx): Promise<boolean>
+  mayRead(file: FileId): Promise<boolean>
+}
+
 export type FileFunctions = {
-  put(accountId: AccountId, input: PutInput): Promise<FileMeta>
-  meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  put(accountId: AccountId, input: PutInput, check?: CheckUpload): Promise<FileMeta>
+  kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
+  meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
-  origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
+  origins(accountId: AccountId, fileIds: readonly FileId[], options?: { tx?: Tx }): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
+  firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlyMap<FileId, boolean>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
-  text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+  text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
+}
+
+const LATE = Symbol('late')
+
+async function before<T>(limit: AbortSignal | undefined, work: Promise<T>): Promise<T | typeof LATE> {
+  if (!limit) return work
+  const { promise: late, resolve } = Promise.withResolvers<typeof LATE>()
+  const end = () => resolve(LATE)
+  if (limit.aborted) end()
+  limit.addEventListener('abort', end, { once: true })
+  return Promise.race([work, late]).finally(() => limit.removeEventListener('abort', end))
 }
 
 async function present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>> {
@@ -162,7 +180,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
   }
 
   const readInTurn = (asked: Pick<FileRow, 'account_id' | 'id'>, line: 'files' | 'retries', end = Infinity): Promise<'taken' | FileRow | null> => inTurn(async keepPlace => {
-    const row = Date.now() > end ? null : await claim(asked)
+    const row = performance.now() > end ? null : await claim(asked)
     if (!row) return 'taken'
     let bytes: Uint8Array = new Uint8Array(0)
     try {
@@ -197,23 +215,35 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return read
   }
 
+  async function begun(row: FileRow): Promise<FileRow | null> {
+    const read = settled(row)
+    if (!needsBytes(row.kind)) return read
+    read.catch((error: unknown) => log.warn('files.read_failed', { accountId: row.account_id, fileId: row.id, error }))
+    return row
+  }
+
   let isLooking = false
 
   async function readWaiting(): Promise<void> {
     if (isLooking) return
     isLooking = true
     try {
-      const end = Date.now() + WAITING_EVERY_MS
+      const end = performance.now() + WAITING_EVERY_MS
       const { rows } = await db.query<Pick<FileRow, 'account_id' | 'id'>>(
         `select account_id, id from (
-           select account_id, id, text_next_at, row_number() over (partition by account_id order by text_next_at, id) as place
-           from files_files where text_status = 'pending' and text_next_at <= $1
-         ) due order by place, text_next_at, id limit ${AT_ONCE}`,
-        [clock.now()],
+           select account_id, id, due_at, row_number() over (partition by account_id order by due_at, id) as place
+           from (
+             select account_id, id, text_next_at as due_at from files_files where text_status = 'pending' and text_next_at <= $1
+             union all
+             select account_id, id, created_at from files_files
+             where text_status = 'pending' and text_next_at is null and created_at < $2 and (text_claimed_at is null or text_claimed_at < $2)
+           ) waiting where id <> all($3)
+         ) due order by place, due_at, id limit ${AT_ONCE}`,
+        [clock.now(), staleBefore(), [...reading.keys()]],
       )
       const readInOrder = async (own: typeof rows) => {
         for (const row of own) {
-          if (Date.now() > end) return
+          if (performance.now() > end) return
           try {
             await readInTurn(row, 'retries', end)
           } catch (error) {
@@ -227,22 +257,37 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     }
   }
 
-  async function byKey(accountId: AccountId, key: string, mark: boolean | null): Promise<FileMeta | null> {
-    const row = await one(
-      `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
-       where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
-      [accountId, key, mark],
-    )
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+  async function byKey(accountId: AccountId, key: string, mark: boolean | null, queryOne: typeof one, check: CheckUpload | undefined): Promise<FileMeta | null> {
+    const row = mark === false
+      ? await queryOne(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2`, [accountId, key])
+      : await queryOne(
+        `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
+         where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
+        [accountId, key, mark],
+      )
+    if (row && check && !await check.mayRead(row.id)) throw new HttpError(404, 'file_not_found', 'This file does not exist.')
+    const known = row && (await begun(row))
+    return known && toMeta(known)
   }
 
-  async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
+  async function kept(accountId: AccountId, key: string, outside: boolean): Promise<FileMeta | null> {
+    const row = await one(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2 and outside = $3`, [accountId, key, outside])
+    return row && toMeta(row)
+  }
+
+  async function put(accountId: AccountId, input: PutInput, check?: CheckUpload): Promise<FileMeta> {
+    const queryOne: typeof one = async (sql, params) => {
+      if (!check) return one(sql, params)
+      return db.tx(async tx => {
+        if (!await check.mayUpload(tx)) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        return (await tx.query<FileRow & Row>(sql, params)).rows[0] ?? null
+      })
+    }
     const given = input.idempotencyKey
     let key = typeof given === 'function' ? undefined : given
     if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
     if (key !== undefined) {
-      const first = await byKey(accountId, key, markOf(input))
+      const first = await byKey(accountId, key, markOf(input), queryOne, check)
       if (first) {
         if (input.body instanceof Readable) input.body.resume()
         return first
@@ -280,26 +325,30 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (input.source === 'upload' && stored.size === 0) await refuse(400, 'file_empty', 'The file is empty.')
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
-    const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    const row = await queryOne(
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at, uploader, ever_held)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
-    )
+      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now(), input.uploader ?? null],
+    ).catch(async (error: unknown) => {
+      if (error instanceof HttpError && error.code === 'not_found') await files.remove(target)
+      throw error
+    })
     if (!row) {
       await files.remove(target)
-      const first = key === undefined ? null : await byKey(accountId, key, markOf(input))
+      const first = key === undefined ? null : await byKey(accountId, key, markOf(input), queryOne, check)
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }
-    return toMeta((await settled(row)) ?? { ...row, text_status: 'failed' })
+    return toMeta((await begun(row)) ?? row)
   }
 
-  async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
+  async function meta(accountId: AccountId, fileId: FileId, { until }: { until?: AbortSignal } = {}): Promise<FileMeta | null> {
     const id = parseId('file', fileId)
     const row = id ? await find(accountId, id) : null
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+    const read = row && until ? await before(until, settled(row)) : row
+    const latest = read === LATE ? row : read
+    return latest && toMeta(latest)
   }
 
   async function readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>> {
@@ -309,9 +358,15 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return new Map(rows.map(row => [row.id, toMeta(row)]))
   }
 
-  async function origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
+  async function origins(accountId: AccountId, fileIds: readonly FileId[], { tx }: { tx?: Tx } = {}): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
     if (!fileIds.length) return []
-    return (await db.query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>('select id, name, source, outside from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows
+    return (await (tx ?? db).query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>(`select id, name, source, outside from files_files where account_id = $1 and id = any($2)${tx ? ' for share' : ''}`, [accountId, fileIds])).rows
+  }
+
+  async function firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlyMap<FileId, boolean>> {
+    if (!fileIds.length) return new Map()
+    const { rows } = await (tx ?? db).query<{ id: FileId; first: boolean }>("select id, text_status = 'pending' and text_tries = 0 as first from files_files where account_id = $1 and id = any($2) and text_status in ('pending', 'unread')", [accountId, fileIds])
+    return new Map(rows.map(({ id, first }) => [id, first]))
   }
 
   async function open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null> {
@@ -319,11 +374,15 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return found ? { meta: found, stream: files.open(`${accountId}/${found.id}`) } : null
   }
 
-  async function text(accountId: AccountId, fileId: FileId): Promise<FileText | null> {
-    const found = await meta(accountId, fileId)
-    if (!found) return null
-    const row = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, found.id])
-    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated, ...(found.text.damaged && { damaged: true }) }
+  async function text(accountId: AccountId, fileId: FileId, { until }: { until?: AbortSignal } = {}): Promise<FileText | null> {
+    const id = parseId('file', fileId)
+    const row = id ? await find(accountId, id) : null
+    const read = row && (await before(until, settled(row)))
+    if (read === LATE) return { status: 'waiting', lines: [], truncated: false, reading: true }
+    if (!read) return null
+    const { status, truncated, damaged } = toMeta(read).text
+    const { rows } = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, read.id])
+    return { status, lines: rows[0]?.text_lines ?? [], truncated, ...(damaged && { damaged }) }
   }
 
   async function remove(accountId: AccountId, fileId: FileId): Promise<void> {
@@ -331,5 +390,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, readyUploads, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, origins, present, firstRead, open, text, remove, readWaiting }
 }

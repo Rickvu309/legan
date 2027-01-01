@@ -277,6 +277,29 @@ export const EnterSends: Story = {
   },
 }
 
+export const EnterOnTouch: Story = {
+  name: 'On a touch keyboard Enter starts a new line and Send sends',
+  args: { submitLabel: 'Start chat', enterSends: true },
+  beforeEach: () => {
+    const real = window.matchMedia
+    window.matchMedia = query => real.call(window, query.replace('(pointer: coarse)', '(min-width: 0px)'))
+    return () => { window.matchMedia = real }
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const input = c.getByRole('textbox', { name: 'What would you like to build?' })
+    await userEvent.type(input, 'Sửa ba chỗ:{Enter}Đổi ngày')
+    await expect(input).toHaveValue('Sửa ba chỗ:\nĐổi ngày')
+    await expect(args.onSubmit).not.toHaveBeenCalled()
+    await userEvent.tab()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Start chat$/)
+    await userEvent.click(c.getByRole('button', { name: 'Start chat' }))
+    await expect(args.onSubmit).toHaveBeenCalledTimes(1)
+    await userEvent.type(input, 'With a keyboard{Control>}{Enter}{/Control}')
+    await expect(args.onSubmit).toHaveBeenCalledTimes(2)
+  },
+}
+
 export const FixedName: Story = {
   name: 'Fixed name and state line',
   args: { placeholder: 'Ask Legan…', label: 'Message Legan', 'aria-describedby': 'composer-state' },

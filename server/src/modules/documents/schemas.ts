@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { LIMITS } from './limits.ts'
+import { chartKind, reportChartIssues } from './reportChart.ts'
 import type { Block, Chart, Column, Deck, DeckFile, DocumentBody, Layout, Slide, SlideTable } from './model.ts'
 
 const id = z.string().min(1).max(LIMITS.id)
@@ -11,7 +12,7 @@ const inline = { id, text, html: text.optional(), by }
 const Paragraph = z.strictObject({ type: z.literal('p'), ...inline })
 const Heading = z.strictObject({ type: z.literal('h'), level: z.literal([1, 2, 3]).optional(), ...inline })
 const Bullet = z.strictObject({ type: z.literal('li'), ...inline })
-const Numbered = z.strictObject({ type: z.literal('ol'), ...inline })
+const Numbered = z.strictObject({ type: z.literal('ol'), start: z.int().min(2).max(LIMITS.listStart).optional(), ...inline })
 const Check = z.strictObject({ type: z.literal('check'), done: z.boolean(), ...inline })
 const Quote = z.strictObject({ type: z.literal('quote'), ...inline })
 const Callout = z.strictObject({ type: z.literal('callout'), ...inline })
@@ -19,23 +20,33 @@ const Code = z.strictObject({ type: z.literal('code'), id, text, by })
 const Table = z.strictObject({
   type: z.literal('table'),
   id,
+  chartKind: chartKind.optional(),
   rows: z.array(z.array(text).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows),
   cellHtml: z.array(z.array(text.nullable()).max(LIMITS.tableColumns)).max(LIMITS.tableRows).optional(),
   text: z.literal('').optional(),
   by,
 })
+export const pixels = z.unknown().transform(size => (typeof size === 'number' && size >= 1 ? Math.min(Math.round(size), LIMITS.pictureSide) : 1))
+const Picture = z.strictObject({ type: z.literal('picture'), id, file: id, alt: z.string().max(LIMITS.pictureAlt), width: pixels, height: pixels, by })
 const IssueLink = z.strictObject({ type: z.literal('issue'), id, ref: id, by })
 const DocLink = z.strictObject({ type: z.literal('doc'), id, ref: id, by })
 
-const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, IssueLink, DocLink])
+const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, Picture, IssueLink, DocLink])
 
-const documentBody = z.array(BlockSchema).max(LIMITS.blocks).superRefine((blocks, ctx) => {
+function startOnlyOnSteps(block: unknown): unknown {
+  if (typeof block !== 'object' || block === null || !('start' in block) || ('type' in block && block.type === 'ol')) return block
+  const { start: _start, ...rest } = block
+  return rest
+}
+
+const documentBody = z.array(z.preprocess(startOnlyOnSteps, BlockSchema)).max(LIMITS.blocks).superRefine((blocks, ctx) => {
   const seen = new Map<string, number>()
   blocks.forEach((b, i) => {
     const first = seen.get(b.id)
     if (first !== undefined) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: `"${b.id}" is already used by block ${first + 1}` })
     else seen.set(b.id, i)
-    if (b.type === 'table') {
+    if (b.type === 'table' && b.chartKind) reportChartIssues(b).forEach(issue => ctx.addIssue({ ...issue, path: [i, ...issue.path] }))
+    else if (b.type === 'table') {
       const width = b.rows[0]?.length ?? 0
       b.rows.forEach((row, r) => {
         if (row.length !== width) ctx.addIssue({ code: 'custom', path: [i, 'rows', r], message: `has ${row.length} cells, but the first row has ${width}` })

@@ -1,4 +1,20 @@
 import type { BotEntry, Need } from '../../../../shared/index.ts'
+import { needState } from './work.ts'
+
+type Refused = { status?: number; code?: string; message?: string } | null | undefined
+
+export function whyOf(error: unknown, own = 'Check your connection and try again.'): string {
+  const { status, code, message } = (error as Refused) ?? {}
+  if (code === 'invalid_request') return 'Reload the page, then try again.'
+  return typeof status === 'number' && message ? message : own
+}
+
+export function settingNotSaved(error: unknown): string {
+  const why = whyOf(error, '')
+  if (!why) return 'Couldn’t save this setting'
+  const isPlace = ['not_connected', 'cannot_carry'].includes((error as Refused)?.code ?? '')
+  return `Couldn’t save this setting. ${why}${isPlace ? ' Choose another place.' : ''}`
+}
 
 const CHANNEL: Partial<Record<string, string>> = { telegram: 'Telegram', email: 'Email' }
 
@@ -73,7 +89,7 @@ export const sameDay = (a: string, b: string): boolean => startOf(new Date(a)) =
 
 export function recapOf(last: string, needs: readonly Pick<Need, 'reason' | 'since'>[], now: Date): string | null {
   const finished = needs.filter(need => need.reason === 'finished' && need.since > last).length
-  const waiting = needs.filter(need => need.reason === 'waiting').length
+  const waiting = needs.filter(need => needState(need.reason) === 'Needs you').length
   const parts = [finished > 0 && `${finished} finished`, waiting > 0 && `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`].filter(Boolean)
   return parts.length ? `Since ${sinceDay(last, now)}: ${parts.join(', ')}.` : null
 }

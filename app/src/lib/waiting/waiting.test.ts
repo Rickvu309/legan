@@ -27,3 +27,14 @@ test('a page with room says the label and the reason, and only the label when th
   assert.equal(waits('The hub on “Desktop” doesn’t answer.'), 'Waiting for the hub. The hub on “Desktop” doesn’t answer.')
   assert.equal(waits(null), 'Waiting for the hub.')
 })
+
+test('work that waits because every account in the order rests says when the first one is back, and changes with that time', () => {
+  const back = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+  const record = (until: string) => ({ id: 'r', queuedCause: 'plan_limit' as const, queuedReason: 'Every account in your order for Claude Code has reached its limit.', choice: { order: { skipped: [], until } } })
+  const reason = (one: ReturnType<typeof record>) => waitingOf({ id: 'r', state: 'queued', agent: 'claude' }, [one])!.reason
+  assert.match(reason(record(back(1)))!, /^Every account in your order for Claude Code has reached its limit\. The work begins when the first one is back, .*\d:\d\d [AP]M\.$/)
+  const [until, later] = [back(1), back(2)]
+  const first = runFacts({ agentRuns: [record(until)] })
+  assert.equal(runFacts({ agentRuns: [record(until)] }), first)
+  assert.notEqual(runFacts({ agentRuns: [record(later)] }), first)
+})

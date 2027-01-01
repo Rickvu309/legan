@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -153,36 +153,57 @@ export function isGitFileList(argv) {
     || (rest[0] === 'ls-files' && rest.slice(1).every(flag => ['-c', '-o', '-co', '-z', '--cached', '--others', '--exclude-standard'].includes(flag)))
 }
 
-export function tracedPaths(text, { cwd }) {
+function traceReader(cwd) {
   const accesses = []
   let here = cwd
   let gitFileList = false
-  for (const line of text.split('\n')) {
-    const call = /^(?:\d+ +)?(\w+)\((.*)$/.exec(line)
-    if (!call) continue
-    const [, name, rest] = call
-    const args = splitArgs(rest)
-    if (name === 'execve' && / = 0$/.test(line)) gitFileList = isGitFileList(execArgv(args[1]))
-    for (const arg of args) {
-      const at = /^AT_FDCWD<([\s\S]*)>$/.exec(arg)
-      if (at) here = at[1]
-    }
-    const read = READ_CALLS.includes(name)
-    args.forEach((arg, i) => {
-      const value = decodeString(arg)
-      if (value === null) return
-      const fd = i > 0 ? FD.exec(args[i - 1]) : null
-      const entry = fd
-        ? { path: value === '' ? fd[1] : resolve(fd[1], value), read }
-        : i === 0 && value !== '' ? { path: resolve(here, value), read } : null
-      if (entry) accesses.push(gitFileList ? { ...entry, gitFileList: true } : entry)
-    })
-    if (name === 'chdir' && / = 0$/.test(line)) {
-      const target = decodeString(args[0] ?? '')
-      if (target) here = resolve(here, target)
-    }
+  return {
+    accesses,
+    line(text) {
+      const call = /^(?:\d+ +)?(\w+)\((.*)$/.exec(text)
+      if (!call) return
+      const [, name, rest] = call
+      const args = splitArgs(rest)
+      if (name === 'execve' && / = 0$/.test(text)) gitFileList = isGitFileList(execArgv(args[1]))
+      for (const arg of args) {
+        const at = /^AT_FDCWD<([\s\S]*)>$/.exec(arg)
+        if (at) here = at[1]
+      }
+      const read = READ_CALLS.includes(name)
+      args.forEach((arg, i) => {
+        const value = decodeString(arg)
+        if (value === null) return
+        const fd = i > 0 ? FD.exec(args[i - 1]) : null
+        const entry = fd
+          ? { path: value === '' ? fd[1] : resolve(fd[1], value), read }
+          : i === 0 && value !== '' ? { path: resolve(here, value), read } : null
+        if (entry) accesses.push(gitFileList ? { ...entry, gitFileList: true } : entry)
+      })
+      if (name === 'chdir' && / = 0$/.test(text)) {
+        const target = decodeString(args[0] ?? '')
+        if (target) here = resolve(here, target)
+      }
+    },
   }
-  return accesses
+}
+
+export function tracedPaths(text, { cwd }) {
+  const reader = traceReader(cwd)
+  for (const line of text.split('\n')) reader.line(line)
+  return reader.accesses
+}
+
+export async function tracedPathsFromFile(path, { cwd }) {
+  const reader = traceReader(cwd)
+  let leftover = ''
+  for await (const chunk of createReadStream(path, { encoding: 'utf8' })) {
+    leftover += chunk
+    const lines = leftover.split('\n')
+    leftover = lines.pop()
+    for (const line of lines) reader.line(line)
+  }
+  reader.line(leftover)
+  return reader.accesses
 }
 
 const isFile = path => {
@@ -245,7 +266,8 @@ export async function traceCommand(root, command, { strace = 'strace', env = pro
       child.on('error', error => done({ code: 127, output: error.message }))
       child.on('close', (status, signal) => done({ code: status ?? 1, output: Buffer.concat(chunks).toString('utf8') || `exited with ${status ?? signal}` }))
     })
-    const accesses = readdirSync(dir).flatMap(file => tracedPaths(readFileSync(join(dir, file), 'utf8'), { cwd: root }))
+    const accesses = []
+    for (const file of readdirSync(dir)) accesses.push(...await tracedPathsFromFile(join(dir, file), { cwd: root }))
     return { code, output, accesses }
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -260,7 +282,7 @@ export async function auditTarget(root, target, { files, strace } = {}) {
 }
 
 async function pool(items, size, work) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let next = 0
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
     while (next < items.length) {

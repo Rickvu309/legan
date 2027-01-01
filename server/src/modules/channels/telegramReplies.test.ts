@@ -55,7 +55,7 @@ for (const newest of ['works', 'asks'] as const) for (const how of ['words', 'a 
   }
   await c.write('And the lease?', { to: OLD, ...(how === 'a file' && { document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'lease.txt', file_size: 5 } }) })
   assert.deepEqual([await c.items(), await c.on('ISS-1')], [['ISS-1', 'ISS-2'], []])
-  assert.match(texts(c.s).join(), /^Got it\. This is a new task, ISS-2 \(And the lease\?\).* To add this to ISS-1 instead, reply to my last message about ISS-1\.$/)
+  assert.match(texts(c.s).join(), /^Got it\. This is a new issue, ISS-2 \(And the lease\?\).* To add this to ISS-1 instead, reply to my last message about ISS-1\.$/)
   await c.write('2026')
   assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'], 'a message that is no reply still joins the newest work')
 })
@@ -129,7 +129,7 @@ for (const which of ['the person’s own message', 'Legan’s message'] as const
   await c.write('Two pages', { to: which === 'Legan’s message' ? Number(rows[0]?.id) : own })
   assert.deepEqual(await c.on('ISS-2'), [])
   assert.equal((await c.items()).length, 2)
-  assert.match(texts(c.s).join(), /This is a new task/)
+  assert.match(texts(c.s).join(), /This is a new issue/)
 })
 
 test('a reply to an own message that became no work starts a new task, and private work is not named', async t => {
@@ -158,4 +158,47 @@ for (const [where, id] of [['bot', 'botId'], ['chat', 'chatId']] as const) test(
   await c.s.platform.db.query("update channels_inbound set payload = payload || jsonb_build_object($1::text, 1)", [id])
   await c.write('Two pages', { to: first })
   assert.deepEqual([await c.items(), await c.on('ISS-1')], [['ISS-1', 'ISS-2'], []])
+})
+
+test('a document that the work changed comes back once, as a Word file, and one that it left alone is named', async t => {
+  const { s, accountId, computer, write, claimed } = await chatting(t)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
+  const { start } = s.runs
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'], chosen: ['doc-rules'] }))
+  const work = async (text: string, files: { path: string; content: string }[]) => {
+    await write('/new Open at nine')
+    s.telegramCalls.length = 0
+    await computer.finish(await claimed(), text, files)
+    await settleAll(s)
+    return { said: texts(s).join('\n'), sent: s.telegramCalls.filter(call => call.method === 'sendDocument').map(call => /filename="([^"]+)"/.exec(call.raw.toString())?.[1]) }
+  }
+  const changed = await work('I changed documents/Shop rules.md.', [{ path: 'documents/Shop rules.md', content: 'Open at nine.\n' }])
+  assert.match(changed.said, /^I changed Shop rules\.docx\./)
+  assert.doesNotMatch(changed.said, /didn’t change/)
+  assert.deepEqual(changed.sent, ['Shop rules.docx'])
+  const other = await work('Here it is.', [{ path: 'notes.txt', content: 'Open at ten.' }])
+  assert.match(other.said, /^Here it is\.\n\nLegan didn’t change “Shop rules”\./)
+  assert.deepEqual(other.sent, ['notes.txt'])
+})
+
+test('a changed document that can’t be read, or that was deleted during the work, comes back with the reason', async t => {
+  const { s, accountId, computer, write, claimed } = await chatting(t)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
+  const { start } = s.runs
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'], chosen: ['doc-rules'] }))
+  const work = async (content: string, during?: () => Promise<unknown>) => {
+    await write('/new Open at nine')
+    s.telegramCalls.length = 0
+    const run = await claimed()
+    await during?.()
+    await computer.finish(run, 'I changed Shop rules.', [{ path: 'documents/Shop rules.md', content }])
+    await settleAll(s)
+    return { said: texts(s).join('\n'), sent: s.telegramCalls.filter(call => call.method === 'sendDocument').map(call => /filename="([^"]+)"/.exec(call.raw.toString())?.[1]) }
+  }
+  const unread = await work('')
+  assert.match(unread.said, /^I changed Shop rules\.\n\nLegan’s changes to “Shop rules” were not applied, because Shop rules\.md has a problem:\n- Shop rules\.md: is empty\n/)
+  assert.deepEqual(unread.sent, ['Shop rules.md'])
+  const deleted = await work('Open at nine.\n', () => s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'gone', collection: 'documents', id: 'doc-rules', op: 'delete' } as never]))
+  assert.match(deleted.said, /^I changed Shop rules\.\n\nLegan finished, but the document was deleted while it worked, so its changes were not applied\. The file is attached\./)
+  assert.deepEqual(deleted.sent, ['Shop rules.md'])
 })

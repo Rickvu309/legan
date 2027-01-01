@@ -10,19 +10,14 @@ import { detect } from './text.ts'
 import { HttpError, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { eraseAccount, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
-import { files, type FilesHandle, type TextLine } from './index.ts'
+import { workspace } from '../workspace/index.ts'
+import { files, type FilesHandle, type PutInput, type TextLine } from './index.ts'
+import { toRef } from './store.ts'
+import { startWith } from './testing/start.ts'
 
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
-const startFiles = (): FilesHandle => {
-  const identityHandle = identity.start(platform, () => {
-    throw new Error('identity uses no module')
-  })
-  return files.start(platform, (module => {
-    if (module !== identity) throw new Error(`files does not use ${module.name}`)
-    return identityHandle
-  }) as Parameters<typeof files.start>[1])
-}
+const startFiles = (): FilesHandle => startWith(platform).handle
 const handle = startFiles()
 
 const MINUTE = 60 * 1000
@@ -31,9 +26,17 @@ const HOUR = 60 * MINUTE
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
+async function putRead(store: FilesHandle, account: AccountId, input: PutInput) {
+  const { id } = await store.put(account, input)
+  await store.text(account, id)
+  const meta = await store.meta(account, id)
+  assert.ok(meta)
+  return toRef(meta)
+}
+
 async function putAndRead(name: string, body: Uint8Array = fixture(name), source: 'upload' | 'run' = 'upload') {
   const account = newId('acct')
-  const ref = await handle.put(account, { name, body, source })
+  const ref = await putRead(handle, account, { name, body, source })
   const text = await handle.text(account, ref.id)
   assert.ok(text)
   return { account, ref, text }
@@ -59,13 +62,7 @@ function withClock(broken: () => Error | null = () => null, afterLook: () => Pro
       return error ? new Readable({ read() { this.destroy(error) } }) : platform.files.open(key)
     } },
   }
-  const identityHandle = identity.start(platform, () => {
-    throw new Error('identity uses no module')
-  })
-  const store = files.start(own, (module => {
-    if (module !== identity) throw new Error(`files does not use ${module.name}`)
-    return identityHandle
-  }) as Parameters<typeof files.start>[1])
+  const { handle: store } = startWith(own)
   const pass = (minutes: number) => {
     now += minutes * MINUTE
   }
@@ -127,7 +124,7 @@ function zip(entries: Array<{ name: string; data: Buffer; declaredSize?: number 
   return Buffer.concat([...locals, directory, end])
 }
 
-const documentXml = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>${body}</w:body></w:document>`)
+const documentXml = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`)
 
 describe('text from each kind of file', () => {
   const cases: Array<{ file: string; kind: string; lines: TextLine[] }> = [
@@ -409,7 +406,7 @@ describe('hostile files fail and stay stored', () => {
 
   test('XML with a DTD is refused, so entities never expand', async () => {
     const xml = Buffer.from(
-      '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>',
+      '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>',
     )
     assert.equal((await putAndRead('dtd.docx', zip([{ name: 'word/document.xml', data: xml }]))).text.status, 'failed')
   })
@@ -429,7 +426,8 @@ describe('put', () => {
     const account = newId('acct')
     const first = await handle.put(account, { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
     const again = await handle.put(account, { name: 'b.txt', body: Buffer.from('hai'), source: 'run', idempotencyKey: 'run_1/out.txt' })
-    assert.deepEqual(again, first)
+    assert.equal(again.id, first.id)
+    assert.equal(again.name, 'a.txt')
     const other = await handle.put(newId('acct'), { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
     assert.notEqual(other.id, first.id)
     const opened = await handle.open(account, first.id)
@@ -504,7 +502,7 @@ describe('put', () => {
 
   test('an empty upload is refused with file_empty, and an empty run file is kept', async () => {
     await assert.rejects(handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_empty' && e.status === 400)
-    const kept = await handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'run' })
+    const kept = await putRead(handle, newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'run' })
     assert.deepEqual(kept.text, { status: 'none', lineCount: 0, truncated: false })
   })
 
@@ -580,7 +578,7 @@ describe('reading files', () => {
   test('a file whose reader could not be started waits, and is read at its next time', async () => {
     const { store, look } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     assert.equal(ref.text.status, 'waiting')
     await look()
     assert.deepEqual(await store.text(account, ref.id), { status: 'waiting', lines: [], truncated: false })
@@ -596,7 +594,7 @@ describe('reading files', () => {
     const { store, look } = withClock()
     const account = newId('acct')
     await withoutReaders(async () => {
-      const ref = await store.put(account, LEASE)
+      const ref = await putRead(store, account, LEASE)
       for (const [n, pause] of [1, 5, 30, 120].entries()) {
         await look(pause - 0.5)
         assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id).length], ['waiting', n + 1])
@@ -612,7 +610,7 @@ describe('reading files', () => {
   test('opening a waiting file many times starts no reader before its time, and one reader after it', async () => {
     const { store, opened, pass } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     const press = () => Promise.all(Array.from({ length: 20 }, () => store.text(account, ref.id)))
     assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['waiting']))
     assert.deepEqual([opened.length, triesOf(ref.id)], [1, [1]])
@@ -627,7 +625,7 @@ describe('reading files', () => {
   test('a waiting file that is deleted is gone, and no look asks for it again', async () => {
     const { store, look, opened } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     await store.remove(account, ref.id)
     const before = opened.length
     for (const minutes of [1, 5, 30, 120]) await look(minutes)
@@ -640,7 +638,7 @@ describe('reading files', () => {
     let error: Error | null = Object.assign(new Error('S3 GET answered 503 SlowDown'), { code: 'SlowDown' })
     const { store, look } = withClock(() => error)
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     await look(1)
     assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['waiting', [1, 2]])
     error = null
@@ -654,7 +652,7 @@ describe('reading files', () => {
       let error: Error | null = null
       const { store, look } = withClock(() => error)
       const account = newId('acct')
-      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const ref = await withoutReaders(() => putRead(store, account, LEASE))
       error = later
       if (!later) await platform.files.remove(`${account}/${ref.id}`)
       await look(1)
@@ -671,7 +669,7 @@ describe('reading files', () => {
     const ids = await withoutReaders(async () => {
       const made: FileId[] = []
       for (let i = 0; i < 3; i++) {
-        made.push((await store.put(account, LEASE)).id)
+        made.push((await putRead(store, account, LEASE)).id)
         pass(0.01)
       }
       return made
@@ -706,7 +704,7 @@ describe('reading files', () => {
         removed++
         await remove(account, ref.id)
       })
-      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const ref = await withoutReaders(() => putRead(store, account, LEASE))
       const stored = join(platform.config.filesDir, account, ref.id)
       assert.ok(existsSync(stored))
       await look(1)
@@ -722,7 +720,7 @@ describe('reading files', () => {
   test('two servers that look at the same time read each waiting file once', async () => {
     const [one, other] = [withClock(), withClock()]
     const account = newId('acct')
-    const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => one.store.put(account, LEASE))))
+    const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => putRead(one.store, account, LEASE))))
     one.opened.length = 0
     await Promise.all([one.look(1), other.look(1)])
     assert.deepEqual([...one.opened, ...other.opened].toSorted(), refs.map(ref => `${account}/${ref.id}`).toSorted())
@@ -736,7 +734,7 @@ describe('reading files', () => {
     const quick = withClock()
     const account = newId('acct')
     await withoutReaders(async () => {
-      const ref = await quick.store.put(account, LEASE)
+      const ref = await putRead(quick.store, account, LEASE)
       const looking = slow.look(1)
       await seen.promise
       await quick.look(1)
@@ -777,7 +775,7 @@ describe('reading files', () => {
     assert.deepEqual(rows, [{ text_status: 'pending', text_claimed_at: null }])
   })
 
-  test('put reads a file with text from the store once, and a picture not at all', async () => {
+  test('a file with text is read from the store once, and a picture not at all', async () => {
     let opens = 0
     const spyPlatform = {
       ...platform,
@@ -791,20 +789,15 @@ describe('reading files', () => {
         },
       },
     }
-    const identityHandle = identity.start(spyPlatform, () => {
-      throw new Error('identity uses no module')
-    })
-    const spyFiles = files.start(spyPlatform, (module => {
-      if (module !== identity) throw new Error(`files does not use ${module.name}`)
-      return identityHandle
-    }) as Parameters<typeof files.start>[1])
+    const { handle: spyFiles } = startWith(spyPlatform)
     const account = newId('acct')
-    const bufRes = await spyFiles.put(account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+    const bufRes = await putRead(spyFiles, account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
     assert.equal(bufRes.text.status, 'ok')
-    const streamRes = await spyFiles.put(account, { name: 'notes.txt', body: Readable.from([fixture('notes.txt')]), source: 'upload' })
+    const streamRes = await putRead(spyFiles, account, { name: 'notes.txt', body: Readable.from([fixture('notes.txt')]), source: 'upload' })
     assert.equal(streamRes.text.status, 'ok')
-    const imgRes = await spyFiles.put(account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
+    const imgRes = await putRead(spyFiles, account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
     assert.equal(imgRes.text.status, 'none')
+    assert.equal((await spyFiles.meta(account, bufRes.id))?.text.lineCount, 6)
     assert.equal(opens, 2)
   })
 })

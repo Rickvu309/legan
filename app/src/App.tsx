@@ -6,17 +6,26 @@ import { pageResolver } from './lib/routeMatch.ts'
 import { productOf } from './lib/places/places.ts'
 import { useDisplayPeople } from './lib/presentation.ts'
 import { useStore } from './lib/store.ts'
-import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, useDelayedPending } from './design-system/index.ts'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, toast, useDelayedPending } from './design-system/index.ts'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
+import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
+import { issueOnDemand } from './issueAction.ts'
 import { layoutOf, ownFrame } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
 
 const Styleguide = lazy(() => import('./styleguide/Styleguide.tsx').then(m => ({ default: m.Styleguide })))
+
+const SignIn = import.meta.env.VITE_LEGAN_REMOTE === '1' ? null : Auth
+
+actions.newIssue ??= issueOnDemand(
+  () => loadPack('issue'),
+  () => toast('Couldn’t load the issue editor. Check your connection and try again.', { tone: 'error' }),
+)
 
 const resolve = pageResolver(pageRoutes)
 
@@ -68,8 +77,8 @@ function PageFailed() {
 function NotFound() {
   return (
     <Panel title="Page not found">
-      <EmptyState title="Page not found" text="This page was moved or never existed.">
-        <Button kind="primary" onClick={() => navigate('/workspace')}>Back to Home</Button>
+      <EmptyState title="Page not found">
+        <Button kind="primary" onClick={() => navigate('/workspace')}>Back to home</Button>
       </EmptyState>
     </Panel>
   )
@@ -95,14 +104,15 @@ function useLook(look: string | undefined) {
   }, [look])
 }
 
-export function App() {
+export const App = () => <WholeApp><Shown /></WholeApp>
+
+function Shown() {
   const { signedIn, workspace } = useStore(s => s.session)
   const home = useStore(homePath)
   const people = useDisplayPeople()
   const agent = useStore(s => s.agent)
   const labels = useStore(s => s.labels)
-  const themePref = useStore(s => s.settings?.preferences?.theme)
-  const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
+  const theme = useTheme()
   const pointerCursors = useStore(s => !!s.settings?.preferences?.pointerCursors)
   useEffect(() => { document.documentElement.toggleAttribute('data-pointer-cursors', pointerCursors) }, [pointerCursors])
   useSyncPause()
@@ -122,7 +132,7 @@ export function App() {
     return { path: p, query: Object.fromEntries(new URLSearchParams(q)), hit: resolve(p) }
   }, [under])
   const page = !signedIn || isAuth || isSystem || path === '/' || hiddenPath(path) ? null
-    : { path, query, hit, modal, under, underlay }
+    : { path, query, raw, hit, modal, under, underlay }
   const { ready, failed } = usePagePacks(page ? packsOf(page.hit, page.underlay?.hit) : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
@@ -152,7 +162,7 @@ export function App() {
   )
 
   if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
-  if (!signedIn) return wrap(<Auth />)
+  if (!signedIn) return wrap(SignIn && <SignIn />)
   if (!page || !view) return wrap(null)
 
   const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
@@ -161,7 +171,7 @@ export function App() {
   const OwnSidebar = own && actions.sidebars[own]
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
-    ? <Component params={view.hit?.params || {}} query={view.query} path={view.path} />
+    ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
     : failed ? <PageFailed /> : layout === 'bare' ? null : <Panel title="" aria-busy="true" />
   return wrap(
     <>

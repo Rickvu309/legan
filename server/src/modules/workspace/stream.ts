@@ -1,5 +1,6 @@
 import type { AccountId, Log } from '../../platform/index.ts'
-import type { WorkspaceHandle } from './index.ts'
+import type { Change, WorkspaceHandle } from './index.ts'
+import type { syncRead } from './read.ts'
 import { LIMITS } from './limits.ts'
 
 const encoder = new TextEncoder()
@@ -11,13 +12,16 @@ export const STREAM_HEADERS = {
 }
 
 export function changeStream(
-  ws: Pick<WorkspaceHandle, 'changesSince' | 'subscribe'>,
+  subscribe: WorkspaceHandle['subscribe'],
   accountId: AccountId,
-  after: number,
+  after: number | string,
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
+  changes: ReturnType<typeof syncRead>['stream'],
+  shown: <C extends Omit<Change, 'seq'>>(change: C) => C = change => change,
 ): ReadableStream<Uint8Array> {
   let cursor = after
+  let visible = after
   let closed = false
   let reading = false
   let again = false
@@ -56,20 +60,21 @@ export function changeStream(
             again = false
             for (;;) {
               if (closed) return
-              const page = await ws.changesSince(accountId, cursor)
+              const page = await changes(cursor, !ready)
               if (closed) return
               if (page.resync) {
                 send('event: resync\ndata: {}\n\n')
                 close()
                 return
               }
-              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
+              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(shown(change))}\n\n`)
               cursor = page.seq
+              visible = page.visibleSeq ?? cursor
               if (!page.more) break
             }
             if (!ready) {
               ready = true
-              send(`event: ready\ndata: ${JSON.stringify({ seq: cursor })}\n\n`)
+              send(`event: ready\ndata: ${JSON.stringify({ seq: visible })}\n\n`)
             }
           } while (again)
         } catch (error) {
@@ -85,7 +90,7 @@ export function changeStream(
       signals.request?.addEventListener('abort', close, { once: true })
       send(`retry: 1000\n: open\n\n`)
       try {
-        const stop = await ws.subscribe(accountId, () => void pump())
+        const stop = await subscribe(accountId, () => void pump())
         if (closed) stop()
         else unsubscribe = stop
       } catch (error) {

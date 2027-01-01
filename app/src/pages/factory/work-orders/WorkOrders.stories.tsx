@@ -61,7 +61,11 @@ export const EmptyList: Story = {
 
 export const NothingApproved: Story = {
   ...page(LIST, { setup: () => { startOver(); update(s => ({ blueprints: s.blueprints!.map(one => ({ ...one, approved: null })) })) } }),
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('button', { name: 'See blueprints' })).toBeVisible() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'New work order' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'See blueprints' })).toBeNull()
+  },
 }
 
 export const Draft: Story = {
@@ -127,11 +131,12 @@ export const ReadOrder: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const scope = await field(canvasElement, 'Out of scope')
+    await expect(scope).toHaveAccessibleDescription('What you write here before a build also goes into its pull request.')
     await userEvent.type(scope, ' Refunds.')
     await waitFor(() => expect(current().outOfScope).toMatch(/Refunds\.$/))
     await expect(canvas.getByText('BP-1, revision 2')).toBeVisible()
     await userEvent.click(canvas.getByText('REQ-1, revision 2'))
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'History for REQ-1' })).toBeVisible())
     await expect(await screen.findByRole('heading', { name: 'Remind clients before an invoice is due' })).toBeInTheDocument()
   },
 }

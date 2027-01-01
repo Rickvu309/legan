@@ -1,22 +1,25 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { Button, Dialog, Icon, SegmentedControl, SettingsCard, SettingsRow, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
-import { ON_WINDOWS, isWindows } from './computerFacts.ts'
+import { ON_WINDOWS, installAdvice, isWindows } from './computerFacts.ts'
+import { useFirstComputers } from './firstComputers.ts'
+import { watchPairing, type Pairing } from './pairing.ts'
+import { takesDefault } from './workRoutes.ts'
 
 const SYSTEMS = [
-  { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
-  { id: 'windows', label: 'Windows', caption: `Paste into PowerShell and press Enter. Open it normally, not as administrator. ${ON_WINDOWS}.` },
+  { id: 'unix', label: 'macOS / Linux', caption: '' },
+  { id: 'windows', label: 'Windows', caption: `Run in standard PowerShell (not as administrator). ${ON_WINDOWS}.` },
 ]
-type PairingCode = { expiresAt: string; commands: Record<string, string> }
-
-type Pairing = PairingCode & { until: number }
-
+const LIKE_COMMAND: Record<string, string> = {
+  unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=XXXXXXXX bash',
+  windows: "$env:LEGAN_CODE='XXXXXXXX'; irm https://legan.app/install.ps1 | iex",
+}
 type PairingState = { pairing: Pairing | null; error: ApiError | null; retry: () => void }
 
 const BY_ID = Object.fromEntries(SYSTEMS.map(s => [s.id, s]))
@@ -25,43 +28,20 @@ const ownSystem = (): string => {
   return /^win/i.test(browser.userAgentData?.platform || browser.platform || '') ? 'windows' : 'unix'
 }
 const NONE: Computer[] = []
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
-const CODE_LIFE = 600_000
 
-function usePairing(): PairingState {
+function usePairing(joined = false): PairingState {
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let live = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let due = true
-    const ask = () => {
-      if (!due || document.visibilityState !== 'visible') return
-      due = false
-      void api().machines.pairingCode().then(got, (failure: ApiError) => { if (live) setError(failure) })
-    }
-    const got = (fields: unknown) => {
-      if (!live) return
-      const next: PairingCode = fields as PairingCode
-      const left = Date.parse(next.expiresAt) - Date.now()
-      const life = left > 0 && left <= CODE_LIFE ? left : CODE_LIFE
-      setPairing({ ...next, until: Date.now() + life })
-      setError(null)
-      timer = setTimeout(() => { due = true; ask() }, life)
-    }
-    ask()
-    document.addEventListener('visibilitychange', ask)
-    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', ask) }
-  }, [attempt])
+  useEffect(() => joined ? undefined : watchPairing(document, () => api().machines.pairingCode(), setPairing, setError), [attempt, joined])
   return { pairing, error, retry: () => { setError(null); setAttempt(n => n + 1) } }
 }
 
-function CommandRow({ command }: { command: string }) {
+function CommandRow({ command, until }: { command: string; until: number }) {
   const [copied, copy] = useCopy(command)
   return (
     <>
-      <Button kind="ghost" className={'ac-cmd' + (copied ? ' copied' : '')} onClick={copy}>
+      <Button kind="ghost" className={'ac-cmd' + (copied ? ' copied' : '')} onClick={() => { if (Date.now() < until) void copy() }}>
         <span className="sr-only">Copy command: </span>
         <code className="ac-cmd-text">{command}</code>
         <CopyMark copied={copied} />
@@ -74,16 +54,18 @@ function CommandRow({ command }: { command: string }) {
 function Command({ system, pairing, error, retry }: PairingState & { system: string }) {
   const command = pairing?.commands[system]
   const failed = error && !command
+  const caption = BY_ID[system]!.caption
   return (
     <Stack gap={2}>
-      {command ? <CommandRow key={command} command={command} />
+      {command && pairing ? <CommandRow key={command} command={command} until={pairing.until} />
         : failed ? (
-          <div className="ac-cmd-box" role="alert">
-            <span className="ac-cmd-error">Couldn’t get a command. {error.message && error.message !== error.code ? error.message : 'Legan couldn’t make one right now.'}</span>
-            <Button kind="ghost" size="sm" onClick={retry}>Try again</Button>
+          <div className="ac-cmd-box is-error" role="alert">
+            <Icon name="alertCircle" size={15} className="ac-cmd-alert" />
+            <span className="ac-cmd-error">Couldn’t load a command. {error.message && !error.wordless ? error.message : 'Try again in a moment.'}</span>
+            <Button kind="secondary" size="sm" onClick={retry}>Try again</Button>
           </div>
-        ) : <div className="ac-cmd-box is-wait"><Spinner size="sm" label="Getting a command" /></div>}
-      <Text as="p" variant="caption" tone="muted" className={failed ? 'ac-hold' : undefined} aria-hidden={failed || undefined}>{BY_ID[system]!.caption}</Text>
+        ) : <div className="ac-cmd-box is-wait"><code className="ac-cmd-text" aria-hidden="true">{LIKE_COMMAND[system]}</code><Spinner size="sm" label="Getting a command" /></div>}
+      {caption && !failed && <Text as="p" variant="caption" tone="muted">{caption}</Text>}
     </Stack>
   )
 }
@@ -101,16 +83,16 @@ function Expiry({ until }: { until: number | undefined }) {
   }, [])
   if (!until) return <span className="ac-foot-note" />
   const left = until - Date.now()
-  return <span className="ac-foot-note">{left > 0 ? `Works once. Expires in ${clock(left)}` : 'Getting a fresh command…'}</span>
+  return <span className="ac-foot-note">{left > 0 ? `One-time code, expires in ${clock(left)}` : null}</span>
 }
 
 export function AddComputer({ close }: { close: () => void }) {
   const listed = useStore(s => s.computers) ?? NONE
   const [known] = useState(() => new Set(listed.map(c => c.id)))
   const [system, setSystem] = useState(ownSystem)
-  const pairing = usePairing()
   const subId = useId()
   const joined = listed.find(c => !known.has(c.id))
+  const pairing = usePairing(!!joined)
   const joinedId = joined?.id
   const takesWork = !!joined && !isWindows(joined)
   const done = useRef<HTMLElement>(null)
@@ -118,7 +100,7 @@ export function AddComputer({ close }: { close: () => void }) {
   const showJoined = () => body.current?.querySelector('.pc-join')?.scrollIntoView({ block: 'nearest' })
   useEffect(() => {
     if (!joinedId) return
-    if (takesWork) setComputer({ machine: joinedId })
+    if (takesWork && takesDefault(getState().computer, getState().computers ?? NONE)) setComputer({ machine: joinedId })
     showJoined()
     done.current?.focus()
   }, [joinedId, takesWork])
@@ -130,7 +112,7 @@ export function AddComputer({ close }: { close: () => void }) {
       </>}>
       <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
         <Stack gap={4}>
-          <Text as="p" id={subId} tone="muted" className="ac-sub">{HOW}</Text>
+          <Text as="p" id={subId} tone="muted" className="ac-sub">{installAdvice()}</Text>
           <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
           <Command system={system} {...pairing} />
           <ComputerList computers={listed.filter(c => known.has(c.id))} joining joined={joined} stalled={!!pairing.error && !pairing.pairing} />
@@ -142,17 +124,24 @@ export function AddComputer({ close }: { close: () => void }) {
 
 export function ConnectComputer({ children }: { children: (connected: boolean, computer: ReactNode) => ReactNode }) {
   const listed = useStore(s => s.computers) ?? NONE
-  const ready = listed.find(c => !isWindows(c))
-  const windows = listed.find(isWindows)
-  const readyId = ready?.id
-  const [had] = useState(!!ready)
-  useEffect(() => { if (readyId && !had) setComputer({ machine: readyId }) }, [readyId, had])
-  return children(!!ready, ready ? <ComputerList joining joined={ready} /> : (
+  const { ready, shown, windows, waiting } = useFirstComputers()
+  return children(!!ready, shown ? <ComputerList joining joined={shown} /> : (
     <Stack gap={4}>
+      {waiting.length > 0 && <NotConnectedYet computers={waiting} />}
       {windows && <ComputerList joining joined={windows} />}
-      <CommandToJoin key={windows?.id ?? 'first'} />
+      <CommandToJoin key={listed.length} />
     </Stack>
   ))
+}
+
+function NotConnectedYet({ computers }: { computers: Computer[] }) {
+  return (
+    <div role="status">
+      <SettingsCard flush className="pc-list">
+        {computers.map(c => <SettingsRow key={c.id} className="pc-device" icon={<Icon name="computer" size={16} />} label={c.name} description="Not connected yet. Start Legan on it, or run this new command there." />)}
+      </SettingsCard>
+    </div>
+  )
 }
 
 function CommandToJoin() {
@@ -160,7 +149,7 @@ function CommandToJoin() {
   const pairing = usePairing()
   return (
     <Stack gap={4}>
-      <Text as="p" tone="muted">{HOW}</Text>
+      <Text as="p" tone="muted">{installAdvice()}</Text>
       <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
       <Command system={system} {...pairing} />
       <Expiry until={pairing.pairing?.until} />

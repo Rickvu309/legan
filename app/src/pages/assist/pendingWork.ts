@@ -5,7 +5,7 @@ import type { AppState } from '../../lib/store.ts'
 type Starts = NonNullable<AppState['pendingWork']>
 type PendingStart = Starts[string]
 type Tried = { requestId: string; added: unknown; moved?: { agent: AgentId; model: string | null } }
-export type Start = PendingStart & { unsent?: true; elsewhere?: true; tried?: Tried[] | undefined }
+export type Start = PendingStart & { unsent?: true; waitingForFirst?: true; elsewhere?: true; tried?: Tried[] | undefined }
 type StartKey = 'pendingWork' | 'stoppedWork'
 type StartState = Pick<AppState, StartKey> & Partial<Pick<AppState, 'composerDrafts'>>
 type Kept = Record<string, Start>
@@ -19,12 +19,14 @@ const withEntry = (map: Starts | undefined, id: string, value: PendingStart | nu
 
 const KEPT = 'start:'
 export const startKey = (id: string): DraftKey => `${KEPT}${id}`
-export const keptStart = (input: unknown, at: string, tried?: Tried[]): string => JSON.stringify({ input, at, tried })
+export const keptStart = (input: unknown, at: string, tried?: Tried[], waitingForFirst?: true, stopping?: boolean): string => JSON.stringify({ input, at, tried, waitingForFirst, stopping })
 
 function keptBefore(saved: string): Start | null {
   try {
-    const { input, at, tried } = JSON.parse(saved)
-    return typeof input?.requestId === 'string' && typeof input.sessionId === 'string' && typeof at === 'string' ? { input, at, unsent: true, ...(Array.isArray(tried) && { tried }) } : null
+    const { input, at, tried, waitingForFirst, stopping } = JSON.parse(saved)
+    if (typeof input?.requestId !== 'string' || typeof input.sessionId !== 'string' || typeof at !== 'string') return null
+    const history = Array.isArray(tried) ? { tried } : {}
+    return waitingForFirst === true && history.tried?.length ? { input, at, ...history, waitingForFirst: true, ...(stopping === true && { stopping: true }) } : { input, at, ...history, unsent: true }
   } catch {
     return null
   }
@@ -92,9 +94,10 @@ export const restartStart = (id: string, at: string) => (state: StartState): Par
 export type NewIds = ReadonlyMap<string, string | null>
 
 function movedInput(input: unknown, ids: NewIds): unknown {
-  const { issueId, sources, ...rest } = input as { issueId?: string | null; sources?: string[] }
+  const { issueId, sources, addedByHand, ...rest } = input as { issueId?: string | null; sources?: string[]; addedByHand?: string[] }
   if (issueId && ids.get(issueId) === null) return null
-  return { ...rest, ...(issueId !== undefined && { issueId: ids.get(issueId ?? '') ?? issueId }), ...(sources && { sources: sources.flatMap(id => (ids.has(id) ? ids.get(id) ?? [] : id)) }) }
+  const move = (id: string) => ids.has(id) ? ids.get(id) ?? [] : id
+  return { ...rest, ...(issueId !== undefined && { issueId: ids.get(issueId ?? '') ?? issueId }), ...(sources && { sources: sources.flatMap(move) }), ...(addedByHand?.some(id => ids.get(id) !== null) && { addedByHand: addedByHand.flatMap(move) }) }
 }
 
 export const movedStarts = (ids: NewIds) => (state: StartState): Partial<StartState> => {
@@ -103,9 +106,9 @@ export const movedStarts = (ids: NewIds) => (state: StartState): Partial<StartSt
     return input ? [[id, { ...start, input }]] : []
   }))
   const composerDrafts = { ...state.composerDrafts }
-  for (const [id, { input, at, tried }] of Object.entries(keptStarts(state))) {
+  for (const [id, { input, at, tried, waitingForFirst, stopping }] of Object.entries(keptStarts(state))) {
     const next = movedInput(input, ids)
-    if (next) composerDrafts[startKey(id)] = keptStart(next, at!, tried)
+    if (next) composerDrafts[startKey(id)] = keptStart(next, at!, tried, waitingForFirst, stopping)
     else delete composerDrafts[startKey(id)]
   }
   return { pendingWork: moved(state.pendingWork), stoppedWork: moved(state.stoppedWork), composerDrafts }

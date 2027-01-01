@@ -1,4 +1,4 @@
-import { parseId, type FileId } from '../../platform/index.ts'
+import { parseId, type FileId, type RunId } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { TextStatus } from '../files/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
@@ -6,7 +6,7 @@ import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from '
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; aside?: true; sha256?: string; size?: number }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; textLater?: true; textFrom?: RunId; broughtBy?: RunId; aside?: true; sha256?: string; size?: number }
 
 export type Context = {
   issue: PromptIssue | null
@@ -53,7 +53,7 @@ export function inputPath(name: string, taken: Set<string>): string {
 function listNumbers(blocks: Data[]): Array<number | null> {
   let n = 0
   return blocks.map(b => {
-    if (b['type'] === 'ol') return ++n
+    if (b['type'] === 'ol') return (n = n ? n + 1 : typeof b['start'] === 'number' ? b['start'] : 1)
     n = 0
     return null
   })
@@ -71,6 +71,7 @@ export function blockLines(body: unknown): string[] {
     if (b['type'] === 'ol') return [`${numbers[i]}. ${text}`]
     if (b['type'] === 'quote') return ['> ' + text]
     if (b['type'] === 'code') return text.split('\n')
+    if (b['type'] === 'picture') return [str(b['alt']).trim() ? `[Picture: ${str(b['alt']).replace(/\s+/g, ' ').trim()}]` : '[Picture]']
     return text ? [text] : []
   })
 }

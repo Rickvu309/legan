@@ -1,5 +1,7 @@
-import type { TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentId, TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import { AGENTS, NEEDS, can, firstAble } from '../../../lib/agent/computer.ts'
 import { proofOf } from '../caseLinks.ts'
+import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { stageIs } from '../kit/stages.ts'
 import { accountOptions, computerOptions, explain, type Facts } from '../target/target.ts'
 import { casesIn, resultIn, type Results } from './model.ts'
@@ -34,16 +36,19 @@ export function askOf(run: TestRun, cases: Cases, results: Results): Ask | null 
 
 type Built = Pick<WorkAttempt, 'repository' | 'target'>
 
-export function cantRun(facts: Facts, { repository, target: { machine, machineName } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>): string | null {
+const testerOf = (setForBuilds: AgentId | null, builtBy: AgentId): AgentId => [setForBuilds, builtBy].find(agent => can(agent, NEEDS.test!)) ?? firstAble(NEEDS.test!)
+
+export function cantRun(facts: Facts, { repository, target: { machine, agent } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>, setForBuilds: AgentId | null = null): string | null {
   if (stageIs(order.stage, 'beingBuilt')) return `${order.key} is being built. Wait for that build to end.`
   if (facts.failed) return explain('unchecked').says
   if (!facts.answer) return 'Legan is still checking your computers.'
   const computer = computerOptions(facts, repository).find(one => one.computer.id === machine)
-  if (!computer) return `${machineName} isn’t in Legan anymore. The agent tests an attempt only on the computer that built it.`
+  if (!computer) return null
   if (computer.blocked) return computer.blocked.says
-  const accounts = accountOptions(facts, machine).filter(({ account }) => account.machine === machine && account.agent === 'claude')
+  const tester = testerOf(setForBuilds, agent)
+  const accounts = accountOptions(facts, machine).filter(({ account }) => account.machine === machine && account.agent === tester)
   if (accounts.some(one => !one.blocked)) return null
-  return accounts[0]?.blocked?.says ?? `The agent needs a Claude Code account on ${computer.computer.name}.`
+  return accounts[0]?.blocked?.says ?? `The agent needs a ${AGENTS[tester].label} account on ${computer.computer.name}.`
 }
 
 export const recordedBy = (run: string, agentRun: Pick<TestAgentRun, 'run' | 'cases'>, results: Results): number =>
@@ -68,4 +73,29 @@ export function plannedFor(run: TestRun, testCase: string, results: Results): Te
   if (!agentRun || !isActive(agentRun)) return null
   if (results.history(testCase).some(one => one.run === run.id && one.agent?.run === agentRun.run)) return null
   return agentRun.plan?.find(one => one.case === testCase) ?? null
+}
+
+const STOP_WITHIN_MS = 30_000
+
+export async function stopAfterEnd(agent: TestRun['agentRun'], stop: () => Promise<TestRun>, tell: (message: string) => void, currentRun: () => TestRun | undefined): Promise<void> {
+  if (!agent || !isActive(agent) || agent.state === 'stopping') return
+  const stillTesting = (now: TestRun['agentRun']) => now?.run === agent.run && isActive(now) && now.state !== 'stopping'
+  const missing = (error?: unknown) => refusalOf(error, 'The agent may still be testing.')
+  let warned = false
+  const warn = (reason: string) => {
+    if (warned) return
+    const current = currentRun()
+    if (!current || !stillTesting(current.agentRun)) return
+    warned = true
+    tell(`${reason} Open ${current.key} and try Stop again.`)
+  }
+  const timer = setTimeout(() => warn(missing()), STOP_WITHIN_MS)
+  try {
+    const { agentRun } = await stop()
+    if (stillTesting(agentRun)) warn('The agent hasn’t stopped yet.')
+  } catch (error) {
+    warn(isRefusal(error) ? `Couldn’t stop the agent. ${refusalOf(error)}` : missing(error))
+  } finally {
+    clearTimeout(timer)
+  }
 }

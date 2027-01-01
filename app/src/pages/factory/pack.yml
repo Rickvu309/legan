@@ -6,15 +6,30 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib#testing
+  - app/src/lib/restore
   - app/src/lib/accounts
   - app/src/lib/firstPick
   - app/src/lib/files
+  - app/src/lib/hiddenCharacters
   - app/src/lib/hubs
+  - app/src/lib/importText
+  - app/src/lib/keptField
+  - app/src/lib/notYet
+  - app/src/lib/order
+  - app/src/lib/pastedLines
+  - app/src/lib/phaseNames
   - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/reorder
+  - app/src/lib/remote#testing
+  - app/src/lib/rights
   - app/src/lib/timePassed
   - app/src/lib/titles
+  - app/src/lib/told
+  - app/src/lib/undo
   - app/src/lib/uploads
+  - app/src/lib/updates
   - app/src/shell
   - app/src/pages/assist
   - app/src/pages/issue

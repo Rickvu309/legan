@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 
 const meta = {
   title: 'Pages/Project activity',
@@ -43,6 +43,21 @@ export const ProjectUpdateEmptyDraft: Story = {
     await expect(composer.getByRole('radio', { name: 'Update' })).toBeChecked()
     await expect(composer.getAllByRole('textbox', { name: 'Update line' })).toHaveLength(1)
     await expect(composer.getByRole('textbox', { name: 'Update line' })).toHaveTextContent('')
+  },
+}
+
+export const ProjectCommentKept: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: () => {
+    drafted('On track')()
+    update(s => ({ composerDrafts: { ...s.composerDrafts, 'activity:comment:project:q1-launch': 'Can the launch wait until Monday?' } }))
+  } }),
+  name: 'Project activity, an unfinished comment is kept beside an unfinished update',
+  play: async ({ canvasElement }) => {
+    const composer = within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+    await userEvent.click(composer.getByRole('radio', { name: 'Comment (draft)' }))
+    const comment = within(await within(canvasElement).findByRole('region', { name: 'New comment' }))
+    await expect(comment.getByRole('textbox', { name: 'Comment' })).toHaveValue('Can the launch wait until Monday?')
+    await expect(comment.getByRole('radio', { name: 'Update (draft)' })).toBeVisible()
   },
 }
 
@@ -95,3 +110,54 @@ const activityAt = (width: number): Story => ({
 })
 export const ProjectActivityAt320 = activityAt(320)
 export const ProjectActivityAt390 = activityAt(390)
+
+const updateComposer = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+const askedToDiscard = async (canvasElement: HTMLElement) => {
+  const composer = await updateComposer(canvasElement)
+  await userEvent.click(composer.getByRole('button', { name: 'Discard draft' }))
+  const question = within(await screen.findByRole('alertdialog', { name: 'Discard this draft?' }))
+  await waitFor(() => expect(question.getByText('This can’t be undone.')).toBeVisible())
+  await waitFor(() => expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return { composer, question }
+}
+const noDraftQuestion = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+export const ProjectUpdateDiscard: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
+  name: 'Project update, discarding a draft asks and then empties it',
+  play: async ({ canvasElement }) => {
+    const { composer, question } = await askedToDiscard(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Discard draft' }))
+    await noDraftQuestion()
+    await expect(getState().drafts['q1-launch']).toBeUndefined()
+    await expect(composer.getByRole('textbox', { name: 'Update line' })).toHaveTextContent('')
+    await waitFor(() => expect(composer.getByRole('textbox', { name: 'Update line' })).toHaveFocus())
+    update(s => ({ drafts: { ...s.drafts, 'q1-launch': { health: 'At risk', by: null, author: 'me', lines: [''], links: [] } } }))
+    await userEvent.click(await composer.findByRole('button', { name: 'Discard draft' }))
+    await waitFor(() => expect(getState().drafts['q1-launch']).toBeUndefined())
+    await expect(screen.queryByRole('alertdialog'), 'an empty update is discarded without a question').toBeNull()
+  },
+}
+
+export const ProjectUpdateDiscardCanceled: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
+  name: 'Project update, a canceled discard keeps the draft and posting never asks',
+  play: async ({ canvasElement }) => {
+    const { composer, question } = await askedToDiscard(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
+    await noDraftQuestion()
+    await expect(composer.getByRole('textbox', { name: 'Update line' })).toHaveTextContent('Weekly check-in.')
+    await expect(getState().drafts['q1-launch']).toBeDefined()
+    await waitFor(() => expect(composer.getByRole('button', { name: 'Discard draft' })).toHaveFocus())
+    await userEvent.click(composer.getByRole('button', { name: 'Post update' }))
+    await waitFor(() => expect(getState().drafts['q1-launch']).toBeUndefined())
+    await expect(screen.queryByRole('alertdialog'), 'posting never asks').toBeNull()
+    await expect(getState().updates.some(u => u.target === 'q1-launch' && u.lines.includes('Weekly check-in.'))).toBe(true)
+  },
+}
+
+export const ProjectUpdateDiscardAsks: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
+  name: 'Project update, the question before a draft is discarded',
+  play: async ({ canvasElement }) => { await askedToDiscard(canvasElement) },
+}

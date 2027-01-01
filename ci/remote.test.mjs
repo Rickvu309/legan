@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { main, readTask, setupFor } from './remote.mjs'
+import { drive, main, perform, readTask, setupFor } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, sitesOf, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
@@ -122,6 +122,33 @@ test('a shard is k/n with 1 <= k <= n, up to the most parts a lane has in CI', (
   for (const n of Object.values(MAX_SHARDS)) assert.equal(shardOf(`${n}/${n}`), `${n}/${n}`)
   assert.equal(shardOf(`1/${MOST_PARTS + 1}`), null)
   assert.equal(shardOf('1/3; rm -rf /'), null)
+})
+
+test('a server matrix runs static once and each test shard once, preserving either failure', async () => {
+  const env = { REMOTE_TASK: 'server', REMOTE_COPIES: copiesInput(3), REMOTE_OPTIONS: '{"machines":3}' }
+  const machine = copy => readTask({ ...env, REMOTE_COPY: String(copy) }, JOURNEYS)
+  for (const failure of [null, 'server:static', '1/3', '2/3']) {
+    const calls = []
+    const run = async (cmd, args) => {
+      assert.equal(cmd, process.execPath)
+      calls.push(args)
+      return args.at(-1) === failure ? 1 : 0
+    }
+    for (const copy of [1, 2, 3]) {
+      const checked = machine(copy)
+      assert.deepEqual(checked.problems, [])
+      assert.equal(await perform(checked, scratch, run), Number(failure === `${copy}/3` || (copy === 1 && failure === 'server:static')))
+    }
+    assert.deepEqual(calls, [
+      ['ci/run.mjs', 'server:static'],
+      ['ci/run.mjs', 'server', '--shard', '1/3'],
+      ['ci/run.mjs', 'server', '--shard', '2/3'],
+      ['ci/run.mjs', 'server', '--shard', '3/3'],
+    ])
+  }
+  assert.match(machine(4).problems[0], /match --machines/)
+  assert.ok(checkTask({ task: 'server', options: { shard: '1/2' } }).problems.length)
+  assert.deepEqual(laneArgs(readTask({ REMOTE_TASK: 'server' }, JOURNEYS)), ['ci/run.mjs', 'server'])
 })
 
 test('server test files are paths under src that end in .test.ts, with or without server/', () => {
@@ -259,4 +286,23 @@ test('a site drive splits at open steps, keeps the steps before the first open a
   assert.equal(machinesFor(pages(10), 80), 1)
   assert.equal(machinesFor(pages(45), 80), 3)
   assert.equal(machinesFor(pages(500), 80), 6)
+})
+
+test('a remote drive starts the kind of stack that its steps need, and stops it', async () => {
+  for (const [steps, invitations] of [[['sign-in'], false], [['invitations-open', 'sign-in'], true]]) {
+    const did = []
+    const code = await drive(steps, {
+      stackUp: async options => {
+        did.push(options)
+        return { run: 'v-fake01', seconds: 1, commit: 'abc1234567' }
+      },
+      run: async argv => {
+        did.push(argv)
+        return 0
+      },
+      stackDown: async run => did.push(run),
+    })
+    assert.equal(code, 0)
+    assert.deepEqual(did, [{ build: true, twoAddresses: false, invitations }, ['v-fake01', ...steps], 'v-fake01'])
+  }
 })

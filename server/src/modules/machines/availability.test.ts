@@ -5,8 +5,8 @@ import { newId, type AccountId, type MachineId, type Module } from '../../platfo
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { checksBlock, tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
-import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
+import { checksBlock, hubTargetFor, tooOldFor, workAvailability, workTargets, type WorkAsk } from './availability.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
 import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const closers: Array<() => Promise<void>> = []
@@ -32,6 +32,7 @@ const reason = (ask: WorkAsk) => workAvailability(ask).block?.reason ?? null
 
 test('work can run only where the computer, the repository, the account and the agent are all ready, and each refusal has its own reason', () => {
   assert.deepEqual(workAvailability(here()), { block: null, warning: null })
+  assert.equal(workAvailability({ ...here(), computer: null }).block?.text, 'The computer chosen for this work was removed from Legan. Choose another one.')
   const refusals: Array<[string, WorkAsk]> = [
     ['machine_revoked', { ...here(), computer: null }],
     ['machine_paused', here({ pausedAt: '2026-01-01T00:00:00.000Z', status: 'offline' })],
@@ -89,8 +90,8 @@ test('a Codex build on another computer’s account waits for the Legan there, a
     ['an account whose computer was removed', 'codex-gone', {}, null],
   ]
   for (const [which, used, changes, expected] of rows) assert.equal(waitsFor(used, changes)?.name ?? null, expected, which)
-  assert.deepEqual(waitsFor('codex-there'), { name: 'Studio', lends: true })
-  assert.deepEqual(tooOldFor({ ...desk, runnerVersion: oneBefore(CHECKS_BUILDS_FROM), repos: [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }] }, build('codex-there'), [desk, lender], signIns), { name: 'Desk', lends: false }, 'the computer that builds comes first')
+  assert.deepEqual(waitsFor('codex-there'), { name: 'Studio', lends: 'codex' })
+  assert.deepEqual(tooOldFor({ ...desk, runnerVersion: oneBefore(CHECKS_BUILDS_FROM), repos: [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }] }, build('codex-there'), [desk, lender], signIns), { name: 'Desk', lends: null }, 'the computer that builds comes first')
   assert.equal(waitsFor('codex-there', {}, checks), null, 'checks')
   const before = { ...desk, runnerVersion: old }
   assert.equal(tooOldFor(before, build('codex-here'), [before, lender], signIns), null, 'its own Codex on an older Legan')
@@ -128,6 +129,7 @@ const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, versi
 
 test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {
   assert.deepEqual([onVersion('2.1.341'), onVersion('2.1.340')], [null, 'agent_outdated'])
+  assert.deepEqual([onVersion('2.1.342-beta.1'), onVersion('2.1.340-beta.1')], [null, 'agent_outdated'], 'a test version counts by its numbers')
 })
 
 test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {
@@ -149,7 +151,37 @@ test('an account on another computer needs that computer to be ready and to take
   assert.equal(reason(across({ proxy: PROXY, status: 'offline' })), 'machine_offline')
   assert.equal(reason(across({ proxy: PROXY, pausedAt: '2026-01-01T00:00:00.000Z' })), 'machine_paused')
   assert.match(workAvailability(across({ proxy: PROXY, status: 'offline' })).block?.text ?? '', /^Desk is offline/)
-  assert.match(workAvailability(across({ proxy: PROXY, commands: false })).warning ?? '', /^Desk can’t run commands, so the agent there only edits files/)
+})
+
+const checked = { ...REPO, checks: [{ name: 'Links', command: 'npm run links' }] }
+const desk = computer({ name: 'Desk', proxy: PROXY, runnerVersion: LENDS_CODEX_FROM })
+const lent = (changes: Partial<Computer> = {}, lender = desk) => workAvailability({
+  computer: computer({ repos: [checked], ...changes }), repository: REPO.key, account: account(lender.id), accountComputer: lender,
+})
+const edits = 'With the account on Desk, Claude Code can edit files but can’t run commands.'
+
+test('a build with Claude Code on another computer names where checks run', () => {
+  assert.deepEqual(lent(), { block: null, warning: `${edits} Legan still runs your checks on Studio.` })
+})
+
+test('a build with no checks describes only what Claude Code can do', () => {
+  assert.equal(lent({ repos: [{ ...checked, key: 'other' }, REPO] }, { ...desk, commands: false }).warning, edits)
+  assert.equal(lent({ repos: [REPO] }).warning, edits)
+})
+
+test('the build computer reports whether it can run checks', () => {
+  assert.equal(lent({ commands: false }).warning, 'Studio can’t run commands, so your checks will show as not run.')
+  assert.equal(lent({ commands: null }).warning, `${edits} Legan doesn’t know yet whether Studio can run your checks.`)
+})
+
+test('local accounts, hubs and Codex keep the usual build status', () => {
+  const studio = computer({ repos: [checked], runnerVersion: '9.0.0' })
+  const local = account(studio.id)
+  const codex = account(desk.id, { id: 'other', agent: 'codex' })
+  const targets = workTargets([studio, desk], [local, codex], REPO.key, [{
+    source: 'hub', own: 'key', agent: 'claude', label: 'Hub', machine: studio.id, machineName: studio.name, owner: studio.owner, state: 'ready', on: true, shares: true, hub: desk.name,
+  }])
+  for (const id of [local.id, codex.id, 'hub']) assert.deepEqual(targets.computers[0]?.accounts[id], { block: null, warning: null })
 })
 
 test('a target is read live under a lock: it follows pause, disconnect and removal, and nobody can aim at another person’s computer or account', async () => {
@@ -182,13 +214,13 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   let writes = 0
   const save = async (accountId: AccountId, machine: string, state: AgentAccount['state']) => {
     const { id, ...data } = account(machine, { state })
-    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, collection: 'agentAccounts', id, op: 'put', data }])
+    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, person: accountId, collection: 'agentAccounts', id, op: 'put', data }])
   }
   const machine = await connect(owner.accountId, 'Studio')
   await connect(stranger.accountId, 'Theirs')
   await save(owner.accountId, machine, 'ready')
   const aim = (accountId: AccountId): Promise<TargetAnswer> =>
-    platform.db.tx(tx => computers.target(tx, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
+    platform.db.tx(tx => computers.target(tx, accountId, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
   const why = async (accountId: AccountId) => {
     const answer = await aim(accountId)
     return answer.target ? null : answer.block.reason
@@ -224,8 +256,34 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
 
   const other = await connect(owner.accountId, 'Desk')
   await platform.db.tx(async tx => {
-    await computers.target(tx, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
+    await computers.target(tx, owner.accountId, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
     const paused = computers.setPaused(owner.accountId, other, true)
     assert.equal(await Promise.race([paused.then(() => 'paused'), new Promise(resolve => setTimeout(() => resolve('waiting'), 100))]), 'waiting')
   })
+})
+
+const COMMAND = 'The computer’s page in Legan shows the command for the update.'
+const waiting: Partial<Computer> = { runnerVersion: '0.2.16', updateAvailable: true, notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' }, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }
+
+test('a computer whose update needs a command says so wherever its Legan is too old, and any other says what it said', () => {
+  const online = [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const other = computer({ name: 'Desk', runnerVersion: LENDS_CODEX_FROM })
+  const places = [{ source: 'claude/hub/one', machine: 'studio', state: 'runner_outdated', agent: 'claude', hub: 'Desk' }] as unknown as Parameters<typeof hubTargetFor>[2]
+  const rows: [string, (changes: Partial<Computer>) => string | undefined, string, string][] = [
+    ['no builds', changes => workAvailability(here({ ...changes, repos: null })).block?.text, 'Studio has an older Legan that can’t build yet.', 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.'],
+    ['an online check', changes => workAvailability(here({ ...changes, repos: online })).block?.text, 'Legan on Studio is too old to build a repository with an online check.', 'It updates itself when it is idle, or you can update it there.'],
+    ['a lent account', changes => workAvailability({ computer: other, repository: REPO.key, account: account('studio', { agent: 'codex' }), accountComputer: computer({ ...changes, proxy: PROXY }) }).block?.text, 'Legan on Studio is too old to lend its Codex account to a build.', 'It updates itself when it is idle, or you can update it there.'],
+    ['its checks', changes => checksBlock(computer(changes), REPO.key, true)?.text, 'Legan on Studio is too old to run these checks.', 'It updates itself when it is idle, so try again later.'],
+    ['trying the checks', changes => checksBlock(computer(changes), REPO.key)?.text, 'Legan on Studio is too old to try the checks.', 'It updates itself when it is idle, so try again later.'],
+    ['a hub', changes => {
+      const answer = hubTargetFor({ machine: 'studio', account: 'claude/hub/one', repository: REPO.key, model: null }, [computer({ ...changes, id: 'studio' as Computer['id'] })], places, null)
+      return 'block' in answer ? answer.block.text : undefined
+    }, 'Legan on Studio is too old to use a hub with Claude Code.', 'It updates itself when it is idle.'],
+  ]
+  for (const [name, says, first, today] of rows) {
+    assert.equal(says(waiting), `${first} ${COMMAND}${today.endsWith('try again later.') ? ' Run it on that computer, then try again.' : ''}`, name)
+    for (const changes of [{}, { ...waiting, notTaken: undefined }, { ...waiting, updateCommand: undefined }, { ...waiting, notTaken: { version: LATEST_RUNNER_VERSION, why: 'went_back' as const } }]) {
+      assert.equal(says({ runnerVersion: '0.2.16', ...changes }), `${first} ${today}`, name)
+    }
+  }
 })

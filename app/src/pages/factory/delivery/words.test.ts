@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
+import type { PullRequest } from '../../../../../shared/index.ts'
+import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -88,14 +90,22 @@ test('a repository that is not on GitHub is named with its host', () => {
 })
 
 test('after a cut-off the page says it doesn’t know, until a later try has looked on GitHub', () => {
-  const after = (...reasons: (string | null)[]) => openedOf(reasons.map((reason, i) => ({ n: i + 1, state: 'failed' as const, reason })).toReversed())
+  const after = (...reasons: (string | null)[]) => openedOf(reasons.map((reason, i) => ({ n: i + 1, state: 'failed' as const, reason, error: null })).toReversed())
   assert.equal(after(), 'no')
   assert.equal(after('gh_signed_out'), 'no')
   for (const reason of ['runner_restarted', 'machine_offline', 'stopped', 'github_unreachable', 'machine_revoked', 'delivery_failed', null]) assert.equal(after(reason), 'unknown', String(reason))
   assert.equal(after('runner_restarted', 'gh_signed_out'), 'unknown')
   assert.equal(after('runner_restarted', 'push_refused'), 'no')
   assert.equal(after('pull_request_closed'), 'closed')
-  assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null }, { n: 1, state: 'failed', reason: 'stopped' }]), 'unknown')
+  assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null, error: null }, { n: 1, state: 'failed', reason: 'stopped', error: null }]), 'unknown')
+})
+
+test('a delivery stopped before any computer took it opened nothing, and does not hide an earlier try that may have', () => {
+  const early = { state: 'failed' as const, reason: 'stopped', error: 'The delivery was stopped before it started. Deliver again when you’re ready.' }
+  const cut = { ...early, error: 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.' }
+  assert.equal(failureWords(early, place).text, 'This delivery hadn’t started. Deliver again when you’re ready.')
+  assert.match(failureWords(cut, place).text, /^Legan doesn’t know/)
+  assert.deepEqual([openedOf([{ n: 1, ...early }]), openedOf([{ n: 1, ...cut }]), openedOf([{ n: 1, ...cut }, { n: 2, ...early }])], ['no', 'unknown', 'unknown'])
 })
 
 test('a delivery that was cut off says what is not known and what to do', () => {
@@ -123,4 +133,155 @@ test('the Factory shows a waiting reason as the server wrote it, with the name o
   const reasons = [...factoryAndTask.map(([factory]) => factory), ...builds]
   assert.ok(reasons.filter(text => text.includes('Settings, Computers')).length > 9)
   for (const queuedReason of reasons) assert.equal(waitingWords({ state: 'queued', queuedCause: 'sign_in', queuedReason }, 'Studio Mac', 'It starts then.'), queuedReason)
+})
+
+test('a delivery awaiting confirmation keeps the pull request status unknown', () => {
+  const error = "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it."
+  const reason = 'pull_request_refused'
+  const words = failureWords({ reason, error }, place)
+  assert.deepEqual([openedOf([{ n: 1, state: 'failed', reason, error }]), words.title, words.text, words.act], ['unknown', 'Legan couldn’t confirm the pull request', error, 'deliver'])
+})
+
+test('the delivery title and pull request status reflect the answer received', () => {
+  const refused = 'GitHub refused the pull request'
+  const unconfirmed = 'Legan couldn’t confirm the pull request'
+  const unfinished = 'Delivery didn’t finish'
+  const cases = [
+    ['GitHub refused the pull request.', refused, 'no'],
+    ["GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.", unconfirmed, 'unknown'],
+    ["GitHub's answer about the pull request on kestrel/client-portal wasn't one Legan could read. Try again.", unconfirmed, 'unknown'],
+    ['The computer reported a pull request that isn’t for github.com/kestrel/client-portal, so this doesn’t count as delivered.', unconfirmed, 'unknown'],
+    ["The account signed in to gh on this computer can't see kestrel/client-portal. Sign in with one that can, then try again.", unfinished, 'no'],
+    ['kestrel/client-portal has no branch on GitHub yet, so there is nothing to open a pull request against.', unfinished, 'no'],
+    ["GitHub couldn't answer about kestrel/client-portal. GitHub refused the pull request.", unfinished, 'unknown'],
+    ['gh gave an answer Legan could not read. Update gh on this computer, then try again.', unfinished, 'unknown'],
+    ["Legan couldn't deliver this work: kestrel/client-portal has no branch on GitHub yet, so there is nothing to open a pull request against.", unfinished, 'unknown'],
+    ['GitHub refused the pull request. Not accessible', refused, 'no'],
+    [null, refused, 'no'],
+    ['', refused, 'no'],
+  ] as const
+  for (const [error, title, opened] of cases) {
+    const failure = { reason: 'pull_request_refused', error }
+    assert.deepEqual([failureWords(failure, place).title, openedOf([{ n: 1, state: 'failed', ...failure }])], [title, opened], String(error))
+  }
+})
+
+test("a delivery says when GitHub's hourly limit is used up", () => {
+  const reason = 'pull_request_refused'
+  const title = 'GitHub’s hourly limit is used up'
+  const text = 'The GitHub account on Studio Mac can’t send more requests for now. Wait up to an hour, then deliver again.'
+  const ended = Math.floor(nowMs() / 60000) * 60000
+  const read = (error: string, endedAt: string | null = new Date(ended).toISOString()) => failureWords({ reason, error, endedAt }, place)
+  const status = (error: string) => openedOf([{ n: 1, state: 'failed', reason, error }])
+  for (const error of [
+    "GitHub's hourly limit is used up. Wait up to an hour, then try again.",
+    "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.",
+    'GitHub refused the pull request. API rate limit exceeded for user ID 456.',
+  ]) {
+    assert.deepEqual(read(error), { title, text, act: 'deliver' })
+    assert.equal(status(error), 'unknown')
+  }
+  const time = whenText(new Date(ended + 23 * 60000).toISOString(), { mid: true })
+  const timed = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+  const until = `The GitHub account on Studio Mac can’t send more requests until ${time}. Deliver again after that.`
+  assert.deepEqual(read(timed), { title, text: until, act: 'deliver' })
+  assert.equal(read(timed, null).text, text)
+  const beforeMidnight = new Date(ended)
+  beforeMidnight.setHours(23, 59, 0, 0)
+  assert.match(read(timed.replace('23 minutes', '1 minute'), beforeMidnight.toISOString()).text, /until tomorrow, 12:00 AM\./)
+  assert.equal(unseenWords({ reason, error: timed }, place).text, `${timed} Choose Check GitHub to try again.`)
+  const late = `GitHub took the pull request. ${timed}`
+  assert.deepEqual(read(late), { title: 'Legan couldn’t confirm the pull request', text: `GitHub took the pull request. ${until}`, act: 'deliver' })
+  assert.equal(status(late), 'unknown')
+  const old = '2020-01-01T00:00:00.000Z'
+  for (const error of [timed, timed.replace('23 minutes', 'an hour')]) {
+    assert.deepEqual(read(error, old), { title: 'GitHub’s hourly limit was used up', text: 'It was due to reset by now. Deliver again.', act: 'deliver' })
+    assert.deepEqual(read(`GitHub took the pull request. ${error}`, old), {
+      title: 'Legan couldn’t confirm the pull request',
+      text: 'GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.',
+      act: 'deliver',
+    })
+  }
+  const secondary = "GitHub couldn't answer about kestrel/client-portal. You have exceeded a secondary rate limit."
+  assert.deepEqual(read(secondary), { title: 'Delivery didn’t finish', text: secondary, act: 'deliver' })
+  const refused = 'GitHub refused the pull request. Not accessible'
+  assert.deepEqual(read(refused), { title: 'GitHub refused the pull request', text: 'Not accessible.', act: 'deliver' })
+  assert.equal(status(refused), 'no')
+})
+
+test('a delivery without a reset time stops asking for a wait after an hour', () => {
+  const reason = 'pull_request_refused'
+  const error = "GitHub's hourly limit is used up. Wait up to an hour, then try again."
+  const ago = (minutes: number) => new Date(nowMs() - minutes * 60000).toISOString()
+  assert.match(failureWords({ reason, error, endedAt: ago(59) }, place).text, /Wait up to an hour/)
+  assert.equal(failureWords({ reason, error, endedAt: ago(60) }, place).text, 'It was due to reset by now. Deliver again.')
+  assert.match(failureWords({ reason, error: 'API rate limit exceeded', endedAt: ago(720) }, place).text, /Deliver again\./)
+})
+
+test('the displayed reset time rounds a partial minute up to the next minute', () => {
+  const ended = new Date(nowMs())
+  ended.setSeconds(50, 0)
+  const error = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+  const { text } = failureWords({ reason: 'pull_request_refused', error, endedAt: ended.toISOString() }, place)
+  const next = new Date(ended.getTime() + 24 * 60000)
+  next.setSeconds(0, 0)
+  assert.ok(text.includes(`until ${whenText(next.toISOString(), { mid: true })}.`), text)
+})
+
+test('nobody but the starter is asked to deliver or to check, and a refused press says the same', () => {
+  const pulls = [{ state: 'closed' }, { state: 'open', lost: true }, { state: 'closed', lost: true }].map(one => pullTrouble({ number: 128, ...one } as Parameters<typeof pullTrouble>[0], 'a'.repeat(40), false))
+  const failed = failureWords({ reason: null, error: null }, place, false)
+  for (const one of pulls) assert.deepEqual([one?.check, one?.text.at(-1)], [false, ONLY_STARTER])
+  assert.deepEqual([failed.text, failed.act, failed.command, failed.link], [ONLY_STARTER, 'none', undefined, undefined])
+  assert.equal(unseenWords({ reason: 'gh_missing', error: '' }, place, false).text, 'Follow this pull request on GitHub.')
+  assert.equal(unseenWords({ reason: 'not_by_itself', error: 'Legan stopped.' }, place).text, 'Follow this pull request on GitHub.')
+  assert.deepEqual([{ code: 'not_starter' }, { code: 'busy' }, null].map(refusedWords), [ONLY_STARTER, null, null])
+})
+
+test('a reason that comes without its text, and a word that this page does not know, still give whole sentences', () => {
+  for (const reason of [...REASONS, 'a_later_word']) {
+    const { title, text } = failureWords({ reason, error: undefined } as unknown as Parameters<typeof failureWords>[0], place)
+    assert.ok(title && text, String(reason))
+    assert.doesNotMatch(title + text, /undefined|null/, String(reason))
+  }
+  for (const reason of ['a_later_word', 'constructor']) assert.equal(unseenWords({ reason } as unknown as Parameters<typeof unseenWords>[0], place).text, 'Choose Check GitHub to try again.', reason)
+})
+
+test('a colleague is told to build again only where a new build is allowed, and in doubt only who can deliver', () => {
+  const [order, reader] = [{ stage: 'delivery_failed', archivedAt: null }, { role: 'Member', computers: [{ status: 'online', pausedAt: null }], open: true }] as const
+  const may = (more: object = {}, who: object = {}, state?: 'open' | 'closed') => buildsYourself({ ...order, ...more }, state && { state }, { ...reader, ...who })
+  assert.deepEqual([may(), may({}, { role: 'Owner' }), may({}, {}, 'closed')], [true, true, true])
+  assert.deepEqual([may({}, { role: 'Guest' }), may({}, { role: undefined }), may({}, { computers: [] }), may({}, { computers: [{ status: 'offline' }, { status: 'online', pausedAt: '2027-01-13T09:00:00.000Z' }] }), may({}, { computers: undefined }), may({}, { open: false }), may({}, {}, 'open'), may({ archivedAt: '2027-01-13T09:00:00.000Z' })], Array(8).fill(false))
+  for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
+  const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
+  assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])
+})
+
+test('an open pull request says what was read, and nothing that was not', () => {
+  const open = { url: '', number: 1, title: '', branch: '', head: '', state: 'open' as const, seenAt: '' }
+  const said = (extra: Partial<PullRequest>) => pullFacts({ ...open, ...extra })
+  const failed = { state: 'failed' as const, passed: 12, failed: 2, waiting: 0, failing: [{ name: 'Lint', url: 'https://github.com/acme/app/runs/1' }, { name: 'Types' }] }
+  assert.deepEqual(said({ draft: true, merge: 'conflicts', review: 'changes_requested', checks: failed }).map(one => [one.text, one.look]), [
+    ['Draft', undefined], ['Conflicts with the default branch', 'bad'], ['Changes requested', 'bad'], ['2 of 14 checks failed', 'bad'],
+  ])
+  assert.deepEqual(said({ checks: failed })[0]?.names, failed.failing)
+  assert.deepEqual(said({ review: 'approved', checks: { state: 'passed', passed: 14, failed: 0, waiting: 0, failing: [] } }).map(one => [one.text, one.look]), [['Approved', 'good'], ['All 14 checks passed', 'good']])
+  assert.deepEqual(said({ checks: { state: 'passed', passed: 0, failed: 0, waiting: 0, failing: [] } }), [{ text: 'Checks passed', look: 'good' }])
+  assert.deepEqual(said({ checks: { state: 'failed', passed: 0, failed: 0, waiting: 0, failing: [] } }), [{ text: 'Checks failed', look: 'bad' }])
+  assert.deepEqual(said({ checks: { state: 'waiting', passed: 3, failed: 0, waiting: 2, failing: [] } }), [{ text: 'Checks still running' }])
+  assert.deepEqual(said({ checks: { state: 'unreadable' } }), [{ text: 'Legan can’t read checks with this GitHub sign-in' }])
+  assert.deepEqual(said({ review: 'required' }), [{ text: 'Review required' }])
+  for (const extra of [{}, { merge: 'clean' as const }, { merge: 'unknown' as const }, { review: 'none' as const }, { checks: { state: 'none' as const } }]) assert.deepEqual(said(extra), [], JSON.stringify(extra))
+  assert.deepEqual(pullFacts({ ...open, state: 'merged', merge: 'conflicts', checks: failed }), [])
+  assert.equal(said({ checks: { state: 'waiting', passed: 1, failed: 0, waiting: 1, failing: [] } }).some(one => one.look), false)
+  assert.equal(said({ checks: { state: 'unreadable' }, merge: 'unknown' }).some(one => one.look), false)
+})
+
+test('on accepted work the way through the review is named only to who can go it to the end', () => {
+  const reader = { role: 'Member', computers: [{ status: 'online' }], open: true } as const
+  const may = (stage: string, who: object = {}, state?: 'open', newer = false) => reviewsFirst({ stage } as Parameters<typeof reviewsFirst>[0], state && { state }, { ...reader, ...who }, newer)
+  assert.equal(may('accepted'), true)
+  assert.deepEqual([may('accepted', { role: 'Guest' }), may('accepted', { computers: [] }), may('accepted', { open: false }), may('accepted', {}, 'open'), may('accepted', {}, undefined, true)], Array(5).fill(false))
+  for (const stage of ['review', 'delivering', 'delivered', 'delivery_failed', 'closed', 'canceled']) assert.equal(may(stage), false, stage)
+  for (const stage of ['accepted', 'delivery_failed'] as const) assert.notEqual(may(stage), buildsYourself({ stage }, null, reader), 'never both sentences')
 })

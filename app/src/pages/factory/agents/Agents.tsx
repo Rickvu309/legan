@@ -44,7 +44,7 @@ export function Agents({ project, section }: ModulePageProps) {
   }
   return (
     <Studio facts={facts} project={project.id} section={section} following={null} name="Chat" title={<Crumbs items={[{ label: 'Agents' }]} />}>
-      {!known ? <EmptyState title="Chat not found" text="It may have been deleted, or it belongs to another project."><Button kind="primary" onClick={() => newChat(project.id)}>New chat</Button></EmptyState>
+      {!known ? <EmptyState title="Chat not found" />
         : ProjectChat && <ProjectChat key={section ?? 'new'} project={project.id} {...(section && (answers ? { chatId: section } : { session: section }))} onOpen={open} />}
     </Studio>
   )

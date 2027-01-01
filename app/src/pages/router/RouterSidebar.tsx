@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Text } from '../../design-system/index.ts'
 import { productOf } from '../../lib/places/places.ts'
 import { useRoute } from '../../lib/router.ts'
+import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 import { AccountBar } from '../../shell/AccountBar.tsx'
 import { actions } from '../../shell/actions.ts'
 import { SIDEBARS } from '../../shell/home.ts'
-import { hubView } from './hubFacts.ts'
+import { hubView, usedRows } from './hubFacts.ts'
 import { State } from './hubParts.tsx'
-import { useMyComputers, useMyHubs } from './mine.ts'
-import { MODELS, ROUTER, computerPath, hubPath } from './moved.ts'
+import { useIsJoined, useMyComputers, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
+import { HUB_SETUP, MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
 import './sidebar.css'
 
 const TASK = '/workspace'
@@ -27,9 +28,14 @@ export function RouterSidebar() {
   const { path } = useRoute()
   const computers = useMyComputers()
   const hubs = useMyHubs()
+  const joined = useIsJoined()
+  const settingUp = path.startsWith(HUB_SETUP) && !hubs.length && !joined
+  const uses = useMyHubUses()
+  const setup = useMySetup()
+  const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
-  const link = (to: string, icon: string, name: string, state?: ReactNode) => (
-    <SidebarItem key={to} to={to} icon={icon} current={path === to} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
+    <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
   return (
     <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">
@@ -41,12 +47,14 @@ export function RouterSidebar() {
           {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {hubs.length > 0 && (
+        {(hubs.length + uses.length > 0 || setup || settingUp) && (
           <Group title="Hub">
+            {setup ? link(hubPath(setup), 'connection', 'Continue setup') : settingUp && link(HUB_SETUP, 'connection', 'Set up a hub')}
             {hubs.map(hub => {
               const { id, name, tone, label } = hubView(hub, computers)
               return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)
             })}
+            {usedRows(uses, computers, now).map(({ machine, title, by, tone, label }) => link(usedHubPath(machine), 'connection', title, <State tone={tone} label={label} />, by === null ? undefined : `for ${by}`))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>

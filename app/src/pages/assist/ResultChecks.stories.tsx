@@ -35,14 +35,15 @@ const NEW_ISSUE = 'MKT-900'
 const DECISIONS: Record<string, ProposalDecision | null> = { accept: { kind: 'accepted', issue: NEW_ISSUE }, decline: { kind: 'declined' }, reopen: null }
 const answers: Reply = (proposal, decision) => ({ body: { proposal: { ...proposal, decision: DECISIONS[decision] ?? null } } })
 
-function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access'] } = {}) {
-  return page('/workbench/story-checks', {
+function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access, untold = false }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access']; untold?: boolean } = {}) {
+  return page('/work/story-checks', {
     setup: () => update(s => {
       const run = 'run-checks', id = `doc-${run}`
       const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
       return {
-        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(1), updatedBy: 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
-        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
+        ...(untold && { workspace: { ...s.workspace, isShared: true, role: 'Member' as const } }),
+        documents: [{ id, title, body, team: 'mkt', visibility: 'Advisory', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(untold ? 0 : 1), updatedBy: untold ? s.session.me : 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
+        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run: untold ? null : run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
         agentSessions: [{
           id: 'story-checks', issue: null, document: id, documents: [id], project: null, title, creator: s.session.me, createdAt: ago(4), seenAt: ago(1), agent: 'claude', sessionId: null, plan: null, folder: 'work-checks',
           activities: [say('prompt', ago(4), 'Write a memo on the handover for the board.'), say('response', ago(1), 'The memo is ready.')],
@@ -128,6 +129,27 @@ export const DidNotRun: Story = {
     const c = within(await cardIn(canvasElement))
     await expect(c.getByText('The check didn’t run. Compare the file with your sources before sending.')).toBeVisible()
     await expect(c.queryByText('The check found nothing to flag.')).toBeNull()
+  },
+}
+
+const TOO_LONG: VersionCheck = { says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }
+export const TooLong: Story = {
+  ...result(ran(TOO_LONG, DATE)),
+  name: 'Result says first that a one-page file is longer',
+  play: async ({ canvasElement }) => {
+    const [first] = points(await cardIn(canvasElement))
+    await expect(first).toHaveTextContent(TOO_LONG.says)
+    await expect(first).toHaveTextContent(TOO_LONG.source)
+  },
+}
+
+export const TooLongDidNotRun: Story = {
+  ...result({ ran: false, entries: [TOO_LONG] }),
+  name: 'Result says that a one-page file is longer when the check did not run',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement)
+    await expect(within(card).getByText('The check didn’t run. Compare the file with your sources before sending.')).toBeVisible()
+    await expect(points(card)).toHaveLength(1)
   },
 }
 
@@ -322,6 +344,17 @@ export const ProposalRefused: Story = {
   },
 }
 
+export const ProposalRefusedWithoutWords: Story = {
+  ...recorded(THREE, { answer: () => ({ status: 429, body: {} }) }),
+  name: 'Result says in plain words why a proposal was refused, after a try',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: `Accept: ${SIGNS.title}` }))
+    await expect(await within(proposalsIn(card)[1] as HTMLElement).findByRole('alert')).toHaveTextContent('Too many tries right now. Wait a minute, then try again.')
+    await expect(c.getByRole('button', { name: `Accept: ${SIGNS.title}` })).toBeEnabled()
+  },
+}
+
 export const ProposalsViewOnly: Story = {
   ...recorded(THREE, { access: [] }),
   name: 'Result shows its proposals without buttons to someone who cannot edit the document',
@@ -379,5 +412,15 @@ export const ProposalsPhone: Story = {
       if (win.getComputedStyle(el).display !== 'inline') await expect(el.getBoundingClientRect().right, el.textContent).toBeLessThanOrEqual(edge)
       await expect(el.scrollWidth, `${el.textContent} is not cut`).toBeLessThanOrEqual(Math.max(el.clientWidth, Math.ceil(el.getBoundingClientRect().width)))
     }
+  },
+}
+
+export const UntoldRun: Story = {
+  ...result(null, MEMO, TEXT, { untold: true }),
+  name: 'Result beside others without its run, its checks or its proposed issues',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement, MEMO)
+    await expect(within(card).getByText('Document')).toBeVisible()
+    await expect(within(card).queryByText(/Linked|Created|check|proposed/i)).toBeNull()
   },
 }

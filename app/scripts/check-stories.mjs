@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { pageRequest } from './page-request.mjs'
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
@@ -134,7 +135,7 @@ async function checkNarrowPreview(id, inventory) {
         return 'Dialog actions can extend beyond the scrim'
       }
     }
-    for (const region of document.querySelectorAll('.panel, .panel-body, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
+    for (const region of document.querySelectorAll('.panel, .panel-body, .s-panel, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
       if (region.clientWidth && region.scrollWidth > region.clientWidth + 1) {
         return 'Horizontal overflow in ' + region.className + ' at ' + innerWidth + 'px'
       }
@@ -235,11 +236,11 @@ async function checkNarrowPreview(id, inventory) {
     const tab = [...lab.querySelectorAll('.reference-toolbar [role=tab]')].find(t => t.textContent === name)
     if (!tab) return 'Missing tab ' + name
     tab.click()
-    const deadline = Date.now() + 3000
+    const deadline = performance.now() + 3000
     do {
       await frame()
       if (lab.querySelector(selector)) return widthError(name)
-    } while (Date.now() < deadline)
+    } while (performance.now() < deadline)
     return 'Empty ' + name
   }
 
@@ -301,13 +302,15 @@ async function launchCdp() {
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const stop = chromeStopper(proc, userDataDir)
+  const COMMAND_TIMEOUT = 45000
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''
-    const onD = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }
+    const timer = setTimeout(() => bad(new Error('chrome CDP timeout')), 15000)
+    const done = (fn, v) => { clearTimeout(timer); fn(v) }
+    const onD = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) }
     proc.stderr.on('data', onD)
     proc.stdout.on('data', onD)
-    proc.once('exit', c => bad(new Error(`chrome exited early (${c})`)))
-    setTimeout(() => bad(new Error('chrome CDP timeout')), 15000)
+    proc.once('exit', c => done(bad, new Error(`chrome exited early (${c})`)))
   })
   const ws = new WebSocket(wsUrl)
   await new Promise((ok, bad) => {
@@ -319,14 +322,15 @@ async function launchCdp() {
   const buckets = new Map()
   const axReaders = new Map()
   ws.addEventListener('close', () => {
-    for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
+    for (const { bad, timer } of pending.values()) { clearTimeout(timer); bad(new Error('Chromium connection closed')) }
     pending.clear()
   })
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data)
     if (m.id && pending.has(m.id)) {
-      const { ok, bad } = pending.get(m.id)
+      const { ok, bad, timer } = pending.get(m.id)
       pending.delete(m.id)
+      clearTimeout(timer)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
     } else if (m.method === 'Runtime.bindingCalled' && m.params.name === AX_BINDING && axReaders.has(m.sessionId)) {
       axReaders.get(m.sessionId)(m.params)
@@ -337,7 +341,11 @@ async function launchCdp() {
   })
   const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
     const id = ++seq
-    pending.set(id, { ok, bad })
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return
+      bad(new Error(`CDP ${method} timed out after ${COMMAND_TIMEOUT}ms`))
+    }, COMMAND_TIMEOUT)
+    pending.set(id, { ok, bad, timer })
     ws.send(JSON.stringify({ id, method, params, sessionId }))
   })
   const axeSource = (a11y || withA11y) && (await import('axe-core')).default.source
@@ -409,10 +417,11 @@ async function readAx(send, { payload, executionContextId: contextId }, enabled)
     if (!result.objectId) throw new Error('the node to read is gone')
     const { node } = await send('DOM.describeNode', { objectId: result.objectId })
     const { nodes } = await send('Accessibility.getPartialAXTree', { backendNodeId: node.backendNodeId, fetchRelatives: false })
-    const own = nodes.find(n => !n.ignored) ?? nodes[0]
+    const own = nodes.find(n => !n.ignored)
+    if (!own) throw new Error('Chromium leaves the node out of the tree')
     const { nodes: inside } = await send('Accessibility.queryAXTree', { backendNodeId: node.backendNodeId })
     const leaves = inside.filter(n => !n.ignored && AX_TEXT.has(n.role?.value)).map(n => ({ role: n.role.value, name: String(n.name?.value ?? '') }))
-    await answer({ role: String(own?.role?.value ?? ''), name: String(own?.name?.value ?? ''), leaves })
+    await answer({ role: String(own.role?.value ?? ''), name: String(own.name?.value ?? ''), leaves })
   } catch (error) {
     await answer({ error: error.message })
   }
@@ -441,8 +450,7 @@ async function checkPreviewRetry(cdp, url) {
   }
 }
 
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+const server = createServer(pageRequest(async (path, res) => {
   const file = join(root, path === '/' ? 'index.html' : path)
   if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return }
   if (missNextSheet && path.startsWith('/assets/StoryPage-') && path.endsWith('.css')) {
@@ -458,7 +466,7 @@ const server = createServer(async (req, res) => {
   } catch {
     res.writeHead(404); res.end()
   }
-})
+}))
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 

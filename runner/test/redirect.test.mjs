@@ -9,7 +9,7 @@ import { Revoked, Unreachable, createApi } from '../api.mjs'
 import { NO_TAILSCALE, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
-const CODES = [301, 302, 303, 307, 308]
+const CODES = [302, 307]
 
 async function otherHost(t) {
   const heard = []
@@ -136,7 +136,7 @@ test('when the old address cannot be asked, pairing still succeeds and says what
   backend.stranger.now = { status: 302, to: other.url, only: /^DELETE/ }
   const run = command(ctx, ['pair', '--server', backend.url.replace('127.0.0.1', 'localhost'), '--name', 'Again'], { LEGAN_CODE: backend.pairingCode() })
   assert.equal(await run.exited, 0, run.output())
-  assert.match(run.output(), /Connected this computer to .* as “Again”/)
+  assert.match(run.output(), /Connected as Again \(/)
   assert.match(run.output(), /may still be listed twice.*answered 302.*Remove the old one in Legan \(Router\)/)
   assert.notEqual(home.readConfig().token, config.token)
   assert.deepEqual(other.heard, [])

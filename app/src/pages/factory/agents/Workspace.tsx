@@ -7,7 +7,7 @@ import { CheckList } from '../attempts/Evidence.tsx'
 import { filesOf, linesOf, untested } from '../attempts/checks.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
+import { StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
 import { useShortList } from '../kit/ShortList.tsx'
 import { specState } from '../kit/spec.ts'
 import { stageIs } from '../kit/stages.ts'
@@ -44,7 +44,7 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
         {tab === 'requirements' ? <Requirements facts={facts} /> : tab === 'pulls' ? <Pulls pulls={pulls} /> : (
           <>
             {chosen ? tab === 'files' ? <Files key={chosen.order.id} built={chosen} /> : <Review built={chosen} attempts={facts.attempts} />
-              : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} text={following ? 'The checks and the changed files show here when the build finishes.' : 'When an agent finishes a build, its checks and its changed files show here.'} />}
+              : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} />}
             <Others built={built.filter(one => one !== chosen)} onPick={pick} />
           </>
         )}
@@ -54,10 +54,11 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
 }
 
 function Head({ built: { order, attempt } }: { built: Built }) {
+  const orderWords = useOrderWords()
   return (
     <header className="fac-work-head">
       <h2 tabIndex={-1} dir="auto">{order.title}</h2>
-      <p><StageMark stage={order.stage} latestAttempt={attempt.state} /><span>{stageOf(order.stage).words}</span><a href={hrefTo(`${recordPath('workOrder', order.key)}?attempt=${attempt.n}`)}>{order.key}, attempt {attempt.n}</a></p>
+      <p><StageMark stage={order.stage} latestAttempt={attempt.state} /><span>{orderWords(order, stageOf(order.stage).words)}</span><a href={hrefTo(`${recordPath('workOrder', order.key)}?attempt=${attempt.n}`)}>{order.key}, attempt {attempt.n}</a></p>
     </header>
   )
 }
@@ -84,7 +85,7 @@ function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attemp
         <CheckList attempt={attempt} />
         {nothing && <p className="fac-at-quiet">{nothing}</p>}
       </section>
-      <Button kind={waits ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n)}>{waits ? `Review attempt ${attempt.n}` : 'Open the review'}</Button>
+      <Button kind={waits ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n)}>{waits ? `Review attempt ${attempt.n}` : 'Open review'}</Button>
     </>
   )
 }
@@ -112,6 +113,7 @@ function Files({ built }: { built: Built }) {
             ))}
           </ul>
           {more}
+          {!!attempt.evidence?.left?.files && <p className="fac-at-quiet">And {attempt.evidence.left.files.toLocaleString('en-US')} more, not listed here.</p>}
         </section>
       ) : <EmptyState variant="inline" title="No files changed" />}
     </>
@@ -119,6 +121,7 @@ function Files({ built }: { built: Built }) {
 }
 
 function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: string) => void }) {
+  const orderWords = useOrderWords()
   const { shown, more } = useShortList(built, { first: FIRST })
   if (!built.length) return null
   return (
@@ -131,7 +134,7 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
             <li key={order.id}>
               <Button kind="ghost" onClick={() => onPick(order.id)}>
                 <StageMark stage={order.stage} latestAttempt={attempt.state} /><span className="fac-work-name" dir="auto">{order.title}</span>
-                <span className="fac-work-state fac-work-stage">{short}</span><span className="type-id">{order.key}</span>
+                <span className="fac-work-state fac-work-stage">{orderWords(order, short)}</span><span className="type-id">{order.key}</span>
               </Button>
             </li>
           )
@@ -144,7 +147,7 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
 
 function Pulls({ pulls }: { pulls: readonly Pull[] }) {
   const { shown, more } = useShortList(pulls, { first: FIRST })
-  if (!pulls.length) return <EmptyState variant="compact" title="No pull requests yet" text="When you deliver a work order, its pull request shows here." />
+  if (!pulls.length) return <EmptyState variant="compact" title="No pull requests yet" />
   return (
     <>
       <ul className="fac-work-rows">
@@ -163,7 +166,7 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
 
 function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
   const { shown, more } = useShortList(requirements, { first: FIRST })
-  if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" text="Ask Legan to suggest the first one, or write it yourself." />
+  if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" />
   return (
     <>
       <ul className="fac-work-rows">

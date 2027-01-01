@@ -251,7 +251,7 @@ const ICON_TAGS = {
   railReviews: ['reviews', 'approvals', 'rail'],
   railSearch: ['search', 'find', 'lookup', 'rail'],
   railSettings: ['settings', 'preferences', 'config', 'gear', 'rail'],
-  railWorkbench: ['work', 'agent', 'sessions', 'rail'],
+  railWork: ['work', 'agent', 'sessions', 'rail'],
   reply: ['respond', 'thread', 'comment'],
   search: ['find', 'filter', 'lookup', 'magnifier'],
   search16: ['find', 'filter', 'lookup', 'magnifier'],
@@ -513,7 +513,7 @@ function firstSentence(text) {
   const clean = text.replace(/\s+/g, ' ').trim()
   const match = clean.match(/^(.+?[.!?])(?:\s|$)/)
   const line = match ? match[1] : clean
-  return line.length > 110 ? line.slice(0, 107).trimEnd() + '...' : line
+  return line.length > 110 ? line.slice(0, 107).toWellFormed().trimEnd() + '...' : line
 }
 
 function parseCssClasses(ds) {
@@ -563,7 +563,7 @@ function mapExportLocations(app, parse) {
   return { byExport, byFile }
 }
 
-export async function readFullCatalog(app, readParts, { details = true } = {}) {
+export async function readFullCatalog(app, readParts, { details = true, layer } = {}) {
   const ds = join(app, 'src/design-system')
   const parse = createParser(app)
   const { byExport, byFile } = mapExportLocations(app, parse)
@@ -573,6 +573,8 @@ export async function readFullCatalog(app, readParts, { details = true } = {}) {
 
   for (const [title, info] of Object.entries(baseCatalog)) {
     for (const exp of info.exports) indexedExports.add(exp)
+    const partLayer = title.split('/')[0]
+    if (layer && normalize(layer) !== normalize(partLayer)) continue
     const primaryFile = info.exports.map(exp => byExport.get(exp)).find(Boolean)
     const dir = primaryFile ? join(ds, dirname(primaryFile)) : null
     let storyMeta = { description: '', component: null, argTypes: {}, stories: [] }
@@ -587,11 +589,11 @@ export async function readFullCatalog(app, readParts, { details = true } = {}) {
       }
     }
     const shortName = title.split('/').at(-1)
-    const fallbackSummary = PART_SUMMARIES[info.exports[0]] || PART_SUMMARIES[shortName] || `${shortName} component in ${title.split('/')[0]}.`
+    const fallbackSummary = PART_SUMMARIES[info.exports[0]] || PART_SUMMARIES[shortName] || `${shortName} component in ${partLayer}.`
     const description = storyMeta.description || fallbackSummary
     items.push({
       title,
-      layer: title.split('/')[0],
+      layer: partLayer,
       ...info,
       sourceFile: primaryFile || null,
       description: firstSentence(description),
@@ -748,13 +750,16 @@ export function introspectPart(app, part, requestedName, { details = true } = {}
   }
 
   let storyMeta = { description: '', component: null, argTypes: {}, stories: [] }
+  let description = part.fullDescription || part.description
   let sourceProps = []
   if (sourcePath && existsSync(sourcePath)) {
     const dir = dirname(sourcePath)
     const storyFile = readdirSync(dir).find(f => STORY.test(f))
     if (storyFile) {
       const fullStory = join(dir, storyFile)
-      storyMeta = extractStoryMeta(read(fullStory), fullStory, parse)
+      const storySrc = read(fullStory)
+      storyMeta = extractStoryMeta(storySrc, fullStory, parse)
+      if (part.id && storySrc.includes('description') && storyMeta.description) description = storyMeta.description
     }
     const allComponentProps = new Map()
     for (const file of readdirSync(dir).filter(f => CODE.test(f) && !STORY.test(f))) {
@@ -789,7 +794,7 @@ export function introspectPart(app, part, requestedName, { details = true } = {}
     title: part.title,
     layer: part.layer,
     id: part.id,
-    description: part.fullDescription || part.description,
+    description,
     importLine,
     exports: part.exports,
     props,

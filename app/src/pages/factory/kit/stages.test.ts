@@ -23,7 +23,7 @@ const delivery = { id: 'd', order: sample.id, attempt: 'a', startedAt: '2027-01-
 const orderAt = (stage: WorkOrderStage): WorkOrder => ({ ...sample, stage, blockedBy: [], latestDelivery: 'd' })
 const homeOf = (orders: WorkOrder[], more: Partial<HomeFacts> = {}): HomeFacts => ({
   every: { requirements: all.requirements, orders, testRuns: more.testRuns ?? [] }, lessons: [], project: 'invoices', requirements: all.requirements, blueprints: [], orders, attempts: [], deliveries: [delivery], revisions: [],
-  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...more,
+  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], runs: [], chats: [], documents: [], ...more,
 })
 const where = (holds: (stage: WorkOrderStage) => boolean): string => ALL_STAGES.filter(holds).toSorted().join(' ')
 const group = (order: WorkOrder) => factsOf(order.stage).group
@@ -101,6 +101,17 @@ test('search counts only delivered and canceled work orders as done', () => {
   const found = finding(modules, stage => factsOf(stage).words)(state, '/factory/invoices')?.records.filter(one => one.kind === 'Work order') ?? []
   assert.deepEqual(found.filter(one => one.done).map(one => one.id).toSorted(), ['canceled', 'delivered'])
   assert.equal(found.find(one => one.id === 'closed')?.words(), 'Closed without a merge')
+})
+
+test('a stage this page does not know reads as other work that goes on, and offers no step', () => {
+  const stage = 'newer_stage' as WorkOrderStage
+  const { words, group, tone, is } = factsOf(stage)
+  assert.deepEqual([words, group, tone, is], ['Other', 'Working', 'neutral', ['reviewLocked', 'cannotCancel']])
+  assert.deepEqual([stageIs(stage, 'starts'), stageIs(stage, 'over'), stageIs(stage, 'cannotCancel')], [false, false, true])
+  const order = orderAt(stage)
+  assert.deepEqual(needsYou(homeOf([order])), [])
+  assert.equal(buildingNow(homeOf([order])).length, 1)
+  assert.equal(orderStep([{ key: 'WO-1', group }]).words, '1 work order, under way')
 })
 
 test('no screen keeps a list of stages of its own', () => {

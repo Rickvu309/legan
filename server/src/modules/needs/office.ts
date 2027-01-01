@@ -1,5 +1,5 @@
 import type { AgentSession, Issue, Need, NeedReason, QueuedCause, ValueRecord } from '../../../../shared/index.ts'
-import type { AccountId, Clock } from '../../platform/index.ts'
+import type { AccountId, Clock, RunId } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { calendarIn, zoneOf, type Calendar } from './day.ts'
@@ -29,10 +29,11 @@ const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
   hub_off: 'Turn on the hub',
   hub_limit: 'Wait for your limit on the hub',
   still_held: 'Stop it and send it again',
+  plan_limit: 'See why it waits, or select Go on',
 }
 
 export const waitsForComputer = (run: Latest | undefined): (Fact & { id: string }) | null =>
-  run?.state === 'queued' && run.queuedCause && run.queuedCause !== 'computer_full' ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: GET_GOING[run.queuedCause], since: run.createdAt } : null
+  run?.state === 'queued' && run.queuedCause && run.queuedCause !== 'computer_full' ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: run.queuedCause === 'plan_limit' && !run.order ? 'Wait until an account is back, or choose another one' : GET_GOING[run.queuedCause], since: run.createdAt } : null
 
 function factOf(run: Latest): Fact {
   const ended = run.endedAt ?? run.lostAt ?? run.createdAt
@@ -74,7 +75,7 @@ function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[]
     title: titleOf(issue?.title) ?? titleOf(session.title) ?? 'Untitled chat',
     key: about || null,
     project: textOf(issue?.project) ?? textOf(session.project),
-    path: about ? issuePath(about) : `/workbench/${encodeURIComponent(run.sessionId)}`,
+    path: about ? issuePath(about) : `/work/${encodeURIComponent(run.sessionId)}`,
     step, count: 1, issue: about || null, session: run.sessionId, run: run.id,
   }]
 }
@@ -95,6 +96,19 @@ export const zoneIn = (settings: WorkspaceRecord<'storeValues'> | null): unknown
 
 const SESSION_FIELDS = ['title', 'project', 'seenAt', 'doneAt', 'archivedAt'] satisfies (keyof Session)[]
 
+export async function sharedIssueNotice(records: WorkspaceHandle, runs: RunsHandle, accountId: AccountId, runId: RunId): Promise<Need | undefined> {
+  if (!(await runs.mayReadSharedIssue(accountId, runId))) return
+  const run = (await runs.latest(accountId)).find(one => one.id === runId)
+  if (!run?.issueId) return
+  const [session, issue] = await Promise.all([
+    records.get(accountId, 'agentSessions', run.sessionId),
+    records.get(accountId, 'issues', run.issueId),
+  ])
+  if (!session?.data || !issue?.data) return
+  const { seenAt, doneAt, archivedAt } = session.data
+  return runNeed(run, { seenAt, doneAt, archivedAt }, issue.data)[0]
+}
+
 async function withoutDeletedIssue(records: WorkspaceHandle, accountId: AccountId, latest: Latest[], listed: ReadonlySet<string>): Promise<Latest[]> {
   const missingOf = (run: Latest): string[] => (run.issueId && !run.order && !GOING.has(run.state) && !listed.has(run.issueId) ? [run.issueId] : [])
   const missing = latest.flatMap(missingOf)
@@ -103,17 +117,32 @@ async function withoutDeletedIssue(records: WorkspaceHandle, accountId: AccountI
   return latest.filter(run => !missingOf(run).some(id => deleted.has(id)))
 }
 
-export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, clock: Clock, accountId: AccountId, zone: string | null) {
-  const all = await runs.latest(accountId)
+const ANY_SOURCE = ['documents', 'issues'] as const
+
+const sources = (run: Latest) => [run.issueId, run.documentId, ...run.sources].filter((id): id is string => !!id)
+
+export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, clock: Clock, accountId: AccountId, zone: string | null, person = accountId) {
+  const own = person === accountId
+  const all = await runs.latest(accountId, { startedBy: person })
   const asked = all.filter(run => !run.order && !stoppedByPerson(run)).map(run => run.sessionId)
   const [sessions, settings] = await Promise.all([
     records.list(accountId, 'agentSessions', { ids: asked, fields: SESSION_FIELDS }),
-    records.get(accountId, 'storeValues', 'settings'),
+    own ? records.get(accountId, 'storeValues', 'settings') : null,
   ])
   const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
-  const issues = await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, fields: ISSUE_FIELDS })
-  const latest = await withoutDeletedIssue(records, accountId, all, new Set(issues.map(one => one.id)))
-  return { latest, issues, sessions, settings, calendar }
+  const issues = own ? await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, closed: CLOSED, fields: ISSUE_FIELDS }) : []
+  const recent = await withoutDeletedIssue(records, accountId, all, new Set(issues.map(one => one.id)))
+  const projects = sessions.flatMap(one => textOf(one.data?.project) ?? [])
+  const ids = new Set([...issues.map(one => one.id), ...recent.flatMap(sources), ...projects])
+  const hidden = await records.closedSources({ workspace: accountId, person }, [...ids])
+  const isHidden = (run: Latest) => (!!run.issueId && hidden(run.issueId, 'issues')) || (!!run.documentId && hidden(run.documentId, 'documents')) || run.sources.some(id => hidden(id, ...(run.sourceKinds[id] ?? ANY_SOURCE)))
+  return {
+    latest: recent.filter(run => !isHidden(run)),
+    issues: issues.filter(one => !hidden(one.id, 'issues')),
+    sessions: sessions.filter(one => !hidden(textOf(one.data?.project) ?? '', 'projects')),
+    settings,
+    calendar,
+  }
 }
 
 export const officeNeeds = ({ latest, issues, sessions, calendar }: Awaited<ReturnType<typeof readKnown>>): Need[] => {

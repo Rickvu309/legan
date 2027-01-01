@@ -1,16 +1,17 @@
 import type { Blueprint, FactoryKind, FactorySuggestion, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
+import { moveAttempt, moveFresh } from './attempts/moveStandIn.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls, type Access } from './calls.ts'
-import { freeze, missing, nextKey, refusal } from './demoStore.ts'
+import { freeze, missing, nextKey, refusal, restoreSpec, savedSpecs, specVersions } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
 import { agentRun, fixTestResult, recordTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
-import { leaveLine, lookAtLine, press, stopAll } from './press/standIn.ts'
+import { goOn, leaveLine, lookAtLine, press, stopAll } from './press/standIn.ts'
 import { checkAttempt, decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 import { tryChecks } from './target/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
@@ -18,7 +19,7 @@ import { nowISO } from './kit/clock.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
 
-export const standIn = { reachable: true, refusesEdits: false, waitMs: 0 }
+export const standIn = { reachable: true, refusesEdits: false, losesAnswers: false, waitMs: 0 }
 
 export const access = { answer: async (): Promise<Access> => ({ enabled: false }) }
 
@@ -26,11 +27,13 @@ const answers = new Map<unknown, unknown>()
 
 async function once<T>(requestId: unknown, make: () => T): Promise<T> {
   if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
-  if (!standIn.reachable) throw new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
+  const unanswered = () => new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
+  if (!standIn.reachable) throw unanswered()
   if (!answers.has(requestId)) {
     answers.set(requestId, make())
     lookAtLine()
   }
+  if (standIn.losesAnswers) throw unanswered()
   return answers.get(requestId) as T
 }
 
@@ -118,6 +121,19 @@ const standIns = {
     patch('blueprints', id, { approved })
     return { ...blueprint, approved }
   }),
+  versions: async (id, options) => {
+    if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
+    if (!standIn.reachable) throw refusal(0, 'network', 'Couldn’t load saved versions.')
+    return specVersions(id, options?.before)
+  },
+  version: async (id, n) => {
+    if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
+    if (!standIn.reachable) throw refusal(0, 'network', 'Couldn’t load this version.')
+    const version = savedSpecs.get(id)?.find(v => v.n === n)
+    if (!version) throw missing()
+    return version
+  },
+  restoreSpec: (id, { requestId, mark, ...place }) => once(requestId, () => restoreSpec(id, mark, place)),
   revision: async (id, n) => {
     if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
     const kept = getState().factoryRevisions?.find(r => r.of === id && r.n === n)
@@ -169,10 +185,13 @@ const standIns = {
     linkWork(from, make, record.id)
     return record
   },
-  startAttempt: (id, { requestId, machine, account, model, answer, anyway }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway)),
+  startAttempt: (id, { requestId, machine, account, model, answer, anyway, from }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway, from)),
+  moveAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => moveAttempt(id, { machine, account, model })),
+  moveFresh: (id, { requestId }) => once(requestId, () => moveFresh(id)),
   press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),
   stopAll: (project, { requestId }) => once(requestId, () => stopAll(project)),
   leaveLine: (id, { requestId }) => once(requestId, () => leaveLine(orderById(id))),
+  goOn: (hold, { requestId }) => once(requestId, () => goOn(hold)),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),

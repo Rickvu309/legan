@@ -82,7 +82,7 @@ export function markdown(pairs, alone, urls) {
 }
 
 const USAGE = `Usage: node ci/proof.mjs --before <main.png> --after <branch.png> --mark 'area <n> = <note>'... [--before … --after … --mark …] [more.png …] [--pr <number>]
-   or: node ci/proof.mjs --ci --story <id> --mark '<role> <name> = <note>'... [--route <path> --mark …] [--pr <number>]   takes both pictures on CI; --ci --help says more
+   or: node ci/proof.mjs --ci --story <id> --mark '<role> <name> = <note>'... [--route <path> --mark …] [--page docs:/<path> --mark …] [--pr <number>]   takes both pictures on CI; --ci --help says more
 
 Compares each pair pixel for pixel. For a pair that differs it draws one annotated picture in a local Chrome: the before
 above or beside the after, both cropped to what your notes name, a red number with an arrow at the same spot on each,
@@ -91,7 +91,7 @@ and your numbered notes under them. Each --mark after a pair is one number: area
 at least one. It publishes the before, the after and the annotated picture, and prints them to paste under
 ## Before / after. A pair is two PNG pictures of the same size. A picture with no --before is published alone.`
 
-const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
+const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--page docs:/<path>|site:/<path>[#<id>|#"<words>"][:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
 
 Builds the merge base with origin/main and this commit on a GitHub runner, captures each target on both at the same
 viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :dark), and says for each pair whether
@@ -104,7 +104,15 @@ pair that differs needs at least one mark; without one nothing is published, and
 Then it puts the pictures on the proof release and prints the annotated pictures and the Before | After table. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
 and writes "No visible change:" with the measured reason when every pair is identical.
 A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
-shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
+shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app.
+A page is a page of the guide (docs) or of the public site (site), built from each side, such as docs:/your-computer/hub#<id>;
+with #<id> both sides are shot with that heading at the top. With #"<words>", such as 'docs:/your-computer/hub#"One hub for"',
+both sides are shot with the smallest block that shows those words at the top, just under a header that stays in place,
+or, if that block is taller than the window and the words stand far down in it, a few lines above the words;
+of several, the first, and the printed line says so. A side without the words has no picture, so name words that stand on
+both sides, such as the sentence before a new one. A drive runs verify steps on a stack of each side.`
+
+export const noPicture = pairs => pairs.filter(pair => !pair.before && !pair.after).map(pair => `No picture on either side: ${pair.label}: ${pair.afterError ?? pair.beforeError}.`)
 
 export const notMarked = pairs => pairs.filter(pair => pair.before && pair.after && !pair.identical && !pair.marked).map(pair => `Not marked: ${pair.label}: ${pair.markedError ?? pair.difference}.`)
 
@@ -153,6 +161,11 @@ export async function onCi(values, io, tokens = []) {
   const folderPath = join(manifestFile, '..')
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   for (const pair of manifest.pairs) io.out(`pair    ${lineOf(pair)}`)
+  const nowhere = noPicture(manifest.pairs)
+  if (nowhere.length) {
+    io.err(`${nowhere.join('\n')}\nNothing is published${pr ? ` and #${pr} is unchanged` : ''}. Check the name of ${nowhere.length === 1 ? 'this target' : 'each of these targets'}.`)
+    return 1
+  }
   const unmarked = notMarked(manifest.pairs)
   if (unmarked.length) {
     for (const line of unmarked) io.err(line)
@@ -188,7 +201,7 @@ export async function onCi(values, io, tokens = []) {
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
-    io.out(`Replaced the generated part of ## Before / after in #${pr}. Rerun its failed pr-body job: gh run rerun <run id> --failed`)
+    io.out(`Replaced the generated part of ## Before / after in #${pr}. Rerun the ci run: gh run rerun <run id>`)
   }
   return result.code
 }
@@ -223,7 +236,7 @@ function compareFiles(before, after) {
   try {
     return compare(readFileSync(before), readFileSync(after))
   } catch (error) {
-    throw new Error(`${before} and ${after} could not be compared: ${error.message}. Save both as plain 8-bit RGB or RGBA PNG, as a browser screenshot is.`)
+    throw new Error(`${before} and ${after} could not be compared: ${error.message}. Save both as plain 8-bit RGB or RGBA PNG, as a browser screenshot is.`, { cause: error })
   }
 }
 
@@ -304,7 +317,7 @@ async function main() {
     parsed = parseArgs({
       options: {
         before: { type: 'string', multiple: true }, after: { type: 'string', multiple: true }, pr: { type: 'string' }, mark: { type: 'string', multiple: true },
-        ci: { type: 'boolean' }, story: { type: 'string', multiple: true }, route: { type: 'string', multiple: true }, drive: { type: 'string', multiple: true },
+        ci: { type: 'boolean' }, story: { type: 'string', multiple: true }, route: { type: 'string', multiple: true }, page: { type: 'string', multiple: true }, drive: { type: 'string', multiple: true },
         'include-dirty': { type: 'boolean' }, help: { type: 'boolean' },
       },
       allowPositionals: true,

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Block, Criterion } from '../../../../../shared/index.ts'
+import { listNumbers } from './documentBlocks.ts'
+import { documentContent } from './documentPages.ts'
 import { compareRevisions, comparedWith, comparisonSentence, numbersOf } from './revisionCompare.ts'
 
 const ol = (id: string, text: string): Block => ({ id, type: 'ol', text })
@@ -66,4 +68,22 @@ test('the sentence names what is compared', () => {
   assert.equal(comparisonSentence({ ...now, pick: 3 }), 'What revision 3 changed from revision 2.')
   assert.equal(comparisonSentence({ ...now, pick: 1, base: null, total: 0 }), 'Revision 1 is the first one.')
   assert.equal(comparisonSentence({ ...now, highlight: false }), 'The text as it is now.')
+})
+
+test('numbered lines count on from the number their list starts with', () => {
+  const steps: Block[] = [ol('1', 'One'), p('2', 'Between'), { id: '3', type: 'ol', start: 2, text: 'Two' }, ol('4', 'Three')]
+  const { body } = compareRevisions(null, content([], 'Steps', steps))
+  assert.deepEqual(numbersOf(body), [1, undefined, 2, 3])
+  assert.deepEqual(listNumbers(steps), [1, 0, 2, 3])
+  const { blocks } = documentContent({ title: 'Steps', body: steps }, { workspace: { name: 'Legan' }, issues: [], documents: [] })
+  assert.deepEqual(blocks.flatMap(b => ('mark' in b ? [b.mark] : [])), ['1.', '2.', '3.'])
+})
+
+test('a numbered line taken out of the text leaves the numbers of the others as they are', () => {
+  assert.deepEqual(numbersOf([{ kind: 'same', block: ol('1', 'One') }, { kind: 'removed', block: ol('2', 'Gone') }, { kind: 'same', block: ol('3', 'Two') }]), [1, undefined, 2])
+})
+
+test('titles and criteria count canonically equivalent letters as unchanged', () => {
+  const version = (text: string) => content([{ id: 'a', text }], text)
+  assert.equal(compareRevisions(version('Ghế'.normalize('NFD')), version('Ghế')).total, 0)
 })

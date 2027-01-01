@@ -63,7 +63,9 @@ const rowOf = (canvas: HTMLElement, label: RegExp) => within(within(canvas).getB
 
 const stacked = async (canvas: HTMLElement) => {
   for (const row of canvas.querySelectorAll('.setlist-row')) {
-    const boxes = [...row.querySelectorAll('.pc-line, .pc-run')].map(line => line.getBoundingClientRect())
+    const boxes = [...row.querySelectorAll('.pc-line, .pc-run')]
+      .filter(line => !line.parentElement!.closest('.pc-line, .pc-run'))
+      .map(line => line.getBoundingClientRect())
     for (let i = 1; i < boxes.length; i++) await expect(boxes[i]!.top).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom)
   }
 }
@@ -124,7 +126,31 @@ export const SignInThroughAnAddress: Story = {
   play: async ({ canvasElement }) => {
     const claude = rowOf(canvasElement, /^Claude Code/)
     await expect(claude.getByText('t•••@k•••.com')).toBeVisible()
-    await expect(claude.getByText(/^This sign-in goes through an address you set\./)).toBeVisible()
+    await expect(claude.getByText(/^This sign-in goes through an address that you or your company set\./)).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
+export const CodexThroughAnAddress: Story = {
+  ...shown([CLAUDE, { ...CODEX, address: { host: 'ai.example.net', custom: false } }]),
+  name: 'A sign-in of Codex that goes through an address',
+  play: async ({ canvasElement }) => {
+    const through = /^This sign-in goes through an address that you or your company set\./
+    const codex = rowOf(canvasElement, /^Codex/)
+    await expect(codex.getByText('m•••@d•••.vn')).toBeVisible()
+    await expect(codex.getByText(through)).toBeVisible()
+    await expect(rowOf(canvasElement, /^Claude Code/).queryByText(through)).toBeNull()
+    await stacked(canvasElement)
+  },
+}
+
+export const OwnProviderThroughAnAddress: Story = {
+  ...shown([CLAUDE, { ...CODEX, method: 'own_provider', plan: null, label: 'own_provider', person: null, address: { host: 'ai.example.net', custom: false } }]),
+  name: 'Codex with a provider of its own, at an address',
+  play: async ({ canvasElement }) => {
+    const codex = rowOf(canvasElement, /^Codex/)
+    await expect(codex.getByText('Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.')).toBeVisible()
+    await expect(codex.queryByText(/sign-in goes through/)).toBeNull()
     await stacked(canvasElement)
   },
 }
@@ -140,8 +166,6 @@ export const Unread: Story = {
   },
 }
 
-const ALL_ON = /^Every sign-in on your computers is on now, also ones you had disconnected\. Disconnect any you don’t want used\.$/
-
 const withSwitch = (enabled: boolean): Pick<Story, 'beforeEach' | 'render'> => {
   const { beforeEach, render } = shown([CLAUDE, CODEX])
   return { render, beforeEach: [...beforeEach, () => update(s => ({ settings: { ...s.settings, features: { factory: { enabled } } } }))] }
@@ -149,22 +173,12 @@ const withSwitch = (enabled: boolean): Pick<Story, 'beforeEach' | 'render'> => {
 
 export const AllOn: Story = {
   ...withSwitch(false),
-  name: 'Where the Factory was once switched, the page says one time that every sign-in is on',
+  name: 'Signed-in accounts and a saved Factory setting show the accounts and no notice',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await expect(c.getByText(ALL_ON)).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(c.queryByText(ALL_ON)).toBeNull())
-    await expect(getState().settings.features!.factory, 'the switch itself stays as it was').toEqual({ enabled: false, accountsOnSeen: true })
-  },
-}
-
-export const NeverSwitched: Story = {
-  ...shown([CLAUDE, CODEX]),
-  name: 'Without a stored Factory switch, that sentence never shows',
-  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, /^Claude Code/).getByText('Connected')).toBeVisible()
     await expect(rowOf(canvasElement, /^Codex/).getByText('Connected')).toBeVisible()
-    await expect(within(canvasElement).queryByText(ALL_ON)).toBeNull()
+    await expect(within(canvasElement).queryByText(/sign-in on your computers is on/)).toBeNull()
+    await expect(within(canvasElement).queryByRole('button', { name: 'Dismiss' })).toBeNull()
   },
 }
 
@@ -177,6 +191,19 @@ export const NoAccounts: Story = {
     await expect(row.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
     await expect(row.queryByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeNull()
     await expect(row.getByRole('link', { name: 'How to install Codex' })).toBeVisible()
+  },
+}
+
+export const NoAgentsOnLinux: Story = {
+  ...shown([], { name: 'Linux desktop', os: 'Ubuntu 24.04', runnerVersion: '0.3.0', agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }] }),
+  name: 'Account setup on Linux says how to install each of the three agents',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, /^No account found$/)
+    await expect(row.getByText('Get Claude Code, Codex or Grok Build working on Linux desktop, then sign in there.')).toBeVisible()
+    for (const name of ['Claude Code', 'Codex']) await expect(row.getByRole('link', { name: `How to install ${name}` })).toBeVisible()
+    await expect(row.getByText(/^Grok Build is not installed\. To install it, run on that computer:/)).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Copy curl -fsSL https://x.ai/cli/install.sh | bash' })).toBeVisible()
+    await stacked(canvasElement)
   },
 }
 
@@ -384,7 +411,10 @@ const fails = (title: string, text: string) => says(title, checked(text), text, 
 export const AddressOnADevice: Story = says('An address on a device of the person', placed(MINE))
 export const AddressOpenToTheInternet: Story = says('An address that Funnel opens to the internet', placed('It’s on Studio Mac.', { warning: OPEN }), OPEN)
 export const AddressWhileOffline: Story = says('An address of a computer that is offline', placed(MINE, { mayCheck: false }))
+export const AddressOnNoDevice: Story = says('An address on none of the person’s devices', placed('It’s on none of your own devices in Tailscale.'))
 export const AddressNameFails: Story = fails('An address whose name is not found', 'Studio Mac can’t find the name attic.kestrel-net.ts.net. Check the address.')
+export const AddressConnectionFails: Story = fails('An address that can’t be connected to', 'Studio Mac finds attic.kestrel-net.ts.net but can’t connect. Check that the model server runs and that no firewall blocks it.')
+export const AddressCertificateFails: Story = fails('An address whose certificate isn’t valid', 'Studio Mac connects to attic.kestrel-net.ts.net, but its certificate isn’t valid there. Renew it, or use the name it was made for.')
 
 export const AddressOfALocalModel: Story = withAddress('A local model says once where it runs, and can be checked', { ...placed(''), source: LOCAL.id, text: null, warning: OPEN }, async ({ canvasElement }) => {
   const row = rowOf(canvasElement, /^Small model/)

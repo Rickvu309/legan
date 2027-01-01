@@ -1,12 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
+import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import type { Computer, WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import { UNREAD, type AccountNow } from './accounts.ts'
-import { LEGAN, tooOldToLend } from './availability.ts'
+import { howItUpdates } from '../../platform/updates/updates.ts'
+import { isUnclear, UNREAD, usesPlanOnly, type AccountNow } from './accounts.ts'
+import { notOwnAccount } from './whose.ts'
+import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
-import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
+import { isBehind, SAYS_UNSURE_FROM, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
 const START_WITHIN_MS = 2 * 60_000
@@ -14,10 +17,15 @@ const OPEN_WITHIN_MS = 60 * 60_000
 const SILENT_MS = 5 * 60_000
 const LONGEST_MS = 4 * 60 * 60_000
 const KEEP_MS = 7 * 24 * 60 * 60_000
+const HAND_OVER_MS = 60_000
 
 type Refusal = { reason: WorkFailure; error: string }
-export type GrantRequest = { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string }
+export type GrantRequest = { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string; source?: string | null }
+type RunSource = (tx: Tx, run: RunId, owner: AccountId) => Promise<string | null | undefined>
+export type HandOver = (tx: Tx, asked: { run: RunId; owner: AccountId; machine: MachineId }) => Promise<{ reason: string; error: string } | null>
 export type Grants = {
+  readSource(read: RunSource): void
+  mayHandOver(ask: HandOver): void
   issue(tx: Tx, request: GrantRequest): Promise<{ proxy: WorkProxy } | Refusal>
   end(tx: Tx, run: RunId): Promise<void>
 }
@@ -39,39 +47,49 @@ type GrantRow = {
   ended_reason: string | null
 }
 
-type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null }
-type Moment = 'issue' | 'open' | 'redeem' | 'beat'
+type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null; command: boolean }
+type Moment = 'issue' | 'open' | 'redeem' | 'beat' | 'hand_over'
+
+const AFTER_START: ReadonlySet<Moment> = new Set(['beat', 'hand_over'])
 
 const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i).nullable()
 const grant = z.string().regex(/^lgg_[A-Za-z0-9_-]{43}$/)
 const session = z.uuid()
+
+const isLater = (agent: unknown) => typeof agent === 'string' && agent.length <= 40 && !isAgent(agent)
+const withoutLater = (agentOf: (entry: unknown) => unknown) => (value: unknown) => (Array.isArray(value) ? value.filter(entry => !isLater(agentOf(entry))) : value)
+const agentIn = (entry: unknown) => (entry as { agent?: unknown } | null)?.agent
 
 const openBody = z.object({ grant, address })
 const redeemBody = z.object({
   grant,
   session,
   address,
-  signedIn: z
-    .array(z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
+  signedIn: z.preprocess(withoutLater(agentIn), z
+    .array(z.object({ agent: z.enum(AGENT_IDS), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
     .max(10)
-    .optional(),
-  unasked: z.array(z.enum(['claude', 'codex'])).max(10).optional(),
+    .optional()),
+  unasked: z.preprocess(withoutLater(agent => agent), z.array(z.enum(AGENT_IDS)).max(10).optional()),
 })
 const sessionBody = z.object({ session })
 
+const noRun: RunSource = async () => undefined
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const secret = () => randomBytes(32).toString('base64url')
 
-const NAMES = { claude: 'Claude Code', codex: 'Codex' }
-
 const refusal = (reason: WorkFailure, error: string): Refusal => ({ reason, error })
-const refused = ({ reason, error }: Refusal) => new HttpError(403, reason, error)
+const refused = ({ reason, error }: { reason: string; error: string }) => new HttpError(403, reason, error)
 const unknown = () => refusal('grant_refused', 'Legan gave no permission for this run. Run the work order again.')
+
+const noHandOver: HandOver = async () => unknown()
 
 const ENDED: Partial<Record<string, string>> = { run: 'The run has ended in Legan.', finished: 'This permission was used already. Run the work order again.', replaced: 'A newer attempt has taken over from this one.' }
 
+const ENDS_BUILDS: Partial<Record<AccountNow['state'], WorkFailure>> = { changed: 'account_changed', disconnected: 'account_disconnected' }
+
 function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
-  const agent = account ? NAMES[account.agent] : 'the agent'
+  const agent = account ? nameOf(account.agent) : 'the agent'
+  const notOwn = (so: string, changed: boolean) => account && notOwnAccount(account.unnamed, { agent: account.agent, computer: holder.name, so, next: ' there, then run the work order again', changed })
   const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
   const words: Partial<Record<WorkFailure, string>> = {
     account_disconnected: `${which} is disconnected in Legan. Connect it again, or choose another account.`,
@@ -79,11 +97,10 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
-    account_unnamed: `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
+    account_unnamed: moment === 'beat' ? notOwn(', so the run was ended', true) ?? `${agent} on ${holder.name} no longer says which account it uses, so the run was ended. Check the sign-in there, then run the work order again.` : account?.unnamed === 'key' ? usesPlanOnly(account.agent) : notOwn(', so this build did not start', false) ?? `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
-  const reason = account ? account.refusal : 'account_disconnected'
+  const reason = !account ? 'account_disconnected' : AFTER_START.has(moment) ? ENDS_BUILDS[account.state] ?? (account.lostName ? 'account_unnamed' : null) : account.refusal
   if (!reason || reason === 'machine_offline') return null
-  if (moment === 'beat' && reason !== 'account_disconnected' && reason !== 'account_changed') return null
   return refusal(reason, words[reason] ?? `${which} can’t be used now.`)
 }
 
@@ -103,39 +120,45 @@ function machineRefusal(machine: Side, moment: Moment): Refusal | null {
 }
 
 function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, moment: Moment): Refusal | null {
-  if (moment === 'beat' || !account || caller.id === holder.id || !tooOldToLend(account.agent, holder.version)) return null
-  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its Codex account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
+  if (AFTER_START.has(moment) || !account || caller.id === holder.id) return null
+  if (neverLends(account.agent)) return refusal('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet. Choose another account, then run the work order again.`)
+  if (!tooOldToLend(account.agent, holder.version)) return null
+  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. ${howItUpdates('order_again', holder.command)}`)
 }
 
-export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
+export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string, source?: string | null) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
   const { db, clock } = platform
+  let readSource = noRun
+  let mayHandOver = noHandOver
 
   async function side(tx: Tx, owner: AccountId, id: MachineId): Promise<Side | null> {
-    const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null }>(
-      'select name, revoked_at, paused_at, last_seen_at, proxy, runner_version from machines_computers where id = $1 and account_id = $2',
+    const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
+      'select name, revoked_at, paused_at, last_seen_at, proxy, runner_version, not_taken from machines_computers where id = $1 and account_id = $2',
       [id, owner],
     )
     const row = rows[0]
     if (!row) return null
     const online = freshness(row.last_seen_at, clock.now()).status === 'online'
     const silent = !row.last_seen_at || clock.now().getTime() - row.last_seen_at.getTime() >= SILENT_MS
-    return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version }
+    return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken) }
   }
 
-  async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id'>, moment: Moment) {
+  async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id' | 'run_id'>, moment: Moment, source?: string | null) {
     const closed = moment === 'beat' ? null : await mayBuild(tx, row.account_id)
     if (closed) return { refusal: closed }
     const caller = await side(tx, row.account_id, row.caller_id)
     const holder = await side(tx, row.account_id, row.holder_id)
     if (!caller || !holder) return { refusal: unknown() }
-    const account = await accountNow(tx, row.account_id, row.sign_in_id)
+    const current = moment === 'issue' ? source ?? null : await readSource(tx, row.run_id, row.account_id)
+    if (current === undefined) return { refusal: unknown() }
+    const account = await accountNow(tx, row.account_id, row.sign_in_id, current)
     const problem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment) ?? (account && account.machine !== holder.id ? unknown() : accountRefusal(account, holder, moment)) ?? loanRefusal(caller, holder, account, moment)
     return problem || !account ? { refusal: problem ?? unknown() } : { caller, holder, account }
   }
 
   const close = (tx: Tx, id: string, reason: string) => tx.query('update machines_grants set ended_at = $2, ended_reason = $3 where id = $1 and ended_at is null', [id, clock.now(), reason])
 
-  async function answer<T>(work: (tx: Tx) => Promise<Refusal | { value: T }>): Promise<T> {
+  async function answer<T>(work: (tx: Tx) => Promise<{ reason: string; error: string } | { value: T }>): Promise<T> {
     const result = await db.tx(work)
     if ('reason' in result) throw refused(result)
     return result.value
@@ -170,7 +193,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       const found = await standing(tx, row, 'redeem')
       if (found.refusal) return found.refusal
       const { account, holder, caller } = found
-      if (!body.signedIn) return { value: { ok: true } }
+      if (!body.signedIn) return isUnclear({ agent: account.agent, fingerprint: null }) ? accountRefusal({ ...account, refusal: 'account_unnamed' }, holder, 'redeem') ?? unknown() : { value: { ok: true } }
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
       const unsure = (reason: WorkFailure, before: WorkFailure) => words(isBehind(caller.version, SAYS_UNSURE_FROM) ? before : reason)
@@ -199,6 +222,16 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       return ending
     })
 
+  const handOver = (machine: MachineId, id: string) =>
+    answer(async tx => {
+      const row = await bySession(tx, machine, id)
+      if (!row?.redeemed_at || row.caller_id === row.holder_id) return unknown()
+      if (row.ended_at && (row.ended_reason !== 'run' || clock.now().getTime() - row.ended_at.getTime() > HAND_OVER_MS)) return over(row)
+      const { refusal: closed } = await standing(tx, row, 'hand_over')
+      const ending = closed ?? await mayHandOver(tx, { run: row.run_id, owner: row.account_id, machine: row.caller_id })
+      return ending ?? { value: { ok: true } }
+    })
+
   const finish = (machine: MachineId, id: string) =>
     db.tx(async tx => {
       const row = await bySession(tx, machine, id)
@@ -206,19 +239,21 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     })
 
   const grants: Grants = {
-    async issue(tx, { run, owner, startedBy, caller: callerId, account: signIn }) {
+    readSource(read) { readSource = read },
+    mayHandOver(ask) { mayHandOver = ask },
+    async issue(tx, { run, owner, startedBy, caller: callerId, account: signIn, source }) {
       await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
       const now = clock.now()
       const account = await accountNow(tx, owner, signIn)
       if (!account) return refusal('account_disconnected', 'The account chosen for this work order is no longer in Legan. Choose another account.')
       if (account.owner !== startedBy) return refusal('not_your_source', 'The account chosen for this work order is somebody else’s. Choose one of your own.')
-      const parties = { account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
-      const found = await standing(tx, parties, 'issue')
+      const parties = { run_id: run, account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
+      const found = await standing(tx, parties, 'issue', source)
       if (found.refusal) return found.refusal
       const here = callerId === account.machine
       if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run ${LEGAN} proxy on there, then run the work order again.`)
       await tx.query("update machines_grants set ended_at = $2, ended_reason = 'replaced' where run_id = $1 and ended_at is null", [run, now])
-      await tx.query('delete from machines_grants where account_id = $1 and issued_at < $2', [owner, new Date(now.getTime() - KEEP_MS)])
+      await tx.query('delete from machines_grants where id in (select id from machines_grants where account_id = $1 and issued_at < $2 order by id for update skip locked)', [owner, new Date(now.getTime() - KEEP_MS)])
       const token = `lgg_${secret()}`
       await tx.query(
         'insert into machines_grants (id, token_hash, account_id, run_id, caller_id, holder_id, sign_in_id, proof, issued_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
@@ -249,6 +284,10 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       app.post('/runner/grants/beat', async c => {
         const { machineId, body } = await asMachine(c, sessionBody)
         return c.json(await beat(machineId, body.session))
+      })
+      app.post('/runner/grants/handover', async c => {
+        const { machineId, body } = await asMachine(c, sessionBody)
+        return c.json(await handOver(machineId, body.session))
       })
       app.post('/runner/grants/finish', async c => {
         const { machineId, body } = await asMachine(c, sessionBody)

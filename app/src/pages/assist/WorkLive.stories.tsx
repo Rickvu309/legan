@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
@@ -45,23 +45,23 @@ function feed() {
 
 let server: ReturnType<typeof feed> | null = null
 
-function hostedRun() {
+function hostedRun(agent: AgentId = 'claude', model = 'sonnet') {
   server = feed()
   scriptLive({ api: server.api })
   update(s => ({
     remote: { status: 'live' },
-    agentRuns: [{ id: RUN, session: ID, state: 'running', agent: 'claude', events: 0 } as AgentRun],
+    agentRuns: [{ id: RUN, session: ID, state: 'running', agent, events: 0 } as AgentRun],
     agentSessions: [{
       id: ID, issue: null, document: null, project: null, title: 'Sum the budget', creator: s.session.me, createdAt: ago(60), seenAt: ago(1),
-      agent: 'claude', sessionId: null, plan: null, folder: 'work-story-live', activities: [prompt],
-      runs: [{ id: RUN, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
+      agent, sessionId: null, plan: null, folder: 'work-story-live', activities: [prompt],
+      runs: [{ id: RUN, state: 'running', startedAt: ago(60), agent, model }],
     } satisfies AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/' + ID
+  return '/work/' + ID
 }
 
 export const SessionLiveHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session live hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -101,7 +101,7 @@ const showPage = (state: DocumentVisibilityState) => {
 }
 
 export const SessionSeenWhenVisible: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session answer is seen on a visible page only, and when a hidden page comes back',
   play: async ({ canvasElement }) => {
     const session = () => getState().agentSessions.find(x => x.id === ID)!
@@ -128,7 +128,7 @@ export const SessionSeenWhenVisible: Story = {
 }
 
 export const SessionEndingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session ending hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -156,7 +156,7 @@ export const SessionEndingHosted: Story = {
 }
 
 export const SessionToolsHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session tools hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -178,7 +178,7 @@ const ENDINGS: [state: RunState, last: Partial<SessionActivity>, said: string, i
 ]
 
 export const SessionEndingsAnnounced: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session endings are each announced once',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -213,7 +213,7 @@ export const SessionEndingsAnnounced: Story = {
 const drawnWith = (el: Element) => Reflect.get(el, Object.keys(el).find(key => key.startsWith('__reactProps$'))!) as unknown
 
 export const SessionCountingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session counting hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -250,7 +250,7 @@ export const SessionCountingHosted: Story = {
 const BRIEF = ['# Office lease brief', '', 'The lease runs three years from March.', '', '## Costs', '', '- Rent: 42 million a month', '- Deposit: three months', '- Service fee: included', '', '## Risks', '', '| Building | Desks |', '| --- | --- |', '| Han River | 40 |', '', 'Prices come from the [market report](https://example.com/market).', '', 'The landlord may raise the rent after the first year.']
 
 export const SessionWritingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session writing hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -302,7 +302,7 @@ function writingRun() {
 }
 
 export const SessionWritingStill: Story = {
-  ...page('/workbench', { setup: writingRun }),
+  ...page('/work', { setup: writingRun }),
   name: 'Session writing still',
   play: async ({ canvasElement }) => {
     const box = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-writing')!)
@@ -330,7 +330,7 @@ function savedResult(doc: Pick<Doc, 'title' | 'body'>) {
 }
 
 export const SessionResultGrows: Story = {
-  ...page('/workbench', { setup: () => { localStorage.removeItem('legan.split.work-session'); return hostedRun() } }),
+  ...page('/work', { setup: () => { localStorage.removeItem('legan.split.work-session'); return hostedRun() } }),
   name: 'Session document grows into its result card',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -370,7 +370,7 @@ export const SessionResultGrows: Story = {
 }
 
 export const SessionWritesPointsToCheck: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session writes the points to check, by name only',
   play: async ({ canvasElement }) => {
     const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread .ses-status')!)
@@ -386,7 +386,7 @@ export const SessionWritesPointsToCheck: Story = {
 }
 
 export const SessionDeckGrows: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session deck lists its slides while it is written',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
@@ -397,5 +397,23 @@ export const SessionDeckGrows: Story = {
     await expect(card).toHaveTextContent(/Deck.*2 slides/)
     await expect(card).not.toHaveTextContent(/layout|\{/)
     await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent(/^Writing the deck$/)
+  },
+}
+
+export const SessionLiveGrokBuild: Story = {
+  ...page('/work', { setup: () => hostedRun('grok', 'model-one') }),
+  name: 'A run by Grok Build shows its steps, its answer and its name',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'text', text: 'Reading the brief.' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' })
+    await waitFor(() => expect(canvas.getByText('Reading the brief.')).toBeVisible())
+    await waitFor(() => expect(canvas.getByText('Read budget.xlsx')).toBeVisible())
+    server!.push({ type: 'stepDone', id: 's1', ok: true }, { type: 'text', text: 'The total is 42.' }, { type: 'done', text: 'The total is 42.' })
+    server!.stored('done')
+    await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
+    await userEvent.click(canvas.getByRole('button', { name: 'Chat details' }))
+    await waitFor(() => expect(canvasElement.querySelector('.as-ses-side')).toHaveTextContent('Grok Build'))
+    await expect(canvasElement.querySelector('.as-ses-side')).not.toHaveTextContent(/Claude Code|Codex/)
   },
 }

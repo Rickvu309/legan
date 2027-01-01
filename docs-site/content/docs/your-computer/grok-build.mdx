@@ -1,0 +1,68 @@
+---
+title: Grok Build
+description: Use xAI's Grok Build for documents and chats in Legan, signed in with your own grok.com account.
+icon: bot
+---
+
+Grok Build is an agent made by xAI. It runs on your own computer, like Claude Code and Codex, and Legan can give it work there.
+
+It works with Legan only on Linux, and only if the safety sandbox can start on that computer. Some rules and settings on a computer, or a company's rules for your account, also keep it from starting: see [Sign in](#sign-in). Grok Build doesn't work yet through [a hub](/your-computer/hub), or with an account that is on another of your computers.
+
+## Install it
+
+On Linux, run this in a terminal on the computer that does the work:
+
+```bash
+curl -fsSL https://x.ai/cli/install.sh | bash
+```
+
+Legan needs version 1.0.121 or newer. To update, run `grok update`.
+
+## Sign in
+
+Run `grok login` on that computer and sign in with your grok.com account. If it has no screen, run `grok login --device-auth` and enter the code it shows on another device.
+
+Legan uses Grok Build only with a grok.com account, not with an API key. Legan doesn't work yet with Grok Build signed in as a team or an organization. Your own sign-in is fine, even if you belong to a team.
+
+Some settings on a computer keep work with Grok Build from starting. That happens if a company setting or another program also controls its steps, or if the settings of Grok Build or of your company don't let Legan add its check. It also happens if the company settings for Grok Build are in a place that Legan keeps closed during its work, or if your own Grok Build folder has rules that Legan's work would leave out. The app says which it is. Choose another agent, or ask whoever looks after the computer.
+
+If a company's rules apply to your account, work with Grok Build doesn't start either. Choose another agent then.
+
+Grok Build keeps your sign-in in a file of its own on that computer. Legan doesn't send that file to its server.
+
+## Choose it
+
+Open **Settings**, then **Router**, and select **Models and permissions**. Set **Default agent** to **Grok Build**, and pick a model under **Grok Build model**. Legan lists the models that your computer reports.
+
+Legan doesn't use Grok Build until you choose it, even if it is the only agent on your computer. When you first choose Grok Build, the app tells you what it sends to xAI, under your own account, and asks whether to use it.
+
+## What it does
+
+Grok Build writes documents and works in chats. It can read and write files in the task's folder, and search the web where Legan allows it. It can't run commands or read other files of yours.
+
+Grok Build can't do work with an attached file or text from someone else. If it is your default agent, Legan uses Claude Code for that work. If you choose Grok Build yourself, the work doesn't start, and Legan says why. Legan also uses Claude Code for [email](/channels/email) and your conversation with the bot. Drafting in the Factory and the newest decks need Claude Code too. Legan can't use Grok Build in the Factory.
+
+## Your own settings
+
+When Legan starts Grok Build, it uses a Grok folder of Legan's own, inside Legan's folder. Your hooks, plugins, skills and MCP servers don't take part, and Legan doesn't change your settings. An address in your own Grok settings is not used for work from Legan.
+
+To continue a conversation, Grok Build keeps a record of it in that folder, not in your own `~/.grok`. Legan removes the record about 30 days after its last use, while the runner is on. If you go on with the conversation after that, Legan continues from the text it saved, and the app says **Continued from the saved text.** Removing the computer in **Router** or deleting your account doesn't remove this folder. `~/.legan/bin/legan uninstall` does, and says so if something had to stay. Your own `~/.grok` stays.
+
+## What leaves your computer
+
+Under your own account, Grok Build sends xAI your request, the earlier conversation, and the text that Legan adds, such as project notes, documents and issues. It also sends the files it reads, including pictures and file names. When Grok Build searches the web, it sends the search to xAI. This traffic doesn't pass through Legan's server. For what Grok Build adds by itself, see [What goes to Anthropic, OpenAI or xAI](/your-computer/what-runs-where#what-goes-to-anthropic-openai-or-xai).
+
+## When it stops
+
+- **You are signed out:** run `grok login` on that computer.
+- **The account changed:** if you sign in to Grok Build with another account on that computer while Legan works, or Legan can no longer tell which account it is, that work stops.
+- **Your plan's limit is reached:** Grok Build doesn't say when it ends, so Legan can't show a time. Try again later, or select **Send to another account** and pick another one. Without that time, new work doesn't move by itself either.
+
+Legan can't show how much of your plan is left.
+
+## See also
+
+<Cards>
+<Card title="Claude Code, Codex and Grok Build" href="/your-computer/claude-code-and-codex" icon="bot">Which agent does your work, and which model.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+</Cards>

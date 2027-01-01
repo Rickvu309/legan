@@ -31,6 +31,11 @@ function startingText(value: unknown, { day = false, short = false, now = new Da
   return day ? dayPart(at, now) : `${dayPart(at, now)}, ${clock(at)}`
 }
 
+export function untilText(value: string, now: Date = new Date()): string {
+  const at = new Date(value)
+  return startOf(at) === startOf(now) ? clock(at) : whenText(value, { mid: true, now }).replace(/, (?=\d{1,2}:\d\d )/, ' at ')
+}
+
 export function whenSort(value: unknown): number {
   const text = value == null ? '' : String(value)
   if (ISO.test(text)) return Date.parse(text) || 0
@@ -50,4 +55,29 @@ export function recentText(value: string | null | undefined, now: Date = new Dat
   if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`
   const hours = Math.floor(minutes / 60)
   return hours === 1 ? '1 hour ago' : `${hours} hours ago`
+}
+
+const LABELS: Record<string, string> = {
+  'Ho Chi Minh City': 'Asia/Ho_Chi_Minh',
+  Bangkok: 'Asia/Bangkok',
+  Singapore: 'Asia/Singapore',
+  Tokyo: 'Asia/Tokyo',
+  Sydney: 'Australia/Sydney',
+  London: 'Europe/London',
+  Berlin: 'Europe/Berlin',
+  'New York': 'America/New_York',
+  'Los Angeles': 'America/Los_Angeles',
+}
+
+export function knownZone(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const offset = value.indexOf('(GMT')
+  const label = offset >= 0 && value.indexOf(')', offset) === value.length - 1 ? value.slice(0, offset).trimEnd() : value
+  const name = LABELS[label] ?? value
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions()
+    return name
+  } catch {
+    return null
+  }
 }

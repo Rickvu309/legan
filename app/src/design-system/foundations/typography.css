@@ -1,4 +1,4 @@
-:root { --shorten: clip visible; }
+:root { --shorten: clip visible; --first-line: .25em; }
 .type-title {
   font: var(--type-title);
   font-variation-settings: var(--optical-title);

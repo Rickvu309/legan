@@ -1,10 +1,10 @@
-import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, agentOf } from './computer.ts'
+import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, agentOf, can, isWindows } from './computer.ts'
 import { olderThan, oldestOf } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
 
-type AgentProblem = { title: string; text: string; needs?: string; steps: AgentStep[] }
+type AgentProblem = { title: string; text: string; needs?: string; there?: string; steps: AgentStep[] }
 
 export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
   ready: { label: 'Ready', tone: 'review' },
@@ -13,6 +13,9 @@ export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
   sandbox: { label: 'Can’t write files', tone: 'error' },
   signed_out: { label: 'Not signed in', tone: 'error' },
   unknown: { label: 'Not checked', tone: 'neutral' },
+  not_on_mac: { label: 'Linux only', tone: 'neutral' },
+  not_on_windows: { label: 'Linux only', tone: 'neutral' },
+  not_ready: { label: 'Not ready', tone: 'pending' },
 }
 
 export const leganCommand = (args: string, os = ''): string => /^windows\b/i.test(os)
@@ -68,9 +71,18 @@ function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
   return [isDebian(os) ? { title, text, command: 'sudo apt install bubblewrap' } : { title, text: `${text} Install it with your system’s package manager.` }]
 }
 
+const needsCommands = (id: string) => can(id, 'builds') && !can(id, 'buildsWithoutCommands')
+
+const sandboxStopped = (id: AgentId, os: Os): string =>
+  `${AGENTS[id].label} can’t start its safety sandbox on that computer.${needsCommands(id) ? '' : ` To see what is missing, run ${leganCommand('status', os ?? '')} there.`}`
+
+export const sandboxRepair = (computer: Computer, agent?: AgentId): boolean =>
+  !!computer.lastSeenAt && !isWindows(computer) && (computer.commands !== false || !!computer.repos) &&
+  computer.agents.some(({ id, problem }) => (!agent || id === agent) && problem === 'sandbox' && needsCommands(id))
+
 export function sandboxSteps({ os, commands }: { os: Os; commands?: boolean | null | undefined }, codexOnly = false): AgentStep[] {
   if (!codexOnly) return buildSteps(os)
-  return isUbuntu(os) && commands === true ? [] : agentSandboxSteps(os, 'codex')
+  return isUbuntu(os) && commands === true ? [] : AGENT_IDS.filter(needsCommands).flatMap(id => agentSandboxSteps(os, id))
 }
 
 const sandboxText = (os: Os, label: string): string => {
@@ -96,11 +108,12 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
     title: `${a.label} ${st.version} is too old`,
     text: `Legan needs ${a.label} ${oldest} or newer.`,
     needs: oldest,
-    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
+    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.update }, check],
   }
   if (st.state === 'sandbox') return {
-    title: `${a.label} can’t write files on this computer`,
+    title: `${a.sandboxTitle} on this computer`,
     text: sandboxText(c.os, a.label),
+    there: sandboxStopped(id, c.os),
     steps: [...agentSandboxSteps(c.os, id), check],
   }
   return null

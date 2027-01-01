@@ -11,9 +11,10 @@ import { repo } from '../repos.mjs'
 import { plainly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, setup, sleep } from './harness.mjs'
+import { eventually, setup, sleep, wholeLines } from './harness.mjs'
 import { RECORDED, lookFor } from './recorded.mjs'
 import { listen, standInProvider } from './hub-provider.mjs'
+import { createOldDoor, eitherDoor } from './old-hub.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a hub is a source on Linux and macOS' }
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
@@ -60,14 +61,15 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
 const WORKS = 'const { status, text } = await ask(); status === 200 ? done() : fail("API Error: " + status + " " + text)'
 const LINGERS = 'await ask(); write(); say("asked"); while (true) { await wait(50); if (fs.existsSync(process.argv[1] + ".again")) { fs.rmSync(process.argv[1] + ".again"); await ask() } }'
 
-async function standInHub(t, { answer, models = null, accounts } = {}) {
+async function standInHub(t, { answer, models = null, accounts, old } = {}) {
   const provider = await standInProvider(t, answer)
   const saw = []
-  const door = createDoor({
+  const doors = {
     admit: async req => { const own = req.headers['x-api-key'] === HUB_KEY; saw.push({ method: req.method, path: req.url, own, work: req.headers['x-legan-work'] }); return own ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
     accounts: () => (accounts?.() ?? [{ models }]).map(more => ({ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, on: true, models: null, ...more })),
-  })
-  const port = await listen(door.server)
+  }
+  const door = createDoor(doors)
+  const port = await listen(old ? eitherDoor(t, old, createOldDoor(doors), door) : door.server)
   t.after(() => door.close({ waitMs: 0 }))
   return { provider, saw, port, close: () => door.close({ waitMs: 0 }) }
 }
@@ -95,7 +97,7 @@ async function computer(t, { port, signedIn = false, checks = [], ...options }) 
     await ctx.backend.settled(run.id)
     return ctx.backend.events(run.id).at(-1)
   }
-  const calls = () => existsSync(`${ctx.commands.claude}.calls`) ? readFileSync(`${ctx.commands.claude}.calls`, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(`${ctx.commands.claude}.calls`).map(line => JSON.parse(line))
   const shut = async () => {
     for (const { settings } of calls()) if (settings.env?.ANTHROPIC_BASE_URL) assert.equal(listensOn(settings.env.ANTHROPIC_BASE_URL), false, 'the small door is closed')
     assert.deepEqual(existsSync(ctx.home.sources) ? readdirSync(ctx.home.sources) : [], [])
@@ -245,7 +247,7 @@ for (const kind of KINDS) {
     }
     const gone = await c.ask(kind, { hub: { join: 'join-2', name: 'Studio' } })
     assert.deepEqual([gone.reason, gone.error], ['hub_left', 'This computer no longer uses the hub on Studio.'])
-    assert.equal((await c.ask(kind, { agent: 'codex' })).reason, 'source_unsupported')
+    assert.equal((await c.ask(kind, { agent: 'grok' })).reason, kind === 'build' ? undefined : 'source_unsupported')
     assert.deepEqual([c.calls().length, hub.saw], [0, []])
     await c.shut()
   })
@@ -421,18 +423,21 @@ test('a document that is stopped while the door opens starts no program', UNIX, 
   await eventually(() => c.backend.log.some(({ route }) => route === 'POST /api/runner/poll'), 'the first poll')
   const { listen: opens } = Server.prototype
   const held = Promise.withResolvers()
-  const asked = Promise.withResolvers()
+  let asked = false
   t.mock.method(Server.prototype, 'listen', function (...given) {
-    asked.resolve()
+    asked = true
     void held.promise.then(() => opens.apply(this, given))
     return this
   })
   const run = c.send('document')
-  await asked.promise
-  c.backend.askStop(run.id)
-  assert.equal((await c.endOf(run)).type, 'stopped')
-  held.resolve()
-  t.mock.restoreAll()
+  try {
+    await eventually(() => asked, 'the document job to open its door', undefined, { during: c.ended })
+    c.backend.askStop(run.id)
+    assert.equal((await c.endOf(run)).type, 'stopped')
+  } finally {
+    held.resolve()
+    t.mock.restoreAll()
+  }
   await sleep(300)
   assert.deepEqual(c.calls(), [])
   await c.shut()
@@ -447,16 +452,6 @@ for (const kind of KINDS) test(`a ${kind} that company settings keep from a hub 
   assert.equal((await c.ask(kind)).reason, 'source_managed')
   await sleep(50)
   assert.deepEqual([(await openPorts()).ports, c.calls()], [ports, []])
-})
-
-for (const kind of KINDS) test(`a ${kind} through a hub with Codex starts nothing`, UNIX, async t => {
-  const hub = await standInHub(t)
-  const c = await computer(t, { ...hub, sandbox: plainly })
-  const started = join(c.dir, 'codex-started')
-  c.commands.codex = fakeAgent(c.dir, 'codex-of-this-computer', `if (process.argv.includes('--version')) console.log('codex-cli 0.150.0'); else if (process.argv.includes('exec')) require('node:fs').writeFileSync(${JSON.stringify(started)}, '')`)
-  const end = await c.ask(kind, { agent: 'codex' })
-  assert.deepEqual([end.type, end.reason, hub.saw, existsSync(started)], ['failed', 'source_unsupported', [], false], end.error)
-  await c.shut()
 })
 
 test('a program that can’t be started leaves no door open', UNIX, async t => {
@@ -628,3 +623,31 @@ for (const kind of KINDS) {
     assert.equal((await c.ask(kind, { hub: undefined, prompt: `fail(${JSON.stringify(words)})` })).error, words)
   })
 }
+
+test('a job through the hub names the account that Legan chose for it, and a name that makes no sense starts nothing', UNIX, async t => {
+  const hub = await standInHub(t, { accounts: () => [{ id: 'first' }, { id: 'second', models: ['second-model'] }] })
+  const c = await computer(t, hub)
+  const through = account => ({ model: null, hub: { join: 'join-1', name: 'Desktop', kind: 'chat', account } })
+  assert.equal((await c.ask('document', { ...through('second'), prompt: 'const { status, text } = await ask("second-model"); status === 200 ? done() : fail(text)' })).type, 'done')
+  assert.ok(c.calls().at(-1).args.includes('second-model'), 'the model of that account')
+  const before = c.calls().length
+  for (const odd of ['', 'a b', 7, null]) assert.equal((await c.ask('document', through(odd))).type, 'failed', JSON.stringify(odd))
+  assert.equal(c.calls().length, before)
+})
+
+for (const kind of KINDS) test(`a ${kind} for a chosen account starts nothing at a hub that still runs older code, whatever version it reports`, UNIX, async t => {
+  let old = true
+  const hub = await standInHub(t, { old: () => old, accounts: () => [{ id: 'paid' }, { id: 'local', kind: 'local', key: null }] })
+  const c = await computer(t, hub)
+  const spec = { model: 'haiku', hub: { join: 'join-1', name: 'Desktop', kind: 'chat', account: 'local' } }
+  const run = c.send(kind, spec)
+  const end = await c.endOf(run)
+  assert.deepEqual([end.type, end.reason, end.seq], ['failed', 'hub_outdated', 1])
+  assert.match(end.error, /^The hub on Desktop runs an older Legan/)
+  assert.deepEqual([hub.provider.requests.length, c.calls().filter(({ settings }) => settings?.env?.ANTHROPIC_BASE_URL).length], [0, 0])
+  await c.shut()
+  old = false
+  assert.equal((await c.ask(kind, spec)).type, 'done')
+  assert.ok(hub.provider.requests.length > 0)
+  for (const { headers } of hub.provider.requests) assert.equal(headers['x-api-key'], undefined, 'never the paid key')
+})

@@ -1,18 +1,20 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect } from 'react'
 import type { ChannelMessage, Issue as IssueRecord, IssueListPrefs, SavedIssueView } from '../../../../shared/index.ts'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { triageTeam } from '../../lib/triage.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { receiveMessage } from './triageActions.ts'
 import { getState } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
-import { listedView, setFilters } from './model.ts'
+import { listedView, setFilters, setPrefs } from './model.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { narrowToolbar } from '../../design-system/testing/toolbar.ts'
+import { Button, EmptyState } from '../../design-system/index.ts'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 
 const meta = {
   title: 'Pages/Issues',
@@ -32,6 +34,87 @@ export const IssuesHeaderNarrow: Story = {
 }
 export const MyIssues: Story = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues: Story = { ...page('/team/mkt/issues'), name: 'Team issues' }
+export const BulkShortcutAfterScroll: Story = {
+  ...page('/team/mkt/issues?tab=all', { setup: () => {
+    const issue: IssueRecord = { id: 'CL-1', team: 'cl', title: 'Draft', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] }
+    update({ issues: [issue, ...Array.from({ length: 240 }, (_, i) => ({ ...issue, team: 'mkt', id: 'ADV-' + i, title: 'Draft ' + i }))] })
+  } }),
+  name: 'Bulk shortcuts still work when the first selected row scrolls out of the list',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.il-row')).toBeTruthy())
+    const first = canvasElement.querySelector('.il-row')!
+    const list = first.closest('.collection-results')!
+    list.scrollTop = list.scrollHeight
+    await waitFor(() => expect(first).not.toBeInTheDocument())
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await waitFor(() => expect(within(canvasElement).getByText('240 selected')).toBeVisible())
+    await userEvent.keyboard('p')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Urgent/ }))
+    await waitFor(() => expect(getState().issues.filter(i => i.priority === 'urgent')).toHaveLength(240))
+    await expect(getState().issues.find(i => i.id === 'CL-1')?.priority).toBe('none')
+  },
+}
+const DUE_ROWS = ['ADV-401', 'ADV-402', 'ADV-403']
+const dueRows = (root: ParentNode) => DUE_ROWS.map(id => root.querySelector<HTMLElement>(`.issue-row[data-id="${id}"]`)!)
+const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges)
+
+const dueColumns = async (rows: HTMLElement[], at: string) => {
+  const dates = rows.map(row => row.querySelector('.issue-due .date')!)
+  const owners = rows.map(row => row.querySelector('.issue-owner')!)
+  for (const [i, row] of rows.entries()) {
+    const text = document.createRange()
+    text.selectNodeContents(dates[i]!)
+    await expect(text.getClientRects(), at + ', the date stands on one line').toHaveLength(1)
+    const date = text.getBoundingClientRect()
+    await expect(date.top, at + ', the date starts inside the row').toBeGreaterThanOrEqual(box(row).top)
+    await expect(date.bottom, at + ', the date ends inside the row').toBeLessThanOrEqual(box(row).bottom)
+    await expect(date.right, at + ', the date stays inside the row').toBeLessThanOrEqual(box(row).right)
+    await expect(date.left, at + ', the date leaves the owner free').toBeGreaterThanOrEqual(box(owners[i]!).right)
+    await expect(box(row.querySelector('.title')!).width, at + ', the title keeps room').toBeGreaterThanOrEqual(120)
+  }
+  await expect(spread(dates.map(el => box(el).right)), at + ', the dates end under each other').toBeLessThanOrEqual(1)
+  await expect(spread(owners.map(el => box(el).left)), at + ', the owners stand under each other').toBeLessThanOrEqual(1)
+}
+
+export const DueDateOfLastYearStill: Story = {
+  ...page('/team/mkt/issues', { setup: () => {
+    const issue: IssueRecord = { id: 'ADV-401', team: 'mkt', title: 'Send the lease to the landlord', status: 'todo', priority: 'none', assignee: 'mv', creator: 'mv', labels: [], due: 'Dec 30', dueSort: -2, dueDate: '2026-12-30' }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-402', title: 'Book the meeting room', due: 'Jan 15', dueSort: 15, dueDate: '2027-01-15' },
+      { ...issue, id: 'ADV-403', title: 'Ask the building manager for the plan of every floor, the keys to the storage room and the times at which the loading dock is open', due: 'May 24', dueSort: 144, dueDate: '2028-05-24' },
+    ] })
+  } }),
+  name: 'Team issues, due dates with and without a year',
+}
+
+export const DueDateOfLastYear: Story = {
+  ...DueDateOfLastYearStill,
+  name: 'Team issues, a due date of last year shows its year',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(dueRows(canvasElement).map(row => row.querySelector('.issue-due')!.textContent)).toEqual(['Due date Dec 30, 2026', 'Due date Jan 15', 'Due date May 24, 2028']))
+    await document.fonts.ready
+    const rows = dueRows(canvasElement)
+    await dueColumns(rows, 'the width of the page')
+    try {
+      for (const row of rows) row.style.width = '640px'
+      await dueColumns(rows, '640 px')
+    } finally {
+      for (const row of rows) row.style.width = ''
+    }
+  },
+}
+
+export const DueDateOfLastYearPhone: Story = {
+  ...inFrame('pages--due-date-of-last-year-still', 360, 'Due dates with and without a year'),
+  name: 'Team issues, due dates with and without a year, 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--due-date-of-last-year-still', found => dueRows(found).every(Boolean))
+    for (const row of dueRows(doc)) for (const part of row.children) await expect(box(part).right, 'nothing leaves the row').toBeLessThanOrEqual(box(row).right)
+    await expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',
@@ -51,6 +134,30 @@ export const ChildrenAcrossGroups: Story = {
         await expect(prefix).toHaveTextContent(parent.title)
       }
     }
+  },
+}
+export const IssueRangeKeys: Story = {
+  ...page('/team/mkt/issues?tab=all&view=list'),
+  name: 'Team issues, extend the selection to either end',
+  play: async ({ canvasElement }) => {
+    const rows = () => [...canvasElement.querySelectorAll('.il-row')]
+    const selected = () => rows().filter(row => row.classList.contains('selected'))
+    await waitFor(() => expect(rows().length).toBeGreaterThan(3))
+    await userEvent.keyboard('{Shift>}{End}{/Shift}')
+    await expect(selected()).toHaveLength(0)
+    await userEvent.keyboard('jj{Shift>}{End}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1)))
+    await expect(rows().at(-1)).toHaveClass('focused')
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1, -1)))
+    await userEvent.keyboard('{Shift>}{Home}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(0, 2)))
+    await expect(rows()[0]).toHaveClass('focused')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(selected()).toHaveLength(0))
+    await userEvent.click(within(rows()[2] as HTMLElement).getByRole('checkbox'))
+    await userEvent.keyboard('{Shift>}{End}{/Shift}')
+    await waitFor(() => expect(selected(), 'the keys still work after a click on a checkbox').toEqual(rows().slice(2)))
   },
 }
 export const ListHeaderOrder: Story = {
@@ -126,6 +233,34 @@ export const MyIssuesByArchivedTeam: Story = {
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
   },
 }
+const copyRows = (path: string, name: string): Story => ({
+  ...page(path),
+  name,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.il-row').length).toBeGreaterThan(2))
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      const focused = () => canvasElement.querySelector<HTMLElement>('.il-row.focused')!.dataset['id']!
+      await userEvent.keyboard('j')
+      const first = focused()
+      await userEvent.keyboard('{Control>}.{/Control}')
+      await expect(copied).toEqual([first])
+      await userEvent.keyboard('xj')
+      const second = focused()
+      await userEvent.keyboard('xj{Control>}.{/Control}')
+      await expect(copied[1]).toBe(first + ', ' + second)
+      await userEvent.keyboard('{Control>}{Shift>}<{/Shift}{/Control}')
+      await expect(copied[2]!.split('\n').map(link => link.split('/').at(-1))).toEqual([first, second])
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
+  },
+})
+export const CopyIssueRows = copyRows('/team/mkt/issues?tab=all', 'Copy shortcuts prefer selected issues over the focused row')
+export const CopyProjectIssueRows = copyRows('/project/q1-launch?tab=issues', 'Copy shortcuts work in the issue list of a project')
 export const CommandMenuToSearch: Story = {
   ...page('/issues'),
   name: 'Command menu, no match goes to Search',
@@ -136,6 +271,64 @@ export const CommandMenuToSearch: Story = {
     await expect(await screen.findByRole('option', { name: /Go to Search/ })).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Enter}')
     await expect(await within(canvasElement).findByRole('combobox', { name: 'Search' })).toHaveValue('zzqqxx')
+  },
+}
+export const CommandMenuIssueKey: Story = {
+  ...page('/issues'),
+  name: 'Command menu opens a matching issue key directly',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const query = await screen.findByRole('combobox', { name: /Type a command/ })
+    await userEvent.type(query, 'ADV-999999')
+    await waitFor(() => expect(screen.getByRole('option', { name: /Go to Search/ })).toBeVisible())
+    await userEvent.clear(query)
+    await userEvent.type(query, 'adv1')
+    const title = getState().issues.find(i => i.id === 'ADV-1')!.title
+    const result = await screen.findByRole('option', { name: /ADV-1/ })
+    await expect(result).toHaveTextContent(title)
+    await expect(result).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveValue(title)
+  },
+}
+export const CommandMenuIssueKeyStill: Story = {
+  ...page('/issues'),
+  name: 'Command menu with an exact issue key typed, still',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'ADV-1')
+  },
+}
+export const CommandMenuIssuePrefix: Story = {
+  ...page('/issue/ADV-1056', { setup: () => {
+    insert('issues', { id: 'ADV-1056', title: 'Meeting summary', team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] })
+  } }),
+  name: 'An exact issue key comes before actions for a longer key',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Meeting summary')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await expect(await screen.findByRole('option', { name: /Ask Legan about ADV-1056/ })).toHaveTextContent(/(Ctrl|⌘)\s?J$/)
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'ADV-1')
+    const title = getState().issues.find(i => i.id === 'ADV-1')!.title
+    await expect(await screen.findByRole('option', { name: 'ADV-1 ' + title })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue(title))
+  },
+}
+export const CommandMenuFocusedRow: Story = {
+  ...page('/issues'),
+  name: 'Command menu shows no key to ask about a focused row',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(canvasElement.querySelector('.il-row.focused')).not.toBeNull())
+    const id = canvasElement.querySelector<HTMLElement>('.il-row.focused')!.dataset['id']!
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const ask = await screen.findByRole('option', { name: new RegExp('Ask Legan about ' + id) })
+    await expect(ask, 'there the key asks about the list').toHaveTextContent(new RegExp('about ' + id + '$'))
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
@@ -180,6 +373,125 @@ export const BoardCardProperties: Story = {
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
   },
 }
+const syncedDates = () => {
+  const issue = (id: string, title: string, dates: Pick<IssueRecord, 'createdAt'>): IssueRecord => ({
+    id, title, team: 'mkt', status: 'todo', parent: null, priority: 'none', assignee: 'mv', creator: 'mv', labels: [], ...dates,
+  })
+  update(s => ({
+    issues: [
+      issue('ADV-301', 'Check the new tax rates', { createdAt: '2026-12-16T03:00:00.000Z' }),
+      issue('ADV-302', 'Write the letter to clients', { createdAt: '2026-12-08T03:00:00.000Z' }),
+      issue('ADV-303', 'Call the printer', {}),
+    ],
+    activity: { 'ADV-302': [{ id: 'act-302', kind: 'comment', who: 'ln', text: 'The first page is ready.', at: '2026-12-17T03:00:00.000Z' }] },
+    issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'team:mkt': { ...s.issuesList.prefs['team:mkt'], props: { ...s.issuesList.prefs['team:mkt']?.props, id: true, created: true } } as IssueListPrefs } },
+  }))
+}
+
+export const BoardCardCreated: Story = {
+  ...page('/team/mkt/issues?view=board', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'Board cards, Created shows the day an issue was created',
+  play: async ({ canvasElement }) => {
+    const card = (id: string) => canvasElement.querySelector(`.il-drag[data-id="${id}"]`)
+    await waitFor(() => expect(card('ADV-301')).toHaveTextContent('Created Dec 16'))
+    await expect(card('ADV-302')).toHaveTextContent('Created Dec 8')
+    await expect(card('ADV-303')).not.toHaveTextContent('Created')
+  },
+}
+
+export const MyActivityDates: Story = {
+  ...page('/issues?tab=activity', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'My issues, Activity puts an issue without a date last',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="ADV-303"]')).not.toBeNull())
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].map(row => row.dataset['id'])
+    await expect(rows).toEqual(['ADV-302', 'ADV-301', 'ADV-303'])
+    await expect(within(canvasElement).getByText('No date')).toBeVisible()
+  },
+}
+const longTodo = () => update(s => ({ issues: [...s.issues, ...Array.from({ length: 1200 }, (_, n): IssueRecord => ({
+  id: 'ADV-' + (5000 + n), title: 'Call client ' + (n + 1), team: 'mkt', status: 'todo', parent: null, priority: n % 3 ? 'none' : 'high', assignee: null, creator: 'mv',
+  labels: n % 4 ? [] : ['report', 'brief'],
+}))] }))
+
+export const BoardLongColumn: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all', { setup: longTodo }),
+  name: 'Board, a long column draws the cards near its viewport',
+  play: async ({ canvasElement }) => {
+    const todo = await within(canvasElement).findByRole('region', { name: 'Todo' })
+    const next = within(canvasElement).getByRole('region', { name: 'In Progress' })
+    const scroller = todo.querySelector<HTMLElement>('.board-col-cards')!
+    const cards = () => within(todo).getAllByRole('article')
+    const total = getState().issues.filter(i => i.team === 'mkt' && i.status === 'todo').length
+    const inView = (card: HTMLElement) => {
+      const box = scroller.getBoundingClientRect(), rect = card.getBoundingClientRect()
+      expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+    }
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0))
+    await expect(cards().length).toBeLessThan(80)
+    await expect(todo.querySelector('.board-col-count')).toHaveTextContent(total.toLocaleString('en'))
+    await expect(cards()[0]).toHaveAttribute('aria-setsize', String(total))
+    await expect(cards()[0]).toHaveAttribute('aria-posinset', '1')
+    await userEvent.hover(within(next).getAllByRole('article')[0]!)
+    await userEvent.keyboard('k')
+    const last = await waitFor(() => {
+      const card = todo.querySelector<HTMLElement>('.il-focused')
+      expect(card).not.toBeNull()
+      return card!
+    })
+    await expect(last).toHaveAttribute('aria-posinset', String(total))
+    await waitFor(() => inView(last))
+    await expect(cards().length).toBeLessThan(80)
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(next.querySelector('.il-focused')).toHaveAttribute('aria-posinset', '1'))
+    await userEvent.keyboard('{Escape}')
+    const moving = cards().at(-1)!.closest<HTMLElement>('.il-drag')!
+    const data = new DataTransfer()
+    await fireEvent.dragStart(moving, { dataTransfer: data })
+    scroller.scrollTop = 0
+    await waitFor(() => expect(cards()[0]).toHaveAttribute('aria-posinset', '1'))
+    await expect(moving.isConnected).toBe(true)
+    await fireEvent.dragOver(next, { dataTransfer: data })
+    await fireEvent.drop(next, { dataTransfer: data })
+    await waitFor(() => expect(todo.querySelector('.board-col-count')).toHaveTextContent((total - 1).toLocaleString('en')))
+    await expect(getState().issues.find(i => i.id === moving.dataset['id'])!.status).toBe('in-progress')
+    await expect(scroller.scrollTop).toBe(0)
+  },
+}
+
+export const BoardMovesSelection: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all'),
+  name: 'Board, dragging one of several selected cards moves them all',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const ids = ['ADV-84', 'ADV-93']
+    const statuses = () => ids.map(id => getState().issues.find(i => i.id === id)!.status)
+    const card = (id: string) => c.getByRole('button', { name: new RegExp(`^${id} `) })
+    await waitFor(() => { for (const id of ids) expect(card(id)).toBeVisible() })
+    await expect(statuses()).toEqual(['todo', 'todo'])
+    for (const id of ids) {
+      fireEvent.click(card(id), { ctrlKey: true })
+      await waitFor(() => expect(card(id)).toHaveAccessibleDescription('Selected'))
+    }
+    const drag = async (id: string, column: string) => {
+      const target = c.getByRole('region', { name: column })
+      const data = new DataTransfer()
+      await fireEvent.dragStart(card(id).closest('.il-drag')!, { dataTransfer: data })
+      await fireEvent.dragOver(target, { dataTransfer: data })
+      await fireEvent.drop(target, { dataTransfer: data })
+    }
+    await drag('ADV-84', 'In Progress')
+    await waitFor(() => expect(statuses()).toEqual(['in-progress', 'in-progress']))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(statuses()).toEqual(['todo', 'todo']))
+    fireEvent.click(card('ADV-93'), { ctrlKey: true })
+    await waitFor(() => expect(card('ADV-93')).not.toHaveAccessibleDescription('Selected'))
+    await drag('ADV-93', 'In Progress')
+    await waitFor(() => expect(statuses()).toEqual(['todo', 'in-progress']))
+  },
+}
+
 const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'
 const longChips = () => update(s => ({
   projects: s.projects.map(p => ({ ...p, name: LONG_CHIP + ', dự án' })),
@@ -332,8 +644,43 @@ export const IssueFromList: Story = {
     const at = Number(pager().textContent!.split(' / ')[0])
     await userEvent.keyboard('j')
     await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at + 1} / \\d+`)))
+    const id = canvasElement.ownerDocument.location.hash.split('/').at(-1)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+    await waitFor(() => expect(canvasElement.querySelector('.il-row.focused')).toHaveAttribute('data-id', id))
+    await userEvent.keyboard('k')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at} / \\d+`)))
+  },
+}
+export const IssueClosedByMouse: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'After a return by mouse, keys act on the row under the pointer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Review the client FAQ' }))
+    await c.findByRole('group', { name: 'Issues in this list' })
+    await userEvent.click(within(canvasElement.querySelector<HTMLElement>('.crumb')!).getByRole('link', { name: 'Issues' }))
+    const closed = (await c.findByRole('button', { name: 'Review the client FAQ' })).closest('.il-row')
+    await expect(canvasElement.querySelector('.il-row.focused')).toBeNull()
+    const other = [...canvasElement.querySelectorAll<HTMLElement>('.il-row')].find(row => row !== closed)!
+    await userEvent.hover(other)
+    await userEvent.keyboard('x')
+    await waitFor(() => expect([...canvasElement.querySelectorAll('.il-row.selected')]).toEqual([other]))
+  },
+}
+export const IssueFromBoard: Story = {
+  ...page('/team/mkt/issues?view=board'),
+  name: 'Issue closed by keyboard is highlighted on the board',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Review the client FAQ$/ }))
+    await c.findByRole('group', { name: 'Issues in this list' })
+    await userEvent.keyboard('{Escape}')
+    const card = (await c.findByRole('button', { name: /Review the client FAQ$/ })).closest<HTMLElement>('.board-card')!
+    const other = [...canvasElement.querySelectorAll<HTMLElement>('.il-drag .board-card')].find(el => el !== card)!
+    await waitFor(() => expect(card).toHaveClass('il-focused'))
+    await waitFor(() => expect(getComputedStyle(card).boxShadow).not.toBe(getComputedStyle(other).boxShadow))
   },
 }
 export const EmptyWorkspace: Story = {
@@ -461,6 +808,8 @@ export const DeclineFromTriage: Story = {
     await userEvent.type(dialog.getByRole('textbox', { name: 'Reason' }), 'Not for this team')
     await userEvent.click(dialog.getByRole('button', { name: 'Decline' }))
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2))
   },
 }
 
@@ -685,8 +1034,8 @@ export const EmptyStatesOneLine: Story = {
         return found
       })
       const lines = [...empty!.querySelectorAll('.empty-text, .empty-caption')]
-      await expect(lines.length, path).toBe(1)
-      await expect(lines[0]!.textContent!.length, path).toBeLessThanOrEqual(48)
+      await expect(lines.length, path).toBe(0)
+      await expect(empty!.querySelectorAll('.empty-title').length, path).toBe(1)
       await expect(empty!.querySelectorAll('.empty-acts button').length, path).toBe(1)
     }
   },
@@ -893,5 +1242,256 @@ export const HiddenCountWithHiddenColumn: Story = {
     await userEvent.hover(display)
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('5 issues hidden by display options')
     await userEvent.unhover(display)
+  },
+}
+
+export const FinishedInPastWeekStill: Story = {
+  ...page('/team/mkt/issues', { now: atClock('2027-01-15T10:30:00+07:00'), setup: () => {
+    const issue: IssueRecord = { id: 'ADV-501', team: 'mkt', title: 'Book the meeting room', status: 'todo', priority: 'none', assignee: 'mv', creator: 'mv', labels: [] }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-502', title: 'Send the lease to the landlord', status: 'done', due: 'Jan 4', dueSort: 4, dueDate: '2027-01-04', finishedAt: '2027-01-14T09:00:00+07:00' },
+      { ...issue, id: 'ADV-503', title: 'Order the desks', status: 'done', due: 'Jan 15', dueSort: 15, dueDate: '2027-01-15', finishedAt: '2026-12-05T09:00:00+07:00' },
+      { ...issue, id: 'ADV-504', title: 'Choose the paint', status: 'done' },
+    ] })
+    setPrefs('team:mkt', { completed: 'week' })
+  } }),
+  name: 'Team issues, the issues finished in the past week',
+}
+
+export const FinishedInPastWeek: Story = {
+  ...FinishedInPastWeekStill,
+  name: 'Team issues, Past week goes by the day an issue was finished',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Send the lease to the landlord'), 'finished yesterday, due earlier').toBeVisible()
+    await expect(c.getByText('Choose the paint'), 'finished, and nobody knows when').toBeVisible()
+    await expect(c.queryByText('Order the desks'), 'finished in December, due today').toBeNull()
+  },
+}
+
+const LONG = 'Đối chiếu công nợ quý một với toàn bộ khách hàng doanh nghiệp miền Trung và Tây Nguyên trước ngày nộp tờ khai'
+const LONG_LABEL = LONG + ', nhãn'
+const LONG_PROJECT = LONG + ', dự án'
+const LIST = '/team/mkt/issues?view=list'
+const TEAM = 'team:mkt'
+
+const longNames = () => update(s => ({
+  labels: s.labels.map(l => ({ ...l, name: LONG_LABEL })),
+  projects: s.projects.map(p => ({ ...p, name: LONG_PROJECT })),
+}))
+const change = (id: string, fields: Partial<IssueRecord>) => update(s => ({ issues: s.issues.map(i => i.id === id ? { ...i, ...fields } : i) }))
+const many = (count: number, fields: Partial<IssueRecord>) => update({ issues: Array.from({ length: count }, (_, n): IssueRecord => ({
+  id: 'ADV-' + (n + 1), team: 'mkt', title: 'Draft ' + (n + 1), status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [], ...fields,
+})) })
+
+const found = (root: ParentNode, selector: string) => waitFor(() => {
+  const el = root.querySelector<HTMLElement>(selector)
+  expect(el, selector).not.toBeNull()
+  return el!
+})
+const isCut = (el: Element) => el.scrollWidth > el.clientWidth
+const box = (el: Element) => el.getBoundingClientRect()
+async function phoneWide(canvasElement: HTMLElement) {
+  const panel = await found(canvasElement, '.panel')
+  Object.assign(panel.style, { flex: 'none', width: '360px' })
+  await waitFor(() => expect(box(panel).width).toBe(360))
+  return panel
+}
+async function tipSays(el: HTMLElement, text: string) {
+  await userEvent.hover(el)
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text), { timeout: 3000 })
+  await userEvent.unhover(el)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+
+const longView = () => update(s => ({
+  orgViews: s.orgViews.map((v, n) => n ? v : { ...v, name: LONG + '. ' + LONG, favorite: true }),
+  viewsView: { ordering: 'name', dir: 'asc', props: { updated: true, owner: true }, mine: false },
+}))
+
+export const SavedViewsPhone: Story = {
+  ...page('/views', { setup: longView }),
+  name: 'Saved views on a phone, every name has room above its owner and date',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    await found(panel, '.oview-text')
+    for (const name of panel.querySelectorAll<HTMLElement>('.oview-text')) await expect(box(name.closest('td')!).right - box(name).left, 'the room for ' + name.textContent).toBeGreaterThanOrEqual(160)
+    const table = panel.querySelector('.dtable')!
+    await expect(table.scrollWidth, 'the table does not scroll sideways').toBeLessThanOrEqual(table.clientWidth)
+  },
+}
+export const SavedViewLongName: Story = {
+  ...page('/views', { setup: longView }),
+  name: 'Saved views, a long favorite shows its full name and its star',
+  play: async ({ canvasElement }) => {
+    const name = await within(await found(canvasElement, '.org-views')).findByText(LONG + '. ' + LONG)
+    const row = name.closest('tr')!
+    const cell = name.closest('td')!
+    await expect(box(row.querySelector('.oview-star')!).right, 'the star stays in the name’s column').toBeLessThanOrEqual(box(cell).right)
+    await tipSays(name, LONG + '. ' + LONG)
+  },
+}
+export const SavedViewFavoriteSaid: Story = {
+  ...page('/views', { setup: longView }),
+  name: 'Saved views, a favorite is said in words',
+  play: async ({ canvasElement }) => {
+    const row = (await found(canvasElement, '.oview-star')).closest('tr')!
+    await expect(within(row).getByText('Favorite')).toBeInTheDocument()
+  },
+}
+
+export const BoardCardLongTitle: Story = {
+  ...page('/team/mkt/issues?view=board', { setup: () => {
+    change('ADV-1', { title: LONG_PROJECT })
+    change('ADV-84', { title: LONG, parent: 'ADV-1' })
+  } }),
+  name: 'Board cards, a long title and a long parent show in a tooltip',
+  play: async ({ canvasElement }) => {
+    const card = await found(canvasElement, '.il-drag[data-id="ADV-84"]')
+    card.scrollIntoView({ block: 'nearest' })
+    for (const text of [LONG, LONG_PROJECT]) {
+      const el = within(card).getByText(text)
+      await expect(isCut(el), text + ' is cut short').toBe(true)
+      await tipSays(el, text)
+    }
+  },
+}
+
+export const RowLongLabels: Story = {
+  ...page(LIST, { setup: () => {
+    longNames()
+    change('ADV-84', { labels: getState().labels.slice(0, 3).map(l => l.id) })
+    setPrefs(TEAM, cur => ({ props: { ...cur.props, project: true } }))
+  } }),
+  name: 'Issue rows, long labels and a long project leave room for the title and the owner',
+  play: async ({ canvasElement }) => {
+    const row = await found(canvasElement, '.issue-row[data-id="ADV-84"]')
+    await expect(row.clientWidth, 'the row is a wide one').toBeGreaterThan(780)
+    await expect(box(row.querySelector('.title')!).width, 'the title keeps room').toBeGreaterThanOrEqual(120)
+    await expect(box(row.querySelector('.issue-owner')!).right, 'the owner ends inside the row').toBeLessThanOrEqual(box(row).right)
+  },
+}
+
+const asksOnListing = () => update(s => {
+  const at = new Date().toISOString()
+  return { agentSessions: [...s.agentSessions, {
+    id: 'difficult-ask', issue: 'ADV-84', document: null, project: 'q1-launch', title: 'Clean up the client mailing list', creator: 'mv', agent: 'claude', sessionId: null, plan: null, createdAt: at,
+    runs: [{ id: 'run-ask', state: 'done', startedAt: at, endedAt: at, agent: 'claude' }],
+    activities: [
+      { id: 'run-ask-1', runId: 'run-ask', at, type: 'prompt', body: 'Draft five survey questions.' },
+      { id: 'run-ask-2', runId: 'run-ask', at, type: 'elicitation', body: 'Should the survey cover pricing too?' },
+    ],
+  }] }
+})
+export const NeedsInputPhone: Story = {
+  ...page(LIST, { setup: asksOnListing }),
+  name: 'Issue rows on a phone still say that an issue needs input',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    const row = await found(panel, '.issue-row[data-id="ADV-84"]')
+    const note = await found(row, '.il-needs-input')
+    await waitFor(() => expect(note).toBeVisible())
+    await expect(box(note).right).toBeLessThanOrEqual(box(row).right)
+    await expect(box(row.querySelector('.title')!).width, 'the title keeps room').toBeGreaterThanOrEqual(80)
+  },
+}
+
+export const ProjectFilterPhone: Story = {
+  ...page('/project/q1-launch?tab=issues', { setup: () => {
+    longNames()
+    setFilters('project:q1-launch', [{ field: 'labels', values: [getState().labels[0]!.id] }])
+  } }),
+  name: 'A project’s issues on a phone, a long filter can still be removed',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    const remove = await within(panel).findByRole('button', { name: 'Remove Labels filter' })
+    await expect(box(remove).right, 'the remove button ends inside the page').toBeLessThanOrEqual(box(panel).right)
+  },
+}
+const twoFilters = () => {
+  longNames()
+  setFilters(TEAM, [{ field: 'labels', values: [getState().labels[0]!.id] }, { field: 'priority', values: ['none'] }])
+}
+export const FilterLongValue: Story = {
+  ...page(LIST, { setup: twoFilters }),
+  name: 'A long filter value shows in a tooltip',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    const value = within(await within(panel).findByRole('group', { name: 'Labels filter' })).getByText(LONG_LABEL)
+    await expect(isCut(value), 'the value has too little room').toBe(true)
+    await tipSays(value, LONG_LABEL)
+  },
+}
+export const TriageNoMatchPhone: Story = {
+  ...page('/team/cl/triage', { setup: () => { receiveMessage({
+    id: 'msg-difficult', channel: 'email', from: getState().channels.email.allowedSenders[0]!, fromName: 'Mai', attachments: [], receivedAt: new Date().toISOString(),
+    subject: 'Soạn thư chào mừng khách hàng mới', text: 'Khoảng 5 câu, giọng trang trọng.',
+  }) } }),
+  name: 'Triage on a phone says when no request matches the filter',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Source' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Telegram' }))
+    await waitFor(() => expect(within(panel).queryAllByRole('listitem')).toHaveLength(0))
+    await waitFor(() => expect(within(panel).getByText('No matching issues')).toBeVisible())
+  },
+}
+
+export const HiddenNotePhone: Story = {
+  ...page(LIST, { setup: () => {
+    many(12, { status: 'done' })
+    setPrefs(TEAM, { completed: 'none' })
+  } }),
+  name: 'An empty list on a phone says in full how many issues are hidden',
+  play: async ({ canvasElement }) => {
+    const panel = await phoneWide(canvasElement)
+    const text = await found(panel, '.il-hidden-text')
+    const note = text.closest('.il-hidden-note')!
+    await expect(text).toHaveTextContent('12 issues hidden by display options')
+    await expect(isCut(text), 'the sentence is cut short').toBe(false)
+    await expect(box(text).bottom, 'the sentence ends inside its note').toBeLessThanOrEqual(box(note).bottom)
+  },
+}
+export const EmptyLowWindow: Story = {
+  name: 'An empty state taller than its window starts at the top',
+  render: () => (
+    <div data-testid="window" style={{ height: 160, overflow: 'auto' }}>
+      <EmptyState illustration="issues" variant="feature" title="No issues yet" text="Issues you create show up here." action={<Button>Create new issue</Button>} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const room = within(canvasElement).getByTestId('window')
+    await expect(room.scrollHeight, 'the message is taller than its window').toBeGreaterThan(room.clientHeight)
+    room.scrollTop = 0
+    await expect(box(room.querySelector('.empty-art')!).top, 'the picture can be scrolled to').toBeGreaterThanOrEqual(box(room).top)
+  },
+}
+
+export const InsightsCopyQuoted: Story = {
+  ...page(LIST, { setup: () => {
+    update(s => ({ projects: s.projects.map(p => ({ ...p, name: 'Tax, audit and “2026”: the "short" list' })) }))
+    many(1, { project: 'q1-launch' })
+  } }),
+  name: 'Insights copied as CSV keep a name with a comma and quotes in one column',
+  play: async ({ canvasElement }) => {
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      const c = within(canvasElement)
+      await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+      const side = within(await c.findByRole('complementary', { name: 'Insights' }))
+      await userEvent.click(side.getByRole('button', { name: /^Slice:/ }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Project' }))
+      await userEvent.click(side.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy as CSV' }))
+      await waitFor(() => expect(copied).toHaveLength(1))
+      await expect(copied[0]!.split('\n')[1]).toBe('"Tax, audit and “2026”: the ""short"" list",1')
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
   },
 }

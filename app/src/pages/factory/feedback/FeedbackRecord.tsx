@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { IssueFile } from '../../../../../shared/index.ts'
-import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, Tooltip } from '../../../design-system/index.ts'
+import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, toast, Tooltip } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -9,7 +9,8 @@ import { useUploads } from '../../../lib/uploads/uploads.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
-import { editRecord, useEdits } from '../kit/useEdits.ts'
+import { currentRecord, editRecord, useEdits } from '../kit/useEdits.ts'
+import { rememberFile } from './restoreFile.ts'
 import { setItem, setItemStatus } from './actions.ts'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
@@ -72,16 +73,31 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
 
 function FromRow({ value, onChange }: { value: string; onChange: (from: string) => void }) {
   const [text, setText] = useState(value)
-  const save = () => {
-    const next = oneLine(text).slice(0, 320)
-    setText(next)
-    if (next !== value) onChange(next)
+  const before = useRef<string | null>(null)
+  useEffect(() => { if (before.current === null) setText(value) }, [value])
+  const cleaned = (typed: string) => oneLine(typed).slice(0, 320)
+  const type = (typed: string) => {
+    setText(typed)
+    if (cleaned(typed) !== value) onChange(cleaned(typed))
   }
   return (
     <div className="fb-prop">
       <span className="fb-prop-name" aria-hidden="true">From</span>
-      <Input bare className="fb-from" aria-label="From" placeholder="Name or email" title={text} value={text} onChange={event => setText(event.target.value)} onBlur={save}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
+      <Input bare className="fb-from" aria-label="From" placeholder="Name or email" title={text} value={text} onChange={event => type(event.target.value)}
+        onFocus={() => { before.current = value }}
+        onBlur={() => {
+          before.current = null
+          setText(cleaned(text))
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'Escape' && before.current !== null && text !== before.current) {
+            event.preventDefault()
+            event.stopPropagation()
+            type(before.current)
+          }
+        }} />
     </div>
   )
 }
@@ -130,6 +146,21 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
     latest.current = files
     editRecord('feedback', item.id, { files })
   }
+  const remove = (file: IssueFile) => {
+    const before = latest.current
+    save(before.filter(one => one.fileId !== file.fileId))
+    const undo = rememberFile(item.id, before, file)
+    toast(`${file.name} removed`, {
+      onShow: undo.onShow,
+      action: 'Undo', duration: 6000,
+      onAction: () => {
+        const current = currentRecord('feedback', item.id)?.files
+        if (!current) return
+        const restored = undo.restore(current)
+        if (restored !== current) save(restored)
+      },
+    })
+  }
   const uploads = useUploads({ onReady: file => save([...latest.current, file]) })
   const add = () => input.current?.click()
   const any = item.files.length + uploads.files.length > 0
@@ -139,7 +170,7 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
       {any && (
         <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={add} />}>
         <div className="fb-files">
-          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => save(item.files.filter(one => one.fileId !== file.fileId))} removeLabel="Remove file" />)}
+          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => remove(file)} removeLabel="Remove file" />)}
           {uploads.files.map(file => (
             <p key={file.key} className="fb-quiet">{file.name}: {file.error ?? 'Uploading…'} {file.error && <Button size="sm" kind="ghost" onClick={() => uploads.remove(file.key)}>Clear</Button>}</p>
           ))}

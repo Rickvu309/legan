@@ -1,16 +1,16 @@
-import { privateTeam } from '../../lib/teamState.ts'
+import { teamVisibility } from '../../lib/teamState.ts'
 import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { Page, Go, Val } from './kit.tsx'
+import { mayOpen } from './entries.ts'
 import { PLANS } from './billing.tsx'
 import { reconnectGmail } from './connections.tsx'
 
 const LICENCES = '/assets/app/licences.txt'
 
 export function Overview() {
-  const ws = useStore(s => s.workspace)
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
   const settings = useStore(s => s.settings)
@@ -21,13 +21,14 @@ export function Overview() {
   const plan = PLANS[settings.billing.plan] || PLANS.Team
   const admins = people.filter(p => p.role === 'Admin').length
   const open = Math.max(0, plan.seats - people.length)
-  const privateTeams = teams.filter(t => !t.archived && privateTeam(t)).length
+  const privateTeams = teams.filter(t => !t.archived && teamVisibility(t) === 'Private').length
   const agentOn = settings.agent.enabled
   const linked = available('integrations')
+  const connects = useStore(s => mayOpen('connections', s))
   const attention = linked && gmail?.status === 'needs-signin'
 
   return (
-    <Page title="Overview" sub={`Manage ${ws.name}, your account and what agents can do.`}>
+    <Page title="Overview">
       {attention && (
         <SettingsSection className="s-section s-ov" title="Needs attention">
           <SettingsCard flush>
@@ -63,8 +64,8 @@ export function Overview() {
         </div>
       </SettingsSection>
 
-      <SettingsSection className="s-section s-ov" title="Agents and connections"
-        actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
+      <SettingsSection className="s-section s-ov" title="Agents and integrations"
+        actions={connects && <Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
           <SettingsRow href={available('agentAccess') ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description={available('reviews') ? 'Reads linked items. Prepares private drafts. Never sends without approval.' : 'Reads linked items. Works on your issues, documents and projects.'}>
             {available('agentAccess') && <><Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go /></>}
@@ -76,7 +77,7 @@ export function Overview() {
 
       <SettingsSection className="s-section s-ov" title="About">
         <SettingsCard flush>
-          <SettingsRow label={<a className="pc-link" href={LICENCES} target="_blank" rel="noreferrer">Licences of the software inside Legan</a>} description="The code and fonts of other projects that Legan uses." />
+          <SettingsRow label={<a className="pc-link" href={LICENCES} target="_blank" rel="noreferrer">Open-source licenses</a>} />
         </SettingsCard>
       </SettingsSection>
     </Page>

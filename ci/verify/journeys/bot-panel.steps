@@ -1,9 +1,9 @@
 sign-in bot
-go /workbench
+go /work?home=work
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 note On a page with no work of its own, the Agent panel is the conversation with Legan
 go /documents

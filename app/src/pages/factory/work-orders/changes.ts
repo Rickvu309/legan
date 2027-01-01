@@ -8,6 +8,7 @@ import { stageIs } from '../kit/stages.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import type { OrderGroup } from './arrange.ts'
 import { missingOf } from './missing.ts'
+import { toWorking } from './toWorking.ts'
 import type { OrderRow } from './row.ts'
 import { refusalOf } from '../kit/refusal.ts'
 
@@ -61,7 +62,7 @@ export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 's
   void confirmDialog({
     title: `Cancel ${key}?`,
     body: stageIs(stage, 'beingBuilt') ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
-    confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
+    confirm: 'Cancel work order', cancel: 'Keep it', tone: 'danger',
     onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error, 'Look at the stage before you try again.'), { cause: error }) }),
   })
 }
@@ -79,22 +80,15 @@ const ONLY_BY_ITSELF: Record<string, (key: string) => string> = {
   Delivered: key => `${key} moves here when its pull request is delivered.`,
 }
 
-const TO_WORKING: Partial<Record<WorkOrder['stage'], (key: string) => string>> = {
-  draft: key => `Mark ${key} ready, then build it.`,
-  review: key => `Review ${key} first. It can be built again when you ask for changes.`,
-  accepted: key => `${key} is accepted. Open it to deliver it.`,
-  delivered: key => `${key} is already delivered.`,
-  closed: key => `Open ${key} and press Build again to start it.`,
-  canceled: key => `Reopen ${key} first.`,
-}
-
 function stageDrop(row: OrderRow, to: string): Drop {
   const { key, stage, order } = row
-  if (to === 'Working') return { refused: TO_WORKING[stage]?.(key) ?? `Open ${key} and press Build to start it.` }
+  if (to === 'Working') return { refused: toWorking(key, stage) }
   const byItself = ONLY_BY_ITSELF[to]
   if (byItself) return { refused: byItself(key) }
   if (to === 'Canceled') {
-    return stageIs(stage, 'cannotCancel') ? { refused: `${key} is ${stage === 'delivered' ? 'already delivered' : 'being delivered'}, so it can’t be canceled.` } : { do: () => changeStage(row, 'cancel') }
+    if (!stageIs(stage, 'cannotCancel')) return { do: () => changeStage(row, 'cancel') }
+    const why = { delivered: 'already delivered', delivering: 'being delivered' }[stage as string]
+    return { refused: why ? `${key} is ${why}, so it can’t be canceled.` : `${key} can’t be canceled at this stage.` }
   }
   if (stage === 'canceled') {
     const back = order.attempts ? null : order.ready ? 'Ready' : 'Draft'

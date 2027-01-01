@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RunSpec } from './modules/machines/index.ts'
+import { eachForItsOwn, twoAccounts, way, type At, type Person } from './testing/addresses.ts'
+import { REPO, standInComputer } from './testing/standInComputer.ts'
+import { textMark } from './testing/textMark.ts'
+
+const MARKED = { requirement: 'Heronsgate', chat: 'Kittiwake', order: 'Marshwood', feedback: 'Saltmarsh' }
+const OTHER = { requirement: 'Plain need', chat: 'Plain talk', order: 'Plain job', feedback: 'Plain words' }
+
+const limitHold = new Set<string>()
+const two = await twoAccounts({ limitHold })
+const { platform, fresh, first, second } = two
+limitHold.add(first.accountId)
+
+const paragraph = (text: string) => [{ id: 'b1', type: 'p', text }]
+const criteria = (text: string) => [{ id: 'c1', text }]
+const steps = [{ id: 's1', action: 'Open the page', expected: 'The page is there' }]
+const tested = { title: 'A case', preconditions: '', steps }
+
+const evidence = (branch: string) => ({
+  repository: REPO, base: 'a'.repeat(40), head: 'b'.repeat(40), branch, files: [{ path: 'src/reminder.ts', change: 'added', added: 12, removed: 0 }], patch: null, patchTruncated: false, redacted: false,
+  checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }],
+})
+
+const isFor = (order: string) => ({ work }: RunSpec) => !!work && 'order' in work && work.order === order
+
+async function sample(who: Person, words: typeof MARKED) {
+  const { name, ids, ok, put, all, at } = who
+  Object.assign(ids, { portal: `${name}-portal`, request: `${name}-request`, decision: `${name}-decision`, result: `${name}-result` })
+  await put('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
+  await put('projects', at('portal'), { id: at('portal'), name: `${name} portal` })
+  const desk = await standInComputer(two, who, `${name} desk`)
+  Object.assign(ids, { computer: desk.machineId, account: await desk.connect() })
+  const atOnce = (count: number) => ok('PUT', `/machines/${at('computer')}/at-once`, { atOnce: count })
+  await atOnce(4)
+  const make = async (path: string, body: object): Promise<string> => {
+    const made = await ok<Record<string, { id: string }>>('POST', `/factory/${path}`, { requestId: fresh(), project: at('portal'), ...body })
+    const [record] = Object.values(made)
+    assert.ok(record?.id, path)
+    return record.id
+  }
+  const data = async (collection: string, id: string) => {
+    const found = (await all(collection)).find(record => record.id === id)
+    assert.ok(found, `${collection} ${id}`)
+    return found.data
+  }
+
+  ids['requirement'] = await make('requirements', { requestId: at('request'), title: words.requirement, body: paragraph(words.requirement), criteria: criteria(words.requirement) })
+  ids['blueprint'] = await make('blueprints', { title: `${words.requirement} job`, body: paragraph(words.requirement), requirements: [at('requirement')] })
+  await ok('POST', `/factory/blueprints/${at('blueprint')}/approve`, { requestId: fresh(), marks: { [at('blueprint')]: textMark(await data('blueprints', at('blueprint'))), [at('requirement')]: textMark(await data('requirements', at('requirement'))) } })
+
+  const pick = { source: `${at('account')}/1`, machine: at('computer'), model: 'haiku' }
+  const orderOf = async () => {
+    const id = await make('work-orders', { blueprint: at('blueprint'), title: words.order, body: paragraph(words.order), criteria: criteria(words.order), repository: REPO })
+    await ok('POST', `/factory/work-orders/${id}/ready`, { requestId: fresh() })
+    return id
+  }
+  const built = async () => {
+    const order = await orderOf()
+    await ok('POST', `/factory/work-orders/${order}/attempts`, { requestId: fresh(), pick, anyway: true })
+    const spec = await desk.next(isFor(order))
+    assert.ok(spec.work && 'branch' in spec.work && spec.work.branch)
+    await desk.report(spec, { type: 'started' }, { type: 'done', text: words.chat, evidence: evidence(spec.work.branch), said: { criteria: [], decisions: [], differs: [], notRun: [], missing: [], alsoFound: [`${words.chat} finding`] } })
+    return { order, attempt: `${order}:1`, branch: spec.work.branch }
+  }
+
+  const delivered = await built()
+  await ok('POST', `/factory/attempts/${delivered.attempt}/review`, {
+    requestId: fresh(), after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, note: words.chat, criteria: [{ id: 'c1', verdict: 'met' }], lesson: `${words.chat} lesson`,
+    change: { kind: 'requirement', of: at('requirement'), title: `${words.requirement} again`, body: paragraph(words.requirement), criteria: criteria(words.requirement), why: 'Clearer.' },
+  })
+  const { delivery } = await ok<{ delivery: { id: string } }>('POST', `/factory/attempts/${delivered.attempt}/deliver`, { requestId: fresh() })
+  const pull = await desk.next(isFor(delivered.order))
+  await desk.report(pull, { type: 'started' }, { type: 'done', text: 'Open.', pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/7', number: 7, title: words.order, branch: delivered.branch, head: 'b'.repeat(40), state: 'open', seenAt: platform.clock.now().toISOString() } })
+  const waits = await built()
+  Object.assign(ids, {
+    done: delivered.attempt, delivery: delivery.id, attempt: waits.attempt, built: waits.order, order: await orderOf(), blocker: await orderOf(),
+    proposal: (await all('specProposals'))[0]?.id ?? '', lesson: (await all('guidanceNotes'))[0]?.id ?? '',
+  })
+
+  ids['case'] = await make('test-cases', { title: `${words.requirement} case`, requirement: at('requirement'), criterion: 'c1', steps, proof: 'person' })
+  ids['run'] = await make('test-runs', { title: `${words.requirement} run`, cases: [at('case')] })
+  const { testResult } = await ok<{ testResult: { id: string } }>('POST', '/factory/test-results', { id: at('result'), run: at('run'), case: at('case'), status: 'failed', note: words.chat, tested, recordedAt: platform.clock.now().toISOString() })
+  assert.equal(testResult.id, at('result'))
+  ids['theme'] = await make('themes', { title: `${words.feedback} theme`, requirements: [at('requirement')] })
+  ids['feedback'] = await make('feedback', { title: words.feedback, text: words.feedback, theme: at('theme') })
+
+  await ok('POST', '/runs', { requestId: fresh(), sessionId: `${name}-chat`, message: words.chat, agent: 'claude', model: 'haiku', machineId: at('computer'), projectId: at('portal'), factory: { record: at('requirement') } })
+  const chat = await desk.next(({ tools }) => !!tools)
+  const suggest = async (title: string) => {
+    const before = new Set((await all('factorySuggestions')).map(({ id }) => id))
+    const { status, text } = await two.send('POST', { path: '/factory/tools', headers: { 'content-type': 'application/json', authorization: `Bearer ${chat.tools?.token}` }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest_record', arguments: { kind: 'requirement', title, text: words.requirement, criteria: [words.requirement], why: 'Missing.' } } } })
+    assert.equal(status, 200, text)
+    const made = (await all('factorySuggestions')).find(({ id }) => !before.has(id))
+    assert.ok(made, text)
+    return made.id
+  }
+  await who.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'requirements', id: at('requirement'), op: 'patch', data: { title: `${words.requirement} later` } }] })
+  await ok('POST', `/factory/specs/${at('requirement')}/restore`, { requestId: fresh(), mark: textMark(await data('requirements', at('requirement'))), revision: 1 })
+
+  const decided = await suggest(`${words.requirement} hours`)
+  ids['suggestion'] = await suggest(`${words.requirement} days`)
+  await desk.report(chat, { type: 'started' }, { type: 'done', text: words.chat, files: [] })
+  await ok('POST', '/factory/suggestions/decide', { requestId: at('decision'), decision: 'accept', items: [{ suggestion: decided }] })
+  const { decision } = (await data('factorySuggestions', decided)) as { decision?: string }
+  if (decision) ids['decision'] = decision
+  return { desk, orderOf, atOnce, pick }
+}
+
+const { desk, orderOf, atOnce, pick } = await sample(first, MARKED)
+await sample(second, OTHER)
+
+await atOnce(1)
+const pressed = [await orderOf(), await orderOf(), await orderOf()]
+await first.ok('POST', '/factory/presses', { requestId: fresh(), project: first.at('portal'), orders: pressed, pick, anyway: true })
+const limited = await desk.next()
+await desk.report(limited, { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: new Date(platform.clock.now().getTime() + 3_600_000).toISOString() } })
+await two.runs.sweep()
+first.ids['hold'] = (await first.all('workAttempts')).map(({ data }) => (data['hold'] as { id?: string } | null | undefined)?.id).find(Boolean) ?? ''
+
+const makes = (path: string, project: string, more: object = {}) => ({ path: `/factory/${path}`, body: { requestId: fresh(), project, title: 'A new one', ...more } })
+const acts = (path: string, more: object = {}) => ({ path: `/factory/${path}`, body: { requestId: fresh(), ...more } })
+const result = (id: string, run: string, testCase: string) => ({ path: '/factory/test-results', body: { id, run, case: testCase, status: 'passed', note: '', tested, recordedAt: '2026-12-16T10:00:00.000Z' } })
+const choose = (of: At) => ({ source: `${of('account')}/1`, machine: of('computer'), model: 'haiku' })
+const change = { requestId: 'review', after: null, decision: 'changes_requested', changesShown: true, note: 'Send one only.' }
+
+const WAYS = [
+  way('GET /api/factory', () => ({ path: '/factory' })),
+  way('GET /api/factory/revisions/:id/:n', at => ({ path: `/factory/revisions/${at('requirement')}/1` })),
+  way('GET /api/factory/revisions/:id/:n', at => ({ path: `/factory/revisions/${at('blueprint')}/1` })),
+  way('GET /api/factory/versions/:id', at => ({ path: `/factory/versions/${at('requirement')}` })),
+  way('GET /api/factory/versions/:id/:n', at => ({ path: `/factory/versions/${at('requirement')}/1` })),
+  way('POST /api/factory/specs/:id/restore', at => acts(`specs/${at('requirement')}/restore`, { mark: 'none', version: 1, versionMark: 'none' })),
+  way('GET /api/factory/attempts/:id', at => ({ path: `/factory/attempts/${at('attempt')}` })),
+  way('GET /api/factory/attempts/:id/pull-request', at => ({ path: `/factory/attempts/${at('done')}/pull-request` })),
+  way('POST /api/factory/requirements', at => makes('requirements', at('portal'))),
+  way('POST /api/factory/requirements', (at, own) => makes('requirements', own('portal'), { parent: at('requirement') })),
+  way('POST /api/factory/requirements', (at, own) => makes('requirements', own('portal'), { requestId: at('request') })),
+  way('POST /api/factory/blueprints', at => makes('blueprints', at('portal'))),
+  way('POST /api/factory/blueprints', (at, own) => makes('blueprints', own('portal'), { requirements: [at('requirement')] })),
+  way('POST /api/factory/blueprints/:id/approve', at => acts(`blueprints/${at('blueprint')}/approve`, { marks: {} })),
+  way('POST /api/factory/work-orders', at => makes('work-orders', at('portal'))),
+  way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { blueprint: at('blueprint') })),
+  way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { blockedBy: [at('blocker')] })),
+  way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { from: { attempt: at('done'), finding: 0 } })),
+  way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { target: { machine: at('computer'), account: at('account'), model: null } })),
+  way('POST /api/factory/work-orders/:id/links', at => acts(`work-orders/${at('order')}/links`, { blockedBy: [] })),
+  way('POST /api/factory/work-orders/:id/links', (at, own) => acts(`work-orders/${own('order')}/links`, { blockedBy: [at('blocker')] })),
+  way('POST /api/factory/work-orders/:id/links', (at, own) => acts(`work-orders/${own('order')}/links`, { parent: at('blocker') })),
+  way('POST /api/factory/work-orders/:id/pins', at => acts(`work-orders/${at('order')}/pins`, { revision: 1 })),
+  way('POST /api/factory/work-orders/:id/pins', (at, own) => acts(`work-orders/${own('order')}/pins`, { blueprint: at('blueprint'), revision: 1 })),
+  way('POST /api/factory/test-cases', at => makes('test-cases', at('portal'))),
+  way('POST /api/factory/test-cases', (at, own) => makes('test-cases', own('portal'), { requirement: at('requirement') })),
+  way('POST /api/factory/test-runs', at => makes('test-runs', at('portal'), { cases: [] })),
+  way('POST /api/factory/test-runs', (at, own) => makes('test-runs', own('portal'), { cases: [at('case')] })),
+  way('POST /api/factory/test-runs', (at, own) => makes('test-runs', own('portal'), { cases: [], attempt: at('attempt'), workOrder: at('built') })),
+  way('POST /api/factory/test-runs', (at, own) => makes('test-runs', own('portal'), { cases: [], workOrder: at('built') })),
+  way('POST /api/factory/test-runs/:id/agent', at => acts(`test-runs/${at('run')}/agent`, { act: 'start' })),
+  way('POST /api/factory/test-runs/:id/agent', at => acts(`test-runs/${at('run')}/agent`, { act: 'stop' })),
+  way('POST /api/factory/test-results', at => result(fresh(), at('run'), at('case'))),
+  way('POST /api/factory/test-results', (at, own) => result(fresh(), own('run'), at('case'))),
+  way('POST /api/factory/test-results', (at, own) => result(at('result'), own('run'), own('case'))),
+  way('POST /api/factory/test-results/:id/fix', at => acts(`test-results/${at('result')}/fix`)),
+  way('POST /api/factory/test-results/:id/fix', (at, own) => acts(`test-results/${own('result')}/fix`, { workOrder: at('blocker') })),
+  way('POST /api/factory/feedback', at => makes('feedback', at('portal'))),
+  way('POST /api/factory/feedback', (at, own) => makes('feedback', own('portal'), { theme: at('theme') })),
+  way('POST /api/factory/feedback/many', at => makes('feedback/many', at('portal'), { items: [{ title: 'One' }] })),
+  way('POST /api/factory/feedback/many', (at, own) => makes('feedback/many', own('portal'), { theme: at('theme'), items: [{ title: 'One' }] })),
+  way('POST /api/factory/themes', at => makes('themes', at('portal'))),
+  way('POST /api/factory/themes', (at, own) => makes('themes', own('portal'), { requirements: [at('requirement')] })),
+  way('POST /api/factory/themes', (at, own) => makes('themes', own('portal'), { workOrders: [at('order')] })),
+  way('POST /api/factory/themes', (at, own) => makes('themes', own('portal'), { feedback: [at('feedback')] })),
+  way('POST /api/factory/feedback/work', at => makes('feedback/work', at('portal'), { from: { kind: 'feedback', id: at('feedback') }, make: 'requirement' })),
+  way('POST /api/factory/feedback/work', (at, own) => makes('feedback/work', own('portal'), { from: { kind: 'feedback', id: at('feedback') }, make: 'requirement' })),
+  way('POST /api/factory/feedback/work', (at, own) => makes('feedback/work', own('portal'), { from: { kind: 'theme', id: at('theme') }, make: 'workOrder' })),
+  way('POST /api/factory/attempts/:id/checks', at => acts(`attempts/${at('attempt')}/checks`)),
+  way('POST /api/factory/attempts/:id/move', at => acts(`attempts/${at('attempt')}/move`, { pick: choose(at) })),
+  way('POST /api/factory/attempts/:id/move', (at, own) => acts(`attempts/${own('attempt')}/move`, { pick: choose(at) })),
+  way('POST /api/factory/attempts/:id/move/fresh', at => acts(`attempts/${at('attempt')}/move/fresh`)),
+  way('POST /api/factory/attempts/:id/review', at => ({ path: `/factory/attempts/${at('attempt')}/review`, body: { ...change, requestId: fresh() } })),
+  way('POST /api/factory/attempts/:id/deliver', at => acts(`attempts/${at('done')}/deliver`)),
+  way('POST /api/factory/deliveries/:id/refresh', at => acts(`deliveries/${at('delivery')}/refresh`)),
+  way('POST /api/factory/proposals/:id/accept', at => acts(`proposals/${at('proposal')}/accept`, { mark: 'none' })),
+  way('POST /api/factory/proposals/:id/dismiss', at => acts(`proposals/${at('proposal')}/dismiss`)),
+  way('POST /api/factory/guidance/:id/keep', at => acts(`guidance/${at('lesson')}/keep`)),
+  way('POST /api/factory/guidance/:id/dismiss', at => acts(`guidance/${at('lesson')}/dismiss`)),
+  way('POST /api/factory/checks', at => acts('checks', { machine: at('computer'), repository: REPO })),
+  way('POST /api/factory/suggestions/decide', at => acts('suggestions/decide', { decision: 'accept', items: [{ suggestion: at('suggestion') }] })),
+  way('POST /api/factory/suggestions/undo', at => acts('suggestions/undo', { decision: at('decision') })),
+  way('POST /api/factory/holds/:id/go-on', at => acts(`holds/${at('hold')}/go-on`)),
+  way('POST /api/factory/presses', (at, own) => acts('presses', { project: at('portal'), orders: [at('order')], pick: choose(own), anyway: true })),
+  way('POST /api/factory/presses', (at, own) => acts('presses', { project: own('portal'), orders: [at('order')], pick: choose(own), anyway: true })),
+  way('POST /api/factory/work-orders/:id/leave-line', at => acts(`work-orders/${at('order')}/leave-line`)),
+  way('POST /api/factory/work-orders/:id/draft', at => acts(`work-orders/${at('blocker')}/draft`)),
+  way('POST /api/factory/work-orders/:id/ready', at => acts(`work-orders/${at('blocker')}/ready`)),
+  way('POST /api/factory/work-orders/:id/attempts', at => acts(`work-orders/${at('blocker')}/attempts`, { pick: choose(at), anyway: true })),
+  way('POST /api/factory/work-orders/:id/attempts', (at, own) => acts(`work-orders/${own('order')}/attempts`, { pick: choose(at), anyway: true })),
+  way('POST /api/factory/work-orders/:id/cancel', at => acts(`work-orders/${at('order')}/cancel`)),
+  way('POST /api/factory/work-orders/:id/reopen', at => acts(`work-orders/${at('order')}/reopen`)),
+  way('POST /api/factory/projects/:id/stop-all', at => acts(`projects/${at('portal')}/stop-all`)),
+]
+
+test('each factory address answers for its own account', () => eachForItsOwn(two, 'factory', WAYS, { words: Object.values(MARKED) }))

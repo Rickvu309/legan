@@ -76,6 +76,7 @@ export const SYNCED: SyncedKinds = {
   hubs: 'records',
   aiSources: 'records',
   hubUses: 'records',
+  hubPlans: 'records',
   factoryPhases: 'records',
   factoryComments: 'records',
   factorySuggestions: 'records',
@@ -90,7 +91,7 @@ export const SYNCED: SyncedKinds = {
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
 
 export const MIRRORS: { [K in keyof SyncedValues]?: Mirror<K> } = {
-  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models', 'machine', 'routes'] },
+  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models', 'machine', 'routes', 'subagents', 'otherChats'] },
 }
 
 export const FOLDS: Partial<Record<keyof SyncedKinds, string>> = {
@@ -112,7 +113,7 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
 }
 
 export const JOINED: Partial<Record<string, readonly string[]>> = {
-  activity: ['replies', 'reactions'],
+  activity: ['text', 'replies', 'reactions'],
   issues: ['reactions', 'labels', 'files', 'links'],
   projects: ['comments', 'activity', 'milestones', 'files', 'resources', 'labels', 'members'],
   initiatives: ['comments', 'activity', 'projects'],
@@ -128,9 +129,14 @@ export const ALONGSIDE: Partial<Record<string, readonly string[]>> = {
 }
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {
-  issues: ['title', 'status', 'description', 'priority', 'assignee'],
-  projects: ['name', 'status'],
+  issues: ['title', 'status', 'description', 'priority', 'assignee', 'project', 'due', 'dueFull', 'dueSort', 'dueDate'],
+  projects: ['name', 'summary', 'status'],
+  factoryPhases: ['name'],
   documents: ['title', 'status'],
+}
+
+export const TOGETHER: Partial<Record<string, { by: string; fields: readonly string[] }>> = {
+  issues: { by: 'dueDate', fields: ['due', 'dueFull', 'dueSort', 'dueDate'] },
 }
 
 export const VALUES = 'storeValues'

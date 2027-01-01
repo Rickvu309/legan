@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, toNamespacedPath } from 'node:path'
 import { checkServer } from './api.mjs'
 import { errorLine } from './redact.mjs'
 import { isVersion, newer, restarts } from './restart.mjs'
+import { pinned, verifyList } from './trust.mjs'
 
 export { newer }
 
@@ -29,15 +30,69 @@ export function downloadsOf(home, config) {
   return checkServer(saved || config.server)
 }
 
-async function get(url) {
+class DownloadFailed extends Error {}
+class SizeMismatch extends Error {}
+
+async function get(url, limit) {
+  if (!pinned) return downloadBytes(url)
+  try {
+    return await downloadBytes(url, limit)
+  } catch (error) {
+    if (error instanceof SizeMismatch) throw error
+    throw new DownloadFailed('The download did not finish.')
+  }
+}
+
+async function downloadBytes(url, limit) {
   const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), redirect: 'error' })
   if (!res.ok) throw new Error(`${url} answered ${res.status}.`)
-  return Buffer.from(await res.arrayBuffer())
+  if (limit === undefined) return Buffer.from(await res.arrayBuffer())
+  const chunks = []
+  let size = 0
+  for await (const chunk of res.body) {
+    size += chunk.length
+    if (size > limit) throw new SizeMismatch('Unexpected download size.')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks, size)
 }
 
 export async function stageUpdate({ home, origin, version, nodeVersion = process.versions.node }) {
-  const manifest = JSON.parse((await get(`${origin}/runner/manifest.json`)).toString('utf8'))
-  if (!isVersion(manifest?.version) || !newer(manifest.version, version)) return { state: 'current' }
+  const latest = JSON.parse(await get(`${origin}/runner/manifest.json`, pinned ? 1024 * 1024 : undefined))
+  if (!isVersion(latest?.version) || !newer(latest.version, version)) return { state: 'current' }
+  if (!pinned) return stage(home, origin, latest, nodeVersion)
+  const next = latest.version
+  if (next.length > 50 || !next.split('.').every(n => Number.isSafeInteger(Number(n)))) return { state: 'current' }
+  const base = `${origin}/runner/${next}`
+  let part
+  try {
+    const list = verifyList(await get(`${base}/list.json`, 1024 * 1024), await get(`${base}/signature.json`, 16384), next)
+    part = join(home.home, 'runner', next + '.part')
+    return await stage(home, origin, list, nodeVersion)
+  } catch (error) {
+    if (part) try { rmSync(part, { recursive: true, force: true }) } catch {}
+    if (error instanceof DownloadFailed) throw error
+    return { state: 'refused', version: next }
+  }
+}
+
+function matches(bytes, file) {
+  return (!pinned || bytes.length === file.size) && createHash('sha256').update(bytes).digest('hex') === file.sha256
+}
+
+function intact({ dir, files }) {
+  try {
+    return lstatSync(dir).isDirectory() && readdirSync(dir).length === files.length && files.every(file => {
+      const path = join(dir, file.path)
+      const stat = lstatSync(path)
+      return stat.isFile() && stat.size === file.size && matches(readFileSync(path), file)
+    })
+  } catch {
+    return false
+  }
+}
+
+async function stage(home, origin, manifest, nodeVersion) {
   if (manifest.node?.version !== nodeVersion) return { state: 'needs-installer', version: manifest.version }
   const files = Array.isArray(manifest.files) ? manifest.files : []
   if (!files.length || !files.every(f => FILE.test(f?.path ?? '') && /^[0-9a-f]{64}$/.test(f?.sha256 ?? ''))) throw new Error('The runner manifest lists files Legan does not expect.')
@@ -46,9 +101,10 @@ export async function stageUpdate({ home, origin, version, nodeVersion = process
   const part = `${target}.part`
   rmSync(part, { recursive: true, force: true })
   mkdirSync(part, { recursive: true, mode: 0o700 })
-  for (const { path, sha256 } of files) {
-    const bytes = await get(`${origin}/runner/${manifest.version}/${path}`)
-    if (createHash('sha256').update(bytes).digest('hex') !== sha256) {
+  for (const file of files) {
+    const { path } = file
+    const bytes = await get(`${origin}/runner/${manifest.version}/${path}`, pinned ? file.size : undefined)
+    if (!matches(bytes, file)) {
       rmSync(part, { recursive: true, force: true })
       throw new Error(`The download of ${path} did not match the runner manifest.`)
     }
@@ -56,7 +112,7 @@ export async function stageUpdate({ home, origin, version, nodeVersion = process
   }
   rmSync(target, { recursive: true, force: true })
   renameSync(part, target)
-  return { state: 'staged', version: manifest.version, dir: target }
+  return { state: 'staged', version: manifest.version, dir: target, ...(pinned && { files }) }
 }
 
 async function tryOut({ dir, version, tryMs = TRY_MS }) {
@@ -82,12 +138,34 @@ function linkedTo(link) {
   }
 }
 
+function remember(root, target) {
+  const version = basename(target)
+  const canonical = path => toNamespacedPath(realpathSync.native(path))
+  if (!isVersion(version) || !lstatSync(root).isDirectory() || !lstatSync(dirname(target)).isDirectory() ||
+      !lstatSync(target).isDirectory() || relative(canonical(root), canonical(target)) !== version) {
+    throw new Error("Legan couldn't tell which version is in use.")
+  }
+  const cli = lstatSync(join(target, 'cli.mjs'), { throwIfNoEntry: false })
+  if (cli && !cli.isFile()) {
+    throw new Error("Legan couldn't tell which version is in use.")
+  }
+  const last = join(root, 'last')
+  const temp = last + '.' + randomUUID() + '.tmp'
+  try {
+    writeFileSync(temp, version, { flag: 'wx', flush: true })
+    renameSync(temp, last)
+  } finally {
+    rmSync(temp, { force: true })
+  }
+}
+
 export function switchTo(home, dir) {
   const current = join(home.home, 'runner', 'current')
   const next = `${current}.${process.pid}.tmp`
+  const old = process.platform === 'win32' ? linkedTo(current) : null
+  if (old) remember(join(home.home, 'runner'), old)
   rmSync(next, { force: true })
   symlinkSync(dir, next, 'junction')
-  const old = process.platform === 'win32' ? linkedTo(current) : null
   if (old) rmdirSync(current)
   try {
     renameSync(next, current)
@@ -102,7 +180,7 @@ function putBack(old, current, error) {
     symlinkSync(old, current, 'junction')
   } catch (again) {
     if (linkedTo(current) === old) return
-    throw new Error(`${error.message}. The link to the version in use could not be put back either: ${again.message}. If Legan does not start again on this computer, run the command from Legan (Router) again.`, { cause: error })
+    throw new Error(`${error.message}. The link to the version in use could not be put back either: ${again.message}. If Legan does not start again on this computer, run the command from Legan (Router) again.`, { cause: again })
   }
 }
 
@@ -158,11 +236,19 @@ export function createUpdater({
 
   const check = () => staged ? null : checking ??= download().finally(() => { checking = null })
 
+  function refuse(next) {
+    known = next
+    staged = null
+    log(`This computer couldn’t verify runner ${next}, so it’s still using ${version}. Legan will try again later.`)
+  }
+
   async function download() {
     checkedAt = clock()
     try {
       const result = await stageUpdate({ home, origin: downloadsOf(home, config), version: oldest })
+      if (result.state === 'refused') return refuse(result.version)
       if (result.state === 'staged') {
+        if (pinned && !intact(result)) return refuse(result.version)
         if (!await startsHere(result)) return
         staged = result
         log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
@@ -171,6 +257,7 @@ export function createUpdater({
         log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Router) again.`)
       }
     } catch (error) {
+      if (pinned) return log('This computer couldn’t check for a runner update. Legan will try again later.')
       log(`Couldn't check for a runner update: ${error.message}`)
     }
   }
@@ -201,6 +288,7 @@ export function createUpdater({
   }
 
   function takeOver() {
+    if (pinned && !intact(staged)) return refuse(staged.version)
     switchTo(home, staged.dir)
     records.switched(staged.version)
     log(`Switching to Legan runner ${staged.version}.`)
@@ -233,6 +321,7 @@ export function createUpdater({
         staged = null
         return
       }
+      if (!switched) return
       stop()
       void runner.close()
     }, idleMs)

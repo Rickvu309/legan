@@ -1,4 +1,9 @@
+import type { startRemote } from '../index.ts'
 import type { Data } from '../records.ts'
+
+export { createClient, type ClientOptions } from '../client.ts'
+
+type Options = NonNullable<Parameters<typeof startRemote>[0]>
 
 type Mutation = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; baseRev?: number; data?: Data; from?: Data }
 
@@ -100,7 +105,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   globalThis.fetch = async (url: RequestInfo | URL, init: RequestInit = {}) => {
     const path = new URL(String(url), location.origin).pathname
     if (!path.startsWith('/api/')) return real(url, init)
-    if (path === '/api/auth/session') return json(200, { account, workspace })
+    if (path === '/api/auth/session') return json(200, { account, workspace, alone: true })
     if (path === '/api/sync/snapshot') {
       const live = [...rows].filter(([, r]) => !r.deleted).map(([k, r]) => {
         const [collection, ...rest] = k.split('/')
@@ -115,6 +120,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   }
 
   class EventSource {
+    onerror: ((event: Event) => void) | null = null
     sent: number
     handlers: Record<string, Handler>
     closed: boolean
@@ -151,11 +157,11 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   }
 
   const memory = new Map<string, string>()
-  const storage = { get length() { return memory.size }, key: (i: number) => [...memory.keys()][i] ?? null, getItem: (k: string) => (memory.has(k) ? memory.get(k) : null), setItem: (k: string, v: unknown) => memory.set(k, String(v)), removeItem: (k: string) => memory.delete(k) }
+  const storage = { get length() { return memory.size }, key: (i: number) => [...memory.keys()][i] ?? null, getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: unknown) => memory.set(k, String(v)), removeItem: (k: string) => memory.delete(k) }
 
   return {
-    EventSource,
-    storage,
+    EventSource: EventSource satisfies Options['EventSource'],
+    storage: storage satisfies Options['storage'],
     versions,
     saves,
     record: (collection: string, id: string) => rows.get(`${collection}/${id}`) ?? null,

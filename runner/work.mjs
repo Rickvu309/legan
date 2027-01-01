@@ -4,18 +4,22 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
-import { newTests, rulesOf, touchedIn } from './facts.mjs'
+import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
-import { capture, runCheck } from './checks.mjs'
-import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
+import { findCode, startAsked } from './code-start.mjs'
+import { dropUnfinished, keepUnfinished, unfinishedHere } from './unfinished.mjs'
+import { ProxyFailure } from './proxy-wire.mjs'
+import { capture, runCheck, saveLog } from './checks.mjs'
+import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
-import { redact } from './redact.mjs'
-import { allowOnline, placeProblem, unsupported } from './repos.mjs'
+import { redact, shownError } from './redact.mjs'
+import { allowOnline, defaultBranchOf, placeProblem, unsupported } from './repos.mjs'
 import { readSaid, splitReport, withPlaces } from './said.mjs'
-import { uncontained } from './sandbox.mjs'
+import { NotArranged, uncontained } from './sandbox.mjs'
+import { listsWithin } from './smallest.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -23,15 +27,15 @@ import { ANYWHERE } from './command.mjs'
 export const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 export const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
+const READ_MS = 60 * 1000
 const COMPARE_FETCH_MS = 30_000
 const COMPARE_MS = 30_000
 const MAX_COMPARED = 20
 const MAX_PATCH = 5 * 1024 * 1024
-const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
 const MAX_NOTE = 2000
 const MAX_SHOWN = 1200
-const MAX_PACKAGE_LISTS = 50
+const MAX_UNREAD = 50
 const MAX_PATHS = 200
 const MAX_LOG = 100 * 1024
 const LEGAN = { GIT_AUTHOR_NAME: 'Legan', GIT_AUTHOR_EMAIL: 'legan@localhost', GIT_COMMITTER_NAME: 'Legan', GIT_COMMITTER_EMAIL: 'legan@localhost' }
@@ -51,8 +55,15 @@ const isShown = ({ install, shown }) =>
   && (install ? shown.checks.length > 0 && typeof shown.install === 'string' : shown.checks.some(({ online }) => online))
 
 const WITH_AGENT = new Set(['build', 'test'])
+const ONTO_HEAD = /^[0-9a-f]{40}$/
 
 export const hasAgent = job => WITH_AGENT.has(job.action)
+
+const ontoProblem = job => {
+  if (!Object.hasOwn(job, 'onto')) return false
+  const { onto } = job
+  return !onto || typeof onto !== 'object' || !Number.isSafeInteger(onto.number) || onto.number < 1 || !ONTO_HEAD.test(onto.head)
+}
 
 export function invalidJob(job) {
   if (job.action === 'checks') {
@@ -67,6 +78,7 @@ export function invalidJob(job) {
     const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
     return sound ? null : 'The comparison names something the runner cannot use.'
   }
+  if (ontoProblem(job)) return 'The work order names something the runner cannot use.'
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
   return sound ? null : 'The work order names something the runner cannot use.'
@@ -92,24 +104,57 @@ export async function must(args, options, what) {
 }
 
 async function fetchBase(repo, signal, log) {
-  const tracking = `refs/remotes/${repo.remote}/${repo.defaultBranch}`
-  const { ok, timedOut, stderr } = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/heads/${repo.defaultBranch}:${tracking}`], { cwd: repo.path, timeout: FETCH_MS, signal })
+  const failed = branch => new WorkError('fetch_failed', `This computer couldn't get the latest ${branch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
+  const report = detail => log(`couldn't fetch ${repo.key}: ${detail}`)
+  const defaultBranch = await defaultBranchOf(repo.path, repo.remote, signal).catch(error => {
+    signal.throwIfAborted()
+    report(error.detail || error.message)
+    if (error.detail !== undefined) throw failed(repo.defaultBranch)
+    throw new WorkError('fetch_failed', `The remote ${repo.remote} of ${repo.key} has no default branch now. Set one on its Git server, then build again.`)
+  })
+  const tracking = `refs/remotes/${repo.remote}/${defaultBranch}`
+  const { ok, timedOut, stderr } = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/heads/${defaultBranch}:${tracking}`], { cwd: repo.path, timeout: FETCH_MS, signal })
   signal.throwIfAborted()
   if (!ok) {
-    log(`couldn't fetch ${repo.key}: ${timedOut ? 'it took too long' : redact(stderr.trim())}`)
-    throw new WorkError('fetch_failed', /couldn't find remote ref/.test(stderr)
-      ? `${repo.key} no longer has a branch named ${repo.defaultBranch}. In its folder on that computer, run: ${ANYWHERE} repo add .`
-      : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
+    report(timedOut ? 'it took too long' : redact(stderr.trim()))
+    throw failed(defaultBranch)
   }
-  return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
+  const base = await must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${defaultBranch} branch`)
+  return { base, start: base, defaultBranch }
 }
 
-async function startingPoint(repo, from, signal, log) {
-  const tip = await alone(repo.path, () => fetchBase(repo, signal, log))
-  if (!from) return { base: tip, start: tip }
-  if (!await builtHere(repo.path, from)) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
-  const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
-  return { base, start: from }
+const newestTip = (repo, signal, log) => alone(repo.path, () => fetchBase(repo, signal, log))
+
+async function pulledStart(repo, onto, tip, signal, log) {
+  const seen = `refs/legan-pull/${onto.number}`
+  const fetched = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/pull/${onto.number}/head:${seen}`], { cwd: repo.path, timeout: FETCH_MS, signal })
+  signal.throwIfAborted()
+  if (!fetched.ok) {
+    log(`couldn't fetch pull request #${onto.number} of ${repo.key}: ${fetched.timedOut ? 'it took too long' : redact(fetched.stderr.trim())}`)
+    throw new WorkError('fetch_failed', `This computer couldn't get pull request #${onto.number} of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
+  }
+  try {
+    const head = (await must(['rev-parse', '--verify', `${seen}^{commit}`], { cwd: repo.path, signal }, `Couldn't read pull request #${onto.number}`)).toLowerCase()
+    if (head !== onto.head) throw new WorkError('pull_request_moved', `Pull request #${onto.number} got new commits. Check GitHub and build again.`)
+    const base = await must(['merge-base', head, tip.base], { cwd: repo.path, signal }, `Couldn't find where pull request #${onto.number} meets ${tip.defaultBranch}`)
+    const tree = await must(['rev-parse', '--verify', `${head}^{tree}`], { cwd: repo.path, signal }, `Couldn't read pull request #${onto.number}`)
+    const start = await must(['commit-tree', tree, '-p', base, '-m', `Pull request #${onto.number}`], { cwd: repo.path, signal, env: LEGAN }, `Couldn't start from pull request #${onto.number}`)
+    await keepUnfinished(repo.path, `legan/${String(onto.key).toLowerCase()}-onto-${onto.attempt}`, start)
+    return { base, start, defaultBranch: tip.defaultBranch }
+  } finally {
+    await git(['update-ref', '-d', seen], { cwd: repo.path })
+  }
+}
+
+async function startingPoint(repo, from, signal, log, unfinished = false, onto = null) {
+  return alone(repo.path, async () => {
+    const tip = await fetchBase(repo, signal, log)
+    if (onto) return pulledStart(repo, onto, tip, signal, log)
+    if (!from) return tip
+    if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
+    const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
+    return { base, start: from, defaultBranch: tip.defaultBranch }
+  })
 }
 
 const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OWN/objects" > .git/objects/info/alternates && cp "$OWN/shallow" .git/shallow &&
@@ -128,18 +173,13 @@ async function copyCommits(objects, own, commits, signal) {
   writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
 }
 
-export async function checkout(repo, dir, { base, start }, branch, { signal, contain, reads: tools }) {
+export async function openPlace(repo, dir, branch, { signal, contain, reads: tools = [] }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
   const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
-  for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
-  await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  await copyCommits(objects, own, [base, start], signal)
   const reads = [join(own, 'objects'), ...tools]
-  mkdirSync(join(own, 'info'), { recursive: true })
-  writeFileSync(join(own, 'info/attributes'), '* !diff\n')
   const env = { ...PRIVATE, GIT_DIR: own, GIT_WORK_TREE: code }
-  const mine = (args, what = 'Couldn’t prepare the build folder', more = {}) => must(args, { cwd: own, env: { ...env, ...more.env }, timeout: FETCH_MS, signal }, what)
+  const mine = (args, what = 'Couldn’t prepare the build folder', more = {}) => must(args, { cwd: own, env: { ...env, ...more.env }, timeout: FETCH_MS, signal, ...(more.input !== undefined && { input: more.input }) }, what)
 
   async function inside(script, given, what = 'Couldn’t prepare the build folder', { alsoReads = [], alsoWrites = [] } = {}) {
     if (![code, temp, ownHome].every(isFolder)) throw new Error(`${what}: a command replaced the build folder`)
@@ -186,23 +226,35 @@ export async function checkout(repo, dir, { base, start }, branch, { signal, con
     return aside
   }
 
-  await putBack(start, { ignored: true })
-  await showCommit(start)
-  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
 }
 
-async function identity(repo) {
+export async function checkout(repo, dir, { base, start, earlier }, branch, options) {
+  const place = await openPlace(repo, dir, branch, options)
+  const { code, own, temp, ownHome, objects, format } = place
+  const { signal } = options
+  for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
+  await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
+  await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
+  mkdirSync(join(own, 'info'), { recursive: true })
+  writeFileSync(join(own, 'info/attributes'), '* !diff\n')
+  await place.putBack(start, { ignored: true })
+  await place.showCommit(start)
+  return place
+}
+
+export async function identity(repo) {
   const [name, email] = await Promise.all(['user.name', 'user.email'].map(key => must(['config', '--get', key], { cwd: repo.path }, 'Git has no name and email for this repository')))
   return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email }
 }
 
-async function newBranch(repo, branch, head) {
+async function newBranch(repo, branch, head, held = false) {
   const none = '0'.repeat(head.length)
   for (let copy = 1; copy <= MAX_COPIES; copy++) {
     const name = copy === 1 ? branch : `${branch}-${copy}`
     const { ok, stderr } = await git(['update-ref', `refs/heads/${name}`, head, none], { cwd: repo.path })
     if (ok) {
-      await alone(repo.path, () => keepBuilt(repo.path, name, head))
+      await (held ? keepBuilt(repo.path, name, head) : alone(repo.path, () => keepBuilt(repo.path, name, head)))
       return name
     }
     if (!/already exists/.test(stderr)) throw new Error(`Couldn't make the branch ${name}: ${gitSaid(stderr)}`)
@@ -216,7 +268,7 @@ async function commit(repo, job, { mine, own, saveFiles }, { base, start }, bran
   const nested = staged.split('\n').find(line => line.startsWith('160000 '))
   if (nested) throw new WorkError('patch_refused', `The agent left another Git repository inside the work, in ${nested.split('\t')[1]}, so Legan can’t save it as a commit.`)
   const treeOf = commit => mine(['rev-parse', `${commit}^{tree}`])
-  const unchanged = tree === await treeOf(start)
+  const unchanged = !job.code?.unfinished && tree === await treeOf(start)
   if (tree === await treeOf(base) || (unchanged && !(job.from && job.acceptUnchanged === true))) return null
   const place = `${job.key}, attempt ${job.attempt}`
   const subject = typeof job.title === 'string' && job.title.replace(/\s+/g, ' ').trim()
@@ -244,27 +296,47 @@ export function parseChanges(statuses, counts) {
   return files
 }
 
-async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
-  const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv']
-  const [statuses, counts] = await Promise.all([mine([...range, '-z', '--name-status', base, head]), mine([...range, '-z', '--numstat', base, head])])
-  const all = parseChanges(statuses, counts)
-  const files = []
-  let room = MAX_LISTED
-  for (const file of all) if ((room -= Buffer.byteLength(JSON.stringify(file)) + 1) > 0) files.push(file)
+const textId = (mode, id) => mode.startsWith('100') ? id : null
+
+function changesFrom(raw) {
+  const parts = raw.split('\0')
+  const statuses = []
+  const texts = []
+  for (let i = 0; i < parts.length - 1;) {
+    const [, modeBefore, modeAfter, before, after, letter] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])/.exec(parts[i++])
+    statuses.push(letter, ...parts.slice(i, i += letter === 'R' ? 2 : 1))
+    texts.push({ before: textId(modeBefore, before), after: textId(modeAfter, after) })
+  }
+  return { statuses: statuses.map(part => `${part}\0`).join(''), texts }
+}
+
+async function evidenceOf({ mine, env, own, dir }, base, head, secrets, name = 'changes') {
+  const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none']
+  const [raw, counts] = await Promise.all([mine([...range, '-z', '--raw', '--no-abbrev', base, head]), mine([...range, '-z', '--numstat', base, head])])
+  const { statuses, texts } = changesFrom(raw)
+  const files = parseChanges(statuses, counts)
+  const textsOf = new Map(files.map((file, i) => [file, texts[i]]))
   const { ok, tooLong, stdout, stderr } = await git([...range, '-p', '--no-color', '--full-index', base, head], { cwd: own, env, timeout: FETCH_MS })
   if (!ok && !tooLong) throw new Error(`Couldn’t show the changes: ${redact(gitSaid(stderr)) || 'Git gave no reason'}`)
   const shown = redact(stdout, secrets)
-  const patchTruncated = tooLong || shown.length > MAX_PATCH || files.length < all.length
-  const patch = join(dir, 'out/changes.patch')
+  const patchTruncated = tooLong || shown.length > MAX_PATCH
+  const patch = join(dir, `out/${name}.patch`)
   writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
-  return { files, patch, patchTruncated, redacted: shown !== stdout }
+  return { files, textsOf, patch, patchTruncated, redacted: shown !== stdout }
+}
+
+async function sinceOf({ earlier, head }, place, { send, secrets = [] }) {
+  if (!earlier) return null
+  const { files, patch, patchTruncated } = await evidenceOf(place, earlier, head, secrets, 'since')
+  return { patch: (await send(basename(patch), patch)).fileId, files: files.length, ...(patchTruncated && { cut: true }) }
 }
 
 const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
 
 function changedBy(command, files) {
   const scripts = SCRIPTS.test(command)
-  return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
+  const runs = name => command.includes(name) || holds(command, name) || (scripts && basename(name) === 'package.json')
+  return files.filter(file => namesOf(file).some(runs)).map(({ path, from }) => from ? `${path} (renamed from ${from})` : path)
 }
 
 const isShort = note => note.length <= MAX_NOTE
@@ -281,8 +353,9 @@ function onlineNote(repo, command) {
 const reportOf = text => splitReport(text).report
 
 export async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
-  const { name, parser } = AGENTS[agent]
+  const { name, parser, saidAtLast } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [], model, secrets })
+  const shownWords = words => shownError(words, { secrets })
   const limit = AbortSignal.timeout(limitMs)
   const ending = createEnding(onLimits)
   const onLine = line => {
@@ -313,13 +386,13 @@ export async function talk({ agent, model, prompt, place, base, reads, names, pa
     return { ...outcome, ...cost }
   }
   if (limit.aborted) throw tooLong()
-  if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${lastLine(ended.stderr)}`)
+  if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${shownWords(lastLine(ended.stderr))}`)
   const error = outcome?.error ?? (lastLine(ended.stderr) || `${name} exited with code ${ended.code} before it finished.`)
   const refused = agentEnded(error)
   const reason = refused?.reason ?? outcome?.reason ?? null
   const { reason: atLimit = null, ...more } = reason ? {} : limitFields(ending.limit ?? await limited(ended))
   signal.throwIfAborted()
-  throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
+  throw new WorkError(reason ?? atLimit, refused?.error ?? (saidAtLast && outcome ? error : shownWords(error)), { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
 }
 
 export async function mayBuild(job, { repo, repos, codex, secrets }, withCodex = false) {
@@ -374,9 +447,28 @@ function stillRuns(left, place, { log }) {
   log(`${left} of the processes that this build started could not be ended.`)
 }
 
+async function refusalOf(work) {
+  try {
+    await work()
+    return null
+  } catch (error) {
+    if (!(error instanceof NotArranged)) throw error
+    return error.message
+  }
+}
+
 export async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
-  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
+  let start
+  try {
+    start = contained(command, sandboxOf(place, context, online))
+  } catch (error) {
+    if (!(error instanceof NotArranged)) throw error
+    const message = `${error.message}\n`
+    saveLog(log, typeof log === 'function' ? cleaner(place, secrets)(message) : message)
+    return { status: 'not_run', exitCode: null, durationMs: null, reason: error.message, needs: false, unsaved: null, noSandbox: false }
+  }
+  const { left, ...ended } = await runCommand(start, { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
   stillRuns(left, place, context)
   return ended
 }
@@ -419,21 +511,20 @@ function endOnly({ log, reason, ...result }) {
   }
 }
 
-export async function packagesFor(job, base, place, kept, context) {
+export async function packagesFor(job, base, place, kept, context, start = job.from ?? base) {
   if (!kept) return null
-  const note = keptFor(kept, place.dir)
-  if (job.from ? note : note?.commit === base && note.install === context.repo.install) {
+  if (keptFor(kept, place.dir, { commit: base, install: context.repo.install })) {
     await step(context, 'packages', 'Copying the installed packages', async () => {
       await place.givePackages(kept)
-      await place.putBack(job.from ?? base, { ignored: false })
+      await place.putBack(start, { ignored: false })
     })
     return kept
   }
-  if (job.from) {
-    await step(context, 'packages', 'Building without packages: the ones installed for this work order are gone', () => {})
-    return null
-  }
   await install(base, place, kept, context)
+  if (start !== base) {
+    await place.putBack(start, { ignored: false })
+    await place.showCommit(start)
+  }
   return kept
 }
 
@@ -442,26 +533,44 @@ export function openedTools({ key, tools = [] }, log) {
   return toolFolders(tools)
 }
 
-export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
-  await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
-  const wanted = branchOf(job)
-  const { dir, kept, release } = await claimFolder(job, context)
+async function withStart(job, prompt, dir, context) {
+  const { repo, signal, log } = context
+  const { code, prompt: promptFor } = startAsked(job, prompt)
+  if (!code) return { job, prompt }
+  const branch = branchOf({ key: job.key, attempt: code.attempt, branch: code.branch })
+  const keep = finish => alone(repo.path, async () => {
+    signal.throwIfAborted()
+    await finish()
+    const name = code.unfinished ? () => keepUnfinished(repo.path, branch, code.commit) : async () => { if (!await builtHere(repo.path, code.commit)) await newBranch(repo, branch, code.commit, true) }
+    await name().catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
+  })
+  const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
+  return { job: { ...job, from }, prompt: promptFor(from) }
+}
+
+export async function build(asked, context) {
+  const { agent, model, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, onEnded = left => left.release(), log, limitMs, contained, secrets = [] } = context
+  await mayBuild(asked, context, agent === 'codex' && !asked.proxy?.address)
+  const wanted = branchOf(asked)
+  const { dir, kept, leave, release } = await claimFolder(asked, context)
   let saved = null
+  let finished = false
   try {
-    log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
+    log(`builds ${asked.key}, attempt ${asked.attempt}, in ${dir}`)
+    const { job, prompt } = await withStart(asked, context.prompt, dir, context)
     const tools = openedTools(repo, log)
     const contain = blocked ? uncontained : contained
-    const { base, start, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
-      const { base, start } = await startingPoint(repo, job.from, signal, log)
+    const { base, start, defaultBranch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
+      const onto = job.onto && { ...job.onto, key: job.key, attempt: job.attempt }
+      const { base, start, defaultBranch } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto)
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { base, start, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
+      return { base, start, defaultBranch, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
     })
-    const packages = await packagesFor(job, base, place, kept, context)
+    const packages = await packagesFor(job, base, place, kept, context, start)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
-    onAgent()
+    onAgent({ dir, base, start, branch: wanted })
     place.used = true
     const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
     const cost = spentOf(outcome)
@@ -470,15 +579,23 @@ export async function build(job, context) {
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
-    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
+    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job.onto ? { ...job, from: null } : job, place, { base, start }, wanted))
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: report, ...(said && { said }), ...cost }
+    const followed = start !== base && !saved.unchanged && (!job.code?.unfinished || job.onto)
+    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(followed && { earlier: start }), text: report, ...(said && { said }), ...cost }
     onBuilt(built)
-    return await checked(built, place, packages, context)
+    const result = await checked(built, place, packages, context)
+    if (job.from && job.code?.unfinished) await dropUnfinished(repo.path, job.from)
+    if (built.earlier) await dropUnfinished(repo.path, built.earlier)
+    finished = true
+    return result
   } finally {
-    await release(!!saved)
+    leave()
+    const over = { release: () => release(!!saved) }
+    if (finished) await over.release()
+    else await onEnded(over)
   }
 }
 
@@ -486,12 +603,15 @@ export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
+  const earlier = HASH.test(built.earlier) && (await git(['cat-file', '-e', `${built.earlier}^{commit}`], { cwd: repo.path, signal })).ok ? built.earlier : undefined
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head, earlier }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
-    return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
+    const result = await checked({ ...built, earlier }, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
+    if (earlier) await dropUnfinished(repo.path, earlier)
+    return result
   } finally {
     await release(true)
   }
@@ -504,7 +624,7 @@ function whyNoChecks(blocked, restarts) {
 
 const STILL_RUNS = 'Something Legan started for this work is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then start this again.'
 const TOO_LONG = 'The checks took too long to run once more.'
-const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
+const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. The next build installs them again.'
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
@@ -523,9 +643,12 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
   if (place.gone) return [...asked.map(check => notRun(check, place.gone)), ...held]
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
   place.used = true
-  if (packages) await place.givePackages(packages)
-  await place.putBack(commit, { ignored: !packages })
-  await place.showCommit(commit)
+  const unready = await refusalOf(async () => {
+    if (packages) await place.givePackages(packages)
+    await place.putBack(commit, { ignored: !packages })
+    await place.showCommit(commit)
+  })
+  if (unready) return [...asked.map(check => notRun(check, unready)), ...held]
   const checks = []
   let timeLeft = once ? checkMs : Infinity
   for (const [index, check] of asked.entries()) {
@@ -536,7 +659,11 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     }
     const timeout = Math.min(checkMs, timeLeft)
     if (timeout <= 0) throw new Error(TOO_LONG)
-    if (index) await place.putBack(commit, { ignored: false })
+    const refusal = index ? await refusalOf(() => place.putBack(commit, { ignored: false })) : null
+    if (refusal) {
+      checks.push(notRun(check, refusal))
+      continue
+    }
     const log = join(place.dir, `out/${prefix}-${first + index + 1}.log`)
     const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${first + index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
     signal.throwIfAborted()
@@ -570,12 +697,12 @@ export async function tryChecks(job, context) {
   const { dir, kept, release } = await claimFolder(job, context)
   try {
     log(`tries the checks of ${repo.key} in ${dir}`)
-    const { commit, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
-      const { base } = await startingPoint(repo, null, signal, log)
+    const { commit, branch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
+      const { base, defaultBranch: branch } = await startingPoint(repo, null, signal, log)
       forgetTried(context, base)
       const problem = await unsupported(repo.path, base)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
+      return { commit: base, branch, place: blocked ? null : await checkout(repo, dir, { base, start: base }, branch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
     const install = place && kept ? await installed(commit, place, kept, context) : null
     const ready = place && (!install || install.status === 'passed')
@@ -583,7 +710,7 @@ export async function tryChecks(job, context) {
     const checks = ready ? await runChecks(commit, place, install && kept, context, { ...THE_BUILD, yes: true }) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
     if (ready) keepPassed(context, commit, checks)
     const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], secrets, send)
-    return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
+    return { type: 'done', text: '', files: [], checked: { commit, branch, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
     await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
     await release(true)
@@ -621,11 +748,11 @@ export async function checkAttempt(job, context) {
     const fresh = job.install ? join(dir, 'kept') : null
     const installation = fresh && await install(job.commit, place, fresh, context, 'no check ran')
     place.used = true
-    const packages = fresh ?? (kept && keptFor(kept, dir) ? kept : null)
+    const packages = fresh ?? (kept && keptFor(kept, dir, { commit: base }) ? kept : null)
     const checks = await runChecks(job.commit, place, packages, context, { ...THE_BUILD, yes: true, first })
     const tried = repo.install && !packages ? [] : triedOn(context, base)
     for (const [index, check] of checks.entries()) if (didNotPass(check) && tried[first + index]) check.before = tried[first + index]
-    doubt(checks, parseChanges(await place.mine(['diff-tree', '-r', '-M', '--no-ext-diff', '-z', '--name-status', base, job.commit]), ''))
+    doubt(checks, parseChanges(await place.mine(['diff-tree', '-r', '-M', '--no-ext-diff', '--ignore-submodules=none', '-z', '--name-status', base, job.commit]), ''))
     const [sentInstall = null] = await withLogs(installation ? [endOnly(installation)] : [], secrets, send)
     return { type: 'done', text: '', files: [], checked: { commit: job.commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
@@ -666,8 +793,8 @@ async function addBefore(checks, base, place, packages, context) {
 
 function joined(ran, place, secrets) {
   const file = join(place.dir, 'out/without-the-change.log')
-  const texts = ran.map(({ command, status, exitCode, log }) => {
-    const text = log ? readFileSync(log, 'utf8') : '[Its log could not be saved on the computer]'
+  const texts = ran.map(({ command, status, exitCode, log, reason }) => {
+    const text = log ? readFileSync(log, 'utf8') : status === 'not_run' && reason ? reason : '[Its log could not be saved on the computer]'
     return `$ ${redact(command, secrets)}\n${text.length > MAX_LOG ? `[The start is left out]\n${lastPart(text, MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
   })
   writeFileSync(file, texts.join('\n'), { mode: 0o600 })
@@ -685,13 +812,14 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   const log = joined(ran, place, context.secrets)
   if (ran.some(({ status }) => status === 'failed')) return { result: 'fail', log }
   if (ran.every(({ status }) => status === 'passed')) return { result: 'pass', log }
-  return { result: 'not_run', log, note: 'A check did not finish.' }
+  return { result: 'not_run', log, note: ran.find(({ status }) => status === 'not_run')?.reason ?? 'A check did not finish.' }
 }
 
-async function factsOf(files, checks, { base, head }, place, packages, context) {
-  const { repo } = context
+async function factsOf(files, textsOf, checks, { base, head }, place, packages, context) {
+  const { repo, signal, log } = context
   const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
-  const touched = await touchedIn(files, rules, { base, head }, place, { signal: context.signal, timeout: FETCH_MS })
+  const read = fileReader({ cwd: place.own, env: place.env, timeout: READ_MS, signal, log })
+  const touched = await touchedBy(files, rules, { before: (_, file) => read(textsOf.get(file).before), after: (_, file) => read(textsOf.get(file).after) })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }
   if (checks.some(didNotPass)) await addBefore(checks, base, place, packages, context)
   if (!checks.every(({ status }) => status === 'passed')) return { touched }
@@ -728,16 +856,18 @@ async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, com
   return { branch, commit, ...(unknown ? { answer: 'unknown', why: unknown } : fits ? { answer: 'yes' } : { answer: 'no', files, ...(more && { more }) }) }
 }
 
-async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
+async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, restarts = 0, earlier, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
-  const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const since = await sinceOf({ earlier, head: saved.head }, place, context)
   doubt(checks, files)
-  const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
-  const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, secrets }), ({ answer }) => answer !== 'unknown')
-  const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
+  const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
+  const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, repo: { ...repo, defaultBranch: defaultBranch ?? repo.defaultBranch }, secrets }), ({ answer }) => answer !== 'unknown')
+  const changed = repo.install ? packageLists(files) : []
+  const unread = touched.flatMap(item => item.unread ? [item.path] : [])
+  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, ...(since && { since }), checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
   const list = said && await placed(said, files, place, saved, context)
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }

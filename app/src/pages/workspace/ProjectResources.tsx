@@ -24,7 +24,7 @@ type ProjectResourcesProps = {
   who: string
   set: (changes: Partial<Project>, note?: string) => void
   sources: Source[]
-  reads: number
+  reads: number | null
 }
 
 type ProjectFilePreviewProps = { projectId: string; fileId: string; close: () => void }
@@ -41,7 +41,7 @@ function uploadError(u: ProjectUpload): string | null {
 
 export function ProjectResources({ p, who, set, sources, reads }: ProjectResourcesProps) {
   const documents = useStore(s => s.documents)
-  const meId = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const allUploads = useStore(s => s.projectUploads)
   const uploads = useMemo(() => (allUploads || []).filter(u => u.project === p.id), [allUploads, p.id])
   const [open, setOpen] = useState(true)
@@ -51,7 +51,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { resumeUploads() }, [])
 
-  const linkable = documents.filter(d => !d.sample && documentRole(d, meId) && !(p.resources || []).includes(d.id))
+  const linkable = documents.filter(d => !d.sample && documentRole(d, session) && !(p.resources || []).includes(d.id))
   const choose = () => input.current?.click()
   const addItems: MenuItem[] = [
     { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_FILE.size}`, onSelect: choose },
@@ -79,7 +79,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
 
   return (
     <ProjectSection className={'ws-presources' + (dragging ? ' wx-drop' : '')} {...drop} title="Sources" open={open} onToggle={() => setOpen(o => !o)}
-      count={sources.length ? `${sources.length}, Legan reads ${reads}` : null} addLabel="Add source" addItems={addItems}
+      count={sources.length ? [sources.length, reads !== null && `Legan reads ${reads}`].filter(Boolean).join(', ') : null} addLabel="Add source" addItems={addItems}
       after={<>
         <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { uploadFiles(p.id, e.target.files!); e.target.value = ''; setOpen(true) }} />
@@ -103,7 +103,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
                   ? <Tooltip label={`Use ${TYPES}`}><span className="ws-upload-msg" tabIndex={0}>{uploadError(u)}</span></Tooltip>
                   : <span className="ws-upload-msg">{uploadError(u)}</span>
                 : u.progress >= 1
-                ? <span className="ws-upload-reading" role="status">Reading the text…</span>
+                ? <span className="ws-upload-reading" role="status">Saving…</span>
                 : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ transform: `translateX(${u.progress * 100 - 100}%)` }} /></span>}
               <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
             </div>
@@ -121,9 +121,9 @@ function ProjectFilePreview({ projectId, fileId, close }: ProjectFilePreviewProp
   const project = useStore(s => s.projects.find(x => x.id === projectId))
   const f = project?.files?.find(x => x.id === fileId)
   const people = useStore(s => s.people)
-  const meId = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   if (!f) return null
-  const by = f.addedBy === 'me' || f.addedBy === meId ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
+  const by = f.addedBy === 'me' || f.addedBy === session.me ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
   return (
     <FilePreview fileId={f.fileId} name={f.name} size={f.size} kind={f.kind as FileKind | null} text={f.text} lines={f.excerpt} onClose={close}
       meta={`Added ${formatDate(f.addedAt)}${by ? ` by ${by}` : ''}`} onDelete={() => deleteFiles(projectId, [f.id])}>

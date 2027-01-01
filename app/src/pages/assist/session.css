@@ -13,7 +13,8 @@
 .ses-label span { font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; }
 
 .ses-plan ul { display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: 0; list-style: none; }
-.ses-plan li { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--text-sm); line-height: 18px; color: var(--body); }
+.ses-plan li { display: flex; align-items: flex-start; gap: var(--space-2); padding-block: 3px; font-size: var(--text-sm); line-height: 18px; color: var(--body); overflow-wrap: anywhere; }
+.ses-plan li > :first-child { flex: none; margin-top: 2px; }
 .ses-plan li.is-completed span { color: var(--muted); }
 .ses-plan li.is-canceled span { color: var(--caption); text-decoration: line-through; }
 .ses-plan li.is-inProgress span { font-weight: var(--weight-medium); color: var(--heading); }
@@ -26,6 +27,7 @@
 .ses-prompt-row { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-prompt-row:empty { display: none; }
 .ses-prompt-note { flex-wrap: wrap; text-align: end; color: var(--error-text); }
+.ses-prompt-note.is-waiting { color: var(--muted); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
 .ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
 .ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }
@@ -37,6 +39,7 @@
 .ses-sent-kind { color: var(--muted); }
 .ses-sent-before { container: ses-sent / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1); width: 100%; max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-sent-lead { flex: none; display: flex; align-items: center; min-height: var(--control-sm); color: var(--muted); }
+.ses-sent-note { flex-basis: 100%; color: var(--muted); }
 .ses-sent-chips { flex: 1 1 0; display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .ses-sent-chips .btn { flex: none; }
 .ses-sent-chips .btn.ses-sent-doc { flex: 0 1 auto; max-width: 100%; }
@@ -46,6 +49,14 @@
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
 .ses-request-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.ses-written .ses-request-via { align-items: flex-start; }
+.ses-written-from { min-width: 0; overflow-wrap: anywhere; }
+.ses-written-link { color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
+.ses-written-link:hover { color: var(--heading); }
+.ses-written .as-bubble { background: none; box-shadow: inset 0 0 0 1px var(--rule); }
+:is(.ses-card, .ses-threaded) .ses-written { align-items: flex-start; }
+.ses-written .ses-prompt-row { flex-basis: auto; max-width: 100%; }
+.ses-went-on { display: flex; flex-direction: column; gap: var(--space-1); }
 .ses-work { display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
 .ses-work:empty { display: none; }
 .ses-work > .exit-ghost { position: absolute; top: calc(100% + var(--space-2)); inset-inline-start: 0; }
@@ -54,10 +65,15 @@
 .ses-end-lost { display: flex; flex-direction: column; gap: var(--space-0-5); }
 .ses-end-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--ink); }
 .ses-end-time { font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); font-variant-numeric: tabular-nums; }
-.ses-end-actions { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-sm); }
+.ses-end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--control-sm); }
 .ses-end-link { font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
 .ses-end-link:hover { color: var(--heading); }
 .ses-end-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
+.ses-read-chats { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
+.ses-read-chats > a { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; color: var(--body); }
+.ses-read-chats > a > .ico { flex: none; color: var(--caption); }
+.ses-read-chats > a > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.ses-read-chats > a:hover { text-decoration: underline; }
 :is(.ses-rerun, .ses-why) { font-size: var(--text-xs); line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .ses-seg .as-shimmer.is-still.is-stopping { color: var(--muted); }
@@ -75,7 +91,11 @@
 .ses-reply-box { display: contents; }
 .ses-reply-box > .as-sources { padding: var(--space-3) var(--space-4) 0; }
 .ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
+.ses-waiting .ses-callout-actions .btn { border-color: var(--caption); }
+.ses-callout-actions:empty { display: none; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.ses-callout .callout-text > p { white-space: pre-line; }
+.ses-callout .as-md { width: 100%; font-size: inherit; line-height: inherit; }
 
 .ses-file-list { container: reslink / inline-size; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ses-response > .ses-file-list { margin-top: var(--space-2); }
@@ -134,8 +154,8 @@
 .ses-doc-page.is-deck { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-3); }
 .ses-doc-slide { display: flex; flex: 0 1 256px; flex-direction: column; justify-content: flex-end; gap: var(--space-1); min-width: 0; aspect-ratio: 16 / 9; padding: var(--space-4); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-control), 0 0 0 .5px var(--rule); overflow: hidden; }
 .ses-doc-slide[data-layout=title], .ses-doc-slide[data-layout=section] { justify-content: center; }
-.ses-doc-slide-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-semibold); color: var(--heading); overflow-wrap: anywhere; text-wrap: balance; }
-.ses-doc-slide-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-xs); line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.ses-doc-slide-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-semibold); color: var(--heading); overflow-wrap: anywhere; text-wrap: balance; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
+.ses-doc-slide-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-xs); line-height: 16px; color: var(--muted); overflow-wrap: anywhere; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .ses-doc-count { flex: none; align-self: flex-end; font-size: var(--text-xs); line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 @container (max-width: 320px) {
   .ses-doc-page.is-deck { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
@@ -159,3 +179,8 @@
 @media (pointer: coarse) {
   .ses-made .btn, :is(.ses-checks, .ses-proposals) .btn, .ses-doc:has(.ses-checks) .ses-doc-acts .btn { min-height: var(--control-touch); }
 }
+.ses-move { display: flex; flex-direction: column; gap: var(--space-4); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.ses-move-to { display: flex; flex-direction: column; gap: var(--space-3); }
+.ses-move p, .ses-move dl, .ses-move dd { margin: 0; }
+.ses-move dt { font-weight: var(--weight-medium); color: var(--heading); }
+.ses-move dd + dt { margin-top: var(--space-2); }

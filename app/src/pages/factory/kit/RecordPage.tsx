@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
-import { Button, Crumbs, EmptyState, Panel, Textarea, toast } from '../../../design-system/index.ts'
+import { Button, Crumbs, EmptyState, Panel, Textarea, Tooltip, toast, useCut } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { Editor } from '../../workspace/documents/index.ts'
 import '../../issue/issue.css'
 import { nowISO } from './clock.ts'
 import { KINDS, listPath, recordPath, type DraftCollection, type RecordKind } from './kinds.ts'
+import { LeftText } from './LeftText.tsx'
 import { useArriving } from './useArriving.ts'
-import { editRecord } from './useEdits.ts'
+import { editRecord, useLeftText } from './useEdits.ts'
 import './kit.css'
 
 type TitleProps = { label: string; value: string; onChange: (title: string) => void; selected?: boolean; className?: string }
 
-export function Title({ label, value, onChange, selected = false, className = 'iss-title type-title' }: TitleProps) {
+export function Title({ label, value, onChange, selected = false, className = 'iss-title' }: TitleProps) {
   const [text, setText] = useState(value)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (selected) field.current?.select() }, [selected])
@@ -21,7 +22,7 @@ export function Title({ label, value, onChange, selected = false, className = 'i
   const undone = useRef(false)
   useEffect(() => { if (before.current === null) setText(value) }, [value])
   return (
-    <Textarea ref={field} bare autoSize rows={1} className={className} aria-label={label} placeholder={label} value={text}
+    <Textarea ref={field} bare autoSize rows={1} className={className.split(' ').includes('type-title') ? className : className + ' type-title'} aria-label={label} placeholder={label} value={text}
       onFocus={() => { before.current = value }}
       onChange={e => {
         const next = e.target.value.replace(/\n/g, ' ')
@@ -95,21 +96,26 @@ export function Section({ title, count, action, children }: { title: string; cou
 }
 
 export function RefRow({ kind, record, mark, end, onClick }: { kind: RecordKind; record: { key: string; title: string }; mark?: ReactNode; end?: ReactNode; onClick?: () => void }) {
+  const [title, cut] = useCut<HTMLSpanElement>()
   return (
-    <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
-      {mark}<span className="type-id fac-ref-id">{record.key}</span><span className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
-    </a>
+    <Tooltip label={cut ? record.title : ''} align="start">
+      <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
+        {mark}<span className="type-id fac-ref-id">{record.key}</span><span ref={title} className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
+      </a>
+    </Tooltip>
   )
 }
 
 export function RecordNotFound({ kind, id }: { kind: RecordKind; id: string }) {
-  const { name } = KINDS[kind]
+  const { name, collection } = KINDS[kind]
   const arriving = useArriving()
+  const left = useLeftText(collection, id)
   if (arriving) return <Panel title="" aria-busy="true" />
+  if (left) return <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: id }]} />}><LeftText id={id} left={left} /></Panel>
   return (
     <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: 'Not found' }]} />}>
-      <EmptyState variant="compact" title={`${name} not found`} text={`${id} was moved, archived or never existed.`}>
-        <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to the Factory</Button>
+      <EmptyState variant="compact" title={`${name} not found`}>
+        <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to Factory</Button>
       </EmptyState>
     </Panel>
   )

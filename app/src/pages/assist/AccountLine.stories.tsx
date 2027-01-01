@@ -1,11 +1,12 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AgentRun, AgentSession, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { scriptRuns } from './replies.ts'
 import { addCongVan } from '../workspace/documents/storySetups.ts'
 import { scriptWillRun, type Resolve } from './workTarget.ts'
 
@@ -45,7 +46,7 @@ const code = async (canvasElement: HTMLElement) => {
 }
 
 export const AccountUnderTheBox: Story = {
-  ...page('/workbench', { setup: () => setup([OWN, TEAM]) }),
+  ...page('/work', { setup: () => setup([OWN, TEAM]) }),
   decorators: ruled(async () => goesTo(TEAM)),
   name: 'Account before sending, with two accounts it stands under the box and in the menu',
   play: async ({ canvasElement }) => {
@@ -60,7 +61,7 @@ export const AccountUnderTheBox: Story = {
 }
 
 export const AccountOnlyInTheMenu: Story = {
-  ...page('/workbench', { setup: () => setup([OWN]) }),
+  ...page('/work', { setup: () => setup([OWN]) }),
   decorators: ruled(async () => goesTo(OWN)),
   name: 'Account before sending, with one account it stands only in the menu',
   play: async ({ canvasElement }) => {
@@ -75,7 +76,7 @@ export const AccountOnlyInTheMenu: Story = {
 const HUB: Hub = { id: 'mach_desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: STUDIO.id, name: STUDIO.name, state: 'joined', refusal: null, lastUsedAt: null }] }
 
 export const AccountOnAHub: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { hubs: [HUB] }) }),
+  ...page('/work', { setup: () => setup([OWN], { hubs: [{ ...HUB, accounts: [{ id: 'local', label: 'Qwen 3', kind: 'local', form: 'anthropic', on: true }] }] }) }),
   decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
   name: 'Account before sending, with one account and one hub it stands under the box',
   play: async ({ canvasElement }) => {
@@ -85,7 +86,7 @@ export const AccountOnAHub: Story = {
 }
 
 export const AccountHubPicksModel: Story = {
-  ...page('/workbench', { setup: () => setup([], { computers: [{ ...STUDIO, agents: [{ ...STUDIO.agents[0]!, model: 'sonnet', problem: 'signed_out' }] }], hubs: [HUB] }) }),
+  ...page('/work', { setup: () => setup([], { computers: [{ ...STUDIO, agents: [{ ...STUDIO.agents[0]!, model: 'sonnet', problem: 'signed_out' }] }], hubs: [HUB] }) }),
   decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
   name: 'Model before sending, a hub picks it, so the box names the program and no model',
   play: async ({ canvasElement }) => {
@@ -102,7 +103,7 @@ const stoodIn: Resolve = async ({ pick }) => pick?.machine !== LAPTOP.id ? goesT
 const WHY_HUB = 'Laptop has no connected Claude Code account, so this runs through the hub on Desktop. It uses an API key, so your provider charges per use.'
 
 export const AccountHubStandsIn: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID] }) }),
+  ...page('/work', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID] }) }),
   decorators: ruled(stoodIn),
   name: 'Account before sending, a chosen computer that is signed out says why its hub is used and what it costs',
   play: async ({ canvasElement }) => {
@@ -121,10 +122,30 @@ export const AccountHubStandsIn: Story = {
   },
 }
 
+export const WelcomeAccountCosts: Story = {
+  ...page('/work?home=office', {
+    setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID], computer: { ...getState().computer!, agent: 'claude', machine: LAPTOP.id }, workDraft: { project: 'q1-launch' } }),
+    beforeEach: () => {
+      const never = () => new Promise<never>(() => {})
+      scriptRuns({ start: never, stop: never, answer: never, rerun: never })
+      return () => scriptRuns(null)
+    },
+  }),
+  decorators: ruled(() => stoodIn({ kind: 'chat', pick: { agent: 'claude', machine: LAPTOP.id } })),
+  name: 'Account before sending, the welcome screen says which computer, project and account new work uses, and what it costs',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText(WHY_HUB)).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Computer: Laptop' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Project: (?!none)/ })).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Set up a computer' })).toBeNull()
+  },
+}
+
 const OF_MIRA: Resolve = async () => ({ chosen: { agent: 'claude', source: 'claude/hub/guest_1', label: 'Mira’s hub', model: null, machine: LAPTOP.id, account: null, reason: 'your_setting', because: 'same_source' }, waiting: null, refused: null })
 
 export const AccountSharedHub: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
+  ...page('/work', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
   decorators: ruled(OF_MIRA),
   name: 'Account before sending, the hub of another person that was chosen for this work',
   play: async ({ canvasElement }) => {
@@ -159,11 +180,11 @@ function chatThroughHub() {
       ],
     } as unknown as AgentSession, ...s.agentSessions],
   }))
-  return `/workbench/${CHAT}`
+  return `/work/${CHAT}`
 }
 
 export const AccountGoesOnThroughHub: Story = {
-  ...page('/workbench', { setup: chatThroughHub }),
+  ...page('/work', { setup: chatThroughHub }),
   decorators: ruled(GOES_ON),
   name: 'Account before sending, a chat that goes on through the only hub says so under the reply box',
   play: async ({ canvasElement }) => {
@@ -178,7 +199,7 @@ export const AccountGoesOnThroughHub: Story = {
 }
 
 export const AccountGoesOnNamesNoModel: Story = {
-  ...page('/workbench', { setup: chatThroughHub }),
+  ...page('/work', { setup: chatThroughHub }),
   decorators: ruled(GOES_ON),
   name: 'Model before sending, a chat that goes on through a hub names none, because the hub picks it',
   play: async ({ canvasElement }) => {
@@ -198,7 +219,7 @@ export const AccountGoesOnThroughHubOnAPhone: Story = {
 }
 
 export const AccountUnknown: Story = {
-  ...page('/workbench', { setup: () => setup([OWN, TEAM]) }),
+  ...page('/work', { setup: () => setup([OWN, TEAM]) }),
   decorators: ruled(async () => { throw new Error('offline') }),
   name: 'Account before sending, without an answer no account is named',
   play: async ({ canvasElement }) => {
@@ -212,7 +233,7 @@ export const AccountUnknown: Story = {
 }
 
 export const AddressNamesItsModel: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { workView: { ...getState().workView, runWith: { agent: 'claude', model: 'opus' } } }) }),
+  ...page('/work', { setup: () => setup([OWN], { workView: { ...getState().workView, runWith: { agent: 'claude', model: 'opus' } } }) }),
   decorators: ruled(async () => ({ chosen: { agent: 'claude', source: 'asrc_gateway/1', label: 'Team gateway', model: 'big-model', machine: STUDIO.id, account: 'asrc_gateway', reason: 'picked', because: 'your_default' }, waiting: null, refused: null })),
   name: 'Account before sending, an address shows its own model and offers no other',
   play: async ({ canvasElement }) => {
@@ -223,6 +244,38 @@ export const AddressNamesItsModel: Story = {
     await expect(menu.getByRole('menuitemradio', { name: 'big-model' })).toHaveAttribute('aria-checked', 'true')
     await expect(menu.queryByText(/^Claude (Opus|Sonnet|Haiku)$/)).toBeNull()
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+const PLAIN_CHAT: AgentSession = {
+  id: 'ses-address', issue: null, document: null, project: null, title: 'Count the cups', createdAt: SEEN, seenAt: SEEN, agent: 'claude', model: 'default', sessionId: null, plan: null,
+  runs: [{ id: 'run-address', state: 'running', startedAt: SEEN, agent: 'claude' }],
+  activities: [{ id: 'ask', runId: 'run-address', at: SEEN, type: 'prompt', body: 'Count the cups sold last week.' }],
+}
+const withoutModel = (path: string) => ({
+  ...page(path, { setup: () => setup([], { agentSessions: [PLAIN_CHAT] }) }),
+  decorators: ruled(async () => ({ chosen: { agent: 'claude', source: 'asrc_gateway/1', label: 'Team gateway', model: null, machine: STUDIO.id, account: 'asrc_gateway', reason: 'your_setting', because: 'your_default' }, waiting: null, refused: null })),
+})
+
+export const AddressBuildButton: Story = {
+  ...withoutModel('/issue/ADV-1'),
+  name: 'An address without a model, the build button names the default of Claude Code after it is picked',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: /^Build model: / }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await userEvent.click(await menu.findByRole('menuitemradio', { name: 'Claude Code default' }))
+    await expect(await screen.findByRole('button', { name: 'Build model: Claude Code default' })).toHaveTextContent('Claude Code default')
+  },
+}
+
+export const AddressChatDetails: Story = {
+  ...withoutModel('/work/ses-address'),
+  name: 'An address without a model, the chat details name the default of Claude Code',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Chat details' }))
+    const row = (await canvas.findByText('Model:', { selector: '.proplist-sr' })).closest<HTMLElement>('.proplist-row')!
+    await waitFor(() => expect(within(row).getByText('Claude Code default')).toBeVisible())
   },
 }
 
@@ -287,7 +340,7 @@ export const AccountOnAnIssueReply: Story = {
 }
 
 export const AccountOnTheChatPage: Story = {
-  ...page('/workbench/ses-account', { setup: () => withChat() }),
+  ...page('/work/ses-account', { setup: () => withChat() }),
   decorators: keepsTeam,
   name: 'Account before sending, under the reply on the chat page',
   play: async ({ canvasElement }) => {
@@ -321,5 +374,67 @@ export const AccountForAnIssue: Story = {
   play: async () => {
     await waitFor(() => expect(screen.getAllByText('Uses o…e@kestrel.example')[0]).toBeVisible())
     await expect(asks.some(ask => ask.issueId === 'ADV-1')).toBe(true)
+  },
+}
+
+const QUILL = 'quill' as AgentId
+const WITH_QUILL: Computer = { ...STUDIO, agents: [...STUDIO.agents, { id: 'quill', name: 'Quill', version: '1.0.0', model: null }] }
+const OFFICE: Computer = { ...WITH_QUILL, id: 'mach_office', name: 'Office desktop' }
+const ofQuill = (id: string, label: string): AgentAccount => ({ ...account(id, label), agent: QUILL, method: 'quill_sign_in', source: `quill/mark/${id}` })
+const QUILLS = [ofQuill('three', 'q…l@kestrel.example'), ofQuill('four', 'r…n@kestrel.example')]
+const toQuill = ruled(async ({ pick }) => ({ chosen: { ...goesTo(QUILLS[0]!).chosen!, model: 'quill-large', machine: pick?.machine ?? STUDIO.id }, waiting: null, refused: null }))
+const SAVED = { agent: QUILL, model: 'quill-large' }
+
+export const UnknownAgentInANewChat: Story = {
+  ...page('/work', { setup: () => setup([OWN, ...QUILLS], { computers: [WITH_QUILL, OFFICE], workView: { ...getState().workView, runWith: SAVED } }) }),
+  decorators: toQuill,
+  name: 'A new chat with an agent this page doesn’t know shows its saved model and keeps it on another computer',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses q…l@kestrel.example')).toBeVisible())
+    await userEvent.click(await c.findByRole('button', { name: 'Model: quill-large' }))
+    const row = await screen.findByRole('menuitemradio', { name: 'quill-large' })
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Model' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Office desktop/ }))
+    await waitFor(() => expect(getState().workView.runWith).toEqual({ ...SAVED, machine: OFFICE.id }))
+    await expect(await c.findByRole('button', { name: 'Model: quill-large' })).toBeVisible()
+  },
+}
+
+export const UnknownAgentInAChat: Story = {
+  ...page('/work/ses-account', { setup: () => {
+    withChat({ computers: [WITH_QUILL], agentAccounts: [OWN, ...QUILLS] })
+    update(s => ({ agentSessions: s.agentSessions.map(one => ({ ...one, agent: QUILL, runs: one.runs.map(run => ({ ...run, agent: QUILL, model: 'quill-large' })) })) }))
+  } }),
+  decorators: toQuill,
+  name: 'A chat that an agent this page doesn’t know ran opens, names its account and offers no choice of model',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses q…l@kestrel.example')).toBeVisible())
+    await expect(within(canvasElement.querySelector<HTMLElement>('.as-sess-scroll')!).getByText('The kiosk sold 1,284 cups.')).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Model: / })).toBeNull()
+  },
+}
+
+export const UnknownAgentOnAnIssue: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    setup([OWN, ...QUILLS], { computers: [WITH_QUILL], agentSessions: [] })
+    update(s => ({ issues: s.issues.map(one => one.id === 'ADV-1' ? { ...one, build: { ...SAVED, at: SEEN } } : one) }))
+  } }),
+  decorators: toQuill,
+  name: 'An issue with an agent this page doesn’t know shows its saved model under Build model',
+  play: async () => {
+    await waitFor(() => expect(screen.getAllByText('Uses q…l@kestrel.example')[0]).toBeVisible())
+    await userEvent.click(await screen.findByRole('button', { name: 'Build model: quill-large' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    const row = await menu.findByRole('menuitemradio', { name: 'quill-large' })
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(menu.queryByRole('menuitem', { name: 'Set up a computer…' })).toBeNull()
   },
 }

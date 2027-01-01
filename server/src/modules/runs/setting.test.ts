@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPick } from './choose.ts'
-import { defaultComputer, settingFor } from './setting.ts'
+import { holdsByList } from '../../platform/holders/holders.ts'
+import { defaultComputer, movedComputer, settingFor } from './setting.ts'
 
 const SOURCE = 'codex/mark/one'
 
@@ -23,12 +24,20 @@ test('work that only Claude Code does keeps the person’s Claude model when the
 })
 
 test('a record that is missing, old or wrong gives Claude Code with its own model, and one bad route spoils no other', () => {
-  for (const settings of [null, undefined, 'x', {}, { agent: 'gemini', models: 'all' }, { agent: 'claude', models: { claude: '--model' } }]) {
+  for (const settings of [null, undefined, 'x', {}, { agent: 7, models: 'all' }, { agent: 'Not an id' }, { agent: 'claude', models: { claude: '--model' } }]) {
     assert.deepEqual(settingFor('message', settings), { agent: 'claude', source: null, model: null }, JSON.stringify(settings))
   }
-  const settings = { agent: 'codex', models: {}, routes: { chat: { agent: 'gemini', source: SOURCE }, message: { agent: 'codex', source: SOURCE, model: ' -x' } } }
+  const settings = { agent: 'codex', models: {}, routes: { chat: { agent: 7, source: SOURCE }, message: { agent: 'codex', source: SOURCE, model: ' -x' } } }
   assert.deepEqual(settingFor('chat', settings), { agent: 'codex', source: null, model: null })
   assert.deepEqual(settingFor('message', settings), { agent: 'codex', source: SOURCE, model: null })
+})
+
+test('an agent the server doesn’t know stays the agent of a setting, so nobody is sent to Claude Code instead', () => {
+  const later = { agent: 'later-agent', source: 'later-agent/mark/one', model: null }
+  assert.deepEqual(settingFor('message', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'later-agent', source: null, model: null })
+  assert.deepEqual(settingFor('message', { agent: 'later-agent' }, holdsByList), { agent: 'later-agent', source: null, model: null }, 'also for text from someone else')
+  assert.deepEqual(settingFor('chat', { agent: 'codex', routes: { chat: later } }), later)
+  assert.deepEqual(settingFor('thread', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'claude', source: null, model: 'opus' }, 'work that only Claude Code does stays with it')
 })
 
 test('a setting and a pick take the same model names, also with a slash, and never one that starts with a dash', () => {
@@ -45,4 +54,21 @@ test('a setting and a pick take the same model names, also with a slash, and nev
 test('the default computer is read from the same record', () => {
   assert.equal(defaultComputer({ machine: 'mach_1' }), 'mach_1')
   for (const settings of [null, {}, { machine: 7 }]) assert.equal(defaultComputer(settings), null)
+})
+
+test('a kind of work keeps the computer it names, and a name that is not text is left out without spoiling the account', () => {
+  const set = { agent: 'codex', source: SOURCE, model: null }
+  assert.equal(settingFor('chat', { routes: { chat: { ...set, machine: 'mach_1' } } }).machine, 'mach_1')
+  for (const machine of [7, null, {}]) {
+    const found = settingFor('chat', { routes: { chat: { ...set, machine } } })
+    assert.deepEqual([found.source, found.machine], [SOURCE, undefined])
+  }
+})
+
+test('a computer that got a new entry is renamed in the default and in each kind of work that names it', () => {
+  const set = { agent: 'codex', source: SOURCE, model: null }
+  const routes = { chat: { ...set, machine: 'mach_1' }, document: { ...set, machine: 'mach_3' }, message: set }
+  assert.deepEqual(movedComputer({ machine: 'mach_1', routes }, 'mach_1', 'mach_2'), { machine: 'mach_2', routes: { ...routes, chat: { ...set, machine: 'mach_2' } } })
+  assert.deepEqual(movedComputer({ machine: 'mach_1' }, 'mach_1', 'mach_2'), { machine: 'mach_2' })
+  assert.equal(movedComputer({ machine: 'mach_4', routes }, 'mach_5', 'mach_2'), null)
 })

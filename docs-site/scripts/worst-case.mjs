@@ -22,7 +22,17 @@ const FOUND = {
 const SEARCH = `const one = ${JSON.stringify(FOUND)}
 export const options = async () => {}
 export const init = async () => {}
-export const search = async words => ({ results: words === 'one' ? [{ id: 'one', data: async () => one }] : [] })
+let failed = false
+export const search = async (words, options) => {
+  if (words === 'retry' && options.filters.tab === 'Docs') {
+    if (!failed) {
+      failed = true
+      throw new Error('offline')
+    }
+    words = 'one'
+  }
+  return { results: words === 'one' ? [{ id: 'one', data: async () => one }] : [] }
+}
 `
 
 export async function worstCasePages({ root, dist, origin }) {
@@ -86,11 +96,68 @@ const measured = body => `(() => { ${MEASURE} ${body} })()`
 
 export async function checkWorstCase({ cdp, origin, fail, until }) {
   const look = async (where, body) => { for (const message of await cdp.evaluate(measured(body))) fail(where, message) }
-  const open = async (path, width) => {
-    await cdp.open(origin + path, { width, height: 844 }, 'light')
+  const open = async (path, width, scheme = 'light') => {
+    await cdp.open(origin + path, { width, height: 844 }, scheme)
     await cdp.evaluate('document.fonts.ready.then(() => true)')
   }
   const still = where => until(where, `document.getAnimations().every(one => one.playState !== 'running')`)
+
+  for (const [width, scheme] of [[390, 'light'], [390, 'dark'], [1440, 'light'], [1440, 'dark']]) {
+    const where = `guide table at ${width}px, ${scheme}`
+    await open('/your-computer/claude-code-and-codex', width, scheme)
+    const command = `[...document.querySelectorAll('.mdx-table code')].find(el => el.textContent === 'npm install -g @anthropic-ai/claude-code')`
+    if (!await cdp.evaluate(`Boolean(${command})`)) {
+      fail(where, 'the install command is missing or changed')
+      continue
+    }
+    const table = `${command}.closest('.mdx-table')`
+    await look(where, `
+      const code = ${command}
+      const box = code.closest('.mdx-table')
+      box.scrollIntoView({ block: 'center' })
+      const out = []
+      if (document.documentElement.dataset.theme !== '${scheme}') out.push('the requested theme is missing')
+      if (${width} === 1440) {
+        if (box.scrollWidth > box.clientWidth) out.push('the table does not fit at full width')
+        return out
+      }
+      if (box.scrollWidth <= box.clientWidth || document.documentElement.scrollWidth > innerWidth) out.push('the table must scroll inside the page')
+      if (new Set(linesOf(code).map(line => line.top)).size < 2) out.push('the install command does not wrap')
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        for (const word of node.data.matchAll(/\\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          if (range.getClientRects().length > 1) out.push('the install command breaks inside ' + word[0])
+        }
+      }
+      return out`)
+    if (width === 390) await cdp.shot(`install-${scheme}`)
+    const clip = await cdp.evaluate(`(() => {
+      const box = ${table}
+      box.querySelector('table').style.visibility = 'hidden'
+      const rect = box.getBoundingClientRect()
+      return { x: Math.floor(rect.right) - 10, y: Math.floor(rect.top + scrollY + rect.height / 2), width: 8, height: 2, scale: 1 }
+    })()`)
+    const edge = async () => (await cdp.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true })).data
+    const start = await edge()
+    await cdp.evaluate(`${table}.scrollLeft = ${table}.scrollWidth`)
+    const end = await edge()
+    await cdp.evaluate(`${table}.style.backgroundImage = 'none'`)
+    const plain = await edge()
+    if (width === 1440) {
+      if (start !== plain) fail(where, 'the cue appears when the table fits')
+      continue
+    }
+    if (start === plain) fail(where, 'the table has no cue for more columns')
+    if (end !== plain) fail(where, 'the cue remains at the last column')
+    await look(where, `
+      const code = ${command}
+      code.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'https://example.invalid/' + 'a'.repeat(120) }))
+      return document.documentElement.scrollWidth > innerWidth ? ['a long address widens the page'] : []`)
+  }
 
   for (const width of PHONES) {
     const at = `at ${width}px`
@@ -150,6 +217,23 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
   await open(NAMES, 1440)
   await cdp.shot('names-1440')
   await checkSidebar('at 1440px')
+
+  const retry = 'worst case, retry a filtered search'
+  await open(NAMES, 390)
+  await cdp.key('k', { meta: true })
+  await until(retry, "document.activeElement?.classList.contains('cmdm-input')")
+  await cdp.evaluate("document.querySelector('.docs-search-filter[aria-checked=true]').focus()")
+  await cdp.key('ArrowDown')
+  await look(retry, `
+    const stops = [...document.querySelectorAll('.docs-search-filter')].filter(el => el.tabIndex === 0)
+    const docs = stops[0]
+    return stops.length === 1 && docs === document.activeElement && docs.textContent === 'Docs' && docs.matches('[aria-checked=true]') ? [] : ['the filter row did not move to Docs']`)
+  await cdp.evaluate("document.querySelector('.cmdm-input').focus()")
+  await cdp.type('retry')
+  await until(retry, "document.querySelector('.docs-search-retry')?.textContent === 'Try again'")
+  await cdp.evaluate("document.querySelector('.docs-search-retry')?.focus()")
+  await cdp.key('Enter')
+  await until(retry, "document.querySelector('.docs-search-title') && document.activeElement?.value === 'retry'")
 
   for (const width of [320, 1440]) {
     const at = `at ${width}px`

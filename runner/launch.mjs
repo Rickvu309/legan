@@ -82,15 +82,56 @@ export function killTree(pid) {
   })
 }
 
+const SLACK_MS = 50
+const ENDS_LEFT = (pid, from, until) => `
+$from = [DateTimeOffset]::FromUnixTimeMilliseconds(${from}).UtcDateTime
+$until = [DateTimeOffset]::FromUnixTimeMilliseconds(${until}).UtcDateTime
+$known = @{ ${pid} = @($from, $until) }
+foreach ($round in 1..10) {
+  $all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | Where-Object CreationDate
+  $found = @{}
+  do {
+    $more = $false
+    foreach ($one in $all) {
+      $id = [int]$one.ProcessId
+      $parent = [int]$one.ParentProcessId
+      $at = $one.CreationDate.ToUniversalTime()
+      if ($found.ContainsKey($id) -or $id -eq ${pid} -or !$known.ContainsKey($parent) -or $at -lt $known[$parent][0] -or $at -gt $known[$parent][1]) { continue }
+      $found[$id] = $at
+      $known[$id] = @($at, [DateTime]::MaxValue)
+      $more = $true
+    }
+  } while ($more)
+  if (!$found.Count) { exit 0 }
+  foreach ($id in $found.Keys) {
+    try {
+      $process = [Diagnostics.Process]::GetProcessById($id)
+      $null = $process.Handle
+      if ([Math]::Abs(($process.StartTime.ToUniversalTime() - $found[$id]).TotalMilliseconds) -lt 10) { $process.Kill() }
+    } catch {}
+    $known[$id] = @($found[$id], [DateTime]::UtcNow)
+  }
+}
+exit 1`
+
+function endLeftOf(pid, from, until) {
+  return new Promise(ok => {
+    const shell = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', ENDS_LEFT(pid, from - SLACK_MS, until + SLACK_MS)], { windowsHide: true, stdio: 'ignore', timeout: ENDING_MS })
+    shell.once('error', () => ok(false))
+    shell.once('close', code => ok(code === 0))
+  })
+}
+
 const KEEPER = fileURLToPath(new URL('./keeper.mjs', import.meta.url))
 const DRAIN_MS = 2000
 
-export function keep({ file, args, cwd, env, helped = false, receipts = null, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {} }) {
+export function keep({ file, args, cwd, env, helped = false, receipts = null, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {}, use = null, alone = null, clears = null }) {
   const own = Object.fromEntries(['PATH', 'SystemRoot'].filter(name => process.env[name]).map(name => [name, process.env[name]]))
-  const child = spawn(process.execPath, [KEEPER], { cwd: dirname(KEEPER), env: own, stdio: [stdin, 'pipe', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true })
+  const child = spawn(process.execPath, [KEEPER], { cwd: dirname(KEEPER), env: own, stdio: alone ? ['ignore', 'ignore', 'ignore', 'pipe'] : [stdin, 'pipe', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true })
   const line = child.stdio[3]
   const tell = message => { if (line.writable) line.write(`${JSON.stringify(message)}\n`) }
   for (const pipe of [child.stdin, line]) pipe?.on('error', () => {})
+  if (alone) for (const held of [child, line]) held.unref()
   const mark = randomUUID()
   const receipt = helped && receipts ? join(receipts, mark) : null
   let record = { mark, helped, receipt }
@@ -112,22 +153,31 @@ export function keep({ file, args, cwd, env, helped = false, receipts = null, st
     return report ?? { code: null, signal: 'SIGKILL', ms: null, left: await endLeft(record, 0) }
   })])
   let limit = null
-  const stop = () => {
-    tell({ stop: true })
+  const stop = ({ hard = false } = {}) => {
+    tell({ stop: true, ...(hard && { hard }) })
     limit ??= setTimeout(() => WINDOWS ? killTree(child.pid) : child.kill('SIGKILL'), graceMs + endingMs)
   }
   void ended.finally(() => { limit ??= 0; clearTimeout(limit) })
-  tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, helped, receipt, stopSignal, graceMs } })
-  return { child, ended, stop }
+  tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, helped, receipt, stopSignal, graceMs, ...(clears && { clears }), ...(use && { use }), ...(alone && { alone }) } })
+  return { child, ended, stop, leave: () => tell({ leave: true }) }
 }
 
 function onWindows(command, args, { cwd, env }) {
+  const from = Date.now()
   const launched = launch(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
   if (!launched) return null
   const { child, identity } = launched
   child.stdin.on('error', () => {})
   const closed = new Promise(ok => child.once('error', error => ok({ code: null, error: error.message })).once('close', code => ok({ code })))
-  return { child, identity, closed, stop: () => { if (child.exitCode === null && child.signalCode === null) void killTree(child.pid) } }
+  async function endNow() {
+    child.kill()
+    await endLeftOf(child.pid, from, Date.now())
+    setTimeout(() => { for (const stream of [child.stdout, child.stderr]) stream.destroy() }, DRAIN_MS).unref()
+  }
+  return { child, identity, closed, stop: ({ hard = false } = {}) => {
+    if (child.exitCode !== null || child.signalCode !== null || child.killed) return
+    void (hard ? endNow() : killTree(child.pid))
+  } }
 }
 
 export function startKept(command, args, options) {

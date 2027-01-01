@@ -97,7 +97,7 @@ export type DocumentsFeature = {
   export?: boolean
 }
 
-export type FactoryFeature = { enabled?: boolean; accountsOnSeen?: boolean }
+export type FactoryFeature = { enabled?: boolean }
 
 export type FeatureSettings = {
   'project-updates'?: ProjectUpdatesFeature
@@ -157,7 +157,7 @@ export type AuditEntry = {
   issue: string | null
 }
 
-export type ImportField = 'Title' | 'Description' | 'Owner' | 'Team' | 'Due date' | 'Priority'
+export type ImportField = 'Title' | 'Description' | 'Owner' | 'Team' | 'Due date' | 'Creation date' | 'Priority'
 
 export type ImportError =
   | 'Missing title'
@@ -174,6 +174,7 @@ export type ImportRow = {
   team?: string
   assignee?: string | null
   dueDate: string | null
+  createdAt?: string
   priority: string
 }
 

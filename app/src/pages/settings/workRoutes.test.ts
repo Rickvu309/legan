@@ -5,7 +5,7 @@ import type { AgentAccount, AiSource, Computer, SourceSetting } from '../../../.
 import type { AppState } from '../../lib/store.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { settingOf, withRoute } from './savedRoutes.ts'
-import { WORK_ROWS, accountOf, defaultChoices, lineOf, optionsFor, routeOf, valueOf } from './workRoutes.ts'
+import { WORK_ROWS, accountOf, computerFor, defaultChoices, lineOf, optionsFor, routeOf, setToLine, takesDefault, valueOf } from './workRoutes.ts'
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.42', updateAvailable: false,
@@ -101,6 +101,20 @@ test('a Windows computer that is the default can be changed, and is not offered 
   assert.equal(ids(undefined, [LAPTOP]), null)
 })
 
+test('Router names only the default computer that is saved, also while it sleeps, and asks for one when none is', () => {
+  const asleep: Computer = { ...LAPTOP, status: 'offline' }
+  const both = ['laptop', 'desktop']
+  const shown = (machine: string | undefined, list: Computer[]) => {
+    const found = defaultChoices({ ...(machine && { machine }) }, list)
+    return found && [found.chosen, found.computers.map(one => one.id)]
+  }
+  assert.deepEqual(shown(undefined, [LAPTOP, DESKTOP]), [null, both])
+  assert.deepEqual(shown(undefined, [asleep, DESKTOP]), [null, both])
+  assert.deepEqual(shown('removed', [LAPTOP, DESKTOP]), [null, both])
+  assert.deepEqual(shown('laptop', [asleep, DESKTOP]), ['laptop', both])
+  assert.equal(shown('removed', [LAPTOP]), null)
+})
+
 test('a chosen address says who pays, waits while it can’t work, and is missed when it is gone', () => {
   const route = settingOf(gateway, null)
   const says = (changes: Partial<AiSource> | null, on: Partial<Computer> = {}) => lineOf(CHAT, route, listOf([{ ...LAPTOP, ...on }], [claude], changes ? [{ ...gateway, ...changes }] : []))
@@ -127,4 +141,39 @@ test('what the page saves is the record the server’s own test reads', () => {
   assert.deepEqual(all, recorded)
   assert.deepEqual(withRoute(all, 'chat', null), { message: all.message, factory_chat: all.factory_chat })
   assert.equal(settingOf(mine, undefined).model, null)
+})
+
+test('a computer that connects becomes the default only when none is saved or the saved one runs Windows', () => {
+  const asleep: Computer = { ...LAPTOP, status: 'offline' }
+  const windows: Computer = { ...LAPTOP, os: 'Windows 11' }
+  const takes = (machine: string | undefined, list: Computer[]) => takesDefault({ ...(machine && { machine }) }, list)
+  assert.equal(takes(undefined, [DESKTOP]), true)
+  assert.equal(takes('laptop', [LAPTOP, DESKTOP]), false)
+  assert.equal(takes('laptop', [asleep, DESKTOP]), false)
+  assert.equal(takes('removed', [LAPTOP, DESKTOP]), true)
+  assert.equal(takes('laptop', [windows, DESKTOP]), true)
+})
+
+test('a kind of work keeps its computer when only the model changes, and an older form has none', () => {
+  assert.deepEqual(settingOf({ agent: 'claude', source: 'claude/mark/one' }, 'opus', 'desktop'), { agent: 'claude', source: 'claude/mark/one', model: 'opus', machine: 'desktop' })
+  assert.deepEqual(settingOf({ agent: 'claude', source: 'claude/mark/one' }, 'opus'), { agent: 'claude', source: 'claude/mark/one', model: 'opus' })
+})
+
+test('the computer of a kind of work is said only while it is there with that account', () => {
+  const known = { computers: [LAPTOP, DESKTOP], agentAccounts: [claude, { ...claude, id: 'three', machine: 'desktop' }], aiSources: [gateway] }
+  const [one, address] = accountsOf(known) as [ReturnType<typeof accountsOf>[number], ReturnType<typeof accountsOf>[number]]
+  const at = (machine: string | undefined, account = one, facts: Parameters<typeof computerFor>[2] = known) => computerFor({ machine }, account, facts)?.name ?? null
+  assert.deepEqual([at('desktop'), at('laptop'), at('gone'), at(undefined)], ['Desktop', 'Laptop', null, null])
+  assert.deepEqual([at('laptop', address), at('desktop', address)], ['Laptop', null])
+  assert.equal(at('desktop', one, { ...known, computers: [LAPTOP] }), null)
+  assert.equal(at('desktop', one, { ...known, agentAccounts: [claude, { ...claude, id: 'three', machine: 'desktop', state: 'disconnected' }] }), null)
+})
+
+test('the computer that was set is named with what has to happen before work runs there', () => {
+  const line = (more: Partial<Computer>) => setToLine({ ...DESKTOP, ...more }, 'Desktop')
+  const pausedAt = '2026-12-24T10:00:00.000Z'
+  assert.equal(line({}), 'Set to run on Desktop.')
+  assert.equal(line({ status: 'offline' }), 'Set to run on Desktop when it’s on.')
+  assert.equal(line({ pausedAt }), 'Set to run on Desktop when it’s no longer paused.')
+  assert.equal(line({ status: 'offline', pausedAt }), 'Set to run on Desktop when it’s on and no longer paused.')
 })

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError } from '../../platform/index.ts'
-import { an, buttonsOn, onTelegram, texts, type MessageButton } from './testing/chatting.ts'
+import { HttpError, MailError } from '../../platform/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { an, buttonsOn, onTelegram, settleAll, texts, type MessageButton } from './testing/chatting.ts'
 import { answerLost, inThisOrder } from './testing/holding.ts'
-import { postUpdate, signIn } from './testing/support.ts'
+import { postUpdate, runner, sendEmail, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
@@ -116,6 +117,24 @@ test('“Try again” in the app starts the same work once, and only for the per
   assert.match(run.prompt, /Write it/)
   const shown = await c.shown(run.id)
   assert.deepEqual([shown?.id, shown?.startedAgain, shown?.startedFrom, shown?.startedIn], [run.id, undefined, undefined, undefined])
+})
+
+test('work started again from Telegram says so in the app, and a press in both places at once starts one run', async t => {
+  const c = await told(t)
+  const pressed = await c.fails()
+  assert.equal(await c.press(pressed.again, { on: pressed.message }), AGAIN)
+  const run = await c.claimed()
+  const shown = await c.shown(run.id)
+  assert.deepEqual([shown?.id, shown?.startedIn, shown?.startedAgain, shown?.startedFrom], [run.id, 'telegram', undefined, undefined])
+  await c.computer.fail(run, 'The disk is full.')
+
+  const { again, message } = await c.sent()
+  const notice = (await c.notices()).at(-1)
+  const inApp = async () => ((await (await c.s.app.request(`/api/bot/notices/${notice?.id}/again`, { method: 'POST', headers: c.headers })).json()) as { said: string }).said
+  assert.deepEqual((await Promise.all([c.press(again, { on: message }), inApp()])).toSorted(), [AGAIN, NEWER])
+  const next = await c.claimed()
+  assert.notEqual(next.id, run.id)
+  assert.deepEqual(await c.computer.claim([next.id]), [])
 })
 
 test('work that read a stranger’s text stays closed off when it is tried again, whatever the button says', async t => {
@@ -351,7 +370,7 @@ test('when the server fails after the run is queued, the button still works and 
 const DAY_MS = 24 * 60 * 60_000
 const AGAIN = 'All right, I’ll try again.'
 
-const linkIn = (text: string | undefined): string => /\n\nTry it again: (https:\S+)\n/.exec(text ?? '')?.[1] ?? ''
+const linkIn = (text: string | undefined): string => /\n\nTry it again: (https:\S+)(?:\n|$)/.exec(text ?? '')?.[1] ?? ''
 
 async function mailed(t: TestContext) {
   const c = await told(t)
@@ -370,6 +389,92 @@ async function mailed(t: TestContext) {
   }
   return { ...c, mails, open, pressed, fails }
 }
+
+async function replyToFailure(t: TestContext) {
+  const c = await mailed(t)
+  const original = await c.fails()
+  const notice = c.mails.at(-1)
+  assert.ok(notice?.replyTo && original)
+  const to = notice.replyTo
+  const disconnect = async () => assert.equal(await c.s.handle.removeSender(c.accountId, 'an@khachhang.vn'), true)
+  const reply = async (automatic = false, beforeProcessing?: () => Promise<void>) => {
+    const before = c.mails.length
+    const message = [
+      'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn',
+      'From: An <an@khachhang.vn>', `To: ${to}`, 'Subject: Re: Client memo',
+      `Message-ID: <answer-${automatic}@example.test>`, `In-Reply-To: ${notice.headers?.['Message-ID']}`,
+      ...(automatic ? ['Auto-Submitted: auto-replied'] : []),
+      'Content-Type: text/plain', '', '[Leave it]', '',
+    ].join('\r\n')
+    await sendEmail(c.s, message, { to })
+    await beforeProcessing?.()
+    await settleAll(c.s)
+    assert.deepEqual(await c.computer.claim(), [])
+    return c.mails.slice(before).map(mail => mail.text)
+  }
+  return { ...c, original, reply, disconnect }
+}
+
+test('the question offers no retry to an address that is no longer connected', async t => {
+  const c = await replyToFailure(t)
+  const [question] = await c.reply(false, c.disconnect)
+  assert.match(question ?? '', /What should Legan do with it\?/)
+  assert.equal(linkIn(question), '')
+})
+
+test('a saved question offers a retry only while the address stays connected', async t => {
+  const c = await replyToFailure(t)
+  const attempts: string[] = []
+  c.s.platform.mail.send = async message => {
+    attempts.push(message.text)
+    if (attempts.length === 1) throw new MailError(429, 'daily_quota_exceeded')
+  }
+  await c.reply()
+  assert.ok(linkIn(attempts[0]))
+  await c.disconnect()
+  c.s.platform.clock.advance(11 * 60_000)
+  await c.s.platform.outbox.drain()
+  assert.equal(attempts.length, 2)
+  assert.match(attempts[1] ?? '', /What should Legan do with it\?/)
+  assert.equal(linkIn(attempts[1]), '')
+})
+
+test('the question about a reply and the failure notice offer one more try between them', async t => {
+  const c = await replyToFailure(t)
+  assert.deepEqual(await c.reply(true), [])
+  const [question, ...more] = await c.reply()
+  assert.deepEqual(more, [])
+  assert.match(question ?? '', /What should Legan do with it\?/)
+  const comments = await c.s.records.list<string>(c.accountId, 'activity')
+  assert.ok(comments.some(({ data }) => data?.['kind'] === 'comment' && data['text'] === '[Leave it]'))
+  const link = linkIn(question)
+  assert.ok(link)
+  assert.deepEqual((await Promise.all([c.pressed(link), c.pressed(c.original)])).toSorted(), [AGAIN, NEWER])
+  const run = await c.claimed()
+  assert.match(run.prompt, /Write it/)
+  assert.deepEqual(await c.computer.claim([run.id]), [])
+})
+
+test('a press from the question starts the original work and spends the first link', async t => {
+  const c = await replyToFailure(t)
+  const [question] = await c.reply()
+  const link = linkIn(question)
+  assert.ok(link)
+  assert.equal(await c.pressed(link), AGAIN)
+  assert.equal(await c.pressed(c.original), NEWER)
+  assert.equal(await c.pressed(link), NEWER)
+  assert.match((await c.claimed()).prompt, /Write it/)
+})
+
+for (const change of ['done', 'canceled', 'duplicate', 'private', 'expired', 'newer']) test(`the question offers no retry when the work is ${change}`, async t => {
+  const c = await replyToFailure(t)
+  if (change === 'expired') c.s.platform.clock.advance(7 * DAY_MS + 1)
+  else if (change === 'newer') await c.fails()
+  else await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'changed', collection: 'issues', id: 'ABC-12', op: 'patch', data: change === 'private' ? { importedPrivate: true } : { status: change } }])
+  const said = await c.reply()
+  assert.equal(said.length, 1)
+  assert.equal(linkIn(said[0]), '')
+})
 
 test('a mail about failed Office work has a link to a page that starts it once more, and other mails have none', async t => {
   const c = await mailed(t)
@@ -466,7 +571,7 @@ test('work on a document can be tried again, and while its issue is private Lega
   const mail = await mailed(t)
   for (const c of [chat, mail]) {
     await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-    await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+    await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
     await c.computer.fail(await c.claimed(), 'The disk is full.')
   }
   const { again, message } = await chat.sent()
@@ -489,7 +594,7 @@ test('work on a document can be tried again, and while its issue is private Lega
 test('“Try again” in the app on a document that Legan may not read says why, stays, and works once it is shared', async t => {
   const c = await told(t)
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-  await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
   await c.computer.fail(await c.claimed(), 'The disk is full.')
   await c.sent()
   const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])
@@ -577,4 +682,35 @@ test('a bot that an earlier server version connected again gets no buttons that 
   assert.deepEqual(labels((await c.fails()).buttons), ['Open'])
   assert.equal(await c.s.renewNext(), true)
   assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'])
+})
+
+test('a double press on another person’s notice starts one conversation for the person pressing', async t => {
+  const { s, accountId, computer, sent, press, claimed } = await told(t)
+  const { accountId: starter } = await signIn(s, 'binh@khachhang.vn')
+  const members = membersFor(s.platform.db, accountId)
+  await members.allowSeveral()
+  await members.join(starter, 'Member')
+  const pair = s.machines.createPairingCode
+  s.machines.createPairingCode = id => pair(id, starter)
+  const theirs = await runner(s, accountId)
+  s.machines.createPairingCode = pair
+  await theirs.claim()
+  s.platform.clock.advance(1000)
+  const first = await s.runs.start(accountId, { sessionId: 'memo', issueId: 'ABC-12', message: 'Compare the dates', startedBy: starter })
+  const [spec] = await theirs.claim()
+  assert.equal(spec?.id, first.id)
+  await theirs.fail(spec!, 'Try later.')
+  const { again, message } = await sent()
+  assert.ok(again)
+  const count = async () => (await s.records.list(accountId, 'agentRuns')).length
+  const before = await count()
+  const answers = await Promise.all([press(again, { on: message }), press(again, { on: message })])
+  assert.deepEqual(answers.toSorted(), ['All right, I’ll try again.', NEWER])
+  assert.equal(await count(), before + 1)
+  const next = await claimed()
+  assert.notEqual(next.sessionId, first.sessionId)
+  assert.match(next.prompt, /Client memo/)
+  assert.doesNotMatch(next.prompt, /Compare the dates/)
+  assert.deepEqual(await computer.claim([next.id]), [])
+  assert.deepEqual(await theirs.claim(), [])
 })

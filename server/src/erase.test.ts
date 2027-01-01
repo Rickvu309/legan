@@ -4,11 +4,19 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { identity, testSignIn } from './modules/identity/index.ts'
+import { membersFor } from './modules/identity/testing/members.ts'
 import { modules } from './modules.ts'
-import { migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
-import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
+import { createApp, migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
+import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, outboxMessages, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
 
 const planted = (table: string, where: string): Module => ({ name: 'planted', migrations: NO_MIGRATIONS, start: () => ({ erase: { rows: { [table]: where } } }) })
+
+const emptying = (where: string): Module => ({
+  name: 'letters',
+  migrations: NO_MIGRATIONS,
+  start: () => ({ erase: { empties: [{ table: 'letters_sent', where, set: { workspace_id: null, made_by: 'gone' } }] } }),
+})
 
 const NOW = { settleMs: 0, stopMs: 0 }
 
@@ -28,8 +36,10 @@ async function columnsOf({ db }: TestPlatform): Promise<Column[]> {
 
 function valueOf({ type, name }: Column, accountId: string, n: number): unknown {
   if (type === 'text') return name.endsWith('_key') ? `${accountId}-file` : accountId
+  if (type === 'tsvector') return `'${accountId}'`
   if (type === 'jsonb') return JSON.stringify({ accountId, address: accountId, parsed: { from: { address: accountId } } })
   if (type === 'bytea') return Buffer.from(accountId)
+  if (type === 'uuid') return '00000000-0000-4000-8000-000000000000'
   if (type === 'boolean') return false
   if (type === 'ARRAY') return [accountId]
   if (type === 'date' || type.startsWith('timestamp')) return new Date('2026-12-16T10:00:00.000Z')
@@ -149,9 +159,11 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   const refuses = (module: Module | null, id: AccountId, table: string) =>
     assert.rejects(runErase(module ? [...modules, module] : modules, env, ['rehearse', id]), new RegExp(`^Error: The rehearsal deleted rows that are not this account's in (\\w+, )*${table}[.,]`), table)
 
+  const people = handles.flatMap(handle => (handle.erase?.signIn ? Object.keys(handle.erase.rows ?? {}) : []))
   for (const [i, table] of shared.entries()) {
     const [gone, stranger] = others.slice(2 * i)
     assert.ok(gone && stranger)
+    if (people.includes(table)) await membersFor(copy.db, stranger).clearInvitations()
     const own = `strpos(${table}::text, (select id from erasing)) > 0`
     await refuses(planted(table, `${own} or strpos(${table}::text, '${stranger}') > 0`), gone, table)
   }
@@ -160,7 +172,7 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   await refuses(planted(wiped, 'true'), first, wiped)
 
   const parents = new Set((await copy.db.query<{ name: string }>("select confrelid::regclass::text as name from pg_constraint where contype = 'f'")).rows.map(row => row.name))
-  const people = handles.flatMap(handle => (handle.erase?.signIn ? Object.keys(handle.erase.rows ?? {}) : []))
+  await membersFor(copy.db, nobody).clearInvitations()
   for (const table of people) await copy.db.query(`delete from ${table} where strpos(${table}::text, $1) > 0`, [nobody])
   const last = shared.findLast(table => !people.includes(table) && !parents.has(table)) ?? ''
   assert.equal((await rowsNaming(copy, last, nobody)).length, 1)
@@ -171,8 +183,54 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
 
   const left = async () => Promise.all(tables.map(async table => [table, await rowsNaming(copy, table, stays)]))
   const before = await left()
-  assert.equal((await runErase(modules, env, ['rehearse', third])).outcome, 'erased')
+  const mail = handles.find(handle => handle.erase?.files)?.erase?.files
+  assert.ok(mail)
+  const inboundId = newId('inb')
+  const key = 'channels/email/letter.eml'
+  await live.files.put(key, Buffer.from('Letter'))
+  await copy.db.tx(async tx => {
+    await tx.query("set local session_replication_role = 'replica'")
+    await tx.query(`update ${mail.table} set id = $1, ${mail.column} = $2 where account_id = $3`, [inboundId, key, third])
+  })
+  const result = await runErase(modules, { ...env, FILES_DIR: live.config.filesDir }, ['rehearse', third])
+  assert.equal(result.outcome, 'erased')
+  assert.equal(result.rawMails, 1)
+  assert.equal(existsSync(join(live.config.filesDir, key)), true)
+  assert.equal((await outboxMessages(copy)).some(message => message.key === inboundId), false)
   assert.deepEqual(await left(), before, 'a correct rehearsal leaves the other account whole')
+})
+
+test('the rehearsal compares every row that stays with what emptying should leave', async t => {
+  const live = await testPlatform()
+  await live.db.query('create database legan_erase_rehearsal')
+  const copy = await testPlatform({ database: 'legan_erase_rehearsal' })
+  t.after(async () => {
+    await copy.close()
+    await live.db.query('drop database legan_erase_rehearsal with (force)')
+    await live.close()
+  })
+  const own = 'workspace_id = (select id from erasing)'
+  await migrate(copy.db, [identity])
+  await copy.db.query('create table letters_sent (id text primary key, account_id text not null, workspace_id text, made_by text, words text)')
+  const app = createApp([identity], copy)
+  const env = { DATABASE_URL: live.config.databaseUrl.reveal().replace('@/', '@localhost/'), SITE_ORIGIN: 'https://legan.test' }
+  const other = newId('acct')
+  const written = async () => {
+    const { accountId: gone } = await testSignIn(app, copy)
+    await copy.db.query(`insert into letters_sent values ($1 || '-own', $1, $1, $1, 'Plan'), ($1 || '-theirs', $2, $1, $1, 'Plan'), ($1 || '-apart', $2, $2, $2, 'Plan')`, [gone, other])
+    return gone
+  }
+  const rehearse = async (where: string) => runErase([identity, emptying(where)], env, ['rehearse', await written()])
+  const answer = await rehearse(own)
+  assert.equal(answer.outcome, 'erased')
+  assert.deepEqual(answer.emptied, { letters_sent: 1 })
+  assert.equal(answer.rows?.['letters_sent'], 1)
+
+  const sentence = /^Error: The rehearsal changed more than the values to empty in letters_sent\. Correct the erase rule of the module that owns the table\.$/
+  await assert.rejects(rehearse('workspace_id is not null'), sentence)
+  await copy.db.query(`create function also() returns trigger language plpgsql as $$ begin new.words := 'Other'; return new; end $$`)
+  await copy.db.query('create trigger also before update on letters_sent for each row execute function also()')
+  await assert.rejects(rehearse(own), sentence)
 })
 
 test('a database connection that dies between two queries still ends in an answer that says why', () => {

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Block, LineReason, WorkOrder, WorkOrdersView, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { Block, LineReason, WorkHold, WorkOrder, WorkOrdersView, WorkOrderStage } from '../../../../../shared/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
@@ -8,7 +8,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 import { DEMO_TARGET, fleet } from '../kit/fleet.ts'
-import { editRecord } from '../kit/useEdits.ts'
+import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 import { DEFAULT_VIEW } from '../work-orders/view.ts'
 
@@ -80,6 +80,15 @@ export const None: Story = {
   },
 }
 export const NoneDark = dark(None, 'None can start, dark')
+
+export const UnknownStage: Story = {
+  ...list([['draft'], ['newer_stage' as never]]),
+  name: 'A work order in a stage this page doesn’t know asks for a new page',
+  play: async context => {
+    await openBuild('Build 0 of 2', 'None of these can start')(context)
+    await waitFor(() => expect(screen.getByText('WO-2 is in a stage this page doesn’t know. Reload the page.')).toBeVisible())
+  },
+}
 
 export const NoHint: Story = {
   ...list(READY),
@@ -192,6 +201,21 @@ export const PressHeldThenClosed: Story = {
   },
 }
 
+const withKey = () => {
+  fill(READY)()
+  const { computers, accounts } = fleet()
+  update({ computers: [...computers], agentAccounts: accounts.map(one => one.id === DEMO_TARGET.account ? { ...one, method: 'api_key', plan: null, label: 'API key' } : one) })
+}
+
+export const AccountCosts: Story = {
+  ...page(LIST, { setup: withKey }),
+  name: 'Build several with an account that costs money: the dialog names it and says so',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Build 3 work orders' })).getByText('Claude Code, API key costs money for each use.')).toBeVisible())
+  },
+}
+
 export const Hint: Story = {
   ...list([['ready', { body: naming('Change src/export.ts.') }], ['ready', { body: naming('Add a column in src/export.ts.') }], ['ready']]),
   name: 'Two name the same file',
@@ -231,6 +255,36 @@ export const WaitingKeepsChoice: Story = {
     await waitFor(() => expect(screen.getByText('1 started, 1 in line')).toBeVisible())
     await expect(await within(context.canvasElement).findByText('Waiting for WO-1 to be merged', { selector: '.ot-why > span' })).toBeVisible()
     await waitFor(() => expect(orderOf('WO-2').target).toMatchObject({ machine: 'this' }))
+  },
+}
+
+export const StartedKeepsChoice: Story = {
+  ...list([['ready'], ['ready', { blockedBy: ['wor-1'] }], ['ready', { target: null }]]),
+  name: 'An account chosen in the dialog is kept in each work order that it builds, also when the build starts at once',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.click(dialog.getByRole('button', { name: /^Account/ }))
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText(/^Codex/))
+    const build = dialog.getByRole('button', { name: 'Build 3' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('2 started, 1 in line')).toBeVisible())
+    await waitFor(() => expect(['WO-1', 'WO-2', 'WO-3'].map(key => orderOf(key).target?.account)).toEqual(['this-codex', 'this-codex', 'this-codex']))
+  },
+}
+
+export const StartedWithoutChoice: Story = {
+  ...list([['ready'], ['ready', { target: null }]]),
+  name: 'A build that starts with the account the dialog fills in changes no work order',
+  play: async context => {
+    await openBuild('Build', 'Build 2 work orders')(context)
+    const build = screen.getByRole('button', { name: 'Build 2' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await Promise.all(['WO-1', 'WO-2'].map(key => recordSaved('workOrders', orderOf(key).id)))
+    await expect([orderOf('WO-1').target, orderOf('WO-2').target]).toEqual([DEMO_TARGET, null])
   },
 }
 
@@ -276,15 +330,104 @@ const queue = () => {
 }
 const reasons = (view?: Partial<WorkOrdersView>) => page(LIST, { setup: () => { fill(REASONS, view)(); queue() } })
 
+const reasonsFit = (doc: Document, count: number) => waitFor(() => {
+  const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
+  expect(reasons).toHaveLength(count)
+  for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
+    expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
+    expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
+  }
+  const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
+  for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
+})
+
 export const Reasons: Story = {
   ...reasons(),
   name: 'Each reason on its row',
   play: async ({ canvasElement }) => {
-    for (const words of ['Waiting for WO-6 to be merged', 'The pull request of WO-7 was closed without a merge', '3 results wait for your review', 'Starts when a running build is reviewed', 'Studio Mac is offline. Turn it on, or choose another computer.', 'Studio Mac is busy with another build.'])
+    for (const words of ['Waiting for WO-6 to be merged', 'The pull request of WO-7 was closed without a merge', '3 results wait for your review', 'Starts when a build of this project is reviewed', 'Studio Mac is offline. Turn it on, or choose another computer.', 'Studio Mac is busy with another build.'])
       await waitFor(() => expect(within(canvasElement).getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
   },
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
+const HOLDS: [waits: WorkHold['waits'], known: boolean][] = [['reset', true], ['trial', false], ['go_on', false], ['go_on', true]]
+const untilReset = (time: string): string => `The account’s limit resets tomorrow, ${time}. Select Go on to start.`
+const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour', path = LIST) => page(path, { setup: () => {
+  fill(HOLDS.map(() => ['queued']), view)()
+  const reset = new Date()
+  reset.setDate(reset.getDate() + 1)
+  reset.setHours(15, 20, 0, 0)
+  const held = getState().workAttempts!.map((one, i) => ({ ...one, hold: { id: `hld_${i + 1}`, waits: HOLDS[i]![0], resetsAt: HOLDS[i]![1] ? reset.toISOString() : null } }))
+  const runs = held.map(one => ({ ...getState().agentRuns![0]!, id: one.run, state: 'queued' as const, queuedCause: 'plan_limit' as const, queuedReason: 'Waiting for the account’s limit to reset.' }))
+  update(s => ({
+    workAttempts: held, agentRuns: [...(s.agentRuns ?? []).filter(one => !runs.some(run => run.id === one.id)), ...runs],
+    ...(timeFormat && { settings: { ...s.settings, preferences: { ...s.settings.preferences, timeFormat } } }),
+  }))
+} })
+const saysHeld = (time: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const c = within(canvasElement)
+  for (const words of [`Waiting for the AI account. Its limit resets tomorrow, ${time}.`, 'One build goes first, to see if the account has room again.', 'The account’s limit was reached. Select Go on to start.', untilReset(time)])
+    await waitFor(() => expect(c.getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+  await expect(c.queryByText('Waiting for the account’s limit to reset.')).toBeNull()
+  await expect(c.queryByText('Waiting for a computer')).toBeNull()
+}
+
+export const Held: Story = { ...heldRows(), name: 'Builds that wait for the plan say so on their rows', play: saysHeld('3:20 PM') }
+export const HeldDark = dark(Held, 'Builds that wait for the plan, dark')
+export const HeldIn24Hours: Story = { ...heldRows({}, '24-hour'), name: 'Builds that wait for the plan, with 24-hour time', play: saysHeld('15:20') }
+export const HeldBoardIn24Hours: Story = {
+  ...heldRows({ show: 'board' }, '24-hour'),
+  name: 'Builds that wait for the plan on their cards, with 24-hour time',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getAllByText(/resets tomorrow, 15:20\./)).toHaveLength(2))
+    await expect(within(canvasElement).queryByText('Waiting for a computer')).toBeNull()
+    await expect(within(canvasElement).queryByText(/3:20 PM/)).toBeNull()
+  },
+}
+export const HeldAt1440: Story = {
+  ...inFrame('pages-factory-press--held', 1440, 'Work orders that wait for the plan at 1440 px'),
+  name: 'At 1440 px each row says in full what its build waits for',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    await waitFor(() => {
+      const said = [...doc.querySelectorAll<HTMLElement>('.ot-why > span:last-child')]
+      expect(said).toHaveLength(HOLDS.length)
+      expect(said.at(-1)).toHaveTextContent(untilReset('3:20 PM'))
+      for (const one of said) expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth)
+    })
+  },
+}
+export const HeldAt1024: Story = {
+  ...inFrame('pages-factory-press--held', 1024, 'Work orders that wait for the plan at 1024 px'),
+  name: 'At 1024 px what a build waits for is read in full by mouse and by keyboard',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    const user = userEvent.setup({ document: doc })
+    const tip = () => doc.querySelector('[role=tooltip]')
+    const row = doc.querySelector<HTMLElement>(`[data-row="wor-${HOLDS.length}"]`)!
+    const why = row.querySelector<HTMLElement>('.ot-why')!
+    await waitFor(() => expect(why).toHaveAttribute('tabindex'))
+    await user.hover(why)
+    await waitFor(() => expect(tip()).toHaveTextContent(untilReset('3:20 PM')))
+    await user.unhover(why)
+    await waitFor(() => expect(tip()).toBeNull())
+    row.focus()
+    for (let i = 0; i < 4 && doc.activeElement !== why; i++) await user.tab()
+    await expect(doc.activeElement).toBe(why)
+    await waitFor(() => expect(tip()).toHaveTextContent(untilReset('3:20 PM')))
+  },
+}
+export const HeldOnAPhone: Story = {
+  ...inFrame('pages-factory-press--held', 320, 'Work orders that wait for the plan at 320 px'),
+  name: 'Builds that wait for the plan on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('[data-row]'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    await waitFor(() => expect(within(doc.body).getByText(untilReset('3:20 PM'), { selector: '.ot-why-under' })).toBeVisible())
+    await reasonsFit(doc, HOLDS.length)
+  },
+}
+
 export const ReasonsBoard: Story = { ...reasons({ show: 'board' }), name: 'Each reason on its card' }
 export const ReasonsBoardDark = dark(ReasonsBoard, 'Each reason on its card, dark')
 export const ReasonsOnAPhone: Story = {
@@ -294,16 +437,7 @@ export const ReasonsOnAPhone: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('[data-row]'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
     await waitFor(() => expect(within(doc.body).getByText('The pull request of WO-7 was closed without a merge', { selector: '.ot-why-under' })).toBeVisible())
-    await waitFor(() => {
-      const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
-      expect(reasons).toHaveLength(6)
-      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
-        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
-        expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
-      }
-      const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
-      for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
-    })
+    await reasonsFit(doc, 6)
   },
 }
 
@@ -682,4 +816,71 @@ export const NothingToStop: Story = {
     patch('workOrders', 'wor-1', waiting({ kind: 'reviews', count: 0 }))
     await expect(await c.findByRole('button', { name: 'Work order list options' })).toBeVisible()
   },
+}
+
+export const HeldSearch: Story = {
+  ...heldRows({}, undefined, '/factory/invoices/search?q=Export'),
+  name: 'Search names the AI account a build waits for',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('WO-1, Waiting for the AI account')).toBeVisible()
+  },
+}
+
+const stopped = (removed = false) => () => {
+  fill([['delivered', { latestDelivery: 'd' }], ['ready', { blockedBy: ['wor-1'], ...waiting({ kind: 'merge', orders: ['wor-1'] }) }]])()
+  const endedAt = new Date(Date.now() - (removed ? 1 : 15) * 86_400_000).toISOString()
+  const repository = orderOf('WO-1').repository!
+  const head = 'a'.repeat(40), branch = 'legan/export'
+  update({ workDeliveries: [{
+    id: 'd', order: 'wor-1', attempt: 'wor-1:2', n: 1, run: 'run-d', state: 'delivered', repository, head, branch, startedAt: endedAt, endedAt, reason: null, error: null,
+    pullRequest: { url: 'https://' + repository + '/pull/7', title: TITLES[0]!, number: 7, state: 'open', head, branch, seenAt: endedAt },
+    ...(removed && { unseen: { reason: 'machine_revoked', at: endedAt, error: '' } }),
+  }] })
+}
+
+export const CheckAfterTwoWeeks: Story = {
+  ...page('/work-order/WO-2', { setup: stopped() }),
+  name: 'Check GitHub after 14 days',
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await expect(next).toHaveTextContent('14 days and has stopped')
+    await expect(within(canvasElement).getByText('Legan stopped checking if #7 is merged', { exact: false, selector: '.wo-waits > li' })).toBeVisible()
+    await expect(within(next).getByRole('link', { name: 'Open WO-1' })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-1'))
+  },
+}
+
+export const RemovedComputer: Story = {
+  ...page('/work-order/WO-2', { setup: stopped(true) }),
+  name: 'The computer that delivered the earlier work order was removed',
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await expect(next).toHaveTextContent('The computer that delivered WO-1 was removed')
+    await expect(within(next).getByRole('button', { name: 'Build anyway…' })).toBeVisible()
+  },
+}
+
+export const StoppedRow: Story = {
+  ...page(LIST, { setup: stopped() }),
+  name: 'A waiting row says when the merge checks end',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByText('Legan no longer checks if WO-1 is merged', { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+  },
+}
+
+export const HeldRelation: Story = {
+  ...heldRows({}, undefined, '/requirement/REQ-1'),
+  name: 'A requirement names the AI account its linked builds wait for',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Relations' }))
+    const pane = await canvas.findByRole('complementary', { name: 'Relations' })
+    await expect(pane).toHaveTextContent('WO-1, Waiting for the AI account')
+    await expect(pane).not.toHaveTextContent(/Go on|resets/)
+  },
+}
+
+export const RemovedRow: Story = {
+  ...StoppedRow,
+  ...page(LIST, { setup: stopped(true) }),
+  name: 'A waiting row when the computer that delivered was removed',
 }

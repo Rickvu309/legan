@@ -1,9 +1,10 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '../../../../shared/index.ts'
-import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { PRIORITIES, confirmDialog, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
@@ -16,6 +17,7 @@ import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
 import { personNamesById } from './personNames.ts'
+import { requestProject } from './projectRequest.ts'
 import { PickButton } from './kit/pick.tsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
@@ -51,11 +53,14 @@ type NewProjectProps = { close: () => void; teamId?: string | undefined; initiat
 function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams).filter(availableTeam)
+  const sharing = useStore(s => available('sharing', s))
   const documents = useStore(s => s.documents)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
-  const me = useStore(s => s.session.me)
-  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: initiative || null, labels: [], description: '', resources: [], milestones: [], color: null })
+  const places = useStore(s => may('initiatives', 'change', s))
+  const session = useStore(s => s.session)
+  const { me } = session
+  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: (places && initiative) || null, labels: [], description: '', resources: [], milestones: [], color: null })
   const [ms, setMs] = useState<MilestoneDraft | null>(null)
   const [error, setError] = useState(false)
   const set = (c: Partial<ProjectForm>) => setF(x => ({ ...x, ...c }))
@@ -87,13 +92,25 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (onCreated) onCreated(id)
     else navigate('/project/' + id)
   }
-  const draftWithLegan = () => {
-    close()
-    actions.askLegan?.(f.name.trim() ? `Draft a project brief for ${f.name.trim()}` : 'Help me plan a new project', { type: 'team', id: f.team })
+  const leave = () => {
+    const written = [f.name, f.summary, f.description, ms?.name].some(text => text?.trim()) || [f.milestones, f.resources, f.members, f.labels].some(added => added.length > 0)
+    if (!written) return close()
+    void confirmDialog({ title: 'Discard this new project?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Discard project', tone: 'danger' }).then(sure => { if (sure) close() })
   }
+  const draftWithLegan = () => requestProject({
+    name: f.name, team: f.team, sources: f.resources, milestones: ms ? [...f.milestones, ms] : f.milestones,
+    details: {
+      Summary: f.summary, Description: f.description, Team: team?.name, Initiative: ini?.name,
+      Status: PROJECT_STATUS.find(s => s.id === f.status)?.label, Priority: PRIORITY_LABEL[f.priority],
+      Lead: lead?.name, Members: members.map(id => people.find(p => p.id === id)?.name).join(', '),
+      Start: f.start, Target: f.target, Labels: flabels.map(l => l.name).join(', '),
+      Color: PROJECT_COLORS.find(c => c.id === f.color)?.label,
+      Sources: f.resources.map(id => documents.find(d => d.id === id)?.title).join(', '),
+    },
+  }, actions.askLegan, confirmDialog, close)
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   return (
-    <Dialog onClose={close} width={920} top={54} label="New project" className="ws-dlg ws-newproj">
+    <Dialog onClose={leave} width={920} top={54} label="New project" className="ws-dlg ws-newproj">
       <div className="ws-np-head">
         <PickButton className="ws-np-team" width={220} label="Team" text={team?.name || 'Team'} items={teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: f.team === t.id, onSelect: () => set({ team: t.id }) }))}>
           <Icon name={teamIcon(team) || 'teamClient'} />
@@ -102,7 +119,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
         <span className="ws-np-title">New project</span>
         <span className="spacer" />
         {available('localRunner') && <Button size="sm" className="ws-np-agent" icon="agent" aria-label="Create with Legan" onClick={draftWithLegan}><span className="ws-np-agent-text">Create with Legan</span></Button>}
-        <IconButton icon="close" label="Discard project" onClick={close} />
+        <IconButton icon="close" label="Discard project" onClick={leave} />
       </div>
       <div className="ws-pform">
         <IconTileSmall color={projectColor(f)} colorId={f.color} onColor={color => set({ color })} />
@@ -120,23 +137,23 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
             {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}
           </PickButton>
-          {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+          {sharing && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
-            {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}
+            {members.length ? <span aria-hidden="true" style={{ display: 'contents' }}><AvatarStack ids={members.slice(0, 3)} size={14} /></span> : <Icon name="members" />}
           </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>
-          <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
+          {places && <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
             items={[{ id: 'none', label: 'No initiative', icon: 'initiatives', checked: !f.initiative, onSelect: () => set({ initiative: null }) }, ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: f.initiative === i.id, onSelect: () => set({ initiative: i.id }) }))]}>
             <Icon name="initiatives" />
-          </PickButton>
+          </PickButton>}
           <PickButton className={'ws-pchip' + (flabels.length ? '' : ' noval')} width={240} search placeholder="Add labels…" label="Labels" text={flabels.length > 1 ? `${flabels.length} labels` : flabels[0]?.name || 'Labels'}
             items={labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: f.labels.includes(l.id), keepOpen: true, onSelect: () => set({ labels: toggle(f.labels, l.id) }) }))}>
             {flabels.length ? <span className="ws-pill-dots">{flabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span> : <Icon name="tag" />}
           </PickButton>
           <PickButton className={'ws-pchip' + (f.resources.length ? '' : ' noval')} width={280} search placeholder="Add a document…" label="Sources"
-            items={documents.filter(d => !d.sample && documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
+            items={documents.filter(d => !d.sample && documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
             <Icon name="documents" />{f.resources.length ? `${f.resources.length} ${f.resources.length === 1 ? 'document' : 'documents'}` : 'Sources'}
           </PickButton>
         </div>
@@ -220,7 +237,7 @@ function StatusCell({ p, compact, changes }: StatusCellProps) {
   )
 }
 
-type Group = { id: string; label: string; glyph: ReactNode; test: (p: Row) => boolean }
+type Group = { id: string; label: string; glyph: ReactNode }
 type ShownGroup = Group & { rows: Row[]; open: boolean; onToggle: () => void; keepEmpty: boolean }
 type ProjectBoardProps = { groups: ShownGroup[]; onOpen: (p: Row) => void; onContext: (e: MouseEvent<HTMLDivElement>, p: Row) => void }
 
@@ -265,10 +282,13 @@ export function Projects({ team }: ProjectsProps) {
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
   const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef<string | null | undefined>(null)
-  const ctx = { people, teams, labels, initiatives }
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const width = useWidth(wrapRef)
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
+  const [wrapRef, width] = useWidth()
   const compact = width > 0 && width < 900
+  const teamsById = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams])
+  const initiativesById = useMemo(() => new Map(initiatives.map(i => [i.id, i])), [initiatives])
+  const labelsById = useMemo(() => new Map(labels.map(l => [l.id, l])), [labels])
 
   const fields = useMemo(() => [
     { id: 'status', label: 'Status', icon: 'wsHexagon', options: PROJECT_STATUS.map(st => ({ value: st.id, label: st.label, iconNode: <ProjectStatusIcon status={st.id} /> })) },
@@ -297,18 +317,38 @@ export function Projects({ team }: ProjectsProps) {
     })
   }, [projects, filters, view.ordering, view.dir, view.closed, leadNames])
 
-  const groupDefs: Record<string, () => Group[]> = {
-    status: () => PROJECT_STATUS.map(st => ({ id: st.id, label: st.label, glyph: <ProjectStatusIcon status={st.id} />, test: p => p.status === st.id })),
-    priority: () => PRIORITIES.map(pr => ({ id: pr.id, label: pr.label, glyph: <Icon name={pr.icon} />, test: p => (p.priority || 'none') === pr.id })),
-    health: () => HEALTH.map(h => ({ id: h.id, label: h.id, glyph: <HealthBadge health={h.health} showLabel={false} />, test: p => p.health === h.id })),
-    lead: () => [...people.map(x => ({ id: x.id, label: x.name, glyph: <Avatar person={x} size={16} />, test: (p: Row) => p.lead === x.id })), { id: 'none', label: 'No lead', glyph: <Icon name="person" />, test: p => !p.lead }],
-    team: () => teams.map(t => ({ id: t.id, label: t.name, glyph: <Icon name={teamIcon(t) || 'teamClient'} />, test: p => p.team === t.id })),
-    initiative: () => [...initiatives.map(i => ({ id: i.id, label: i.name, glyph: <Icon name="initiative14" />, test: (p: Row) => p.initiative === i.id })), { id: 'none', label: 'No initiative', glyph: <Icon name="initiatives" />, test: p => !p.initiative }],
-  }
   const grouping = view.layout === 'board' && view.grouping === 'none' ? 'status' : view.grouping
-  const groupDef = groupDefs[grouping]
-  const groups: ShownGroup[] | null = groupDef
-    ? groupDef().map(g => ({ ...g, rows: list.filter(g.test), open: !view.collapsed?.[g.id], onToggle: () => setView(v => ({ collapsed: { ...v.collapsed, [g.id]: !v.collapsed?.[g.id] } })), keepEmpty: view.layout === 'board' }))
+  const groupBuckets = useMemo(() => {
+    const keyOf: Record<string, (p: Row) => string> = {
+      status: p => p.status,
+      priority: p => p.priority || 'none',
+      health: p => p.health,
+      lead: p => p.lead || 'none',
+      team: p => p.team,
+      initiative: p => p.initiative || 'none',
+    }
+    const readKey = keyOf[grouping]
+    if (!readKey) return null
+    const defs: Record<string, () => Group[]> = {
+      status: () => PROJECT_STATUS.map(st => ({ id: st.id, label: st.label, glyph: <ProjectStatusIcon status={st.id} /> })),
+      priority: () => PRIORITIES.map(pr => ({ id: pr.id, label: pr.label, glyph: <Icon name={pr.icon} /> })),
+      health: () => HEALTH.map(h => ({ id: h.id, label: h.id, glyph: <HealthBadge health={h.health} showLabel={false} /> })),
+      lead: () => [...people.map(x => ({ id: x.id, label: x.name, glyph: <Avatar person={x} size={16} /> })), { id: 'none', label: 'No lead', glyph: <Icon name="person" /> }],
+      team: () => teams.map(t => ({ id: t.id, label: t.name, glyph: <Icon name={teamIcon(t) || 'teamClient'} /> })),
+      initiative: () => [...initiatives.map(i => ({ id: i.id, label: i.name, glyph: <Icon name="initiative14" /> })), { id: 'none', label: 'No initiative', glyph: <Icon name="initiatives" /> }],
+    }
+    const map = new Map<string, Row[]>()
+    for (const p of list) {
+      const k = readKey(p)
+      const bucket = map.get(k)
+      if (bucket) bucket.push(p)
+      else map.set(k, [p])
+    }
+    return defs[grouping]!().map(g => ({ ...g, rows: map.get(g.id) ?? [] }))
+  }, [grouping, list, people, teams, initiatives])
+  const groups: ShownGroup[] | null = groupBuckets
+    ? groupBuckets
+      .map(g => ({ ...g, open: !view.collapsed?.[g.id], onToggle: () => setView(v => ({ collapsed: { ...v.collapsed, [g.id]: !v.collapsed?.[g.id] } })), keepEmpty: view.layout === 'board' }))
       .filter(g => g.rows.length || view.layout === 'board')
     : null
   const flat = groups ? groups.filter(g => g.open !== false).flatMap(g => g.rows) : list
@@ -388,7 +428,7 @@ export function Projects({ team }: ProjectsProps) {
     <>
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter' || filters.length > 0} onClick={() => setPop(x => x === 'filter' ? null : 'filter')} />
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(x => x === 'display' ? null : 'display')} />
-      <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map((h): [string, ReactNode] => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} note="Open a project to see its updates, milestones and linked issues." />
+      <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map((h): [string, ReactNode] => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} />
       <AgentButton context={team ? { team: team.id } : { type: 'workspace' }} />
     </>
   )
@@ -413,7 +453,6 @@ export function Projects({ team }: ProjectsProps) {
     return (
       <Collection title={title} label="Projects" create={create} tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
-          text="Work toward one outcome shows up here."
           action={<Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>} />
         {overlays}
       </Collection>
@@ -424,14 +463,14 @@ export function Projects({ team }: ProjectsProps) {
     summary: null,
     health: { key: 'health', label: 'Health', width: compact ? 56 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!compact} interactive title={p.health ? `${p.health}. Write an update.` : 'No updates. Write an update.'} onClick={e => { e.stopPropagation(); navigate('/project/' + p.id + '?tab=activity&compose=1') }} /> },
     priority: { key: 'priority', label: 'Priority', width: 68, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
-    teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teams.find(x => x.id === p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} /><span className="ws-pill-text">{t.name}</span></span> : null } },
-    initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = initiatives.find(x => x.id === p.initiative); return i ? <span className="ws-lmeta"><Icon name="initiative14" /><span className="ws-pill-text">{i.name}</span></span> : null } },
+    teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teamsById.get(p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} /><span className="ws-pill-text">{t.name}</span></span> : null } },
+    initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = p.initiative ? initiativesById.get(p.initiative) : undefined; return i ? <span className="ws-lmeta"><Icon name="initiative14" /><span className="ws-pill-text">{i.name}</span></span> : null } },
     lead: { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     members: { key: 'members', label: 'Members', width: 88, render: p => (p.members?.length ? <AvatarStack ids={p.members.slice(0, 3)} size={18} /> : null) },
     start: { key: 'start', label: 'Start date', width: 93, render: p => <span className="ws-ldate">{p.start || ''}</span> },
     target: { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
     issues: { key: 'issues', label: 'Issues', width: 63, render: p => <span className="ws-lcount">{p.issues ?? 0}</span> },
-    labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(l => !!l).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} /><span className="ws-pill-text">{l.name}</span></span>)}</span> },
+    labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labelsById.get(id)).filter(l => !!l).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} /><span className="ws-pill-text">{l.name}</span></span>)}</span> },
     status: { key: 'status', label: 'Status', width: compact ? 56 : 133, render: p => <StatusCell p={p} compact={compact} changes={history.of(p)} /> },
   }
   const columns: Column[] = [
@@ -446,12 +485,14 @@ export function Projects({ team }: ProjectsProps) {
   const fitted = fitColumns(columns, width, LIST_GIVES_WAY)
 
   const body = !list.length ? (
-    <EmptyState variant="compact" illustration="filter" title="No matching projects" text="Projects that match these filters show up here." action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
+    <EmptyState variant="compact" illustration="filter" title="No matching projects" action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
   ) : view.layout === 'board' ? (
     <ProjectBoard groups={groups!} onOpen={open} onContext={onBoardContext} />
   ) : (
     <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
       onMouseOver={e => { hoverId.current = (e.target as HTMLElement).closest?.('tr')?.querySelector<HTMLElement>('[data-project]')?.dataset['project'] ?? hoverId.current }}
+      onFocus={e => { hoverId.current = (e.target as HTMLElement).closest?.('tr')?.querySelector<HTMLElement>('[data-project]')?.dataset['project'] ?? hoverId.current }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hoverId.current = null }}
       onMouseLeave={() => { hoverId.current = null }}>
       <DataTable label="Projects" className="ws-dtable ws-ptable" columns={fitted} rows={groups ? undefined : list} groups={groups || undefined}
         selectedIds={focusId ? [focusId] : undefined} onRowClick={open} rowActions={rowMenu} />
@@ -478,9 +519,9 @@ export function ProjectTable({ projects }: ProjectTableProps) {
   const history = useProjectHistory()
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const lastClick = useRef({ x: 0, y: 0 })
-  const ctx = { people, teams, labels, initiatives }
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const width = useWidth(wrapRef)
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
+  const [wrapRef, width] = useWidth()
   const narrow = width > 0 && width < 640
   const rowMenu = (p: Row): MenuItem[] => projectRowMenu(p, ctx, {
     onDate: kind => setDateFor({ kind, id: p.id, anchor: noAnchor(lastClick.current.x, lastClick.current.y) }),
@@ -503,16 +544,16 @@ export function ProjectTable({ projects }: ProjectTableProps) {
   )
 }
 
-function useWidth(ref: RefObject<HTMLElement | null>) {
+function useWidth(): readonly [(node: HTMLElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLElement | null>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
-    const el = ref.current
     if (!el) return
     const measure = () => setWidth(el.clientWidth)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  })
-  return width
+  }, [el])
+  return [setEl, width] as const
 }

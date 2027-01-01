@@ -30,7 +30,7 @@ No build with Codex can search the web or use connected apps, and none loads the
 
 - It uses none of the personal skills on that computer, also when the request names one.
 - It starts no helper agents.
-- That computer needs Codex 0.145 or newer, or 0.156 or newer if it is a Mac.
+- Legan first checks that Codex on that computer keeps to these limits. If it doesn't, the build stops and asks you to update Codex there. A Mac needs Codex 0.156 or newer.
 - Newer versions of Codex don't load the repository's own skills there. The agent can still read them as files.
 - A link in the repository's `.agents/skills` or `.codex/skills` must stay inside the repository. If one leads out of it, the build doesn't start.
 
@@ -41,17 +41,17 @@ Commands, your `--install` command and your checks see only these environment va
 - The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
 - Where tools are: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `DOTNET_ROOT`, `GOROOT`, `GOTOOLCHAIN`, `PNPM_HOME`, `BUN_INSTALL`, `HOMEBREW_PREFIX`, the folders of version managers such as `NVM_DIR`, and the Xcode variables `SDKROOT`, `DEVELOPER_DIR` and `MACOSX_DEPLOYMENT_TARGET`.
 - Your company's certificates: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`.
-- The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or the address of a database, such as `STRIPE_KEY` or `DATABASE_URL`.
+- The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or a cookie, or like an address that often holds a password, such as `STRIPE_KEY` or `DATABASE_URL`.
 
 The install command runs before the agent starts, on a commit of your default branch. It runs on what an agent wrote only when you select **Install again and run the checks** in the review.
 
-After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the build changed a file that lists packages, you can also select **Install again and run the checks**.
+After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the repository has an install command and the build changed a file that lists packages, you can also select **Install again and run the checks**.
 
 Both run your own commands with the internet, on the files the build changed. The review shows first which commands they are, and names the changed files that it knows decide what they do. Legan can't know every such file, so read the changes before you select either one. See [Run the online checks](/software-factory/review-and-accept#run-the-online-checks).
 
 Commands that run with the internet, including your `--install` command, can reach whatever this computer can reach. That includes servers that run on the computer itself.
 
-A computer with an older version of Legan can't build a repository that has an online check. Legan updates itself there when it is idle, or you can update it.
+A computer with an older version of Legan can't build a repository that has an online check. Legan updates itself there when it is idle, unless the computer's page shows **This update needs a command**. You can also update it yourself.
 
 **Try the checks** runs your install command and all your checks, the online ones too, on the newest commit of your default branch. It starts no agent and leaves only the commits that `git fetch` gets.
 
@@ -71,7 +71,7 @@ Without a working sandbox, no command runs at all. Claude Code can then only edi
 A check can still reach servers that run on the same computer, such as a local database. On Linux, only a command that runs with the internet can.
 </Callout>
 
-The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
+The copy holds the commit a build starts from. That is the newest commit of your default branch. An attempt after a review starts from the files you reviewed, if they are still on that computer or could come from another of your computers, and its copy also holds the commit that those files were built on. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
 
 ## Your own Claude Code settings
 
@@ -88,10 +88,13 @@ Settings that an administrator manages for Claude Code on the whole computer sti
 
 ## What changes in your repository
 
-Your files, your current branch and your uncommitted work are never touched. Two things are added:
+Your files, your current branch and your uncommitted work are never touched. Three things are added:
 
 - The newest commits of the remote's default branch, as `git fetch` does.
 - One branch for each finished attempt, with one commit in your name. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters. A hidden Git reference beside it lets Legan find that commit after you add your own on top. Once you've deleted the branch, a later build removes the reference.
+- One hidden reference for a build that ended early, with its unfinished code in one commit. No branch shows it. Legan removes it when a later attempt finishes from it, and otherwise after eight days. For that, the computer has to be on with Legan running. If you take the repository off Legan with `legan repo remove`, or uninstall Legan, it goes at once.
+
+The references are `refs/heads/legan/…` for branches, `refs/legan/…` beside them and `refs/legan-unfinished/…` for unfinished code. An ordinary `git push` leaves the hidden ones out, but `git push --mirror` and your own rules that fetch every reference take them along.
 
 Build folders are in `~/.legan/work` and are removed after seven days, as long as Legan runs on that computer. If you uninstall it, delete that folder yourself. The branches stay until you delete them.
 
@@ -108,14 +111,14 @@ With an install command, Legan also keeps one copy of the installed packages the
 
 It doesn't get a copy of your repository. Keys and tokens of known shapes are hidden before anything is sent. That doesn't catch every secret, such as an ordinary password, so keep secrets out of your repository.
 
-Claude Code sends what it reads to Anthropic, and Codex to OpenAI, under your own plan. If you set another address in Claude Code yourself, it sends it there instead.
+Claude Code sends what it reads to Anthropic, and Codex to OpenAI, under your own plan. If you set another address in Claude Code yourself, it sends it there instead. A build doesn't load your own Codex settings. For Codex it uses another address only if one is set for the whole computer, for example by your company.
 
 ## What never happens
 
 - Legan never merges a pull request and never deploys.
 - Legan never pushes anything until you select **Deliver**, and never to your default branch.
-- Legan never reads, copies or stores your Claude Code or Codex sign-in. It gets how you are signed in, your plan, a shortened form of your address, when the sign-in ends, and a fingerprint that shows when a different person signs in.
-- Nobody else can use your computers or your accounts.
+- Legan doesn't send your Claude Code or Codex sign-in to its server. The server gets how you are signed in, your plan, a shortened form of your address, when the sign-in ends, and a fingerprint that shows when a different person signs in.
+- Nobody else can use your computers or your Claude Code or Codex sign-in. If you run [a hub](/your-computer/hub) and invite a teammate, they can use its API keys and local models.
 - A build never moves to a computer or an account you didn't choose.
 
 ## Take it back

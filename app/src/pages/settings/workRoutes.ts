@@ -1,40 +1,32 @@
-import type { AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, isWindows } from '../../lib/agent/computer.ts'
-import { WORK_NAMES } from '../../lib/why/why.ts'
-import { factoryOn } from '../../lib/available.ts'
-import { isHubSource } from '../../lib/hubs/hubs.ts'
+import type { AgentId, Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, NEEDS, can, firstAble, isWindows } from '../../lib/agent/computer.ts'
+import { WORK_ROWS, accountOf, inUse, routeOf, type WorkRow } from '../../lib/defaultAgent/workRows.ts'
 import type { AppState } from '../../lib/store.ts'
 import { choicesFor, isAddress, type Account } from '../../lib/accounts/accounts.ts'
 
+export { WORK_ROWS, accountOf, inUse, routeOf, type WorkRow }
+
 type Option = { value: string; label: string; description?: string | undefined; disabled?: boolean }
-
-export type WorkRow = { kind: AiKind; label: string; only?: AgentId; starts?: 'now'; shown?: (state: Pick<AppState, 'settings' | 'conversation'>) => boolean }
-
-export const WORK_ROWS: readonly WorkRow[] = [
-  { kind: 'chat', label: WORK_NAMES.chat },
-  { kind: 'document', label: WORK_NAMES.document },
-  { kind: 'message', label: WORK_NAMES.message },
-  { kind: 'thread', label: WORK_NAMES.thread, only: 'claude', shown: state => state.conversation === true },
-  { kind: 'factory_chat', label: WORK_NAMES.factory_chat, only: 'claude', shown: factoryOn },
-  { kind: 'build', label: WORK_NAMES.build, starts: 'now', shown: factoryOn },
-]
 
 export const DEFAULT = 'default'
 
-export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string; computers: Computer[] } | null {
-  const chosen = chosenComputer(computer, list)?.id
+export const defaultAgents = (saved: AgentId): Option[] => [
+  ...AGENT_IDS.map(value => ({ value, label: AGENTS[value].label })),
+  ...(AGENT_IDS.includes(saved) ? [] : [{ value: saved, label: AGENTS[saved].label, disabled: true }]),
+]
+
+export const savedComputer = (computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): Computer | null => list.find(one => one.id === computer?.machine) ?? null
+
+export function takesDefault(computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): boolean {
+  const saved = savedComputer(computer, list)
+  return !saved || isWindows(saved)
+}
+
+export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string | null; computers: Computer[] } | null {
+  const chosen = savedComputer(computer, list)?.id ?? null
   const computers = list.filter(one => !isWindows(one) || one.id === chosen)
-  return chosen && computers.length > 1 ? { chosen, computers } : null
+  return computers.length > 1 ? { chosen, computers } : null
 }
-
-export function routeOf(row: WorkRow, routes: SourceRoutes | undefined): SourceSetting | null {
-  const route = routes?.[row.kind]
-  return route && AGENT_IDS.includes(route.agent) && (!row.only || route.agent === row.only) ? route : null
-}
-
-export const inUse = (route: SourceSetting | null, accounts: readonly Account[]): SourceSetting | null => route && isHubSource(route.source, 'guest') && !accountOf(route, accounts) ? null : route
-
-export const accountOf = (route: SourceSetting | null, accounts: readonly Account[]): Account | null => accounts.find(one => one.source === route?.source) ?? null
 
 export const valueOf = (route: SourceSetting | null): string => (route ? route.source ?? route.agent : DEFAULT)
 
@@ -42,11 +34,22 @@ const goneName = ({ source }: SourceSetting): 'address' | 'account' => (isAddres
 
 export function optionsFor(row: WorkRow, route: SourceSetting | null, accounts: readonly Account[], usual: AgentId): Option[] {
   const missing = route && !accountOf(route, accounts)
+  const needs = NEEDS[row.kind]
   return [
-    { value: DEFAULT, label: `Default (${AGENTS[row.only ?? usual].label})` },
+    { value: DEFAULT, label: `Default (${AGENTS[needs && !can(usual, needs) ? firstAble(needs) : usual].label})` },
     ...choicesFor(row.kind, accounts, route?.source),
     ...(missing ? [{ value: valueOf(route), label: !route.source ? AGENTS[route.agent].label : goneName(route) === 'address' ? 'Address not found' : 'Account not found', disabled: true }] : []),
   ]
+}
+
+export function computerFor({ machine }: Pick<SourceSetting, 'machine'>, { source, hub }: Pick<Account, 'source' | 'hub'>, { computers, agentAccounts, aiSources }: Partial<Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources'>>): Computer | null {
+  const holds = hub ? hub.users.includes(machine ?? '') : [...agentAccounts?.filter(one => one.state !== 'disconnected') ?? [], ...aiSources ?? []].some(one => one.source === source && one.machine === machine)
+  return holds ? computers?.find(({ id }) => id === machine) ?? null : null
+}
+
+export function setToLine({ status, pausedAt }: Pick<Computer, 'status' | 'pausedAt'>, name: string): string {
+  const missing = [status !== 'online' && 'on', pausedAt && 'no longer paused'].filter(Boolean).join(' and ')
+  return `Set to run on ${name}${missing && ` when it’s ${missing}`}.`
 }
 
 export function lineOf(row: WorkRow, route: SourceSetting | null, accounts: readonly Account[]): string | null {

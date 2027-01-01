@@ -524,6 +524,22 @@ test('a poll says that an agent’s own settings stop its chats and documents wi
   for (const other of [undefined, '/home/someone', { path: '/home/someone' }]) assert.deepEqual(await kept(other), [claude])
 })
 
+test('the server knows which agents can answer from a copy of a chat and take a message while they work, and pages are not sent it', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
+  const kept = async (can?: unknown) => {
+    assert.equal((await poll(token, { agents: [{ ...claude, forks: can, takesMessages: can }], running: [] })).status, 200)
+    return (await handle.get(account, machineId))?.agents
+  }
+  assert.deepEqual(await kept(true), [{ ...claude, forks: true, takesMessages: true }])
+  const { rows: [row] } = await platform.db.query<{ shown: { agents: object[] } }>('select shown from machines_computers where id = $1', [machineId])
+  assert.deepEqual(row?.shown.agents, [claude])
+  for (const other of [undefined, false, 'yes']) assert.deepEqual(await kept(other), [claude])
+})
+
 test('only a runner that is behind is told the newest version, in a quick answer and at the end of a beating one', async () => {
   const { handle, pair, poll, platform } = await setup()
   const { token } = await pair(newId('acct'))
@@ -595,7 +611,7 @@ test('a signed-in browser makes a pairing code, lists its computers and removes 
   const listed = async (who: { headers: Record<string, string> }) => ((await (await browser(who, 'GET', '/api/machines')).json()) as { computers: Array<{ id: string; status: string }> }).computers
   await until(async () => (await listed(a))[0]?.status === 'online', 'the computer to come online')
   assert.deepEqual(await listed(a), [
-    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true, ...UNREPORTED },
+    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true, updateCommand: `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} bash`, ...UNREPORTED },
   ])
   assert.deepEqual(await listed(b), [])
 
@@ -721,6 +737,16 @@ test('the real site gets the short command with no server in it', async () => {
   })
 })
 
+test('the command that updates a connected computer has no code, fits its system and names any other site', async () => {
+  const { updateCommand } = await import('./install.ts')
+  assert.deepEqual(['macOS 16.2', 'Ubuntu 24.04', 'Windows 11'].map(os => updateCommand('https://legan.app', os)), [
+    'curl -fsSL https://legan.app/install.sh | bash', 'curl -fsSL https://legan.app/install.sh | bash', 'irm https://legan.app/install.ps1 | iex',
+  ])
+  assert.deepEqual(['Ubuntu 24.04', 'Windows 11'].map(os => updateCommand('https://legan.test', os)), [
+    'curl -fsSL https://legan.test/install.sh | LEGAN_SERVER=https://legan.test bash', "$env:LEGAN_SERVER='https://legan.test'; irm https://legan.test/install.ps1 | iex",
+  ])
+})
+
 test('a computer shows its runner version, and is behind when it is older than the newest or never said', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
@@ -754,7 +780,7 @@ test('a computer says which newer version it doesn’t take, and why, until it r
   }
   const newest = LATEST_RUNNER_VERSION
   assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'an older runner')
-  for (const why of ['went_back', 'not_started']) {
+  for (const why of ['went_back', 'not_started', 'needs_command']) {
     const fact = { version: newest, why }
     for (const time of ['at first', 'after a restart']) assert.deepEqual(await says('0.0.2', fact), ['0.0.2', true, fact], time)
     assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'a runner that doesn’t send it clears it')
@@ -769,6 +795,17 @@ test('a computer says which newer version it doesn’t take, and why, until it r
     assert.deepEqual(await says(newest), [newest, false, undefined], 'installed again')
     assert.deepEqual(await says(newest, { version: '9999.0.0', why }), [newest, false, undefined], 'nothing newer to install')
   }
+  const command = async () => (await handle.get(account, machineId))?.updateCommand
+  const installs = `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} bash`
+  for (const [fact, expected] of [
+    [{ version: newest, why: 'needs_command' }, installs], [undefined, installs], [{ version: '0.0.3', why: 'went_back' }, installs],
+    [{ version: newest, why: 'went_back' }, undefined], [{ version: newest, why: 'not_started' }, undefined],
+  ] as const) {
+    await says('0.0.2', fact)
+    assert.equal(await command(), expected, JSON.stringify(fact))
+  }
+  await says(newest)
+  assert.equal(await command(), undefined, 'nothing to install')
   await says('0.0.2', { version: newest, why: 'went_back' })
   for (const other of [newest, null, 7, [], {}, { version: newest }, { version: newest, why: 'words' }]) {
     assert.deepEqual(await says('0.0.2', other), ['0.0.2', true, undefined], JSON.stringify(other))
@@ -874,6 +911,17 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   for (const env of [[], ['A=b'], 'A']) assert.deepEqual((await details({ repos: [{ ...REPO, env }] }))[0], [REPO], 'variable names Legan can’t read are left out, and the repository stays')
   for (const install of ['', 7, 'x'.repeat(501)]) assert.deepEqual((await details({ repos: [{ ...REPO, install }] }))[0], [REPO], 'an install command Legan can’t read is left out, and the repository stays')
   assert.deepEqual(await details({}), [null, null, null])
+})
+
+test('a computer shows the default branch of its latest report, and none when the report names none', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  for (const defaultBranch of ['main', 'trunk', null]) {
+    assert.equal((await poll(token, { agents: [], running: [], repos: [{ ...REPO, defaultBranch }] })).status, 200)
+    assert.deepEqual((await handle.get(account, machineId))?.repos, [{ ...REPO, defaultBranch }])
+  }
 })
 
 test('a repository or proxy Legan cannot read is left out, and never costs the computer its link', async () => {

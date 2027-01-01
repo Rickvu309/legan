@@ -7,11 +7,11 @@ Legan drafts documents, such as reports, letters and memos, and slide decks. Bot
 
 | Part | What it gives you |
 | --- | --- |
-| **Reading** view | The text on its own, sized for reading. Decks show as an outline, one slide after another. |
+| **Reading** view | The text on its own, sized for reading. Decks show one slide after another. |
 | **Layout** view | The page or slide as the exported file will look: paper size, margins and fonts. |
 | **Changes from Legan** | After a run, the parts Legan changed, which you can review, keep or undo. |
 | **Version history** | Saved versions of the document or deck, with changes highlighted and a way to restore any version. |
-| **Download** | A Word file or PDF for a document, and a PowerPoint file or PDF for a deck. |
+| **Download** | A Word file or PDF for a document, and a PowerPoint file for a deck. Decks that Legan designs also have a PDF. |
 
 ## Open a document or deck
 
@@ -43,26 +43,32 @@ While Legan makes a deck, its slides show in the pane beside the chat as each on
 
 If you press **Stop** before Legan starts checking the slides, the pane says **You stopped this deck. These slides aren’t saved.**
 
-To start one yourself, open **Documents** in the sidebar, choose **New**, then **New document** or **New deck**. Its title holds up to 500 characters. A new deck starts from one of the deck outlines: **Consulting storyline**, **Due diligence**, **Board update** or **Blank**. To start from a document template, pick it under **From a template**. See [Templates](/product/templates).
+To start one yourself, open **My documents** in the sidebar, choose **New document**, then **New document** or **New deck**. Its title holds up to 500 characters. A new deck starts from one of the deck outlines: **Consulting storyline**, **Due diligence**, **Board update** or **Blank**. To start from a document template, pick it under **From a template**. See [Templates](/product/templates).
 
 ## Reading and Layout views
 
 Every document and deck has two views. Switch between them with the **Reading** and **Layout** control at the top.
 
-- **Reading** is where documents open by default. It shows the text without page breaks, so long reports are easy to read and edit. For a deck, Reading shows the slides as an outline.
+- **Reading** is where documents open by default. It shows the text without page breaks, so long reports are easy to read and edit. For a deck, Reading shows the slides one after another.
 - **Layout** is where decks open by default. It shows what the export makes: for a document, the pages the Word file has, with the paper size, margins and fonts of its template; for a deck, the slides themselves.
 
 <Screenshot story="pages-document-surface--layout" alt="A report in Layout view, shown as printed pages" />
 
-You can edit in both views. A deck also has **Present**, which shows the slides full screen.
+To edit a document, use **Reading**. To edit a deck, use **Layout**. To show a deck full screen, choose **Present**.
 
 ## Edit and save
 
-Click into the text and type. Your edits save to Legan as you go, so there is no save button. If the same document is open in two places, Legan keeps both copies: the one that lost the race is kept as a version you can restore.
+Click into the text and type. Your edits save to Legan as you go. To keep the text as it is now as a version of its own, choose **Save version**. A deck that Legan designs doesn't have this button. If Legan can’t save a document as it is, for example because it is too large, a message says why. Your words stay in this browser, also after you reload the page, until you change them, discard them or log out. If you were logged out while typing, your edit waits in this browser and is saved after you log in again with the same account. If the same document is open in two places, Legan keeps both copies: the one that lost the race is kept as a version you can restore.
+
+To add a picture to a document, paste it, drop it on the page, or type `/picture` on an empty line and press <Kbd>Enter</Kbd>. A picture can be up to 10 MB. PNG, JPEG and GIF files keep their format, and Legan turns others that your browser can open, such as WebP, into PNG. SVG files can’t be added: save them as PNG first. Under the picture, say what it shows. Legan’s agent reads these words, not the picture itself. If you leave the page while a picture is still being added, it isn’t kept. Decks don’t take pictures. When you add a photo from your device, Legan first takes out what your camera saved in the file, such as where and when you took it. Photos added before Legan did this, and copies of them, can still have it, and anyone who gets the document or a file made from it can read it. To take it out, remove the photo and add it again from your device. Earlier versions of the document keep the old photo.
+
+In a code block, <Kbd>Tab</Kbd> moves the selected lines in and <Kbd>⇧</Kbd> <Kbd>Tab</Kbd> moves them out. Press <Kbd>Esc</Kbd> to leave the block, then <Kbd>Tab</Kbd> to go on.
+
+A chart in a report has its numbers in a table below it. Select a number to change it, and the chart changes with it. An empty cell leaves a gap in the chart. You can’t change the names or the type of the chart there. In **Layout** view, in Word and in PDF, the chart is a table with its numbers. To take the chart out, select **Remove chart**.
 
 To ask Legan about one part, select the text and choose **Ask Legan**. Legan gets the selection along with your question, so you can ask for a shorter paragraph or a new chart without describing where it is.
 
-While Legan is working on a document, it is read-only and shows **Legan is working on this. Changes show when it finishes.** You can choose **Stop**, or **Edit anyway**. If you edit anyway, your edits save as usual. When Legan finishes, its result is kept as a separate version in **Version history** and does not replace your text.
+While Legan is working on a document, it is read-only and shows **Legan is working on this. Changes show when it finishes.** A document that you only added to a request stays open for editing and doesn't show this. When it does show, you can choose **Stop**, or **Edit anyway**. If you edit anyway, your edits save as usual. When Legan finishes, its result is kept as a separate version in **Version history** and does not replace your text.
 
 ## Legan checks reports and slides against your files
 
@@ -72,8 +78,8 @@ If you press **Stop** during that check, you still get the report or the deck, w
 
 When one new chat makes both a report and slides, Legan keeps both.
 
-<Callout tone="neutral" title="Claude Code only">
-The check works with Claude Code only.
+<Callout tone="neutral" title="With Codex">
+Codex is asked to check a report in the same way. The chat doesn’t show that check, and if you press **Stop** before Codex finishes, nothing is saved. The check of slides works with Claude Code only.
 </Callout>
 
 ## Change text on a slide
@@ -116,11 +122,11 @@ Choose **Save**. The bars and labels follow the new numbers.
 </Step>
 </Steps>
 
-This works for column, bar and line charts. You can’t change a waterfall chart's numbers there. Ask Legan to change them, or edit the PowerPoint file.
+This works for column, bar, line and waterfall charts. In a waterfall chart, you change the start and the steps, and Legan works out the subtotals and the end.
 
 <Callout tone="neutral" title="What this needs">
 - Watching slides appear, checking slides and editing slides need Claude Code.
-- With Codex, or with Claude Code's safe mode on, new decks are made as before.
+- With Codex or Grok Build, or with Claude Code's safe mode on, new decks are made as before.
 - Decks made before this was turned on keep their look and their editor.
 </Callout>
 
@@ -133,10 +139,10 @@ When a run changes a document you already had, a **Review** button with the numb
 Choose **Review**. Use the arrows to step from one change to the next.
 </Step>
 <Step title="Keep or undo">
-Choose **Use Legan’s version** to keep what Legan wrote, or **Restore previous version** to put back the text from before the run.
+To undo the changes, choose **Restore previous version**. This brings back the earlier content and keeps today's title. If Legan’s text was kept aside because you edited the document meanwhile, choose **Use Legan’s version** to take it.
 </Step>
 <Step title="Finish">
-Choose **Done**. To clear the marks without reviewing, choose **Dismiss changes**.
+Choose **Done** to leave the text as it is now. To clear the marks without reviewing, choose **Dismiss changes**.
 </Step>
 </Steps>
 
@@ -148,17 +154,19 @@ Legan keeps saved versions of every document and deck. Your own edits are groupe
 
 <Steps>
 <Step title="Open the history">
-Open the document menu and choose **Version history**.
+Open **Document options** and choose **Version history**.
 </Step>
 <Step title="Pick a version">
-Choose a version in the list. Turn on **Highlight changes** to see what changed from the version before, or use **Compare with** to compare it with another one.
+Choose a version in the list. Edits that Legan saved by itself since the last version show as one **Autosaved** row for each day. If a row holds several, choose it to see each one. **Highlight changes** marks how an older version differs from the current text. Use **Compare with** to see what changed from the version before it instead.
 </Step>
 <Step title="Restore it">
-Choose **Restore version**. The restore is saved as a new version, so you can always go back.
+Choose **Restore version**. Legan keeps the current version first, then brings back the title and content of the version you chose.
 </Step>
 </Steps>
 
 If the history is empty, choose **Save version** to keep the current state as the first point in the history.
+
+If **Version history** is off in **Settings** → **Documents**, the history is hidden for documents and decks. Requirements and blueprints in the Factory still have **History**.
 
 <Screenshot story="pages-document-history--many-versions" alt="Version history listing several saved versions of a document" />
 
@@ -168,12 +176,16 @@ Open **Document options**, point to **Download** and choose a format. In the pan
 
 | Item | What you get |
 | --- | --- |
-| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. Links and bold text in tables are kept. |
+| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. Pictures are kept, and so are links and bold text in tables. |
 | **Print…** | The browser's print dialog, for a document. |
 | **Download as PowerPoint** | A `.pptx` file of a deck, with editable text, tables and charts. It opens in PowerPoint, Keynote and Google Slides. |
-| **Download as PDF** | A `.pdf` file of a document or a deck, with text you can select, search and copy. |
+| **Download as PDF** | A `.pdf` file of a document or a deck, with its pictures and with text you can select, search and copy. A deck you start with **New deck**, and an older deck, download as PowerPoint only. |
 
-The PDF of a document has the same content and layout as its Word file. It can show Latin letters, such as English and Vietnamese, and Greek and Cyrillic letters. If your document has other letters, a sign the PDF cannot show, or too many pages or table cells, Legan says so. Download the Word file instead.
+The PDF of a document has the same content and layout as its Word file, except that it can leave out large PNG and GIF pictures. It can show Latin letters, such as English and Vietnamese, and Greek and Cyrillic letters. If your document has other letters, a sign the PDF cannot show, or too many pages or table cells, Legan says so. Download the Word file instead. A moving GIF shows its first image in the PDF.
+
+A Word file or a PDF holds up to 50 pictures and 25 MB of them. A picture that is there more than once counts once toward the 25 MB, and each time toward the 50. Where a picture is left out, missing or damaged, a line in its place says so.
+
+Work you ask for by [email](/channels/email) or [Telegram](/channels/telegram) comes back as the same Word or PowerPoint file. Write the word PDF in your message to get a PDF as well. Legan makes one of each document that the work makes or changes, or of the first deck if there is no Word file.
 
 A Word report opens on its first page, with its title and then who the report is for, the date and the project. The report starts on the same page.
 
@@ -182,12 +194,14 @@ Legan includes any edits you have not saved yet, then downloads the file. If the
 A document made from a template exports with the template's page, fonts and fields. If a required field is empty, Legan warns **Some required fields are empty**. Choose **Fill in fields** to complete them, or **Export anyway** to download with gaps.
 
 <Callout tone="neutral" title="Workspace settings">
-Open **Settings**, then **Documents**, to set who can open new documents (**Default access**), whether to keep **Version history**, and whether members can download documents (**Allow export**).
+Open **Settings**, then **Documents**, to set who can open new documents (**Default access**), whether to show **Version history**, and whether members can download documents (**Allow export**).
 </Callout>
 
 ## Split a document that is too large
 
-If a download ends with **Too large to download** or **Took too long to make**, the document or deck holds more than fits in one file. Nothing in it changes. Make two shorter ones:
+If a deck is **Too large for PowerPoint**, select **Download PDF**, or split the deck as described here.
+
+If a download ends with **Took too long to make**, try it again. If that happens again, or if a download ends with **Too large to download**, the document or deck holds more than fits in one file. Nothing in it changes. Make two shorter ones:
 
 <Steps>
 <Step title="Make a copy">

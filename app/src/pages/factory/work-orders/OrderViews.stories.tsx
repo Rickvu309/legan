@@ -253,7 +253,7 @@ export const RoadmapWithoutPhases: Story = {
   name: 'Roadmap before the first phase',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Add the first phase' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Add phase' }))
     await expect(await c.findByRole('button', { name: /^Phase 1.*No work orders/ })).toBeVisible()
   },
 }

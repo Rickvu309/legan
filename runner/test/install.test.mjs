@@ -12,6 +12,7 @@ import { quotedByBash } from '../launcher.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { installer, onlyFunctions, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
@@ -40,6 +41,8 @@ function computer(t, { system = 'Linux', uid = 1000, manager = true, linger = 'n
   tool('getconf', 'echo "glibc 2.39"')
   tool('sysctl', 'exit 1')
   tool('id', `case "$1" in -un) echo ada ;; *) echo ${uid} ;; esac`)
+  tool('ps', `case "$*" in '-ww -U ${uid} '*) set -- -ww -U "$UID" "\${@:4}" ;; esac
+exec /usr/bin/env PATH=/usr/bin:/bin ps "$@"`)
   for (const name of ['sudo', 'su', 'useradd', 'adduser', 'launchctl']) tool(name, `echo "${name} $*" >>'${calls}'; exit 1`)
   tool('systemctl', manager ? 'exit 0' : 'exit 1')
   tool('loginctl', `echo "loginctl $*" >>'${calls}'
@@ -59,7 +62,7 @@ esac`)
   }
   const functions = (body, env = {}) => start(['-c', `${SOURCE}${body}`], [], env)
   const installed = (args, env = {}) => start([join(env.LEGAN_HOME ?? legan, 'bin/legan-setup')], args, env)
-  return { dir, home, main, functions, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
+  return { dir, home, tools, main, functions, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
 }
 
 test('the tests here only read an installer that does not start by itself', () => {
@@ -108,7 +111,7 @@ test('an install on Linux keeps Legan on after logout, without a password and wi
   assert.equal(here.state(), 'yes')
   assert.match(here.calls(), /^start systemd\nloginctl show-user/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
-  assert.match(output, /keeps running after you log out.*all its services keep running, not only Legan\. To turn it off, run: loginctl disable-linger ada$/m)
+  assert.match(output, /Keeps running after you log out.*all user services stay on; turn off: loginctl disable-linger ada\)$/m)
   assert.doesNotMatch(output, /sudo loginctl/)
 })
 
@@ -117,7 +120,7 @@ test('an install that may not do that still succeeds, and its last line says wha
   const { status, stdout, output } = here.main()
   assert.equal(status, 0, output)
   assert.equal(lastLine(stdout), REFUSED)
-  assert.doesNotMatch(output, /Access denied|Setup stopped|keeps running after you log out/)
+  assert.doesNotMatch(output, /Access denied|Setup stopped|Keeps running after you log out/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
   assert.equal(lastLine(here.main([], { NODE_SAYS: '2' }).stdout), REFUSED, 'also when no agent is ready yet')
 })
@@ -217,12 +220,13 @@ const TOP = ['runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 
 const OWN = [
   ...TOP, 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'linger', 'command', 'proxy.json', 'proxy-live.json', 'proxy-check', ...HUB_LOGS,
   'bin/legan', `bin/legan${TEMP}`, 'bin/legan-setup', 'runtime/node-v24.1.0-linux-x64/bin/node', 'runner/0.1.0/cli.mjs', 'runner/0.2.0/test/a.mjs', 'runner/0.3.0.part/cli.mjs', 'runner/failures',
-  `runner-runs/${RUN}.jsonl`, `runner-runs/${RUN}.jsonl${TEMP}`, 'sources/list.json', `sources/list.json${TEMP}`, 'sources/run-a1B2c3/key', 'sources/run-a1B2c3/settings.json', 'sources/run-a1B2c3/agent', `proxy-sessions/${ID}.json`, 'hub-sessions/12-0123456789abcdef/settings.json', '.setup.a1B2c3/node.tar.gz',
+  'runner-left/run_1.json', `runner-left/run_1.json${TEMP}`, `runner-runs/${RUN}.jsonl`, `runner-runs/${RUN}.jsonl${TEMP}`, 'sources/list.json', `sources/list.json${TEMP}`, 'sources/run-a1B2c3/key', 'sources/run-a1B2c3/settings.json', 'sources/run-a1B2c3/agent', `proxy-sessions/${ID}.json`, 'hub-sessions/12-0123456789abcdef/settings.json', '.setup.a1B2c3/node.tar.gz',
+  'grok/checked.json', 'grok/refused.json', `grok/runs/12-${ID}/config.toml`, `grok/conversations/${ID}/sessions/a/chat_history.jsonl`, `grok/conversations/${ID}/config.toml`,
   ...HUB_FILES.map(name => `hub/${name}`),
 ]
 const OTHERS = [
   'letter.txt', 'my-runner.json', 'old.hub.log', 'sources/walk-a1B2c3/key', 'sources/run-photo/key', 'sources/run-holiday/key', 'runner.txt', 'runner-notes.tmp', 'accounts.json.old', '.setup.notes/a.txt', '.profile', 'node.txt', 'bin/tool', 'bin/legan-tool', 'runtime/notes.txt', 'runtime/node-v24/bin/node', 'runtime/python/a', 'runner/notes.txt', 'runner/shoes/a', 'runner/1.0/a', 'runner/1.2.3-mine/a', 'runner/.hidden',
-  'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', ...BESIDE_THE_LOGS, ...BESIDE_A_HUB.map(name => `hub/${name}`), 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
+  'runner-left/notes.txt', 'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', ...BESIDE_THE_LOGS, ...BESIDE_A_HUB.map(name => `hub/${name}`), 'grok/auth.json', 'grok/runs/notes.txt', 'grok/used/notes', 'grok/conversations/holiday/sessions/a', 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
 ]
 const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
 const walk = folder => readdirSync(folder, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(folder, entry.name)) : [join(folder, entry.name)])
@@ -230,6 +234,7 @@ const filesIn = folder => walk(folder).map(path => relative(folder, path)).sort(
 const same = (folder, names) => { for (const name of names) assert.equal(readFileSync(join(folder, name), 'utf8'), name) }
 function asInstalled(folder) {
   put(folder, OWN)
+  for (const name of ['checked', 'refused']) writeFileSync(join(folder, `grok/${name}.json`), '{"version":"1.0.121"}')
   symlinkSync(join(folder, 'runtime/node-v24.1.0-linux-x64'), join(folder, 'node'))
   symlinkSync(join(folder, 'runner/0.2.0'), join(folder, 'runner/current'))
   symlinkSync(join(folder, 'runner/0.3.0'), join(folder, `runner/current${TEMP}`))
@@ -289,6 +294,20 @@ for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.
   assert.deepEqual(filesIn(join(here.dir, 'far')), ['a.txt'])
 })
 
+test('an uninstall in these tests sees the programs of whoever runs them, and waits only while a program of Legan goes on', POSIX, async t => {
+  const here = computer(t, { uid: 2 ** 30 })
+  const waits = () => {
+    const { status, stdout } = spawnSync('bash', ['-c', `${onlyFunctions(['legan_still_works', 'legan_work_ended'])}\nsleep() { echo wait; }\nlegan_work_ended`], { encoding: 'utf8', env: { PATH: `${here.tools}:/usr/bin:/bin`, HOME: here.home, LEGAN_HOME: here.legan } })
+    return [status, stdout.split('wait').length - 1]
+  }
+  assert.deepEqual(waits(), [0, 0])
+  const work = await running(t, join(realpathSync(here.legan), 'runner/0.2.0/keeper.mjs'), [])
+  assert.deepEqual(waits(), [1, 40])
+  work.kill('SIGKILL')
+  await once(work, 'exit')
+  assert.deepEqual(waits(), [0, 0])
+})
+
 test('an uninstall takes a folder that is written with a slash at its end', CI_ONLY, t => {
   const here = computer(t)
   asInstalled(here.legan)
@@ -304,7 +323,7 @@ const STOPS = STAND_INS.replace(/^legan_stop_service\(\).*$/m, REAL_STOP)
 async function running(t, file, args) {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, 'setInterval(() => {}, 1000)')
-  const child = spawn(process.execPath, [file, ...args], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, [file, ...args], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   await once(child, 'spawn')
   return child
@@ -343,7 +362,7 @@ for (const system of ['Linux', 'Darwin']) for (const [way, args] of Object.entri
   assert.equal(existsSync(join(here.legan, 'background.pid')), false)
 })
 
-async function serviceOf(t, system, { written = null, edit = text => text, runs = null } = {}) {
+async function serviceOf(t, system, { written = null, edit = text => text, runs = null, goesOn = false } = {}) {
   const here = computer(t, { system })
   const at = place => join(here.dir, place)
   const [second, managers, shown, signals] = ['home/a $c 100% <d> & e', 'managers', 'shown', 'calls.signals'].map(at)
@@ -362,13 +381,16 @@ async function serviceOf(t, system, { written = null, edit = text => text, runs 
   const child = runs && await running(t, join(place(runs), 'runner/current/cli.mjs'), ['service'])
   for (const path of [managers, signals]) writeFileSync(path, '')
   writeFileSync(shown, child ? String(child.pid) : '')
+  const ends = `if [ -s '${shown}' ]; then kill "$(cat '${shown}')"; fi; : >'${shown}'`
   const tool = (name, body) => writeFileSync(at(`tools/${name}`), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
-  tool('systemctl', `case "$*" in *hub*) exit 1 ;; *show-environment*|*daemon-reload*) exit 0 ;; *MainPID*) echo "MainPID=$(cat '${shown}')"; exit 0 ;; *' stop '*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
-  tool('launchctl', `case "$*" in *hub*) exit 1 ;; print*) [ -s '${shown}' ] || exit 1; printf '\\tpid = %s\\n' "$(cat '${shown}')"; exit 0 ;; bootout*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
+  tool('systemctl', `case "$*" in *hub*) exit 1 ;; *show-environment*|*daemon-reload*) exit 0 ;; *MainPID*) echo "MainPID=$(cat '${shown}')"; exit 0 ;; *' stop '*) ${ends} ;; esac; echo "$*" >>'${managers}'`)
+  tool('launchctl', `case "$*" in *hub*) exit 1 ;; print*) [ -s '${shown}' ] || exit 1; printf '\\tpid = %s\\n' "$(cat '${shown}')"; exit 0 ;; bootout*) ${ends} ;; esac; echo "$*" >>'${managers}'`)
+  if (goesOn) tool('sleep', 'exec /bin/sleep 0.01')
   const before = filesIn(second)
   const { status, output } = here.main(['--uninstall'], {}, REAL_STOP)
   assert.equal(status, 0, output)
-  assert.deepEqual([existsSync(here.legan), filesIn(second)], [false, before])
+  assert.deepEqual([existsSync(here.legan) && readdirSync(here.legan), filesIn(second)], [goesOn && ['grok'], before])
+  assert.equal(output.includes(`Work that Legan started may still be going on, so ${join(here.legan, 'grok')} is still there.`), goesOn, output)
   return { file, output, managers: readFileSync(managers, 'utf8'), signals: readFileSync(signals, 'utf8'), kept: existsSync(file) && readFileSync(file, 'utf8') === text }
 }
 const byHand = text => text.replace(/^ExecStart=.*$/m, 'ExecStart=/bin/sh -c "exec node $HOME/runner/current/cli.mjs service"').replace(/<string>.*(?=\/runner\/current)/, '<string>~')
@@ -380,7 +402,7 @@ for (const system of ['Linux', 'Darwin']) {
       'only its file': { written: 'second' },
       'a file changed by hand, and its process': { written: 'second', edit: byHand, runs: 'second' },
       'only its process': { runs: 'second' },
-      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan' },
+      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan', goesOn: true },
       'a file of this one, and its process': { written: 'home/.legan', runs: 'second' },
     })) {
       const { file, output, managers, signals, kept } = await serviceOf(t, system, options)
@@ -424,7 +446,7 @@ test('the installed command follows the same rule', CI_ONLY, t => {
 
 test('an uninstall leaves folders of the same names that are not Legan’s, and links to other places', CI_ONLY, t => {
   const here = computer(t)
-  const names = ['bin', 'node', 'runner', 'runtime', 'hub', 'sources', 'hub-sessions', 'proxy-sessions', 'runner-runs', 'tasks', 'unsent', 'hub.log', 'hub.log.1', 'hub-use.json', 'background.pid', 'runner.lock', 'runner.log'].map(name => `${name}/mine.txt`)
+  const names = ['bin', 'node', 'runner', 'runtime', 'hub', 'sources', 'hub-sessions', 'proxy-sessions', 'runner-runs', 'runner-left', 'tasks', 'unsent', 'hub.log', 'hub.log.1', 'hub-use.json', 'background.pid', 'runner.lock', 'runner.log'].map(name => `${name}/mine.txt`)
   put(here.home, [...names, 'runner.json'])
   const first = here.main(['--uninstall'], { LEGAN_HOME: here.home })
   assert.equal(first.status, 0, first.output)
@@ -457,8 +479,8 @@ test('an update clears the versions before it and nothing else', CI_ONLY, t => {
     if (where === '.') same(folder, OTHERS)
     assert.deepEqual(output.match(/^Everything else in .*$/gm) ?? [], where === '.' ? ['runtime', 'runner'].map(name => `Everything else in ${join(folder, name)} is left as it is.`) : [])
     assert.equal(readlinkSync(join(folder, 'node')), join(folder, `runtime/${NODE}`))
-    assert.equal(/To remove Legan from this computer, run: .*uninstall$/m.test(output), where === '.legan', output)
-    assert.equal(/To disconnect this computer, remove it in Legan \(Router\)\.$/m.test(output), where === '.', output)
+    assert.equal(/^\s+\S+ uninstall\s+Remove Legan from this computer$/m.test(output), where === '.legan', output)
+    assert.equal(/^\s+Disconnect in Legan \(Router\)$/m.test(output), where === '.', output)
     assert.equal(/uninstall/.test(output), where === '.legan')
   }
 })
@@ -542,7 +564,7 @@ test('an uninstall goes on when Legan could not be told, says so once, and leave
 test('an uninstall that is ended while the runner tells Legan leaves no copy of runner.json', CI_ONLY, t => {
   for (const signal of ['INT', 'TERM']) {
     const here = computer(t)
-    withForget(here, `ls -A "$LEGAN_HOME" >"$CALLS"; kill -${signal} "$(cat "$CALLS.shell")" $$; sleep 1`)
+    withForget(here, `[ "$2" = forget ] || exit 0; ls -A "$LEGAN_HOME" >"$CALLS"; kill -${signal} "$(cat "$CALLS.shell")" $$; sleep 1`)
     const { status } = here.main(['--uninstall'])
     assert.notEqual(status, 0, signal)
     assert.equal(here.calls(), 'runner.json\n', signal)

@@ -1,12 +1,12 @@
 sign-in
 note VII.a: a fresh account in a new workspace opens on Home, goes to Work and connects this computer from the Add computer dialog
-go /workbench
+go /work?home=work
 drawn
 click button Add computer
 find dialog Add computer
 shot a-add-computer of dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 shot a-connected of dialog Add computer
 click button Done
 find-no dialog Add computer

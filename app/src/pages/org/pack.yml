@@ -6,8 +6,14 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/csv
+  - app/src/lib/restore
   - app/src/lib/docs
+  - app/src/lib/names
   - app/src/lib/places
+  - app/src/lib/remote
+  - app/src/lib/rights
+  - app/src/lib/saved
   - app/src/pages/workspace/kit
   - app/src/shell
   - app/src/shell/wait

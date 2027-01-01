@@ -24,10 +24,11 @@ test('a waiting row says why in one sentence', () => {
   assert.equal(says({ kind: 'not_merged', order: '14' }), 'WO-14 was canceled without a merge')
   assert.equal(says({ kind: 'not_merged', order: '15' }), 'WO-15 was archived without a merge')
   assert.equal(says({ kind: 'not_merged', order: 'gone' }), 'A work order it waits for was deleted')
-  assert.equal(says({ kind: 'reviews', count: 0 }), 'Starts when a running build is reviewed')
+  assert.equal(says({ kind: 'reviews', count: 0 }), 'Starts when a build of this project is reviewed')
   assert.equal(says({ kind: 'reviews', count: 1 }), '1 result waits for your review')
   assert.equal(says({ kind: 'reviews', count: 3 }), '3 results wait for your review')
   assert.equal(says({ kind: 'refused', reason: 'machine_offline', text: 'Laptop is offline.' }), 'Laptop is offline.')
+  assert.equal(says({ kind: 'refused', reason: 'starter_left' } as LineReason), 'Not started, because the person who put it in line left the workspace.')
 })
 
 const row = (n: number, stage: WorkOrder['stage'], more: Partial<WorkOrder> = {}) => ({
@@ -58,4 +59,12 @@ test('lists, the toast and the stop question stay short', () => {
   assert.match(stopWords(3, 2).body, /^2 more work orders leave the line\./)
   assert.equal(stopWords(1, 0).title, 'Stop 1 build?')
   assert.equal(stopWords(0, 1).title, 'Take 1 work order out of the line?')
+})
+
+test('a build selection names orders in an unknown stage separately from running builds', () => {
+  const unknown = 'newer_stage' as never
+  const split = whoCanStart([row(1, 'ready'), row(7, unknown), row(2, 'running'), row(3, 'queued')])
+  assert.deepEqual(split.can.map(one => one.key), ['WO-1'])
+  assert.deepEqual(split.why, ['WO-7 is in a stage this page doesn’t know. Reload the page.', 'WO-2 and WO-3 are already being built.'])
+  assert.deepEqual(whoCanStart([row(7, unknown), row(8, unknown)]).why, ['WO-7 and WO-8 are in a stage this page doesn’t know. Reload the page.'])
 })

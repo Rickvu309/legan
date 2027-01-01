@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, within } from 'storybook/test'
-import type { OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
+import type { Computer, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { update } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
@@ -138,6 +138,19 @@ export const WillCompareAgain: Story = {
   },
 }
 
+export const ComputerRemoved: Story = {
+  ...again({ old: { since: at('01:40'), merged: 'wor-merged-912', why: 'machine_revoked' } }),
+  name: 'Not compared again, its computer was removed',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(said).toHaveTextContent('Git finds no conflicting lines with main.')
+    await expect(said).toHaveTextContent('WO-912 was merged after this comparison. Legan can’t compare again, because Studio Mac was removed.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const ComputerRemovedDark: Story = { ...ComputerRemoved, name: 'Not compared again, its computer was removed, dark', globals: { theme: 'dark' } }
+
 export const ComparedAgain: Story = {
   ...again({ main: { answer: 'no', branch: 'main', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', at: at('01:45'), files: ['server/schedule.ts'] } }),
   name: 'Compared again after a merge, one file conflicts',
@@ -152,7 +165,7 @@ export const ComparedAgain: Story = {
 
 type Result = { n: number; pair?: { answer: 'yes' } | { answer: 'no'; files: string[]; more?: number }; built?: Partial<WorkAttempt> }
 
-const beside = (results: Result[], fits: Partial<OrderFits> = {}) => ({
+const beside = (results: Result[], fits: Partial<OrderFits> = {}, then = () => {}) => ({
   ...page('/work-order/WO-7/review', {
     setup: () => {
       const own = attempt(1, { evidence: textOnly({ fits: { answer: 'yes', ...compared } }) })
@@ -164,6 +177,7 @@ const beside = (results: Result[], fits: Partial<OrderFits> = {}) => ({
       })
       const path = showReview({ attempts: [own], order: { fits: { attempt: own.id, head: own.evidence?.head ?? '', main: null, others: made.flatMap(one => one.said), ...fits } } })
       update(s => ({ workOrders: [...(s.workOrders ?? []).filter(one => !made.some(({ order }) => order.key === one.key)), ...made.map(one => one.order)], workAttempts: [own, ...made.map(one => one.other)], workDeliveries: [] }))
+      then()
       return path
     },
     beforeEach: () => void Object.assign(standIn, { reachable: true, waitMs: 0 }),
@@ -208,6 +222,31 @@ export const NotAllComparedAt390: Story = {
     const said = await besideIn(doc.body)
     await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth)
     await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+const tooOld = (computers: Computer[]) => beside([{ n: 913 }, { n: 914 }], { old: { since: at('01:40'), merged: 'wor-merged-912', why: 'runner_outdated' }, wait: 'runner_outdated' }, () => {
+  const { order, delivery } = merged(912, '01:40')
+  update(s => ({ workOrders: [...(s.workOrders ?? []).filter(one => one.key !== order.key), order], workDeliveries: [delivery], computers }))
+})
+const { machine: id, machineName: name } = attempt(1).target
+const older = { id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: at('01:50'), runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update', repos: [], proxy: null, agents: [] } satisfies Computer
+
+export const TooOldToCompare: Story = {
+  ...tooOld([older]),
+  name: 'Not compared, the update of Legan needs a command',
+  play: async ({ canvasElement }) => {
+    await expect(await answer(canvasElement)).toHaveTextContent('Legan on Studio Mac is too old to compare again. The computer’s page shows the command for the update.')
+    await expect(await besideIn(canvasElement)).toHaveTextContent('Legan on Studio Mac is too old. The computer’s page shows the command for the update.')
+  },
+}
+
+export const TooOldOnATeammatesComputer: Story = {
+  ...tooOld([]),
+  name: 'Not compared, a teammate’s computer has an older Legan',
+  play: async ({ canvasElement }) => {
+    await expect(await answer(canvasElement)).toHaveTextContent('Legan on Studio Mac is too old to compare again. It can compare there once it is updated.')
+    await expect(await besideIn(canvasElement)).toHaveTextContent('Legan on Studio Mac is too old. It can compare there once it is updated.')
   },
 }
 

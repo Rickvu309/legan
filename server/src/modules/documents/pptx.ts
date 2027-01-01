@@ -5,7 +5,7 @@ import { withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
 import { chartValueFormat } from './chartValues.ts'
 import { CONTINUED, TAKEAWAY, deckLanguage, withoutContinued, type DocumentLanguage } from './documentLanguage.ts'
-import { LANGUAGE_MARK, fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
+import { LANGUAGE_MARK, fileNameFor, numberCharts, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDeck = { title: string; slides: Slide[] }
 
@@ -180,7 +180,7 @@ function tablePages(slide: Slide, slides: Slide[], language: DocumentLanguage): 
   })
 }
 
-const isEstimate = (label: string) => label.endsWith('E')
+const isEstimate = (label: string) => /\d\s?E$/.test(label)
 
 function barColors(series: { label: string; value: number }[]): string[] {
   const key = Math.max(...series.filter(p => !isEstimate(p.label)).map(p => p.value))
@@ -242,24 +242,24 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
       s.addText(label || ' ', { ...base, x: PAD.x, y: ctx.top, w: plotW, h: 0.3, fontSize: pt(1.2), color: C.caption })
       if (!chart?.series.length) {
         s.addShape('line', { x: PAD.x, y: ctx.bottom - cq(2), w: plotW, h: 0, line: { color: C.ink, width: 0.75 } })
-        return
+      } else {
+        const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
+        ctx.labels.push(formats)
+        s.addChart(pptx.ChartType.bar, [{
+          name: label || 'Series 1',
+          labels: chart.series.map(p => clean(p.label)),
+          values: chart.series.map(p => p.value),
+        }], {
+          x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
+          barDir: 'col', barGapWidthPct: 60,
+          chartColors: barColors(chart.series),
+          showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
+          dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
+          catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
+          valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
+          showLegend: false, lang: LANG,
+        })
       }
-      const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
-      ctx.labels.push(formats)
-      s.addChart(pptx.ChartType.bar, [{
-        name: label || 'Series 1',
-        labels: chart.series.map(p => clean(p.label)),
-        values: chart.series.map(p => p.value),
-      }], {
-        x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
-        barDir: 'col', barGapWidthPct: 60,
-        chartColors: barColors(chart.series),
-        showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
-        dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
-        catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
-        valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
-        showLegend: false, lang: LANG,
-      })
       const takeaway = lines(slide.body)
       if (!takeaway.length) return
       const x = PAD.x + plotW + cq(4)
@@ -325,7 +325,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
   },
 }
 
-const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
+const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, align: 'left' as const, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
 
 function build(deck: ExportableDeck, language: DocumentLanguage): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()
@@ -385,6 +385,10 @@ async function repair(zip: JSZip, labels: string[][], lang: string) {
       .replace(/(<c:barChart>[\s\S]*?<c:axId val="\d+"\/>\s*<c:axId val="\d+"\/>)\s*<c:axId val="\d+"\/>/g, '$1')
       .replace(/(<c:dLbls>[\s\S]*?<\/c:dLbls>)((?:\s*<c:dPt>[\s\S]*?<\/c:dPt>)+)/g, '$2$1'))
   }
+  for (const path of Object.keys(zip.files).filter(p => /^ppt\/notesSlides\/[^/]+\.xml$/.test(p))) {
+    await edit(path, xml => xml.replace(/<a:p>(<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t>)([^<]*\r\n[^<]*)(<\/a:t><\/a:r>)(<a:endParaRPr [^>]*\/>)<\/a:p>/g, (_, open: string, text: string, close: string, end: string) =>
+      text.split('\r\n').map(line => `<a:p>${line ? open + line + close : ''}${end}</a:p>`).join('')))
+  }
   const unused = Object.keys(zip.files).filter(p => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p))
   for (const path of unused) {
     const layout = await zip.file(path)?.async('string')
@@ -423,6 +427,7 @@ export async function exportPptx(deck: ExportableDeck, options: ExportOptions = 
   const written = await pptx.write({ outputType: 'uint8array' }) as Uint8Array
   const zip = await JSZip.loadAsync(written)
   await repair(zip, labels, LANGUAGE_MARK[language])
+  if (options.at && labels.length) await numberCharts(zip, options.at)
   if (options.at) await setDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: PPTX_TYPE })
   return { fileName: fileNameFor(deck.title, 'Untitled deck', 'pptx'), contentType: PPTX_TYPE, bytes }

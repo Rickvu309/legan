@@ -1,8 +1,9 @@
-import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { grokAddressEnv, grokProxyProblem, grokRefusesKey } from './grok-account.mjs'
+import { providerName } from './provider-name.mjs'
 import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
@@ -45,7 +46,7 @@ export function checkedSource({ address, key } = {}) {
 
 const userName = () => { try { return userInfo().username } catch { return '' } }
 
-const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
+export const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
 
 export function managedSettings({ folder = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', own = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') } = {}) {
   const dropIns = join(folder, 'managed-settings.d')
@@ -72,6 +73,11 @@ export function managedCodex({ folder = '/etc/codex', own = process.env.CODEX_HO
   return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
 }
 
+export function managedGrok({ folder = '/etc/grok' } = {}) {
+  const found = [join(folder, 'requirements.toml'), join(folder, 'managed_config.toml'), ...profilesOf('ai.x.grok')]
+  return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
+}
+
 function emptySettings(path) {
   try {
     return Object.keys(JSON.parse(readFileSync(path, 'utf8')) ?? {}).length === 0
@@ -82,8 +88,10 @@ function emptySettings(path) {
 
 const shellPath = path => `'${path.replaceAll("'", `'\\''`)}'`
 
-const MANAGED = { claude: managedSettings, codex: managedCodex }
-export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
+const MANAGED = { claude: managedSettings, codex: managedCodex, grok: managedGrok }
+export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build' }
+export const PROTOCOLS = { claude: 'anthropic-messages', codex: 'openai-responses', grok: 'openai-chat' }
+export const speaks = (agent, { protocol = PROTOCOLS[agent] }) => Object.hasOwn(PROTOCOLS, agent) && protocol === PROTOCOLS[agent]
 export const managedFor = agent => MANAGED[agent]()
 
 export const withoutNames = (path, { home = homedir(), user = userName() } = {}) =>
@@ -96,38 +104,42 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false, refusals = REFUSALS, home = null, place = null }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
+  if ((source?.agent ?? agent) !== agent || !speaks(agent, source ?? {})) throw refused('Legan can’t use this AI address for this work.', 'source_unsupported')
   const { address, key } = checkedSource(source)
   if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${withoutNames(managed)}), so Legan sends no work to another source here.`, 'source_managed')
+  const proxied = agent === 'grok' && grokProxyProblem(address, { here: loopback(new URL(address).hostname) })
+  if (proxied) throw refused(proxied, 'source_unsupported')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
-  writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
+  if (agent !== 'grok') writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
   const added = { ...pastProxies(address, loads), ...(agent === 'claude' && !session && { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }) }
   let refusal = false
   return {
     secrets: secretsOf({ key }),
     refused: () => refusal,
     refuses(line) {
+      if (agent === 'grok') return refusal ||= grokRefusesKey(line)
       if (!line.includes(agent === 'codex' ? 'unexpected status' : '"api_retry"')) return false
       let event
       try { event = JSON.parse(line) } catch { return false }
-      if (!REFUSALS.has(statusOf(event))) return false
+      if (!refusals.has(statusOf(event))) return false
       return refusal = true
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...added, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      const env = { ...own.env, ...added, ...pastProxies(address, loads, own.env), ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
     codex() {
-      const name = `legan_${randomBytes(6).toString('hex')}`
+      const name = providerName({ home, place: place ?? address })
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
+    env: (own, { past } = {}) => agent === 'grok' ? grokAddressEnv({ address, key }, { own, signIn: join(folder, 'auth.json'), past }) : ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
@@ -154,19 +166,26 @@ function headerValues(lines) {
 }
 export const signInValues = () => [process.env, envIn(settingsOfPerson())].flatMap(env => [...SIGN_IN_VALUES.map(name => env[name]), ...headerValues(env.ANTHROPIC_CUSTOM_HEADERS)]).flatMap(key => secretsOf({ key }))
 
-function pastProxies(address, files) {
+const PROXIES = /^(?:https?|all)_proxy$/i
+
+export const hasProxies = files => Object.entries(Object.assign({}, process.env, ...files.map(envIn))).some(([name, value]) => PROXIES.test(name) && value)
+
+function pastProxies(address, files, own) {
   const host = new URL(address).hostname
-  if (!loopback(host)) return {}
-  const set = Object.assign({}, process.env, ...files.map(envIn))
+  return loopback(host) ? aroundProxies([host, host.replace(/^\[|\]$/g, '')], files, own) : {}
+}
+
+export function aroundProxies(hosts, files, own) {
+  const set = Object.assign({}, process.env, ...files.map(envIn), own)
   const except = list => {
     const own = String(list ?? '').trim()
-    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), ...hosts])].join(',')
   }
   return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
-const RUN_FILES = ['key', 'settings.json', 'agent']
+const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'tools.json']
 
 const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
 

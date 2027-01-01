@@ -1,4 +1,5 @@
 import type { ActivityAction, AgentId, AgentSession, Issue, PlanItem, Project, RunState, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import { AGENTS, firstAble } from './computer.ts'
 
 type SessionState = 'pending' | 'active' | 'awaitingInput' | 'error' | 'complete' | 'stale' | 'stopping' | 'stopped' | 'waiting' | 'lost' | 'interrupted'
 
@@ -41,13 +42,14 @@ const TRANSITIONS: Partial<Record<string, Partial<Record<string, RunState>>>> = 
 }
 
 export const TERMINAL: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
-export const AGENT_NAME: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const AGENT_NAME = new Proxy({} as Record<AgentId, string>, { get: (_, id) => typeof id === 'symbol' ? undefined : AGENTS[id as AgentId].label })
 export const STATE_LABEL: Record<SessionState, string> = { pending: 'Starting', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Not responding', stopping: 'Stopping', stopped: 'Stopped', waiting: 'Waiting', lost: 'Lost contact', interrupted: 'Stopped before finishing' }
 export const DOING: Record<SessionState, string> = {
   pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',
   stopping: 'is stopping', stopped: 'was stopped', waiting: 'is waiting', lost: 'lost contact', interrupted: 'stopped before finishing',
 }
-export const stateLine = (state: SessionState): string => STATE_LABEL[state] + '…'
+export const stateLine = (state: SessionState, run?: Pick<SessionRun, 'moving'>): string =>
+  (state === 'stopping' && run?.moving && ['stopping', 'starting'].includes(run.moving.state) ? `Moving to ${run.moving.computer}` : STATE_LABEL[state]) + '…'
 
 export const isLive = (run: { state?: string } | null | undefined): boolean => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
 const notStarted = (run: { state?: string; unconfirmed?: true } | null | undefined): boolean => run?.state === 'queued' || (run?.state === 'running' && run.unconfirmed === true)
@@ -67,8 +69,16 @@ type NewSession = {
   now: string
 }
 
-export function createSession({ id, issue = null, document = null, project = null, title = '', creator = null, agent = 'claude', folder, sources = [], now }: NewSession): AgentSession {
+export function createSession({ id, issue = null, document = null, project = null, title = '', creator = null, agent = firstAble('documents'), folder, sources = [], now }: NewSession): AgentSession {
   return { id, issue, document, project, title, creator, createdAt: now, agent, sessionId: null, activities: [], plan: null, runs: [], ...(folder && { folder }), ...(sources.length > 0 && { sources }) }
+}
+
+const ENDED: Partial<Record<RunState, ShownState>> = { done: 'complete', failed: 'error', stopped: 'stopped', waiting_input: 'awaitingInput' }
+
+function endOfColleague({ runs, activities }: Pick<AgentSession, 'runs' | 'activities'>): ShownState | undefined {
+  const run = latestRun<Partial<SessionRun>>({ runs })
+  if (!run?.state || run.agent || activities.some(a => a.runId === run.id)) return undefined
+  return run.state === 'stopped' && run.interrupted ? 'interrupted' : ENDED[run.state]
 }
 
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
@@ -76,6 +86,8 @@ export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>)
   const last = session.activities.findLast(a => !a.about)
   if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
+  const ended = endOfColleague(session)
+  if (ended) return ended
   if (!last) return 'pending'
   if (last.type === 'elicitation') return 'awaitingInput'
   if (last.type === 'response') return last.signal === 'stop' ? (run?.interrupted === true ? 'interrupted' : 'stopped') : 'complete'
@@ -110,16 +122,35 @@ export function firstLine(text: string = ''): string {
     .trim()
 }
 
+export function suggestionOf({ tool, label, detail }: ActivityAction) {
+  if (tool === 'mcp_tool_call' && detail === 'legan') {
+    if (label === 'Used suggest_record') return { kind: 'record', name: '' }
+    if (label === 'Used suggest_text') return { kind: 'text', name: '' }
+  }
+  if (tool === 'mcp__legan__suggest_record') return { kind: 'record', name: /^Suggested “(.+)”$/s.exec(label)?.[1] ?? '' }
+  if (tool === 'mcp__legan__suggest_text') return { kind: 'text', name: /^Suggested changes to (.+)$/s.exec(label)?.[1] ?? '' }
+  return null
+}
+
+export function unsavedSuggestion({ kind, name }: NonNullable<ReturnType<typeof suggestionOf>>): string {
+  if (!name) return 'A suggestion wasn’t saved.'
+  return kind === 'record' ? `The suggestion “${name}” wasn’t saved.` : `The suggested changes to ${name} weren’t saved.`
+}
+
 export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, waiting: { label?: string } | null = null): string {
   const run = latestRun(session)
   if (isLive(run)) {
     const live = run!
     if (notStarted(live)) return waiting?.label ?? stateLine('pending')
-    if (live.state === 'stopping') return stateLine('stopping')
+    if (live.state === 'stopping') return stateLine('stopping', live)
     const step = session.activities.findLast(a => a.runId === live.id && (a.type === 'action' || a.type === 'thought'))
+    const suggestion = step?.action?.state === 'failed' && suggestionOf(step.action)
+    if (suggestion) return unsavedSuggestion(suggestion)
     return (step?.type === 'action' ? step.action!.label : firstLine(step?.body)) || stateLine('active')
   }
   if (run?.state === 'lost') return STATE_LABEL.lost
+  const ended = endOfColleague(session)
+  if (ended) return STATE_LABEL[ended]
   const last = session.activities.at(-1)
   if (last?.type === 'response') return last.signal === 'stop' ? stateLabel(session) : firstLine(last.body) || STATE_LABEL.complete
   if (last?.type === 'elicitation' || last?.type === 'error') return firstLine(last.body) || stateLabel(session)
@@ -166,7 +197,8 @@ export function applyEvent<S extends Folding>(session: S, runId: string, event: 
   if (run.state !== 'running') return session
   const actionId = `${runId}:${event.id}`
   if (event.type === 'step') {
-    if (session.activities.some(a => a.id === actionId)) return session
+    const { detail } = event
+    if (session.activities.some(a => a.id === actionId)) return detail ? withActivities(session, a => a.id === actionId && a.action?.state === 'active' ? { ...a, action: { ...a.action, detail } } : a) : session
     return addActivity(session, { id: actionId, runId, at: now, type: 'action', action: { tool: event.tool!, label: event.label!, detail: event.detail || '', state: 'active' } })
   }
   if (event.type === 'stepDone') {
@@ -272,14 +304,6 @@ export function sourcesBrief({ documents = [], issues = [] }: { documents?: read
     issues.length > 0 && 'Issues to use:',
     ...issues.map(i => [`- ${i.id}: ${i.title}`, i.description?.trim() && '  ' + i.description.trim().replace(/\n/g, '\n  ')].filter(Boolean).join('\n')),
   ].filter(Boolean).join('\n')
-}
-
-export const sessionFor = (session: Pick<AgentSession, 'runs' | 'agent'>, agent: AgentId = session.agent): string | null => session.runs.findLast(r => r.agent === agent && r.sessionId)?.sessionId ?? null
-
-export function nextPrompt(session: Pick<AgentSession, 'runs' | 'agent' | 'activities'>, ask: string | null | undefined, agent: AgentId = session.agent, request = ''): string {
-  const message = ask ?? session.activities.findLast(a => a.type === 'prompt')?.body
-  if (!message) return request
-  return sessionFor(session, agent) ? message : [request, message].filter(Boolean).join('\n\n')
 }
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {

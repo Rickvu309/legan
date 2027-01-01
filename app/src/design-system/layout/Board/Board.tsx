@@ -42,6 +42,8 @@ export interface BoardCardProps {
   footer?: ReactNode
   selected?: boolean
   dragging?: boolean
+  setSize?: number
+  posInSet?: number
   onClick?: (event: MouseEvent<HTMLElement>) => void
   className?: string
 }
@@ -89,26 +91,29 @@ export function BoardColumn({ title, count, meta, badge, glyph, onMore, menuOpen
   )
 }
 
-export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = false, chips, footer, selected = false, dragging = false, onClick, className = '' }: BoardCardProps) {
+export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = false, chips, footer, selected = false, dragging = false, setSize, posInSet, onClick, className = '' }: BoardCardProps) {
   const interactive = !!onClick
+  const [titleRef, titleTip] = useCutTip<HTMLSpanElement>(title)
+  const [parentRef, parentTip] = useCutTip<HTMLSpanElement>(parent)
+  const name = <span ref={titleRef} className="board-card-name">{title}</span>
   const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', wrap && 'wraps', className].filter(Boolean).join(' ')
   return (
-    <article className={cls} data-selected={selected || undefined}
+    <article className={cls} data-selected={selected || undefined} aria-setsize={setSize} aria-posinset={posInSet}
       onClick={interactive ? e => { if (isSurfaceClick(e)) onClick(e) } : undefined}>
       {(id || parent || assignee) && (
         <div className="board-card-top">
           {id && <Text variant="card-id" tone="muted" className="board-card-id">{id}</Text>}
-          {parent && <><Icon name="caretRight" className="board-card-sep" /><span className="board-card-parent">{parent}</span></>}
+          {parent && <><Icon name="caretRight" className="board-card-sep" /><Tooltip label={parentTip}><span ref={parentRef} className="board-card-parent">{parent}</span></Tooltip></>}
           <span className="spacer" />
           {assignee && <Avatar id={assignee} size={18} />}
         </div>
       )}
       <div className="board-card-title">
         {glyph ?? (status && <StatusIcon status={status} />)}
-        {interactive
+        <Tooltip label={titleTip}>{interactive
           ? <button type="button" className="board-card-open" onClick={onClick}
-              aria-label={[id, title].filter(Boolean).join(' ')} aria-description={selected ? 'Selected' : undefined}>{title}</button>
-          : <span>{title}</span>}
+              aria-label={[id, title].filter(Boolean).join(' ')} aria-description={selected ? 'Selected' : undefined}>{name}</button>
+          : name}</Tooltip>
       </div>
       {chips && <div className="board-card-chips">{chips}</div>}
       {footer && <div className="board-card-foot">{footer}</div>}

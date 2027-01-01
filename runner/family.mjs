@@ -58,6 +58,8 @@ async function everyProcess(marks = false, timeout = LONGEST_MS) {
 
 const carries = (one, mark) => (LINUX ? `\0${read(`/proc/${one.pid}/environ`)}`.includes(`\0${MARK}=${mark}\0`) : ` ${one.said ?? ''} `.includes(` ${MARK}=${mark} `))
 
+export const marked = async mark => (await everyProcess(true).catch(() => null))?.some(one => !one.dead && carries(one, mark)) ?? true
+
 export const markOf = mark => ({ [MARK]: mark })
 
 export function startOf(pid) {
@@ -241,7 +243,7 @@ export function family(root, mark, first = null) {
 }
 
 async function stillThere(list) {
-  const there = ({ pid }) => { try { return process.kill(pid, 0) } catch { return false } }
+  const there = ({ pid }) => !isGone(pid)
   for (const last = performance.now() + 1000; performance.now() < last && list.some(there);) await sleep(20)
   return list.filter(there).length
 }
@@ -258,7 +260,7 @@ export async function endLeft({ pid, started, boot: since, child, mark, helped, 
   const same = !!now && (LINUX ? started?.startsWith(`${now} `) : since === now)
   if (same && running({ pid, started })) {
     signalTo(pid, 'SIGTERM')
-    for (const last = Date.now() + graceMs + ENDING_MS; Date.now() < last && running({ pid, started });) await sleep(50)
+    for (const last = performance.now() + graceMs + ENDING_MS; performance.now() < last && running({ pid, started });) await sleep(50)
     if (running({ pid, started })) signalTo(pid, 'SIGKILL')
   }
   const first = same && child?.started ? child : null

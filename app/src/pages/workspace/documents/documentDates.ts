@@ -17,7 +17,7 @@ export const todayShort = () => realClock() ? dayText(Date.now()) : TODAY_SHORT
 export const deletedDay = (at: number) => realClock() || Date.now() - at >= 864e5 ? dayText(at) : TODAY_SHORT
 export const todayLong = () => realClock() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
 export const timeNow = () => realClock() ? timeText(Date.now()) : nowTime()
-export const firstRevision = (who: string, body: Block[], time?: string): Pick<Doc, 'revision' | 'revisions'> => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
+export const firstRevision = (who: string, title: string, body: Block[], time?: string): Pick<Doc, 'revision' | 'revisions'> => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, title, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
 
 const parsed = (iso: string | null | undefined) => Date.parse(iso ?? '') || 0
 export const editStamp = (doc: Dated) => doc.touched || (realClock() ? parsed(doc.updatedAt) : 0)
@@ -39,7 +39,7 @@ const groupOf = (day: string, stamp: number, now = Date.now()) => stamp ? dayGro
   : day === TODAY_SHORT ? 'Today' : day.slice(0, 3) === TODAY_SHORT.slice(0, 3) ? 'This month' : 'Earlier'
 export const dateGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), editStamp(doc), now)
 
-const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
+export const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
 export const activityStamp = (doc: Dated, real = realClock()) => Math.max(doc.viewed || 0, writtenAt(doc, real))
 export const viewedLast = (doc: Dated, real = realClock()) => (doc.viewed || 0) > writtenAt(doc, real)
 export const recentGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), activityStamp(doc), now)

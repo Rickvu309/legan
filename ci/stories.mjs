@@ -4,14 +4,14 @@ import { A11Y_WIDTH, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
 export const STORY_LANES = ['stories', 'a11y', 'parity']
-export const MAX_SHARDS = { stories: 14, parity: 12 }
-export const PER_SHARD = { stories: 350, parity: 222 }
+export const MAX_SHARDS = { stories: 36, parity: 30 }
+export const PER_SHARD = { stories: 180, parity: 165 }
 export const A11Y_COST = 0.5
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
 const DOCS_PAGE = 'app/.storybook/PartDocs.jsx'
-const APP_ENTRIES = ['app/index.html', 'app/login.html', 'app/choose.html', 'app/unsent.html']
+const APP_ENTRIES = ['app/index.html', 'app/login.html', 'app/choose.html', 'app/unsent.html', 'app/oauth.html']
 export const PRODUCT_ALIASES = { 'app/src/pagePacks.ts': 'app/src/pagePacks.lazy.ts' }
 const CODE = /\.(m?js|jsx|ts|tsx)$/
 const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
@@ -22,13 +22,13 @@ export const RUNS_EVERY_STORY = [
   { why: 'it configures the build', match: p => /^app\/(package\.json|bun\.lock|vite\.config\.js)$/.test(p) },
   { why: 'it is CI code or configuration', match: p => p.startsWith('ci/') || p.startsWith('.github/') },
 ]
-export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /\/fonts\/[\w-]+-OFL\.txt$/, /(^|\/)pack(_todo)?\.yml$/, /\/testing\/unsent\.ts$/, /^app\/src\/lib\/remote\/storedForm\.json$/]
+export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /\/fonts\/[\w-]+-OFL\.txt$/, /(^|\/)pack(_todo)?\.yml$/, /\/testing\/(client|drivePage|invitations|unsent)\.ts$/, /^app\/src\/lib\/remote\/storedForm\.json$/]
 export const VIRTUAL = {
   'virtual:legan-themes': ['app/src/design-system/tokens/tokens.css'],
   'virtual:legan-page-routes': ['app/src/pages/*/index.tsx', 'app/src/pages/*/feature.json'],
   'virtual:legan-parts': [
     'app/src/design-system/**/*.@(js|jsx|ts|tsx)', 'app/.storybook/examples/*.@(jsx|tsx)', 'app/.storybook/preview.jsx',
-    'app/src/pages/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/choose/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/unsent/**/*.stories.@(js|jsx|ts|tsx)',
+    'app/src/pages/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/choose/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/unsent/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/oauth/**/*.stories.@(js|jsx|ts|tsx)',
   ],
 }
 

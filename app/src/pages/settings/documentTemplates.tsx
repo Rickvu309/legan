@@ -1,9 +1,11 @@
-import { useState, type ComponentProps } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import type { Block, BlockType, DocumentTemplate, PageMargins } from '../../../../shared/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, uid, useStore } from '../../lib/store.ts'
-import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
-import { Page, SettingsTable, confirmDialog } from './kit.tsx'
+import { may } from '../../lib/rights/rights.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
+import { Button, Checkbox, CutText, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
+import { FieldError, Page, SettingsTable, confirmDialog } from './kit.tsx'
 import { NO_CHANGES, editField, removeField, templateNow, templateSaved, type FieldsDraft, type TemplateDraft } from './formDrafts.ts'
 
 type RowActions = NonNullable<ComponentProps<typeof SettingsTable<DocumentTemplate>>['rowActions']>
@@ -15,15 +17,15 @@ const back = () => navigate(CRUMBS.to)
 
 export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
+  const writes = useStore(s => may('documentTemplates', 'change', s))
   const dup = (t: DocumentTemplate) => {
     const id = uid('dt')
-    update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] }))
-    toast('Template duplicated')
+    whenSaved(() => update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] })), () => toast('Template duplicated'))
   }
   const del = (t: DocumentTemplate) => confirmDialog({
-    title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true,
+    title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger',
     body: 'Documents already made from it keep their text, and export to Word as plain documents.',
-    onConfirm: () => { update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })); toast('Template deleted') },
+    onConfirm: () => whenSaved(() => update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })), () => toast('Template deleted')),
   })
   const menu: RowActions = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
@@ -32,13 +34,14 @@ export function DocumentTemplateTable() {
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
   return (
-    <SettingsTable label="Document templates" className="s-templates" rowActions={menu}
-      onRowClick={t => navigate('/settings/templates/' + t.id)}
+    <SettingsTable<DocumentTemplate> label="Document templates" className="s-templates"
+      {...(writes && { rowActions: menu, onRowClick: t => navigate('/settings/templates/' + t.id) })}
       rows={templates}
       columns={[
-        { key: 'name', label: 'Name', render: t => (
-          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
-        ) },
+        { key: 'name', label: 'Name', render: t => {
+          const named = <><Icon name="template" /><CutText>{t.name}</CutText></>
+          return writes ? <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>{named}</a> : <span className="s-cell-title">{named}</span>
+        } },
         { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
         { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
         { key: 'fields', label: 'Fields', width: 104, render: fieldCount },
@@ -49,7 +52,7 @@ export function DocumentTemplateTable() {
 const Clip = ({ text }: { text: string }) => <Tooltip label={text}><span className="s-clip" tabIndex={0}>{text}</span></Tooltip>
 
 const PREFIX: Partial<Record<BlockType, string>> = { h: '# ', li: '- ', ol: '1. ' }
-const outlineText = (blocks: readonly Block[] | undefined) => (blocks || []).filter(b => b.type !== 'table').map(b => (PREFIX[b.type] || '') + (('text' in b && b.text) || '')).join('\n')
+const outlineText = (blocks: readonly Block[] | undefined) => (blocks || []).filter(b => b.type !== 'table' && b.type !== 'picture').map(b => (PREFIX[b.type] || '') + (('text' in b && b.text) || '')).join('\n')
 const outlineBlocks = (text: string): Block[] => text.split('\n').map(line => {
   const m = /^(# |- |1[.)] )/.exec(line)
   const type = !m ? 'p' : m[1] === '# ' ? 'h' : m[1] === '- ' ? 'li' : 'ol'
@@ -67,8 +70,9 @@ export function EditDocumentTemplate({ id }: { id: string }) {
   const [draft, setDraft] = useState(NO_CHANGES)
   const [typedOutline, setOutline] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const nameField = useRef<HTMLInputElement>(null)
   if (!existing && !isNew) {
-    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" /></Page>
   }
   const num = (v: string) => Math.max(0, Number(String(v).replace(',', '.')) || 0)
   const { name, summary, standard, format, fields } = templateNow(base, draft)
@@ -76,24 +80,25 @@ export function EditDocumentTemplate({ id }: { id: string }) {
   const change = (part: 'words' | 'page' | 'margins', changes: TemplateDraft[typeof part]) => setDraft(d => ({ ...d, [part]: { ...d[part], ...changes } }))
   const setFields = (next: (fields: FieldsDraft) => FieldsDraft) => setDraft(d => ({ ...d, fields: next(d.fields) }))
   const save = () => {
-    if (!name.trim()) { setErr('Enter a template name'); return }
+    if (!name.trim()) { setErr('Enter a template name'); nameField.current?.focus(); return }
     const saved = <T extends typeof base>(now: T): T => {
       const next = templateSaved(now, draft)
       const text = typedOutline ?? outlineText(now.blocks)
       return isNew || text !== outlineText(now.blocks) ? { ...next, blocks: outlineBlocks(text) } : next
     }
-    if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, saved({ ...BLANK, id: uid('dt') })] }))
-    else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? saved(t) : t) }))
-    toast(isNew ? 'Template created' : 'Template saved')
+    whenSaved(() => {
+      if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, saved({ ...BLANK, id: uid('dt') })] }))
+      else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? saved(t) : t) }))
+    }, () => toast(isNew ? 'Template created' : 'Template saved'))
     back()
   }
   return (
-    <Page crumbs={CRUMBS} title={isNew ? 'New document template' : 'Edit document template'} sub="Documents made from it start with these fields and this outline, and export to Word on this page.">
+    <Page crumbs={CRUMBS} title={isNew ? 'New document template' : 'Edit document template'} sub="New documents start with these fields, outline, and page setup for Word export.">
       <div className="s-form s-dtpl">
         <div className="grp">
           <label className="s-fl" htmlFor="dt-name">Name</label>
-          <Input id="dt-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { change('words', { name: e.target.value }); setErr('') }} spellCheck={false} />
-          {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
+          <Input ref={nameField} id="dt-name" autoFocus={isNew} invalid={!!err} aria-describedby={err ? 'dt-name-error' : undefined} value={name} onChange={e => { change('words', { name: e.target.value }); setErr('') }} spellCheck={false} />
+          {err && <FieldError id="dt-name-error">{err}</FieldError>}
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="dt-summary">Description</label>
@@ -108,7 +113,7 @@ export function EditDocumentTemplate({ id }: { id: string }) {
           <div className="s-dtpl-page">
             {MARGINS.map(([k, label]) => (
               <label key={k} className="s-dtpl-num"><span>{label} margin</span>
-                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimetres`} onChange={e => change('margins', { [k]: num(e.target.value) })} /><i>mm</i></label>
+                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimeters`} onChange={e => change('margins', { [k]: num(e.target.value) })} /><i>mm</i></label>
             ))}
             <label className="s-dtpl-num s-dtpl-font"><span>Font</span><Input value={format.font} aria-label="Font" onChange={e => change('page', { font: e.target.value })} /></label>
             <label className="s-dtpl-num"><span>Size</span><Input inputMode="decimal" value={String(format.size)} aria-label="Font size in points" onChange={e => change('page', { size: num(e.target.value) || 11 })} /><i>pt</i></label>
@@ -120,7 +125,7 @@ export function EditDocumentTemplate({ id }: { id: string }) {
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button type="button" className="s-fieldbtn" onClick={() => setFields(d => ({ ...d, added: [...d.added, { id: uid('field'), label: '', required: false }] }))}>Add field</button>
           </div>
-          <div className="s-dtpl-fields" role="list" aria-label="Fields">
+          <div className="s-dtpl-fields" role={fields.length ? 'list' : 'group'} aria-label="Fields">
             {fields.map((f, i) => (
               <div key={f.id} className="s-dtpl-field" role="listitem">
                 <Input value={f.label} placeholder="Field name" aria-label={`Field ${i + 1} name`} onChange={e => setFields(d => editField(d, f, { label: e.target.value }))} />

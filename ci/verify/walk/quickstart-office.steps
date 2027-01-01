@@ -1,0 +1,101 @@
+note setup: every name below is the one on docs.legan.app/get-started/quickstart, with one part for each step of the page
+{live} note setup: drive with --site for legan.app, --app for office and --new-email for an address that has no account; the code is asked for on the terminal
+{local} note setup: needs a stack started with --two-addresses
+{local} move on
+{local} move split
+address office
+note not proved here: the copied install command. connect-computer pairs a throwaway runner with the code from the page; the command itself on a fresh computer is a hand check on LEG-352 and LEG-56
+note walk step 1: Sign in
+open /login
+find heading Log in to Legan
+fill textbox Email address = {new-email}
+shot sign-in
+click button Continue with email
+find heading Check your email
+shot check-your-email
+fill textbox Sign-in code = {code}
+note walk step 2: Create your workspace. Nothing was pressed after the last digit
+find heading Name your workspace
+fill textbox Workspace name = {new-workspace}
+shot name-your-workspace
+click button Create workspace
+signed-in
+drawn
+find heading Get started
+find link ~Sample
+shot home
+note walk step 3: Connect your computer
+find heading Connect your computer
+click radio macOS / Linux
+click button ~Copy command
+see Copied
+connect-computer
+find heading Your computer
+see Verify computer
+find heading Put Legan to work
+shot connected
+note walk step 4: Choose a tool
+in region Get started: click button ~New issue
+find dialog New issue
+click button Templates
+see Tools
+shot tools
+click menuitem ~Client memo from an email thread
+find textbox Email thread
+find textbox Reader
+find textbox ~What to leave out
+value textbox Issue title = Client memo from an email thread
+note walk step 5: Give it the email thread
+find button ~Attach file
+fill textbox Email thread = From: Lan, 12 January
+press Enter
+type Can you deliver the 40 desks before we open on 2 March?
+press Enter
+type And is delivery to the second floor included?
+press Enter
+press Enter
+type From: Minh, 13 January
+press Enter
+type Yes, all 40 by 26 February. The price is $12,400.
+press Enter
+type I still have to ask the carrier about the second floor.
+press Enter
+press Enter
+type From: Lan, 14 January
+press Enter
+type The price is fine. Please confirm the second floor before I sign.
+fill textbox Reader = {stand-in:memo} Finance director
+shot filled-in
+click button Create issue
+note walk step 6: Let Legan work
+url /issue/
+see Legan is working
+find button Stop
+shot working
+wait run settled done
+note walk step 7: Check the memo
+see Activity
+find heading Check before sending
+shot memo-on-the-issue
+in article ~Document Created: click button ~Open
+{real} see second floor
+shot memo-open
+{real} note read the pictures memo-on-the-issue and memo-open: the second floor stands there as not confirmed yet
+note walk step 8: Download it, first from the open memo and then from the issue
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download .docx
+go /issues
+click button ~Client memo
+url /issue/
+click button ~Download
+see-download .docx
+note walk step 9: Ask in your own words. The page names four things; nothing is started
+click link Work
+url /work
+find textbox Message Legan
+find button ~Add to chat
+find button ~Start chat
+shot ask-in-your-own-words

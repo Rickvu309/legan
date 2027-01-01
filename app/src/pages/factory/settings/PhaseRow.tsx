@@ -1,6 +1,9 @@
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
-import { ActionMenu, Badge, Button, DatePopover, Icon, IconButton, Input, usePopover } from '../../../design-system/index.ts'
+import { ActionMenu, Badge, Button, DatePopover, Icon, Input, usePopover } from '../../../design-system/index.ts'
+import type { Move } from '../../../lib/reorder/useReorder.ts'
+import { Grip } from './Grip.tsx'
+import { useKeptField } from '../../../lib/keptField/keptField.ts'
 import { useStore } from '../../../lib/store.ts'
 import { isoDay } from './today.ts'
 import { dayText, phaseDates, phaseLength } from './phases.ts'
@@ -11,40 +14,48 @@ const NAME_LENGTH = 120
 
 type NameProps = { phase: FactoryPhase; editing: boolean; onEditing: (on: boolean) => void; onRename: (name: string) => string | null }
 
-function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
-  const button = useRef<HTMLButtonElement>(null)
+function NameEdit({ phase, onRename, onDone }: Pick<NameProps, 'phase' | 'onRename'> & { onDone: (refocus: boolean) => void }) {
+  const field = useKeptField('factoryPhases', phase.id, 'name', phase.name)
   const input = useRef<HTMLInputElement>(null)
-  const refocus = useRef(false)
   const done = useRef(false)
   useEffect(() => {
-    if (editing) {
-      done.current = false
-      input.current?.focus()
-      input.current?.select()
-    } else if (refocus.current) {
-      refocus.current = false
-      button.current?.focus()
-    }
-  }, [editing])
+    done.current = false
+    input.current?.focus()
+    input.current?.select()
+  }, [])
   const finish = (save: boolean, leaving = false) => {
     if (done.current) return
     done.current = true
-    const name = input.current?.value.trim()
-    const refused = save && name && name !== phase.name ? onRename(name) : null
-    if (!refused || leaving) return onEditing(false)
+    const refused = save && field.finish(onRename)
+    if (!refused || leaving) {
+      if (!save || refused) field.forget()
+      return onDone(!leaving)
+    }
     done.current = false
-    refocus.current = false
     input.current?.focus()
   }
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
     e.preventDefault()
     e.stopPropagation()
-    refocus.current = true
     finish(e.key === 'Enter')
   }
+  return <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" value={field.text} maxLength={NAME_LENGTH} onChange={e => field.type(e.target.value)} onKeyDown={keys} onBlur={() => finish(true, true)} />
+}
+
+function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
+  const button = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (editing || !refocus.current) return
+    refocus.current = false
+    button.current?.focus()
+  }, [editing])
   return editing
-    ? <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" defaultValue={phase.name} maxLength={NAME_LENGTH} onKeyDown={keys} onBlur={() => finish(true, true)} />
+    ? <NameEdit phase={phase} onRename={onRename} onDone={back => {
+        refocus.current = back
+        onEditing(false)
+      }} />
     : <Button ref={button} kind="ghost" className="fac-set-field fac-set-name" aria-label={`${phase.name}, rename`} onClick={() => onEditing(true)}>{phase.name}</Button>
 }
 
@@ -80,23 +91,17 @@ export type PhaseRowProps = {
   onRestore: () => void
   problem?: string | null | undefined
   overlap?: string | null | undefined
-  move?: { first: boolean; last: boolean; dragging: boolean; by: (step: 1 | -1) => void; grab: (event: PointerEvent<HTMLElement>) => void } | undefined
+  move?: Move | undefined
   children?: ReactNode
 }
 
 export function PhaseRow({ phase, today, current = false, editing, onEditing, onRename, count, onDate, onArchive, onRestore, problem, overlap, move, children }: PhaseRowProps) {
   const archived = !!phase.archivedAt
   const length = phaseLength(phase)
-  const keys = (e: KeyboardEvent) => {
-    if (!move || editing || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-    e.preventDefault()
-    e.stopPropagation()
-    move.by(e.key === 'ArrowUp' ? -1 : 1)
-  }
   return (
-    <li className="fac-set-phase" data-flip-key={phase.id} data-id={phase.id} data-dragging={move?.dragging || undefined} aria-current={current || undefined} onKeyDown={keys}>
+    <li className="fac-set-phase" data-flip-key={phase.id} data-id={phase.id} data-dragging={move?.dragging || undefined} aria-current={current || undefined} onKeyDown={editing ? undefined : move?.keys}>
       <div className="fac-set-line">
-        {move && <span className="fac-set-handle"><IconButton icon="facGrip" size="sm" className="fac-set-grip" label={`Reorder ${phase.name}`} tooltip="Drag to reorder" keys="Alt ↑↓" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onPointerDown={move.grab} /></span>}
+        {move && <Grip name={phase.name} move={move} />}
         <span className="fac-set-title">{archived ? <span className="fac-set-name is-text">{phase.name}</span> : <PhaseName phase={phase} editing={editing} onEditing={onEditing} onRename={onRename} />}{count && <span className="fac-set-count">{count}</span>}</span>
         <span className="fac-set-when">
           {archived

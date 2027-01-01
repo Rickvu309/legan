@@ -11,14 +11,14 @@ const shown = (runs: AgentRun[], more: Partial<Parameters<typeof happened>[0]> =
   happened({ runs, sessions: runs.filter(one => !one.work).map(one => ({ id: one.session, title: `Job ${one.id}` })), computers: [{ id: 'desk', name: 'Desk' }], factory: true, ...more })
 
 test('the newest job comes first, opens its session, and says why it ran there', () => {
-  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'failed' })]).map(one => [one.title, one.state, one.to]), [['Job b', 'Failed', '/workbench/ses-b'], ['Job a', 'Done', '/workbench/ses-a']])
+  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'failed' })]).map(one => [one.title, one.state, one.to]), [['Job b', 'Failed', '/work/ses-b'], ['Job a', 'Done', '/work/ses-a']])
   assert.equal(shown([run('a', 1)])[0]!.says, 'Claude Code, t•••@k•••.com on Desk. You set this account for issues, chats and tools. The computer was your default.')
 })
 
 test('the conversation has one row, its newest turn, in its place by time', () => {
   const turn = (id: string, minute: number) => run(id, minute, { choice: choice({ kind: 'thread', reason: 'default_agent' }) })
   const rows = shown([turn('t1', 1), run('a', 2), turn('t2', 3), run('b', 4)])
-  assert.deepEqual(rows.map(one => [one.run, one.title, one.to]), [['b', 'Job b', '/workbench/ses-b'], ['t2', 'Conversation with Legan', null], ['a', 'Job a', '/workbench/ses-a']])
+  assert.deepEqual(rows.map(one => [one.run, one.title, one.to]), [['b', 'Job b', '/work/ses-b'], ['t2', 'Conversation with Legan', null], ['a', 'Job a', '/work/ses-a']])
 })
 
 test('Factory work opens its work order, and only where the Factory is on', () => {
@@ -71,4 +71,45 @@ test('a waiting job of the Factory names this page, in the words the Task app ha
     assert.equal(shown([withoutChoice])[0]!.says, task)
     assert.equal(says(task, { choice: choice() }), task)
   }
+})
+
+test('a job in a state this page does not know says so', () => {
+  assert.equal(shown([run('a', 1, { state: 'newer_state' as never })])[0]!.state, 'Unknown state')
+})
+
+test('a job that was asked to stop before contact was lost says when it stops, and promises nothing for a computer that is back or removed', () => {
+  const says = (computers: Parameters<typeof happened>[0]['computers'], more: Partial<AgentRun> = {}) => {
+    const [row] = shown([run('a', 1, { state: 'lost', lostWhile: 'stopping', stopRequested: true, ...more })], { computers })
+    return [row!.state, row!.says.startsWith('It stops when Desk is back. Claude Code'), /stops/.test(row!.says)]
+  }
+  const desk = { id: 'desk', name: 'Desk' }
+  assert.deepEqual(says([{ ...desk, status: 'offline' }]), ['Lost contact', true, true])
+  assert.deepEqual(says([{ ...desk, status: 'offline' }], { state: 'stopping', lostWhile: null }), ['Stopping', true, true])
+  assert.deepEqual(says([{ ...desk, status: 'offline' }], { lostWhile: 'running', stopRequested: false }), ['Lost contact', false, false])
+  assert.deepEqual(says([{ ...desk, status: 'online' }]), ['Lost contact', false, false])
+  assert.deepEqual(says([]), ['Lost contact', false, false])
+})
+
+test('What happened offers Stop job for running and queued chats and keeps the chat destination', () => {
+  const rows = shown([
+    run('active', 5, { state: 'running' }),
+    run('waiting', 4, { state: 'queued', machine: null }),
+    run('ending', 3, { state: 'stopping' }),
+    run('finished', 2),
+    run('stopped', 1, { state: 'stopped' }),
+  ])
+  assert.deepEqual(rows.filter(row => row.stops).map(row => [row.run, row.to]), [
+    ['active', '/work/ses-active'],
+    ['waiting', '/work/ses-waiting'],
+  ])
+})
+
+test('a turn that Legan took back before it began is no job', () => {
+  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'stopped', reason: 'withdrawn' })]).map(one => one.run), ['a'])
+})
+
+test('a job that the order of accounts sent on says which account rested, by the name the person knows', () => {
+  const order = { skipped: [{ source: 'claude/mark/one', until: new Date(2026, 11, 24, 16).toISOString() }] }
+  const more = { names: new Map([['claude/mark/one', 'Claude']]), now: new Date(2026, 11, 24, 17) }
+  assert.equal(shown([run('a', 1, { choice: choice({ label: 'DeepSeek', order }) })], more)[0]!.says, 'Claude Code, DeepSeek on Desk. Claude had reached its limit until 4:00 PM, and DeepSeek was next in your order. The computer was your default.')
 })

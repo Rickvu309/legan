@@ -45,6 +45,14 @@ test('versions compare by number, not by text', () => {
   assert.equal(newer('0.1.9', '0.2.0'), false)
 })
 
+test('versions compare by the numbers before a suffix', () => {
+  for (const suffix of ['-beta.1', '+build.7', '-alpha.1+5']) {
+    assert.deepEqual([newer('2.1.319', `2.1.10${suffix}`), newer(`2.1.10${suffix}`, '2.1.319')], [true, false])
+    assert.deepEqual([newer('0.177.3', `0.177.3${suffix}`), newer(`0.177.3${suffix}`, '0.177.3')], [false, false])
+    assert.deepEqual([newer(`0.177.4${suffix}`, '0.177.3'), newer('0.177.3', `0.177.4${suffix}`)], [true, false])
+  }
+})
+
 test('a newer runner is downloaded, checked against the manifest, and switched to in one step', async t => {
   const { dir, home } = layout(t)
   const dist = join(dir, 'dist')
@@ -387,4 +395,29 @@ test('work holds a downloaded update back, also work given out after the downloa
   await backend.settled(third.id)
   assert.deepEqual([first, second, third].map(run => run.status), ['stopped', 'failed', 'done'])
   assert.deepEqual(calls(dir).map(call => call.cwd.split(/[\\/]/).at(-1)), ['held-1', 'held-2', 'held-3'])
+})
+
+test('manifest updates keep the same requests and messages with either release layout', async t => {
+  for (const listed of [false, true]) {
+    const { dir, home } = layout(t)
+    const version = '1.0.1'
+    const folder = join(dir, 'runner', version)
+    mkdirSync(folder, { recursive: true })
+    const content = { 'package.json': JSON.stringify({ version }), 'cli.mjs': "console.log('1.0.1')" }
+    const files = Object.entries(content).map(([path, bytes]) => {
+      writeFileSync(join(folder, path), bytes)
+      return { path, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    })
+    const manifest = { version, files, node: { version: process.versions.node } }
+    writeFileSync(join(dir, 'runner/manifest.json'), JSON.stringify(manifest))
+    if (listed) writeFileSync(join(folder, 'list.json'), JSON.stringify({ format: 1, ...manifest }))
+    const asked = []
+    const logs = []
+    const server = await serve(t, dir, false, asked)
+    const updater = createUpdater({ home, config: { server }, version: '0.0.1', log: line => logs.push(line) })
+    assert.equal(await updater.takeNow(), true)
+    assert.deepEqual(asked, ['/runner/manifest.json', '/runner/1.0.1/package.json', '/runner/1.0.1/cli.mjs'])
+    for (const [path, bytes] of Object.entries(content)) assert.equal(readFileSync(join(home.home, 'runner/current', path), 'utf8'), bytes)
+    assert.deepEqual(logs, ['Downloaded Legan runner 1.0.1. It takes over as soon as no work is running.', 'Switching to Legan runner 1.0.1.'])
+  }
 })

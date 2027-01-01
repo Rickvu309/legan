@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import type { HubAccount, HubReport, SourcePlace } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import { hubTargetFor, workTargets } from './availability.ts'
-import { isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
-import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { oneBefore } from './testing/install.ts'
+import { accountPlaces, isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
+import { HUB_CODEX_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_ACCOUNT_FROM, oneBefore } from './testing/install.ts'
 import type { Computer } from './store.ts'
 
 const REPO = 'github.com/example/shop'
@@ -16,16 +16,17 @@ const join = (over: Partial<JoinedHub> = {}): JoinedHub => ({ id: 'join_1', call
 const agent = (problem?: string, id = 'claude') => ({ id, name: id, version: '2.1.347', model: null, ...(problem && { problem }) })
 const computer = (over: Partial<Computer> = {}): Computer => ({
   id: 'laptop', name: 'Laptop', owner: 'acct_1', os: 'macOS 26.1', status: 'online', pausedAt: null, agents: [agent('signed_out'), agent('signed_out', 'codex')], repos: [{ key: REPO, name: 'shop', defaultBranch: 'main', host: 'github', checks: [] }],
-  commands: true, proxy: null, runnerVersion: HUB_JOBS_FROM, ...over,
+  commands: true, proxy: null, runnerVersion: HUB_CODEX_FROM, ...over,
 }) as Computer
 const desktop = (over: Partial<Computer> = {}) => computer({ id: 'desktop', name: 'Desktop', ...over } as Partial<Computer>)
 const places = (over: Partial<Computer> = {}, joined: Partial<JoinedHub> = {}, hub = desktop()): SourcePlace[] => placesOf([join(joined)], [computer(over), hub])
 
-test('a computer that joined has a place for Claude Code when the hub has an account for it that is on, and none for Codex yet', () => {
-  assert.deepEqual(places(), [{ source: KEY, own: KEY, agent: 'claude', label: 'the hub on Desktop', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Desktop' }])
+test('a computer that joined has a place for each agent that the hub has an account for that is on', () => {
+  assert.deepEqual(places(), [{ source: KEY, own: KEY, agent: 'claude', label: 'the hub on Desktop', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Desktop', hubRuns: 'key' }])
   const agents = (...accounts: HubAccount[]) => places({}, { report: report({ accounts }) }).map(place => place.agent)
-  assert.deepEqual(agents(held({ form: 'responses' })), [])
-  assert.deepEqual(agents(held(), held({ id: 'acc-2', form: 'responses' })), ['claude'])
+  assert.deepEqual(agents(held({ form: 'responses' })), ['codex'])
+  assert.deepEqual(agents(held(), held({ id: 'acc-2', form: 'responses' })), ['claude', 'codex'])
+  assert.deepEqual(agents(held({ form: 'chat' })), [])
   assert.deepEqual(agents(held({ on: false })), [])
   assert.deepEqual(agents(), [])
 })
@@ -65,6 +66,18 @@ test('a runner from before hub jobs has no place on the hub until a newer one is
     assert.equal(places({ runnerVersion })[0]?.state, 'runner_outdated')
   }
   assert.equal(places({ runnerVersion: LATEST_RUNNER_VERSION })[0]?.state, 'ready')
+})
+
+test('Codex needs a newer runner than Claude Code to go through the same hub, and says so only for Codex', () => {
+  const both = { report: report({ accounts: [held(), held({ id: 'acc-2', form: 'responses' })] }) }
+  const states = (runnerVersion: string) => places({ runnerVersion }, both).map(place => [place.agent, place.state])
+  const older = oneBefore(HUB_CODEX_FROM)
+  assert.equal(isBehind(LATEST_RUNNER_VERSION, HUB_CODEX_FROM), false)
+  assert.deepEqual(states(older), [['claude', 'ready'], ['codex', 'runner_outdated']])
+  assert.deepEqual(states(HUB_CODEX_FROM), [['claude', 'ready'], ['codex', 'ready']])
+  assert.deepEqual(placesOf([join(both)], [computer({ runnerVersion: older }), desktop()], older).map(place => place.agent), ['claude'])
+  const asked = hubTargetFor({ machine: 'laptop', account: 'codex/hub/desktop', repository: REPO, model: null }, [computer({ runnerVersion: older }), desktop()], places({ runnerVersion: older }, both), { name: 'Desktop' })
+  assert.deepEqual('block' in asked && [asked.block.reason, asked.block.text], ['runner_outdated', 'Legan on Laptop is too old to use a hub with Codex. It updates itself when it is idle.'])
 })
 
 test('a hub’s key is told from the key of a sign-in', () => {
@@ -114,7 +127,7 @@ const use = (over: object = {}) => ({ machine_id: 'laptop', mark: 'guest_1', nam
 const byCode = (over: object = {}, joins: JoinedHub[] = [], runnerVersion: string | null = HUB_GUESTS_FROM, latest = HUB_GUESTS_FROM) => placesOf(joins, [computer({ runnerVersion }), desktop()], latest, [use(over)])
 
 test('a hub used by a code is a place under the same rule, named after its person', () => {
-  const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', guest: true }
+  const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', hubRuns: 'key', guest: true }
   assert.deepEqual(byCode(), [place])
   assert.deepEqual(byCode({ state: 'silent' }), [{ ...place, state: 'hub_off' }])
   assert.deepEqual(byCode({ limited: { until: '2026-01-02T00:00:00.000Z' } }), [{ ...place, state: 'hub_limit' }])
@@ -134,5 +147,21 @@ test('a teammate’s hub needs a runner that knows teammates, whatever the hub l
   assert.deepEqual(byCode({}, [], HUB_GUESTS_FROM, older).map(place => place.state), ['ready'])
   assert.deepEqual(byCode({}, [join()], older).map(place => [place.source, place.state]), [[KEY, 'ready']])
   const asked = hubTargetFor({ machine: 'laptop', account: 'claude/hub/guest_1', repository: REPO, model: null } as never, [computer({ runnerVersion: older })], byCode({}, [], older), null)
-  assert.deepEqual('block' in asked && [asked.block.reason, asked.block.text], ['runner_outdated', 'Legan on Laptop is too old to use a hub. It updates itself when it is idle.'])
+  assert.deepEqual('block' in asked && [asked.block.reason, asked.block.text], ['runner_outdated', 'Legan on Laptop is too old to use a hub with Claude Code. It updates itself when it is idle.'])
+})
+
+test('a place on a computer whose update needs a command carries that, and no other place does', () => {
+  const older = { runnerVersion: '0.2.36', updateAvailable: true, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }
+  const marks = (changes: object) => places({ ...older, ...changes }).map(place => [place.state, place.needsCommand])
+  assert.deepEqual(marks({ notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } }), [['runner_outdated', true]])
+  for (const other of [{}, { notTaken: { version: LATEST_RUNNER_VERSION, why: 'not_started' } }]) assert.deepEqual(marks(other), [['runner_outdated', undefined]])
+})
+
+const named = (caller: string, hub: string) => accountPlaces([join({ report: report({ version: hub }) })], [computer({ runnerVersion: caller }), desktop()], HUB_ACCOUNT_FROM).map(one => [one.account, one.state, one.machineName])
+
+test('an account of the hub waits for a runner that can name it, on the computer and on the hub', () => {
+  const old = oneBefore(HUB_ACCOUNT_FROM)
+  assert.deepEqual(named(HUB_ACCOUNT_FROM, HUB_ACCOUNT_FROM), [['acc-1', 'ready', 'Laptop']])
+  assert.deepEqual(named(old, HUB_ACCOUNT_FROM), [['acc-1', 'runner_outdated', 'Laptop']])
+  assert.deepEqual(named(HUB_ACCOUNT_FROM, old), [['acc-1', 'runner_outdated', 'Desktop']])
 })

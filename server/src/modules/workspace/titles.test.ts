@@ -1,3 +1,4 @@
+import { historyFixture } from './testing/historyFixture.ts'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { migrate, newId, type AccountId } from '../../platform/index.ts'
@@ -12,8 +13,8 @@ const id = identity.start(platform, () => {
   throw new Error('identity uses no other module')
 })
 const ws = workspace.start(platform, <H extends object>() => id as unknown as H)
-ws.policy('documents', { owner: 'documents', titleField: 'title', strictFields: ['body'] })
-ws.policy('agentSessions', { owner: 'runs', titleField: 'title' })
+ws.policy('documents', { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body'] })
+ws.policy('agentSessions', { owner: 'runs', reads: 'sources', titleField: 'title' })
 
 const MOST = 500
 const LONG = `${'a'.repeat(MOST - 1)}😀 and more`
@@ -22,10 +23,15 @@ const TITLED = [['documents', 'title'], ['issues', 'title'], ['projects', 'name'
 
 let n = 0
 const send = async (a: AccountId, ...mutations: Omit<Mutation, 'mutationId'>[]) => (await ws.mutate(a, 'browser', mutations.map(m => ({ ...m, mutationId: `m-${++n}` }) as Mutation))).map(r => r.status)
-const read = async (a: AccountId, collection: string, record = 'one') => (await ws.get<string>(a, collection, record))?.data
+const read = async (a: AccountId, collection: string, record = 'one') => {
+  const { changedAt: _changedAt, finishedAt: _finishedAt, ...data } = (await ws.get<string>(a, collection, record))?.data ?? {}
+  return data
+}
 const storedAsBefore = async (a: AccountId, collection: string, data: Record<string, unknown>) => {
   await send(a, { collection, id: 'one', op: 'put', data: {} })
-  for (const table of ['workspace_records', 'workspace_changes']) await platform.db.query(`update ${table} set data = $3 where account_id = $1 and collection = $2`, [a, collection, JSON.stringify(data)])
+  const params = [a, collection, JSON.stringify(data)]
+  await platform.db.query('update workspace_records set data = $3 where account_id = $1 and collection = $2', params)
+  await historyFixture(platform.db, 'update workspace_changes set data = $3 where account_id = $1 and collection = $2', params)
 }
 
 test('the limit of a title is 500, and a title at the limit stays whole', async () => {

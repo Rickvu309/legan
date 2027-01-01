@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { HttpError, whole, type AccountId, type Queryable } from '../../platform/index.ts'
+import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import { withoutControls } from './inline.ts'
 import { notFound, type DocState, type Store } from './store.ts'
@@ -25,27 +26,28 @@ type DesignedDoc = DocState & { content: { design: Parameters<DecksHandle['edit'
 
 const busy = () => new HttpError(409, 'document_changed', 'The slides are changing right now. Try again in a moment.')
 
-export function createSlideEdits(db: Queryable, store: Store, decks: DecksHandle) {
+export function createSlideEdits(db: Queryable, store: Store, decks: DecksHandle, records: Pick<WorkspaceHandle, 'replayKey'>) {
   const current = async (accountId: AccountId, documentId: string): Promise<DesignedDoc> => {
     const doc = await store.read(accountId, documentId)
     if (!doc || !('design' in doc.content)) throw notFound()
     return doc as DesignedDoc
   }
 
-  return async (accountId: AccountId, documentId: string, { requestId, edit }: SlideEditInput): Promise<{ status: 'saved' | 'changed'; doc: DesignedDoc }> => {
-    const key = `slide:${requestId}`
+  return async (reader: Reader, documentId: string, { requestId, edit }: SlideEditInput): Promise<{ status: 'saved' | 'changed'; doc: DesignedDoc }> => {
+    const { workspace: accountId, person: by } = reader
+    const key = `slide:${records.replayKey(reader, requestId)}`
     for (let tried = 0; tried < TRIES; tried++) {
       const doc = await current(accountId, documentId)
       if (await store.remembered(db, accountId, key)) return { status: 'saved', doc }
       const outcome = await decks.edit(accountId, doc.content.design, edit)
       if (outcome.status === 'changed') return { status: 'changed', doc }
       if (outcome.status === 'refused') throw new HttpError(422, 'edit_refused', outcome.why)
-      const saved = await store.locked(accountId, documentId, async (tx): Promise<DesignedDoc | 'before' | null> => {
+      const saved = await store.writing(reader, documentId, async (tx): Promise<DesignedDoc | 'before' | null> => {
         if (await store.remembered(tx, accountId, key)) return 'before'
         const now = await store.read(accountId, documentId, { tx })
         if (!now) throw notFound()
         if (now.rev !== doc.rev) return null
-        const done = await store.commit(tx, accountId, now, { design: outcome.deck }, { origin: 'browser', by: accountId, reason: 'saved' })
+        const done = await store.commit(tx, accountId, now, { design: outcome.deck }, { seen: doc, origin: 'browser', by, reason: 'saved' })
         if (done.status === 'conflict') return null
         await store.remember(tx, accountId, key, { rev: done.rev })
         return { ...doc, rev: done.rev, content: { design: outcome.deck } }

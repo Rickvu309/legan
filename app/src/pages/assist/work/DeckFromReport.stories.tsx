@@ -65,6 +65,10 @@ const deckStory = (name: string, setup: () => string, play: Story['play']) => ({
         if (server!.down) throw Object.assign(new Error('Legan can’t be reached.'), { network: true })
         const id = 'run-deck-from-' + server!.starts.length
         const at = new Date().toISOString()
+        const { sessionId } = input
+        if (sessionId && !getState().agentSessions.some(x => x.id === sessionId)) update(s => ({
+          agentSessions: [{ ...thread(sessionId)(s), issue: input.issueId ?? null, document: null, documents: [], title: ASK, createdAt: at, seenAt: at, runs: [], activities: [] }, ...s.agentSessions],
+        }))
         update(s => ({
           agentRuns: [{ id, session: input.sessionId, state: 'queued', document: input.documentId ?? null, sources: input.sources ?? [], inputs: (input.sources ?? []).map(doc => ({ fileId: 'ref-' + doc, path: 'reference/' + TITLE + '.md', document: doc })) } as AgentRun, ...(s.agentRuns ?? [])],
           agentSessions: s.agentSessions.map((x): AgentSession => x.id !== input.sessionId ? x : {
@@ -106,25 +110,21 @@ const makeDeck = async (canvasElement: HTMLElement) => {
 }
 
 const namesReport = async (canvasElement: HTMLElement, sessionId: string) => {
-  await waitFor(() => expect(getRoute().path).toBe('/workbench/' + sessionId))
+  await waitFor(() => expect(getRoute().path).toBe('/work/' + sessionId))
   const sent = await waitFor(() => within(within(canvasElement).getByText(ASK, { selector: '.as-bubble' }).closest<HTMLElement>('.ses-prompt')!).getByRole('group', { name: 'Sent with' }))
   await expect(within(sent).getByRole('link', { name: TITLE })).toHaveAttribute('href', expect.stringContaining('/document/' + REPORT))
 }
 
 export const DeckFromReportNewChat = deckStory('Deck from a report, a new Work chat', reportWith(() => []), async ({ canvasElement }) => {
   const before = getState().agentSessions.map(x => x.id)
-  await pick(canvasElement)
-  const made = await waitFor(() => {
-    const found = getState().agentSessions.find(x => !before.includes(x.id))
-    expect(found).toBeTruthy()
-    return found!
-  })
-  await expect(made.issue ?? null).toBeNull()
-  await expect(made.document ?? null).toBeNull()
-  await expect(made.sources).toEqual([REPORT])
-  await expect(made.activities.find(a => a.type === 'prompt')?.body).toBe(ASK)
-  await expect(server!.starts).toHaveLength(0)
-  await namesReport(canvasElement, made.id)
+  const { sessionId, issueId } = await makeDeck(canvasElement)
+  await expect(issueId ?? null).toBeNull()
+  await expect(before).not.toContain(sessionId)
+  await namesReport(canvasElement, sessionId!)
+  const made = getState().agentSessions.filter(x => !before.includes(x.id))
+  await expect(made.map(x => x.id)).toEqual([sessionId])
+  await expect(made[0]!.activities.filter(a => a.type === 'prompt').map(a => a.body)).toEqual([ASK])
+  await expect(server!.starts).toHaveLength(1)
 })
 
 export const DeckFromReportChat = deckStory('Deck from a report, the Work chat that made it', reportWith(s => [thread('ses-report-chat')(s)]), async ({ canvasElement }) => {

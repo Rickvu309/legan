@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { resolveCommand } from '../launch.mjs'
 import { fakeSourceClaude } from './fake-source.mjs'
 import { WIDE, alive, eventually } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { SWITCH, withoutSwitch } from './real-processes.mjs'
 import { literal, lookFor } from './recorded.mjs'
 import { REMOVE } from './remove.mjs'
@@ -235,6 +236,28 @@ test('a test that copies the settings of the person who runs it fails, the whole
   }
 })
 
+const setsOptions = text => text.replace(/\bNODE_OPTIONS: nodeOptions\(|(?<!delete )\bprocess\.env\.NODE_OPTIONS\b(?!\s*(?:\?\?|\|\||&&|\+)?=(?!=))/g, '').includes('NODE_OPTIONS')
+
+test('a test that sets options for Node keeps the guard of the real folders', () => {
+  const files = readdirSync(HERE).filter(name => /\.[cm]?js$/.test(name) && join(HERE, name) !== import.meta.filename)
+  assert.ok(files.includes('hub-provider.mjs'))
+  assert.deepEqual(files.filter(name => setsOptions(readFileSync(join(HERE, name), 'utf8'))), [], 'write NODE_OPTIONS: nodeOptions(…) from node-options.mjs, or name the file here with the reason why it must not have the guard')
+  const without = ['{ NODE_OPTIONS: OWN }', '{ NODE_OPTIONS: process.env.NODE_OPTIONS }', "{ 'NODE_OPTIONS': OWN }", '{ NODE_OPTIONS, ...env }', 'env.NODE_OPTIONS = OWN', "env['NODE_OPTIONS'] = OWN", 'here.env.NODE_OPTIONS += OWN', 'process.env.NODE_OPTIONS = OWN', 'process.env.NODE_OPTIONS += OWN', 'process.env.NODE_OPTIONS ??= OWN', 'delete process.env.NODE_OPTIONS', "'NODE_OPTIONS=--import=x node y'"]
+  assert.deepEqual(without.filter(text => !setsOptions(text)), [])
+  assert.deepEqual(['{ NODE_OPTIONS: nodeOptions(OWN) }', 'write(file, process.env.NODE_OPTIONS)', "process.env.NODE_OPTIONS === ''"].filter(setsOptions), [])
+})
+
+test('the options of a test join those of its process, and the guard is there once', () => {
+  const guards = text => text.split('only-made-up.cjs').length - 1
+  const own = '--import=data:text/javascript,1'
+  const joined = nodeOptions(own, '--no-warnings')
+  assert.ok(joined.endsWith(` ${own} --no-warnings`), joined)
+  assert.deepEqual([guards(process.env.NODE_OPTIONS), guards(nodeOptions()), guards(joined), guards(nodeOptions(joined))], [1, 1, 1, 1])
+  const below = started('process.stdout.write(process.env.NODE_OPTIONS)', { NODE_OPTIONS: nodeOptions('--no-warnings') })
+  assert.equal(below.status, 0, below.stderr)
+  assert.deepEqual([guards(below.stdout), below.stdout.includes('--no-warnings')], [1, true])
+})
+
 test('a record or an output with a value from outside fails, and only the name is said', () => {
   const value = ['made', 'up', 'outside', 'value'].join('-')
   const write = (text, more = '') => `import * as fs from 'node:fs'
@@ -291,11 +314,13 @@ chmodSync(folder, 0o500)
     old(name)
   }
   const link = `legan-t${stopped.pid}-linked`
-  mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  const elsewhere = join(dir, 'elsewhere')
+  mkdirSync(elsewhere, { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(elsewhere, 0o755)
   old('elsewhere')
-  symlinkSync(join(dir, 'elsewhere'), join(dir, link))
+  symlinkSync(elsewhere, join(dir, link))
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)
   assert.deepEqual(readdirSync(dir).sort(), others.sort())
-  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+  if (process.platform !== 'win32') assert.equal(statSync(elsewhere).mode & 0o777, 0o755)
 })

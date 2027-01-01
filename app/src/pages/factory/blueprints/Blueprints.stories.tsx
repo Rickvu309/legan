@@ -65,12 +65,38 @@ export const BlueprintNothingLinked: Story = {
   },
 }
 
+const reminder = (empty: boolean) => `<!doctype html><html data-design><head><title>Payment reminders / ${empty ? 'Empty' : 'Scheduled'}</title>
+<style>
+body{margin:0;padding:24px;background:#f5f6fa;font:14px system-ui;color:#20283b}
+main{max-width:680px;margin:auto;border:1px solid #e0e5ef;border-radius:14px;background:white;padding:24px}
+h2{margin:0 0 6px;font-size:19px}p{margin:0 0 22px;color:#606b81}
+section{border-top:1px solid #edf0f5;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
+small{display:block;color:#606b81;margin-top:4px}span{background:#e1f6ef;color:#09634e;border-radius:16px;padding:4px 10px;font-size:12px}
+</style></head><body><main><h2>Payment reminders</h2><p>Three days before each invoice is due</p>
+${empty ? '<section>No reminders scheduled</section>' : '<section><div>Northwind Studio<small>INV-1042, Jan 12</small></div><span>Scheduled</span></section><section><div>Maple Press<small>INV-1043, Jan 14</small></div><span>Scheduled</span></section>'}
+</main></body></html>`
+
 export const BlueprintDraft: Story = {
-  ...page('/blueprint/BP-1', { now, setup: draft() }),
+  ...page('/blueprint/BP-1', { now, setup: draft({ body: [
+    { id: 'intro', type: 'p', text: 'Show finance which reminders the hourly job will send next.' },
+    { id: 'scheduled', type: 'code', text: reminder(false) },
+    { id: 'empty', type: 'code', text: reminder(true) },
+  ] }) }),
   name: 'Blueprint, draft',
   play: async ({ canvasElement }) => {
     await expect(await primary(canvasElement, 'Approve')).toBeEnabled()
-    await expect(within(canvasElement).getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
+    await expect(canvas.getByRole('img', { name: /Northwind Studio INV-1042, Jan 12 Scheduled/ })).toBeVisible()
+    const frame = canvas.getByTitle('Payment reminders / Scheduled') as HTMLIFrameElement
+    await waitFor(() => expect(frame.contentDocument?.body.textContent).toContain('Northwind Studio'))
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Open full size' })[0]!)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Payment reminders / Scheduled' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Code' })[0]!)
+    await expect(canvas.getByRole('textbox', { name: 'Code' })).toHaveTextContent('INV-1042')
+    await userEvent.click(canvas.getByRole('button', { name: 'Preview' }))
   },
 }
 const FILES = 'Change src/reminders/job.ts and app/(portal)/clients/[id]/page.tsx, add src/reminders/quiet-hours.ts (new), read src/reminders/holidays.ts and keep docs/reminders.md.'
@@ -96,6 +122,15 @@ export const BlueprintNamesFilesDark: Story = { ...page('/blueprint/BP-1', { now
 export const BlueprintNamesFilesNarrow: Story = { ...inFrame('pages-factory--blueprint-names-files-dark', 390, 'The files that a blueprint names at 390 px'), name: 'Blueprint, the files it names, 390 px' }
 
 export const BlueprintDraftDark: Story = { ...page('/blueprint/BP-1', { now, setup: draft() }), name: 'Blueprint, draft, dark', globals: dark }
+export const BlueprintDraftHistory: Story = {
+  ...page('/blueprint/BP-1', { now, setup: draft() }),
+  play: async ({ canvasElement }) => {
+    await expect(saved('BP-1').revision).toBeNull()
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Blueprint options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'See history' }))
+    await seen(() => screen.getByRole('dialog', { name: 'History for BP-1' }))
+  },
+}
 export const BlueprintDraftNarrow: Story = { ...inFrame('pages-factory--blueprint-draft', 390, 'A draft blueprint at 390 px'), name: 'Blueprint, draft, 390 px' }
 
 export const BlueprintApprove: Story = {
@@ -129,7 +164,7 @@ export const BlueprintEdited: Story = {
     await seen(() => canvas.getByText('Work orders keep using revision 2 until you approve again.'))
     await expect(await primary(canvasElement, 'Approve revision 3')).toBeEnabled()
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
     await seen(() => dialog.getByText('What changed since revision 2, the approved one.'))
     await seen(() => dialog.getByText('five'))
   },
@@ -144,7 +179,7 @@ export const BlueprintRequirementChanged: Story = {
     const canvas = within(canvasElement)
     await seen(() => canvas.getByText(/^REQ-2 changed since you approved this/))
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of REQ-2' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-2' }))
     await seen(() => dialog.getByText('A client with no late payment is not on the list.'))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await primary(canvasElement, 'Approve revision 2'))
@@ -160,7 +195,7 @@ export const BlueprintLinksChanged: Story = {
     const canvas = within(canvasElement)
     await seen(() => canvas.getByText('Added since revision 2'))
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
     await seen(() => dialog.getByText('REQ-2 Show which clients pay late, not approved yet'))
   },
 }
@@ -182,7 +217,7 @@ export const BlueprintUnreachable: Story = {
   name: 'Blueprint, Legan can’t be reached',
   play: async ({ canvasElement }) => {
     await userEvent.click(await primary(canvasElement, 'Approve'))
-    await seen(() => screen.getByText(/^Legan can’t be reached, so BP-1 may not be approved/))
+    await seen(() => screen.getByText(/^Legan can’t be reached, so BP-1 may not have been approved/))
   },
 }
 

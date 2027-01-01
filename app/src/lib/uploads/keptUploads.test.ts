@@ -17,12 +17,12 @@ beforeEach(() => {
   scriptFiles(null)
 })
 
-test('files move with a new issue to its next team and replace what that team held', () => {
+test('files move with a new issue to its next team, beside the files that team held', () => {
   putBackFiles('issue:eng', [file('stock.csv')])
   putBackFiles('issue:ops', [file('old.csv')])
   moveFiles(filesKey('issue:eng'), filesKey('issue:ops'))
   assert.equal(saved('issue:eng'), '')
-  assert.deepEqual(listed('issue:ops'), [['stock.csv', 'ready']])
+  assert.deepEqual(listed('issue:ops'), [['old.csv', 'ready'], ['stock.csv', 'ready']])
 })
 
 test('an upload that ends after the move lands in the team it moved to', () => {
@@ -63,4 +63,22 @@ test('a comment, a reply and another issue each keep their own list', () => {
   putBackFiles('comment:ENG-1', [file('a.csv')])
   putBackFiles('reply:c-1', [file('b.csv')])
   assert.deepEqual([listed('comment:ENG-1'), listed('reply:c-1'), listed('comment:ENG-2')], [[['a.csv', 'ready']], [['b.csv', 'ready']], []])
+})
+
+const CUT_OFF = 'Didn’t finish uploading. Attach it again.'
+
+test('a follow-up takes along the name of a file whose upload was cut off by a reload', () => {
+  putBackFiles('work', [file('stock.csv')])
+  changeFiles(filesKey('work'), list => [...list, { key: 'slow', name: 'slow.csv', state: 'uploading', progress: 40 }])
+  putBackFiles('work', [file('prices.txt')])
+  forgetProgress()
+  moveFiles(filesKey('work'), filesKey('session:ses-1'), { unfinished: true })
+  let there: [string, string, string | undefined][] = []
+  changeFiles(filesKey('session:ses-1'), list => {
+    there = list.map(({ name, state, error }) => [name, state, error])
+    return list
+  })
+  assert.deepEqual(there, [['prices.txt', 'ready', undefined], ['stock.csv', 'ready', undefined], ['slow.csv', 'failed', CUT_OFF]])
+  assert.equal(saved('work'), '')
+  assert.deepEqual(savedFiles(saved('session:ses-1')).map(f => f.name), ['prices.txt', 'stock.csv'])
 })

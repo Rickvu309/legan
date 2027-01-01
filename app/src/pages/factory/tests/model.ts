@@ -2,11 +2,16 @@ import type { PullRequest, Requirement, TestCase, TestResult, TestRun, TestStatu
 import { alsoOf } from '../caseLinks.ts'
 import { comesToNothing } from '../fix.ts'
 import type { Change } from '../kit/change.ts'
+import { byId } from '../kit/byId.ts'
 import { changedSince, counts, headsOf, inOrder, notUndone, standingOf, type Standing } from '../standing.ts'
 
 export { changedSince }
 
 export const STATUSES = ['passed', 'failed', 'blocked', 'skipped', 'untested'] as const satisfies readonly TestStatus[]
+
+export const isKnown = (status: TestStatus): boolean => STATUSES.includes(status)
+
+export const asKnown = (status: TestStatus | undefined): TestStatus => status && isKnown(status) ? status : 'untested'
 
 export type Counts = Record<TestStatus, number>
 
@@ -33,7 +38,11 @@ export function resultsOf(list: readonly TestResult[]): Results {
   const cases = new Map<string, TestResult[]>()
   const history = new Map<string, TestResult[]>()
   const standings = new Map<string, Map<string, Standing<TestResult>>>()
-  for (const result of list) cases.set(result.case, [...(cases.get(result.case) ?? []), result])
+  for (const result of list) {
+    const group = cases.get(result.case)
+    if (group) group.push(result)
+    else cases.set(result.case, [result])
+  }
   for (const [id, found] of cases) {
     const all = inOrder(found)
     const ordered = notUndone(all)
@@ -71,10 +80,10 @@ export const awaitsConfirm = ({ result, changed, toConfirm }: Last): boolean => 
 
 export type LastOf = (testCase: TestCase, link?: 'first' | 'second') => Last
 
-export const countsAs = ({ result, changed }: Last): TestStatus => changed ? 'untested' : result?.status ?? 'untested'
+export const countsAs = ({ result, changed }: Last): TestStatus => changed ? 'untested' : asKnown(result?.status)
 
 export const criterionNow = ({ requirement, criterion }: Pick<TestCase, 'requirement' | 'criterion'>, requirements: readonly Pick<Requirement, 'id' | 'criteria'>[]): string | null =>
-  requirements.find(one => one.id === requirement)?.criteria.find(one => one.id === criterion)?.text ?? null
+  (requirement ? byId(requirements).get(requirement) : undefined)?.criteria.find(one => one.id === criterion)?.text ?? null
 
 export type Moved = { second: boolean; was: string | null }
 
@@ -100,7 +109,7 @@ export const standingsOf = (results: Results, runs: readonly TestRun[], requirem
 
 export const countsOf = (run: TestRun, results: Results): Counts => {
   const counts: Counts = { passed: 0, failed: 0, blocked: 0, skipped: 0, untested: 0 }
-  for (const id of casesIn(run, results)) counts[resultIn(results, run.id, id)?.status ?? 'untested']++
+  for (const id of casesIn(run, results)) counts[asKnown(resultIn(results, run.id, id)?.status)]++
   return counts
 }
 
@@ -170,7 +179,7 @@ export function csvOf(run: TestRun, results: Results, cases: ReadonlyMap<string,
     const shown = result ?? toConfirm
     const text = shown?.tested ?? now
     const steps = (text?.steps ?? []).map((one, i) => `${i + 1}. ${one.action}${one.expected ? ` Expected: ${one.expected}` : ''}`).join('\n')
-    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, toConfirm ? words.toConfirm : words.status[result?.status ?? 'untested'], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', shown ? words.person(shown) : '', shown ? whenOf(shown) : '']
+    return [now?.key ?? id, text?.title ?? '', text?.preconditions ?? '', steps, toConfirm ? words.toConfirm : words.status[asKnown(result?.status)], result?.note ?? '', result?.files.map(file => file.name).join(', ') ?? '', shown ? words.person(shown) : '', shown ? whenOf(shown) : '']
   })
   return [['ID', 'Test case', 'Before you start', 'Steps', 'Result', 'Reason', 'Evidence', 'Tested by', 'Tested at'], ...rows].map(row => row.map(cell).join(',')).join('\r\n')
 }

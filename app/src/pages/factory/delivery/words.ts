@@ -1,6 +1,7 @@
-import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
+import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
+import { nowMs, whenText } from '../kit/clock.ts'
 
 export const holdsKey = ({ evidence }: Pick<WorkAttempt, 'evidence'>): boolean => evidence?.redacted === true
 
@@ -18,7 +19,7 @@ export type Act = 'deliver' | 'build' | 'either' | 'none'
 
 export type FailureWords = { title: string; text: string; command?: string; link?: { label: string; href: string }; act: Act }
 
-type Failure = Pick<WorkDelivery, 'reason' | 'error'> & Partial<Pick<WorkDelivery, 'pullRequest'>>
+type Failure = Pick<WorkDelivery, 'reason' | 'error'> & Partial<Pick<WorkDelivery, 'pullRequest' | 'endedAt'>>
 
 export const isLate = (delivery: Pick<WorkDelivery, 'reason' | 'pullRequest'> | null | undefined): boolean => delivery?.reason === 'opened_late' && delivery.pullRequest?.state === 'open'
 
@@ -26,27 +27,49 @@ type Closing = Pick<PullRequest, 'number' | 'state' | 'lost'>
 
 export type PullTrouble = { title: string; text: string[]; tone: 'pending' | 'error'; check: boolean }
 
-export function pullTrouble(pull: Closing, accepted: string): PullTrouble | null {
+export const ONLY_STARTER = 'Only the person who started this build can deliver it or check GitHub from here.'
+
+const BUILD_YOURSELF = 'You can build this work order again on your own computer.'
+
+export const REVIEW_FIRST = 'To deliver this work yourself, select Request changes in the review and say what should change. Then build this work order again on your own computer.'
+
+export type Reader = { role: string | undefined; computers: readonly Pick<Computer, 'status' | 'pausedAt'>[] | undefined; open: boolean }
+
+type Ended = Pick<WorkOrder, 'stage' | 'archivedAt'>
+
+type Pull = Pick<PullRequest, 'state'> | null | undefined
+
+const mayBuild = ({ archivedAt }: Ended, pull: Pull, { role, computers, open }: Reader): boolean =>
+  !archivedAt && pull?.state !== 'open' && open && !!computers?.some(one => one.status === 'online' && !one.pausedAt) && !!role && role !== 'Guest'
+
+export const buildsYourself = (order: Ended, pull: Pull, reader: Reader): boolean => order.stage === 'delivery_failed' && mayBuild(order, pull, reader)
+
+export const reviewsFirst = (order: Ended, pull: Pull, reader: Reader, newer: boolean): boolean => order.stage === 'accepted' && !newer && mayBuild(order, pull, reader)
+
+export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
+
+export function pullTrouble(pull: Closing, accepted: string, checks = true): PullTrouble | null {
   const gone = 'The accepted commit is no longer in this pull request'
-  const restore = `Restore commit ${accepted.slice(0, 7)} on the branch, then choose Check GitHub.`
+  const restore = checks ? `Restore commit ${accepted.slice(0, 7)} on the branch, then choose Check GitHub.` : ONLY_STARTER
   if (pull.state === 'closed') {
     return {
-      title: 'Closed without a merge', tone: pull.lost ? 'error' : 'pending', check: true,
-      text: [`Reopen pull request #${pull.number} on GitHub, then choose Check GitHub. Or build again for a new branch and pull request.`, ...(pull.lost ? [`${gone}. ${restore}`] : [])],
+      title: 'Closed without a merge', tone: pull.lost ? 'error' : 'pending', check: checks,
+      text: checks ? [`Reopen pull request #${pull.number} on GitHub, then choose Check GitHub. Or build again for a new branch and pull request.`, ...(pull.lost ? [`${gone}. ${restore}`] : [])] : [...(pull.lost ? [`${gone}.`] : []), ONLY_STARTER],
     }
   }
   if (!pull.lost) return null
   return pull.state === 'merged'
     ? { title: 'This pull request was merged without the accepted commit', text: [], tone: 'error', check: false }
-    : { title: gone, text: [restore], tone: 'error', check: true }
+    : { title: gone, text: [restore], tone: 'error', check: checks }
 }
 
 export const laterOf = (seenAt: string, checkedAt: string | null | undefined): string => (checkedAt && Date.parse(checkedAt) > Date.parse(seenAt) ? checkedAt : seenAt)
 
 export type UnseenWords = { title: string; text: string; command?: string }
 
-export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>): UnseenWords {
+export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>, checks = true): UnseenWords {
   const title = 'Legan can’t check this pull request now'
+  if (!checks || reason === 'not_by_itself') return { title, text: 'Follow this pull request on GitHub.' }
   switch (reason) {
     case 'gh_signed_out': return { title, text: `GitHub’s command line is signed out on ${computer}. Sign in there, then choose Check GitHub.`, command: 'gh auth login' }
     case 'gh_missing': return { title, text: `GitHub’s command line isn’t on ${computer}. Install it there and sign in, then choose Check GitHub.` }
@@ -63,11 +86,32 @@ export type Opened = 'no' | 'unknown' | 'closed'
 
 const NEVER_LOOKED = new Set(['gh_missing', 'gh_signed_out', 'repo_missing', 'commit_missing', 'no_changes', 'not_github', 'pull_request_refused', 'machine_paused', 'factory_off'])
 const FOUND_NONE = new Set(['push_refused', 'branch_moved'])
+const REFUSED = 'GitHub refused the pull request.'
+const UNFINISHED = 'Delivery didn’t finish'
 
-export function openedOf(tries: readonly Pick<WorkDelivery, 'n' | 'state' | 'reason'>[]): Opened {
+function pullAnswer(error: string | null) {
+  const limit = /^(GitHub took the pull request\. )?GitHub's hourly limit is used up\. Wait up to (?:an hour|(\d{1,2}) minutes?), then try again\.$/.exec(error ?? '')
+  if (limit || /\bAPI rate limit (?:already )?exceeded\b/i.test(error ?? '')) {
+    const title = limit?.[1] ? 'Legan couldn’t confirm the pull request' : 'GitHub’s hourly limit is used up'
+    return { title, uncertain: true, hourly: true, prefix: limit?.[1] ?? '', minutes: limit?.[2] ? Number(limit[2]) : undefined }
+  }
+  if (!error || error.startsWith(REFUSED)) return { title: 'GitHub refused the pull request', uncertain: false }
+  if (error.startsWith("The account signed in to gh on this computer can't see ") || /^\S+\/\S+ has no branch on GitHub yet,/.test(error)) return { title: UNFINISHED, uncertain: false }
+  if (error.startsWith('GitHub took the pull request') || error.startsWith("GitHub's answer about the pull request on ") || error.startsWith('The computer reported a pull request that isn’t for ')) {
+    return { title: 'Legan couldn’t confirm the pull request', uncertain: true }
+  }
+  return { title: UNFINISHED, uncertain: true }
+}
+
+const HAD_NOT_STARTED = 'This delivery hadn’t started. Deliver again when you’re ready.'
+
+const neverStarted = ({ reason, error }: Pick<WorkDelivery, 'reason' | 'error'>): boolean => reason === 'stopped' && !!error?.startsWith('The delivery was stopped before it started.')
+
+export function openedOf(tries: readonly Pick<WorkDelivery, 'n' | 'state' | 'reason' | 'error'>[]): Opened {
   let opened: Opened = 'no'
-  for (const { state, reason } of tries.toSorted((a, b) => a.n - b.n)) {
-    if (state !== 'failed' || NEVER_LOOKED.has(reason ?? '')) continue
+  for (const { state, reason, error } of tries.toSorted((a, b) => a.n - b.n)) {
+    if (state !== 'failed' || neverStarted({ reason, error })) continue
+    if (NEVER_LOOKED.has(reason ?? '') && !(reason === 'pull_request_refused' && pullAnswer(error).uncertain)) continue
     opened = reason === 'pull_request_closed' ? 'closed' : FOUND_NONE.has(reason ?? '') ? 'no' : 'unknown'
   }
   return opened
@@ -97,7 +141,6 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   }),
   gh_signed_out: ({ computer }) => ({ title: `GitHub’s command line is signed out on ${computer}`, text: 'The branch is safe on that computer. Sign in there, then deliver again.', command: 'gh auth login', act: 'deliver' }),
   push_refused: ({ computer, repository }, error) => ({ title: 'GitHub refused the branch', text: joined(after(error, 'GitHub refused the push.'), `Check that ${computer} can push to ${repositoryName(repository)}, then deliver again.`), act: 'deliver' }),
-  pull_request_refused: (_place, error) => ({ title: 'GitHub refused the pull request', text: sentence(after(error, 'GitHub refused the pull request.')) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }),
   machine_offline: ({ computer }) => ({ title: `Lost contact with ${computer}`, text: `${NOT_KNOWN} Check that ${computer} is on and connected first.`, act: 'deliver' }),
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
@@ -108,12 +151,56 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: `${NOT_KNOWN} Check the connection of ${computer} first.`, act: 'deliver' }),
-  factory_off: () => ({ title: 'The software factory was turned off', text: 'This delivery hadn’t started. Deliver again when you’re ready.', act: 'deliver' }),
-  stopped: () => ({ title: 'The delivery was stopped', text: NOT_KNOWN, act: 'deliver' }),
+  factory_off: () => ({ title: 'The software factory was turned off', text: HAD_NOT_STARTED, act: 'deliver' }),
+  stopped: (_place, error) => ({ title: 'The delivery was stopped', text: neverStarted({ reason: 'stopped', error }) ? HAD_NOT_STARTED : NOT_KNOWN, act: 'deliver' }),
   runner_restarted: ({ computer }) => ({ title: `${computer} restarted during the delivery`, text: NOT_KNOWN, act: 'deliver' }),
 }
 
-export function failureWords({ reason, error, pullRequest }: Failure, place: Place): FailureWords {
+export function failureWords({ reason, error, pullRequest, endedAt }: Failure, place: Place, delivers = true, builds = false): FailureWords {
+  if (!delivers) return { title: 'Delivery didn’t finish', text: joined(ONLY_STARTER, builds ? BUILD_YOURSELF : ''), act: builds ? 'build' : 'none' }
+  if (reason === 'pull_request_refused') {
+    const { title, hourly, minutes, prefix } = pullAnswer(error)
+    if (!hourly) return { title, text: sentence(after(error, REFUSED)) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }
+    const reset = Date.parse(endedAt ?? '') + (minutes ?? 60) * 60000
+    if (reset <= nowMs()) {
+      if (prefix) return { title, text: 'GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.', act: 'deliver' }
+      return { title: 'GitHub’s hourly limit was used up', text: 'It was due to reset by now. Deliver again.', act: 'deliver' }
+    }
+    const time = minutes !== undefined && Number.isFinite(reset) && whenText(new Date(Math.ceil(reset / 60000) * 60000).toISOString(), { mid: true })
+    const text = `The GitHub account on ${place.computer} can’t send more requests ${time ? `until ${time}. Deliver again after that.` : 'for now. Wait up to an hour, then deliver again.'}`
+    return { title, text: prefix + text, act: 'deliver' }
+  }
   const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
-  return known?.(place, error, pullRequest) ?? { title: 'Delivery didn’t finish', text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
+  return known?.(place, error, pullRequest) ?? { title: UNFINISHED, text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
+}
+
+export type PullFact = { text: string; look?: 'good' | 'bad'; names?: { name: string; url?: string }[] }
+
+const UNREADABLE = 'Legan can’t read checks with this GitHub sign-in'
+
+export function pullFacts(pull: PullRequest): PullFact[] {
+  if (pull.state !== 'open') return []
+  const facts: PullFact[] = []
+  if (pull.draft) facts.push({ text: 'Draft' })
+  if (pull.merge === 'conflicts') facts.push({ text: 'Conflicts with the default branch', look: 'bad' })
+  if (pull.review === 'approved') facts.push({ text: 'Approved', look: 'good' })
+  else if (pull.review === 'changes_requested') facts.push({ text: 'Changes requested', look: 'bad' })
+  else if (pull.review === 'required') facts.push({ text: 'Review required' })
+  const checks = checkFact(pull.checks)
+  if (checks) facts.push(checks)
+  return facts
+}
+
+function checkFact(checks: PullRequest['checks']): PullFact | null {
+  if (!checks || checks.state === 'none') return null
+  if (checks.state === 'unreadable') return { text: UNREADABLE }
+  if (checks.state === 'waiting') return { text: 'Checks still running' }
+  const total = checks.passed + checks.failed + checks.waiting
+  if (checks.state === 'passed') {
+    if (checks.failed !== 0 || checks.waiting !== 0) return { text: total ? `${checks.passed} of ${total} checks passed` : 'Checks passed' }
+    return { text: total ? `All ${total} checks passed` : 'Checks passed', look: 'good' }
+  }
+  if (checks.failed === 0) return { text: 'Checks failed', look: 'bad' }
+  const names = checks.failing ?? []
+  return { text: `${checks.failed} of ${total} checks failed`, look: 'bad', ...(names.length ? { names } : {}) }
 }

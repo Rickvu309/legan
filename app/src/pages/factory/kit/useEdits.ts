@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { ApiError, currentSaveState, remote } from '../../../lib/remote/index.ts'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { ApiError, currentSaveState, remote, useSaveState } from '../../../lib/remote/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, subscribe, useStore } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
+import { keepSpecChange } from '../demoStore.ts'
 import { createEdits, editKey, type EditView, type Fields } from './edits.ts'
 import { lateEdits } from './lateEdits.ts'
 import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
@@ -20,8 +21,17 @@ const edits = createEdits({
     return client ? client.copy(collection, id)?.data ?? null : inStore(collection, id)
   },
   write: (collection, id, fields) => {
-    if (!remote() && standIn.refusesEdits) return
+    const client = remote()
+    if (!client) {
+      if (standIn.refusesEdits) return
+      if (collection === 'blueprints' || collection === 'requirements') {
+        const before = getState()[collection]?.find(one => one.id === id)
+        if (before) keepSpecChange(before, { ...before, ...fields }, 'saved')
+      }
+    }
+    const off = client?.onRefused((change, _reason, info) => { if (change.op === 'patch' && change.collection === collection && change.id === id) info.told = true })
     patch(collection, id, { ...fields, updatedAt: nowISO() })
+    if (off) void client!.idle().finally(off)
   },
   settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),
   reachable: () => currentSaveState().online && !CANNOT_SAVE.has(remote()?.status ?? 'live') && standIn.reachable,
@@ -62,6 +72,12 @@ export function useEditSaving(): void {
   }, [])
 }
 
+export function currentRecord<C extends DraftCollection>(collection: C, id: string): DraftOf<C> | undefined {
+  const records = getState()[collection] as DraftOf<C>[] | undefined
+  const record = records?.find(row => row.id === id)
+  return record && { ...record, ...edits.view(collection, id).mine }
+}
+
 export const editRecord = (collection: DraftCollection, id: string, fields: Fields): void => edits.edit(collection, id, fields)
 
 export async function recordSaved(collection: DraftCollection, id: string): Promise<void> {
@@ -96,6 +112,29 @@ export function useEdits<C extends DraftCollection>(collection: C, record: Draft
     keepMine: () => edits.keepMine(collection, id),
     takeTheirs: () => edits.takeTheirs(collection, id),
   }), [collection, id, record, view])
+}
+
+export type LeftText = { words: string; remove(): () => void }
+
+const isGone = (collection: DraftCollection) => (id: string): boolean => remote()?.gone(collection, id) ?? !inStore(collection, id)
+
+const onEditsOrStore = (fn: () => void) => {
+  const offs = [edits.subscribe(fn), subscribe(fn)]
+  return () => { for (const off of offs) off() }
+}
+
+export function useLeftText(collection: DraftCollection, key: string): LeftText | null {
+  useSaveState()
+  const read = useCallback(() => {
+    const left = edits.leftAt(collection, key, isGone(collection))
+    return left && JSON.stringify(left)
+  }, [collection, key])
+  const found = useSyncExternalStore(onEditsOrStore, read)
+  return useMemo(() => {
+    if (!found) return null
+    const { id, words } = JSON.parse(found) as { id: string; words: string }
+    return { words, remove: () => edits.drop(collection, id) }
+  }, [collection, found])
 }
 
 export function useRecords<C extends DraftCollection>(collection: C, project?: string): DraftOf<C>[] {

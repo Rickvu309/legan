@@ -2,9 +2,15 @@ import assert from 'node:assert/strict'
 import type { AgentId } from '../../../../../shared/index.ts'
 import type { AccountId } from '../../../platform/index.ts'
 import { testSignIn } from '../../identity/index.ts'
+import { membersFor } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION } from '../../machines/index.ts'
 import type { StartInput } from '../index.ts'
+import type { Holds } from '../../../platform/holders/holders.ts'
+import { notHeldBy } from '../reach.ts'
 import { setup } from './setup.ts'
+
+export const CLAUDE_ONLY: Holds = agent => agent === 'claude'
+export const NOT_HELD = notHeldBy(CLAUDE_ONLY)
 
 export const REPO = 'github.com/acme/app'
 export const MARK = 'c'.repeat(64)
@@ -37,7 +43,7 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     await s.records.mutate(person.accountId, 'browser', [{ mutationId: `set-${Math.random()}`, op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: {}, ...data } }])
   }
   let n = 0
-  const start = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, message: 'Do it', ...more })
+  const start = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, message: 'Do it', startedBy: person.accountId, ...more })
   const run = async (id: Parameters<typeof s.runs.get>[1]) => {
     const found = await s.runs.get(person.accountId, id)
     assert.ok(found)
@@ -56,4 +62,13 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     return { id: found.id, source: String(found.data['source']) }
   }
   return { ...s, beside: () => benchOn(s), person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
+}
+
+export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 'platform' | 'person' | 'request'>): Promise<AccountId> {
+  const { accountId } = await testSignIn(s.app, s.platform)
+  assert.equal((await s.request('POST', '/api/auth/workspace', { headers: s.person.headers, body: { name: 'Studio' } })).status, 201)
+  const members = membersFor(s.platform.db, s.person.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  return accountId
 }

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
+import { setImmediate } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
 import { createClient } from './client.ts'
+import { ApiError } from './api.ts'
 import type { SaveEvent } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
@@ -56,6 +58,7 @@ type State = {
   session: { me: string; signedIn: boolean }
   route: string
   projects: Row[]
+  people: Row[]
   issues: Row[]
   retiredIssues?: string[]
   documents: Row[]
@@ -64,7 +67,7 @@ type State = {
   settings: { theme: string }
   inbox: Row[]
   inboxUnread: number
-  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data }
+  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data; otherChats?: string | undefined }
   documentTemplates: Row[]
   documentVersions?: Row[]
   remote: { status: SyncStatus }
@@ -233,8 +236,7 @@ type Seed = { collection: string; id: string; data: Data }
 
 type MutationsBody = { mutations: SentMutation[] }
 
-const realTimeout = setTimeout
-const tick = () => new Promise(resolve => realTimeout(resolve, 0))
+const tick = () => setImmediate()
 async function settled(client: Client) {
   for (let i = 0; i < 5; i++) {
     await client.idle()
@@ -568,6 +570,30 @@ test('the queue sends store changes in order and resends a failed batch with the
   assert.equal(client.pendingCount(), 0)
 })
 
+test('who follows one record hears a save from another tab, and nothing about other records or after it stops', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  const two = open(server)
+  await one.client.start()
+  await two.client.start()
+  one.store.update(s => ({ issues: [...s.issues, { id: 'i-1', title: 'Mine' }, { id: 'i-2', title: 'Other' }] }))
+  await settled(one.client)
+  await waitFor(() => two.store.getState().issues.length === 2)
+  const heard: unknown[] = []
+  const stop = two.client.onRecord('issues', 'i-1', () => heard.push(two.client.copy('issues', 'i-1')?.data?.['title']))
+  const renamed = async (id: string, title: string) => {
+    one.store.update(s => ({ issues: s.issues.map(i => i.id === id ? { ...i, title } : i) }))
+    await waitFor(() => two.store.getState().issues.some(i => i.title === title))
+  }
+  await renamed('i-2', 'Other again')
+  assert.deepEqual(heard, [])
+  await renamed('i-1', 'Mine again')
+  assert.deepEqual(heard, ['Mine again'])
+  stop()
+  await renamed('i-1', 'Mine at last')
+  assert.deepEqual(heard, ['Mine again'])
+})
+
 test('the echo of its own mutation does not touch the store, and a change from another tab does', async () => {
   const server = fakeServer()
   const one = open(server)
@@ -883,6 +909,7 @@ test('a page from before the settings per kind of work keeps them on the server 
   const { fields } = mirror
   t.after(() => Object.assign(mirror, { fields }))
   const routes = { build: { agent: 'codex', source: 'codex/mark/1', model: null } }
+  const subagents = { on: true, not: ['codex/mark/1'] }
   const first = { agent: 'claude', models: { claude: 'sonnet' } }
   const server = fakeServer()
   const put = (mutationId: string, collection: string, data: Data) => server.mutate([{ mutationId, op: 'put', collection, id: 'computer', data }])
@@ -898,15 +925,15 @@ test('a page from before the settings per kind of work keeps them on the server 
   const fresh = open(server)
   await fresh.client.start()
   await settled(fresh.client)
-  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes } }))
+  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes, subagents } }))
   await settled(fresh.client)
-  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes }, { ...first, machine: 'mach_1', routes }])
+  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes, subagents }, { ...first, machine: 'mach_1', routes, subagents }])
   await waitFor(() => old.store.getState().computer.machine === 'mach_1')
 
   Object.assign(mirror, { fields: ['agent', 'models'] })
   old.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
   await settled(old.client)
-  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes }
+  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes, subagents }
   assert.deepEqual(read(), [kept, kept])
   old.client.stop()
 
@@ -916,6 +943,28 @@ test('a page from before the settings per kind of work keeps them on the server 
   assert.deepEqual(read(), [kept, kept], 'a page that starts late fills nothing in over them')
   late.client.stop()
   fresh.client.stop()
+})
+
+test('a choice that is put back to the start is gone from both copies of the settings, and a value of a later Legan stays', async t => {
+  const server = fakeServer()
+  const first = { agent: 'claude', models: {} }
+  const later = { ...first, otherChats: 'ask' }
+  server.mutate([{ mutationId: 'v-1', op: 'put', collection: 'storeValues', id: 'computer', data: { value: later } }, { mutationId: 's-1', op: 'put', collection: 'settings', id: 'computer', data: later }])
+  const read = () => [server.records.get('settings/computer').data, (server.records.get('storeValues/computer').data as { value: Data }).value]
+  const page = open(server)
+  t.after(() => page.client.stop())
+  const choose = async (changes: { agent?: string; otherChats?: string | undefined }) => {
+    page.store.update(s => ({ computer: { ...s.computer, ...changes } }))
+    await settled(page.client)
+  }
+  await page.client.start()
+  await settled(page.client)
+  await choose({ agent: 'codex' })
+  assert.deepEqual(read(), [{ ...later, agent: 'codex' }, { ...later, agent: 'codex' }])
+  await choose({ otherChats: undefined })
+  assert.deepEqual(read(), [{ ...first, agent: 'codex' }, { ...first, agent: 'codex' }])
+  await choose({ otherChats: 'named' })
+  assert.deepEqual(read(), [{ ...first, agent: 'codex', otherChats: 'named' }, { ...first, agent: 'codex', otherChats: 'named' }])
 })
 
 test('server-owned versions reach the store with no echo, and reached waits until the store shows the record at that rev', async () => {
@@ -1578,6 +1627,46 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   client.stop()
 })
 
+test('returning to a tab before its overdue timer runs counts expired snoozes and keeps the next wake', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const clock = fakeClock()
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(60_000) }), notice('two', at(-200), { snoozed: at(660_000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { ...clock, defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().inboxUnread, 0)
+  clock.sleep(600_000)
+  t.mock.timers.setTime(now + 600_000)
+  clock.wake()
+  assert.equal(store.getState().inboxUnread, 1)
+  t.mock.timers.tick(60_050)
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.deepEqual(server.calls.mutations, [])
+})
+
+test('returning to a tab counts an expired snooze when no other notification is snoozed', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const clock = fakeClock()
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(60_000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { ...clock, defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().inboxUnread, 0)
+  clock.sleep(600_000)
+  t.mock.timers.setTime(now + 600_000)
+  clock.wake()
+  assert.equal(store.getState().inboxUnread, 1)
+  assert.deepEqual(server.calls.mutations, [])
+})
+
 test('unrelated local changes leave the Inbox alone and both snoozed rows still wake up', async t => {
   const now = Date.parse('2026-12-18T09:00:00.000Z')
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
@@ -1830,6 +1919,122 @@ const deferred = () => {
 }
 
 type Deferred = ReturnType<typeof deferred>
+
+test('online retries the waiting batch once and the next network failure still gets a longer wait', async t => {
+  const server = fakeServer()
+  const reports = new EventTarget()
+  const report = () => reports.dispatchEvent(new Event('online'))
+  const answer = deferred()
+  const waits: number[] = []
+  const sent: number[] = []
+  let elapsed = 0
+  let retry = deferred()
+  const { client, store } = open(server, undefined, {
+    defaults: () => ({}),
+    online(fn) {
+      reports.addEventListener('online', fn)
+      return () => reports.removeEventListener('online', fn)
+    },
+    sleep(ms) {
+      waits.push(ms)
+      retry = deferred()
+      return retry.promise
+    },
+    async fetch(url, init) {
+      if (url.endsWith('/sync/mutations')) {
+        sent.push(elapsed)
+        if (sent.length === 2) await answer.promise
+      }
+      return server.fetch(url, init)
+    },
+  })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.failNext = 2
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500])
+  report()
+  report()
+  report()
+  await tick()
+  elapsed += waits[0]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0])
+  report()
+  await tick()
+  assert.equal(sent.length, 2)
+  answer.resolve()
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500, 1000])
+  assert.equal(sent.length, 2)
+  elapsed += waits[1]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0, 1500])
+  assert.equal(client.unreachable, false)
+  assert.equal(server.records.get('projects/p').rev, 1)
+  assert.deepEqual(server.calls.mutations[2], server.calls.mutations[0])
+})
+
+test('stopping the queue during a retry wait or a send leaves no online listener', async () => {
+  for (const waiting of [true, false]) {
+    const server = fakeServer()
+    const post = Promise.withResolvers<SyncResponse>()
+    const timer = deferred()
+    let listeners = 0
+    let sent = false
+    const { client, store } = open(server, undefined, {
+      defaults: () => ({}),
+      fetch(url, init) {
+        if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+        sent = true
+        return post.promise
+      },
+      sleep: () => timer.promise,
+      online() {
+        listeners++
+        return () => { listeners-- }
+      },
+    })
+    await client.start()
+    await settled(client)
+    store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+    await tick()
+    assert.ok(sent)
+    if (!waiting) client.stop()
+    post.reject(new TypeError('offline'))
+    await tick()
+    if (waiting) {
+      assert.equal(listeners, 1)
+      client.stop()
+    }
+    assert.equal(listeners, 0)
+    timer.resolve()
+  }
+})
+
+test('without an online event the queue retries when its timer expires', async t => {
+  const server = fakeServer()
+  const timer = deferred()
+  const { client, store } = open(server, undefined, { sleep: () => timer.promise })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.mutations.length = 0
+  server.calls.failNext = 1
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(server.calls.mutations.length, 1)
+  timer.resolve()
+  await tick()
+  assert.equal(server.calls.mutations.length, 2)
+  assert.equal(server.records.get('projects/p').rev, 1)
+})
 
 type SyncGate = {
   before: ((mutations: SentMutation[]) => unknown) | null
@@ -2523,7 +2728,7 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
 
 const heardNothingNew = (server: FakeServer) => { for (const source of server.sources) for (let i = 0; i < 2; i++) source.emit('ping', {}) }
 
-const tooLarge = () => Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
+const tooLarge = () => new ApiError({ message: 'This document is too large to save.', code: 'too_large', status: 413 })
 
 type Plan = { wait?: Deferred; refuse?: () => unknown; after?: Deferred }
 
@@ -3625,7 +3830,7 @@ test('text typed while a version save is refused for good is still sent and save
   page.tab.client.stop()
 })
 
-test('an edit the server refused for good is not sent again on hiding, stays on the device, and is offered again after a restart', async () => {
+test('a refused edit survives hiding and restarting with its reason and waits for Save version', async () => {
   const server = strictDocs()
   const page = await scriptedPage(server)
   page.plans.push({ refuse: tooLarge })
@@ -3639,7 +3844,12 @@ test('an edit the server refused for good is not sent again on hiding, stays on 
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: null, state: 'saved', sent: 1 })
+  const { state, error } = again.saver.state('d')
+  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd')?.fields['body'], state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: ['C'], state: 'refused', sent: 0 })
+  assert.equal((error as Error).message, tooLarge().message)
+  await again.saver.save('d', { newVersion: true })
+  assert.deepEqual(again.calls, [{ body: ['C'], newVersion: true }])
+  assert.deepEqual(bodyOf(server), ['C'])
   again.tab.client.stop()
 })
 
@@ -4093,7 +4303,7 @@ test('a copy kept on hiding the page while its save is still out stays on the de
   page.tab.client.stop()
 })
 
-test('an unrelated draft refused for good as a conflict version stays on the device through a refused edit, hiding, undoing, hiding again and a restart, and is offered again', async () => {
+test('a separate refused draft keeps its words and reason through a refused edit, hiding, undoing and restarting until the person uses the words', async () => {
   const server = strictDocs()
   const storage = memoryStorage()
   storage.setItem(DRAFTS, JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['E'] }, base: 'old-hash', at: 1 } }))
@@ -4116,7 +4326,17 @@ test('an unrelated draft refused for good as a conflict version stays on the dev
   const again = await scriptedPage(server, { storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ first: page.sent.map(c => [c.body, c.baseRev]), left, offered: again.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server) }, { first: [[['E'], 0], [['C'], 1]], left: ['E'], offered: [[['E'], 0]], body: ['A'] })
+  assert.deepEqual({ first: page.sent.map(c => [c.body, c.baseRev]), left, offered: again.sent.length, body: bodyOf(server) }, { first: [[['E'], 0], [['C'], 1]], left: ['E'], offered: 0, body: ['A'] })
+  const { state, error } = again.saver.state('d')
+  assert.equal(state, 'refused')
+  assert.equal((error as Error).message, tooLarge().message)
+  const words = draftsOf(storage)
+  assert.deepEqual(words, ['E'])
+  again.edit(words!)
+  await settled(again.tab.client)
+  await again.saver.save('d', { newVersion: true })
+  assert.deepEqual(again.calls, [{ body: ['E'], newVersion: true }])
+  assert.deepEqual(bodyOf(server), ['E'])
   again.tab.client.stop()
 })
 
@@ -4213,24 +4433,34 @@ async function refusedThenVersionHidden(server: FakeServer) {
   return page
 }
 
-test('an edit refused for good, kept on hiding the page while a version save ran, is tried once more after a restart on the newer base another writer made, and saves', async () => {
+test('an edit refused while saving a version reopens with its reason and Save version uses the newer base', async () => {
   const server = strictDocs()
   const page = await refusedThenVersionHidden(server)
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
+  assert.equal(again.sent.length, 0)
+  assert.deepEqual(again.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  assert.equal(again.saver.state('d').state, 'refused')
+  assert.equal((again.saver.state('d').error as Error).message, tooLarge().message)
+  await again.saver.save('d', { newVersion: true })
+  await again.drain()
   assert.deepEqual({ sent: again.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server), state: again.saver.state('d').state }, { sent: [[['C'], 2]], body: ['C'], state: 'saved' })
   again.tab.client.stop()
 })
 
-test('an edit refused for good, kept on hiding the page while a version save ran, is tried once more after a restart on the same base, is not sent again once refused, and is kept again when retyped and hidden before its save', async () => {
+test('a refused version keeps its reason across restarts on the same base and waits for Save version even after the words are retyped and hidden', async () => {
   const server = strictDocs()
   const page = await refusedThenVersionHidden(server)
   const again = await scriptedPage(server, { storage: page.storage })
   again.plans.push({ refuse: tooLarge })
   await again.saver.restore()
   await again.drain()
+  assert.equal(again.sent.length, 0)
+  assert.deepEqual(again.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  assert.equal((again.saver.state('d').error as Error).message, tooLarge().message)
+  await assert.rejects(again.saver.save('d', { newVersion: true }), /too large/)
   await again.saver.flush('d').catch(() => null)
   await again.drain()
   const second = { sent: again.sent.map(c => [c.body, c.baseRev]), state: again.saver.state('d').state }
@@ -4244,7 +4474,12 @@ test('an edit refused for good, kept on hiding the page while a version save ran
   const third = await scriptedPage(server, { storage: again.storage })
   await third.saver.restore()
   await third.drain()
-  assert.deepEqual({ second, offered: third.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server) }, { second: { sent: [[['C'], 1]], state: 'refused' }, offered: [[['C'], 1]], body: ['C'] })
+  assert.deepEqual({ second, offered: third.sent.length, body: bodyOf(server) }, { second: { sent: [[['C'], 1]], state: 'refused' }, offered: 0, body: ['A'] })
+  assert.equal((third.saver.state('d').error as Error).message, tooLarge().message)
+  assert.deepEqual(third.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  await third.saver.save('d', { newVersion: true })
+  assert.deepEqual(third.sent.map(c => [c.body, c.baseRev]), [[['C'], 1]])
+  assert.deepEqual(bodyOf(server), ['C'])
   third.tab.client.stop()
 })
 
@@ -7198,4 +7433,83 @@ test('a refusal that is not about one change ends the request as it is, without 
   await page.release()
   assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
   page.client.stop()
+})
+
+test('the last text cursor reconnects even when the record was already seen', async t => {
+  const server = fakeServer()
+  let reads = 0
+  const fetch = async () => ({ status: 200, ok: true, json: async () => ({ seq: 'first_' + ++reads, records: [] }) })
+  const { client } = open({ ...server, fetch }, undefined, { defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  const stream = server.EventSource.opened[0]!
+  assert.ok(stream.url.includes('?after=first_1&closed='))
+  const row = { collection: 'projects', id: 'a', data: { id: 'a' }, deleted: false, rev: 1 }
+  stream.emit('change', { ...row, mutationId: 'one', seq: 'z-last' })
+  stream.emit('change', { ...row, mutationId: 'two', seq: 'a_next' })
+  stream.fail()
+  await tick()
+  assert.ok(server.EventSource.opened.at(-1)!.url.includes('?after=a_next&closed='))
+  assert.equal(reads, 1)
+})
+
+test('resync from a number to text clears the saved copy and cancels the next device write', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const server = fakeServer()
+  const saved: unknown[] = []
+  const cache = {
+    read: async () => ({ seq: 1, numbers: {}, records: [] }),
+    write: (snap: unknown) => saved.push(snap),
+    clear: () => { saved.length = 0 },
+  }
+  const requests: (HeadersInit | undefined)[] = []
+  const fetch: Fetch = async (_, init) => {
+    requests.push(init?.headers)
+    const seq = requests.length === 1 ? 0 : 'shared'
+    return { status: 200, ok: true, json: async () => ({ seq, numbers: {}, records: [] }) }
+  }
+  const { client } = open({ ...server, fetch }, undefined, { cache, defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  await tick()
+  const stream = server.EventSource.opened[0]!
+  const row = { collection: 'projects', id: 'a', data: { id: 'a' }, deleted: false, mutationId: 'one' }
+  stream.emit('change', { ...row, rev: 1, seq: 7 })
+  stream.emit('change', { ...row, rev: 2, seq: 4 })
+  t.mock.timers.tick(1600)
+  assert.equal(client.cursor, 7)
+  assert.equal(saved.length, 1)
+  stream.emit('change', { ...row, rev: 3, seq: 8 })
+  stream.emit('resync', {})
+  await tick()
+  assert.deepEqual(requests, [{ 'if-none-match': 'W/"1"' }, undefined])
+  assert.equal(saved.length, 0)
+  const shared = server.EventSource.opened.at(-1)!
+  assert.ok(shared.url.includes('?after=shared&closed='))
+  shared.emit('change', { ...row, rev: 4, seq: 'next' })
+  t.mock.timers.tick(1600)
+  assert.equal(saved.length, 0)
+  assert.equal(client.cursor, 'next')
+})
+
+test('a rejoin with an identical profile refreshes that membership and keeps the other rows', async () => {
+  const server = fakeServer()
+  const person = (id: string, mutationId: string): Sent => ({ mutationId, op: 'put', collection: 'people', id, data: { id, name: id } })
+  server.mutate([person('Lee', 'first'), person('Kim', 'second')])
+  const { client, store } = open(server, fakeStore({ ...base(), people: [] }), { defaults: () => ({}) })
+  await client.start()
+  try {
+    const before = store.getState().people
+    const rejoined = client.reached('people', 'Lee', 3)
+    server.mutate([{ mutationId: 'leave', op: 'delete', collection: 'people', id: 'Lee' }, person('Lee', 'back')])
+    await rejoined
+    const after = store.getState().people
+    assert.equal(client.copy('people', 'Lee')?.rev, 3)
+    assert.deepEqual(after, before)
+    assert.notEqual(after.find(p => p.id === 'Lee'), before.find(p => p.id === 'Lee'))
+    assert.equal(after.find(p => p.id === 'Kim'), before.find(p => p.id === 'Kim'))
+    assert.deepEqual(server.calls.mutations, [])
+  } finally {
+    client.stop()
+  }
 })

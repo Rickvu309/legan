@@ -1,6 +1,6 @@
 import type { ActivityFile, DataOf, Delivery, IssueWeb, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
+import { WorkspaceError } from './grammar.ts'
 import type { Mutation } from './index.ts'
-import { WorkspaceError } from './mutate.ts'
 
 export const ISSUES_COLLECTION = 'issues'
 export const ACTIVITY_COLLECTION = 'activity'
@@ -63,6 +63,9 @@ export const activityAdded = (write: Write<{ entry: ActivityEntry; replaces?: bo
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run, unsent: null } })
 
+export const activityWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRev: number; words: Pick<ActivityEntry, 'text' | 'attach' | 'outside'> }>): Mutation<'activity'> =>
+  ({ mutationId, collection: ACTIVITY_COLLECTION, id, op: 'patch', baseRev, data: words })
+
 export const activityRemoved = (write: Write<{ baseRev: number }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'delete', baseRev: write.baseRev })
 
@@ -80,8 +83,8 @@ export const issueWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRe
 export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true, web: null } })
 
-export const issueWebSet = (write: Write<{ web: IssueWeb | null }>): Mutation<'issues'> =>
-  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web } })
+export const issueWebSet = (write: Write<{ web: IssueWeb | null; mark: boolean }>): Mutation<'issues'> =>
+  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web, ...(write.mark && { outside: true }) } })
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -89,11 +92,28 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
 export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
   data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
 
+export async function hasOutsideAttachment(issue: DataOf<'issues'>, read: (collection: string, id: string) => Promise<Record<string, unknown> | null | undefined>): Promise<boolean> {
+  const { document, files, project } = issue
+  if (typeof document === 'string' && (await read('documents', document))?.['outside'] === true) return true
+  if (!Array.isArray(files) || !files.length) return false
+  const listed = typeof project === 'string' ? (await read('projects', project))?.['files'] : null
+  const kept = new Set<string>()
+  if (Array.isArray(listed)) for (const item of listed) {
+    const file = objectOf(item)
+    const id = file?.['fileId'] ?? file?.['id']
+    if (file?.['outside'] !== true && file?.['usedByLegan'] !== false && typeof id === 'string') kept.add(id)
+  }
+  return files.some(item => {
+    const id = objectOf(item)?.['fileId']
+    return typeof id === 'string' && id.length > 0 && !kept.has(id)
+  })
+}
+
 export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean => !issue['importedPrivate'] || !!issue['project']
 
 export type { RunOutcome }
 
-export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null }
+export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null; says?: string; quiet?: boolean }
 
 type NoticeRule = { line: (notice: RunNotice) => string; adds?: string; rewrites?: 'read' | 'unread' }
 
@@ -110,19 +130,21 @@ const NOTICES: Record<RunOutcome, NoticeRule> = {
   lost: { line: n => `Legan lost contact with ${n.computer ? `“${n.computer}”` : 'the computer'}`, adds: 'agentInput', rewrites: 'unread' },
 }
 
+const lineOf = (notice: RunNotice): string => notice.says ?? NOTICES[notice.outcome].line(notice)
+
 export const noticeRewrites = (outcome: RunOutcome): boolean => NOTICES[outcome].rewrites !== undefined
 
 export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].adds !== undefined
 
 export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation<'inbox'> => {
   const rule = NOTICES[write.notice.outcome]
-  const unread = rule.rewrites === 'unread'
+  const unread = rule.rewrites === 'unread' && !write.notice.quiet
   return {
     mutationId: write.mutationId,
     collection: INBOX_COLLECTION,
     id: write.id,
     op: 'patch',
-    data: { run: write.notice.run, outcome: write.notice.outcome, line: rule.line(write.notice), detail: write.notice.detail ?? null, read: !unread, ...(unread && { at: write.notice.at }) },
+    data: { run: write.notice.run, outcome: write.notice.outcome, line: lineOf(write.notice), detail: write.notice.detail ?? null, read: !unread, ...(unread && { at: write.notice.at }) },
   }
 }
 
@@ -143,7 +165,7 @@ export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation<'inbo
     who: 'legan',
     kind: 'agent',
     outcome: write.notice.outcome,
-    line: NOTICES[write.notice.outcome].line(write.notice),
+    line: lineOf(write.notice),
     detail: write.notice.detail ?? null,
     at: write.notice.at,
     read: false,

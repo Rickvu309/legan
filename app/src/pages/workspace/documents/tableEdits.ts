@@ -1,6 +1,7 @@
 import type { Slide, SlideTable } from '../../../../../shared/index.ts'
 import { CONTINUED, withoutContinued } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
+import type { AnySlide } from './anySlide.ts'
 import { movedRow, withoutRow, withRowAt } from './rowEdits.ts'
 
 export const TABLE_ROWS = 5000
@@ -22,11 +23,13 @@ export function withTableColumn({ columns, rows }: SlideTable, at: number, headi
 export const withoutTableColumn = ({ columns, rows }: SlideTable, at: number): SlideTable => ({ columns: withoutRow(columns, at), rows: rows.map(r => withoutRow(r, at)) })
 export const movedTableColumn = ({ columns, rows }: SlideTable, from: number, to: number): SlideTable => ({ columns: movedRow(columns, from, to), rows: rows.map(r => movedRow(r, from, to)) })
 
-export const rowsMore = (n: number) => `+${n} ${n === 1 ? 'row' : 'rows'}`
+export const counted = (n: number, word: string) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`
+export const pointsMore = (n: number) => `+${counted(n, 'point')}`
+export const rowsMore = (n: number) => `+${counted(n, 'row')}`
 
-export const rowsOff = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`
+export const rowsOff = (n: number) => counted(n, 'row')
 
-export const rowsOver = (n: number) => (n === 1 ? '1 row isn’t on this slide.' : `${n} rows aren’t on this slide.`)
+export const rowsOver = (n: number) => `${counted(n, 'row')} ${n === 1 ? 'isn’t' : 'aren’t'} on this slide.`
 
 export const rowsMove = (n: number) => `Move ${rowsOff(n)} to a new slide`
 
@@ -39,4 +42,18 @@ export function splitTableSlide<S extends Slide>(slide: S, keep: number, languag
     { ...slide, table: { columns: [...columns], rows: rows.slice(0, keep) } },
     { ...slide, title, notes: '', table: { columns: [...columns], rows: rows.slice(keep) } },
   ]
+}
+
+const titleOf = (slide: Slide) => [...slide.title.normalize('NFC')].filter(c => c === '\t' || c === '\n' || (c >= ' ' && c !== '\u007f')).join('')
+const isTable = (slide: AnySlide | undefined): slide is TableSlide<Slide> => !!slide && 'layout' in slide && slide.layout === 'table' && !!slide.table
+const continues = (prev: AnySlide | undefined, next: AnySlide | undefined) => isTable(prev) && isTable(next)
+  && JSON.stringify(prev.table.columns) === JSON.stringify(next.table.columns)
+  && Object.values(CONTINUED).some(words => titleOf(next) === withoutContinued(titleOf(prev)) + words)
+
+export function chainOf(slides: readonly AnySlide[], at: number): Slide[] {
+  let start = at
+  let end = at
+  while (continues(slides[start - 1], slides[start])) start -= 1
+  while (continues(slides[end], slides[end + 1])) end += 1
+  return slides.slice(start, end + 1).filter((slide): slide is Slide => 'layout' in slide)
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { printOf } from './stored.ts'
-import { Browser } from './testing/browser.test.ts'
+import { Browser, KEPT_WITH_ONE_MEMORY } from './testing/browser.test.ts'
 import { NAMES } from './owners.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -417,7 +417,8 @@ for (const place of ['the page where you choose', 'Task', 'the Factory'] as cons
     await browser.clock.run(9000)
     const left = Object.fromEntries([...browser.at(origin).storage].filter(([key]) => !key.startsWith('legan.left.')))
     assert.deepEqual([page.closed, browser.sessionsEnded], [true, 1])
-    assert.deepEqual({ ...left, 'legan.drafts.back': here['legan.drafts.back'] }, here)
+    const expected = place === where ? { ...here, 'legan.person': 'acct_1' } : here
+    assert.deepEqual({ ...left, 'legan.drafts.back': here['legan.drafts.back'] }, expected)
   })
 }
 
@@ -428,4 +429,69 @@ for (const [place, origin] of Object.entries({ 'legan.app': SITE, Task: TASK, 't
   const { browser, page } = await leaveWith(origin, { [key]: 'Ask' })
   await browser.clock.run(5000)
   assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', told, 1, { [key]: 'Ask' }])
+})
+
+for (const origin of [SITE, TASK]) test(`Choose asks again when a listed draft at ${origin} changes`, async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  put(browser, origin, { work: 'First' })
+  const page = await hub(browser)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.equal(page.leaving?.state, 'asking')
+  put(browser, origin, { work: 'Second' })
+  page.lose()
+  await browser.clock.run(3000)
+  assert.deepEqual([browser.sessionsEnded, page.leaving?.changed], [0, true])
+  page.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.sessionsEnded, browser.left(origin)], [1, []])
+})
+
+test('Choose keeps text at an earlier address that has no matching list', async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  browser.keptCode = KEPT_WITH_ONE_MEMORY
+  put(browser, TASK, { work: 'Keep this' })
+  const page = await hub(browser)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.equal(page.leaving?.state, 'asking')
+  page.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.sessionsEnded, page.behind, browser.at(TASK).storage.has(KEY)], [1, true, true])
+})
+
+for (const next of ['ended', 'returned', 'refused'] as const) test(`Choose settles the logout after OK when ${next === 'ended' ? 'the login has ended' : next === 'returned' ? 'the login is still open' : 'the server refuses the logout'}`, async () => {
+  const browser = new Browser()
+  browser.opening = 'first'
+  put(browser, SITE, { work: 'Local' })
+  put(browser, TASK, { work: 'Other' })
+  const page = await hub(browser)
+  browser.net = path => path === '/auth/sign-out' ? { fail: next === 'ended' ? 'answer lost' : 'cut' } : null
+  void page.logOut()
+  await browser.clock.run(3000)
+  page.lose()
+  await browser.clock.run(12000)
+  const recorded = () => [...browser.at(SITE).storage.keys()].some(key => key.startsWith('legan.exit.'))
+  assert.deepEqual([page.leaving?.state, page.leaving?.pending, recorded()], ['offline', true, true])
+  page.stay()
+  await browser.clock.run(100)
+  assert.equal(recorded(), true)
+  if (next === 'refused') {
+    browser.net = path => path === '/auth/sign-out' ? { fail: 'refused' } : null
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.equal(recorded(), false)
+    page.lose()
+    await browser.clock.run(3000)
+    assert.equal(page.failures, 1)
+  }
+  await browser.signInPage()
+  await browser.clock.run(2000)
+  assert.equal(recorded(), false)
+  browser.over = true
+  await browser.signInPage()
+  await browser.clock.run(2000)
+  assert.deepEqual([browser.at(SITE).storage.has(KEY), browser.at(TASK).storage.has(KEY)], [next !== 'ended', true])
 })

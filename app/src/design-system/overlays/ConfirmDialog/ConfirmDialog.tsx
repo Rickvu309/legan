@@ -4,6 +4,7 @@ import { composing } from '../../hooks/composing.ts'
 import { useDelayedPending } from '../../hooks/useDelayedPending.ts'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { openDialog } from '../OverlayHost/OverlayHost.tsx'
+import { answered } from './confirm/answered.ts'
 import './ConfirmDialog.css'
 
 const FALLBACK_ERROR = 'That did not work. Check your connection, then try again.'
@@ -14,8 +15,9 @@ export interface ConfirmDialogProps {
   body?: ReactNode
   children?: ReactNode
   confirm?: ReactNode
+  confirmDisabled?: boolean
   cancel?: ReactNode
-  danger?: boolean
+  tone?: 'neutral' | 'danger'
   afterFailure?: { retry: ReactNode; anyway: ReactNode }
   onConfirm?: () => void | PromiseLike<unknown>
   onClose?: (confirmed: boolean) => void
@@ -25,8 +27,9 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  title, body, children, confirm = 'Confirm', cancel = 'Cancel', danger = false, afterFailure, onConfirm, onClose, width = 440, top, className = '',
+  title, body, children, confirm = 'Confirm', confirmDisabled = false, cancel = 'Cancel', tone = 'neutral', afterFailure, onConfirm, onClose, width = 440, top, className = '',
 }: ConfirmDialogProps) {
+  const danger = tone === 'danger'
   const bodyId = useId()
   const confirmRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -38,8 +41,8 @@ export function ConfirmDialog({
   const showPending = useDelayedPending(pending)
   useEffect(() => () => { mounted.current = false }, [])
   useEffect(() => {
-    if (error && !pending && !showPending) confirmRef.current?.focus({ preventScroll: true })
-  }, [error, pending, showPending])
+    if (error && !pending && !showPending && !confirmDisabled) confirmRef.current?.focus({ preventScroll: true })
+  }, [error, pending, showPending, confirmDisabled])
 
   const content = body ?? children
   const dismiss = () => { if (!busy.current) onClose?.(false) }
@@ -52,7 +55,7 @@ export function ConfirmDialog({
   }
 
   async function run() {
-    if (busy.current) return
+    if (busy.current || confirmDisabled) return
     busy.current = true
     setError('')
     let result: void | PromiseLike<unknown> | undefined
@@ -77,6 +80,7 @@ export function ConfirmDialog({
 
   function keydown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Enter' || composing(event) || event.defaultPrevented) return
+    if (event.repeat) return event.preventDefault()
     const command = event.metaKey || event.ctrlKey
     if (!command && (event.target as Element).closest?.(SELF_ACTIVATING)) return
     event.preventDefault()
@@ -90,13 +94,13 @@ export function ConfirmDialog({
       footer={<>
         <Button ref={cancelRef} kind="ghost" disabled={pending} onClick={dismiss}>{cancel}</Button>
         {failed && afterFailure && <Button disabled={pending} onClick={() => onClose?.(true)}>{afterFailure.anyway}</Button>}
-        <Button ref={confirmRef} kind={danger ? 'danger' : 'primary'} loading={pending && showPending} disabled={pending}
+        <Button ref={confirmRef} kind={danger ? 'danger' : 'primary'} loading={pending && showPending} disabled={pending || confirmDisabled}
           aria-busy={pending || undefined} onClick={run}>{failed && afterFailure ? afterFailure.retry : confirm}</Button>
       </>}>
-      {(content != null || error) && (
+      {(content != null || (error && !confirmDisabled)) && (
         <div id={bodyId} className="dialog-body confirm-dialog-body">
           {content}
-          {error && <p role="alert" className="confirm-dialog-error">{error}</p>}
+          {error && !confirmDisabled && <p role="alert" className="confirm-dialog-error">{error}</p>}
         </div>
       )}
     </Dialog>
@@ -104,13 +108,10 @@ export function ConfirmDialog({
 }
 
 export function confirmDialog({ onClose, ...options }: ConfirmDialogProps): Promise<boolean> {
-  return new Promise<boolean>(resolve => {
-    openDialog((close: () => void) => (
-      <ConfirmDialog {...options} onClose={(confirmed: boolean) => {
-        close()
-        onClose?.(confirmed)
-        resolve(confirmed)
-      }} />
-    ))
-  })
+  return answered(openDialog, answer => (
+    <ConfirmDialog {...options} onClose={(confirmed: boolean) => {
+      answer(confirmed)
+      onClose?.(confirmed)
+    }} />
+  ))
 }

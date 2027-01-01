@@ -145,8 +145,8 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
   }
   const others = async (machineId: string, headers = person.headers) => {
     const res = await app.request(`/api/machines/${machineId}/others`, { headers })
-    const { others: lines = [], hub = null } = (await res.json()) as Partial<OtherComputers>
-    return { status: res.status, others: lines, hub }
+    const { others: lines = [], hub = null, signIn } = (await res.json()) as Partial<OtherComputers>
+    return { status: res.status, others: lines, hub, ...(signIn !== undefined && { signIn }) }
   }
   const rows = async () => (await platform.db.query<{ machine_id: string; saved: string; facts: NetworkFacts }>('select machine_id, xmin::text as saved, facts from machines_networks order by machine_id')).rows
   const revs = async () => (await records.snapshot(person.accountId)).records.filter(r => r.collection === 'computers').map(r => r.rev)
@@ -163,6 +163,7 @@ test('a computer’s page gets one line for each other computer, with when it la
     status: 200,
     others: [{ id: desktop.machineId, name: 'Desktop', seenAt, reason: null, on: null, text: 'Laptop can use the accounts on Desktop, as far as Legan knows.', warning: null, connection: { mayCheck: true, text: null, check: null } }],
     hub: null,
+    signIn: { endsAt: null },
   })
   await ctx.poll(desktop, facts({ sharing: false }))
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'sharing_off')
@@ -175,6 +176,19 @@ test('a computer’s page gets one line for each other computer, with when it la
   assert.deepEqual([late?.reason, late?.seenAt], ['offline', seenAt])
   ctx.closed.add(ctx.person.accountId)
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'not_open')
+})
+
+test('a computer’s page says when its own Tailscale sign-in ends, and only while Tailscale runs there', async t => {
+  const ctx = await setup(t)
+  const [laptop, desktop] = [await ctx.pair('Laptop'), await ctx.pair('Desktop')]
+  const signIn = async ({ machineId }: typeof laptop) => (await ctx.others(machineId)).signIn
+  assert.equal(await signIn(laptop), null)
+  const endsAt = '2027-06-10T02:00:00.000Z'
+  await ctx.poll(laptop, facts({ keyExpiresAt: endsAt }))
+  await ctx.poll(desktop, facts())
+  assert.deepEqual([await signIn(laptop), await signIn(desktop)], [{ endsAt }, { endsAt: null }])
+  await ctx.poll(laptop, facts({ tailscale: 'signed_out', keyExpiresAt: endsAt }))
+  assert.equal(await signIn(laptop), null)
 })
 
 test('the hub that a computer uses has one line, on the page of that computer only', async t => {
@@ -219,6 +233,10 @@ test('an older Legan and a report that can’t be read never fail the poll or sa
   await ctx.poll(laptop, facts())
   await ctx.poll(desktop, undefined, '0.2.50')
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'runner_outdated')
+  const text = async () => (await ctx.others(laptop.machineId)).others[0]?.text
+  assert.equal(await text(), 'Legan on Desktop is too old to say. It updates itself when it’s online and not working.')
+  await ctx.platform.db.query('update machines_computers set not_taken = $2 where id = $1', [desktop.machineId, { version: LATEST_RUNNER_VERSION, why: 'needs_command' }])
+  assert.equal(await text(), 'Legan on Desktop is too old to say. The computer’s page in Legan shows the command for the update.')
   await ctx.poll(desktop, { tailscale: ['x'] }, LATEST_RUNNER_VERSION)
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'not_reported')
   await ctx.poll(desktop, facts())

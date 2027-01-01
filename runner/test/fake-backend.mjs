@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false, answersTools = null, onArtifact = () => {}, onSending = () => {} } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -30,6 +30,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const pollModes = []
   const unlisted = []
   const pollTimes = []
+  const naming = []
   const given = []
   let lookGivenAt = null
   const log = []
@@ -38,6 +39,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   let forgetting = null
   const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
+  const unfinished = { asked: [], refuse: null, lose: () => false }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -63,13 +65,22 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     return machineId && !machines.get(machineId).revoked ? machineId : null
   }
 
+  async function codeAnswer(res, asked) {
+    grants.asked.push(asked)
+    changed()
+    if (grants.refuse[asked.step]) return send(res, 403, error(...grants.refuse[asked.step]))
+    return send(res, 200, await grants.answer(asked))
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const parts = url.pathname.split('/').filter(Boolean)
     const route = `${req.method} /${parts.map((p, i) => (i === 3 && parts[2] === 'runs') || (i === 5 && parts[4] === 'inputs') ? ':' : p).join('/')}`
+    if (route === 'POST /api/runner/runs/:/artifacts') onSending()
     const raw = await read(req)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
+    if (answersTools && url.pathname === '/api/runs/tools') return answersTools(json(), req, res)
     if (stranger.now?.only.test(route)) {
       const { status, to, type, headers, body = '' } = stranger.now
       stranger.sent.push(route)
@@ -92,7 +103,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })
     }
     const machineId = machineOf(req)
-    log.push({ route, machineId, at: Date.now() })
+    log.push({ route, machineId, at: Date.now(), line: req.socket.remotePort })
     if (!machineId) return send(res, 401, error('device_unauthorized', 'This computer is not linked to Legan, or it was removed.'))
     const machine = machines.get(machineId)
 
@@ -107,7 +118,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return res.end()
     }
 
-    const hubStep = joins && { 'GET /api/runner/hub': 'wanted', 'POST /api/runner/hub/offer': 'offer', 'POST /api/runner/hub/answer': 'answer' }[route]
+    const hubStep = joins && { 'GET /api/runner/hub': 'wanted', 'POST /api/runner/hub/offer': 'offer', 'POST /api/runner/hub/answer': 'answer', 'POST /api/runner/hub/moved': 'moved' }[route]
     if (hubStep) {
       const body = json()
       hub.asked.push({ step: hubStep, machineId, ...body })
@@ -137,6 +148,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, grants.answer(asked))
     }
 
+    const [, codeStep] = /^POST \/api\/runner\/code\/(\w+)$/.exec(route) ?? []
+    if (codeStep) return codeAnswer(res, { step: `code-${codeStep}`, machineId, ...json() })
+
     if (route === 'POST /api/runner/checks') {
       machine.checks = [...(machine.checks ?? []), json()]
       asked.delete(json().check)
@@ -146,10 +160,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, stopping, looking, notTaken } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, silence, notTaken } = json()
       if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, stopping, looking, notTaken, polls: machine.polls + 1, seenAt: Date.now() })
+      const names = agentsHeld?.length && knownAgents ? { agents: knownAgents } : {}
+      const refused = !!agents?.some(({ id }) => id === refusesAgent)
+      if (agentsHeld?.length || refused) naming.push({ pollNo: pollTimes.length, agentsHeld, refused })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, silences: [...(machine.silences ?? []), silence ?? null], polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
@@ -170,14 +187,16 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (looking || (looked && looked.agoMs <= at - lookGivenAt)) lookGivenAt = null
       if (tellsHeard && lookGivenAt !== null) commands.push({ type: 'look' })
       const mode = pollModes.shift()
+      if (mode === 'closes') res.once('finish', () => req.socket.destroy())
       if (mode === 'silent') return
+      if (refused) return send(res, 400, error('invalid', 'Not this agent.'))
       if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
       if (beatMs) res.setHeader('x-legan-poll-beat', String(beatMs))
       let beating
       const mine = ({ run, runId = run?.id }) => (runs.get(runId)?.target ?? machineId) === machineId
       const due = () => [...asked.values()].filter(({ check }) => !checking?.includes(check))
       const hubNews = () => (joins && hubNow && hub.wanted(machine).rev !== hubNow.rev ? { hub: hub.wanted(machine).rev } : {})
-      if (!commands.some(mine) && !due().length && !hubNews().hub) {
+      if (!commands.some(mine) && !due().length && !hubNews().hub && !agentsHeld?.some(id => answersHeld || knownAgents?.includes(id))) {
         if (beatMs && !buffered) {
           res.writeHead(200, { 'content-type': 'application/json' })
           res.write(' ')
@@ -197,7 +216,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         if (command.type === 'stop') Object.assign(runs.get(command.runId) ?? {}, { stopSentAt: tellsHeard ? at : Date.now() })
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
-        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
+        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now(), broughtOver: req.socket.remotePort })
       }
       changed()
       if (out.length) await answers.hold
@@ -205,7 +224,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         loseStop = false
         return res.destroy()
       }
-      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
+      const answer = { commands: out, ...names, ...hubNews(), ...(newest && { newestRunner: newest }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
       if (res.headersSent) return res.end(JSON.stringify(answer))
       return send(res, 200, answer)
     }
@@ -241,6 +260,27 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, run.status === 'stopping' && run.stopVia !== 'poll' ? { stop: true } : {})
     }
 
+    if (route === 'POST /api/runner/runs/:/code') {
+      if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
+      return codeAnswer(res, { step: 'code', machineId, runId: run.id })
+    }
+
+    if (route === 'POST /api/runner/runs/:/unfinished') {
+      const { leaseToken, ...told } = json()
+      unfinished.asked.push({ run: run.id, at: Date.now(), ...told })
+      const answered = () => {
+        if (leaseToken !== run.leaseToken) return [409, error('lease_lost', 'This run’s lease is gone.')]
+        if (unfinished.refuse) return [403, error(unfinished.refuse, 'Refused.')]
+        if (['running', 'stopping'].includes(run.status)) return [409, error('run_going_on', 'It goes on.')]
+        if (run.status === 'done' || (run.unfinished?.commit && told.commit && run.unfinished.commit !== told.commit)) return [409, error('unfinished_refused', 'No.')]
+        if (told.commit || told.why) run.unfinished ??= told
+        return [200, { keep: true }]
+      }
+      const answer = answered()
+      changed()
+      return unfinished.lose(told) ? req.socket.destroy() : send(res, ...answer)
+    }
+
     if (route === 'POST /api/runner/runs/:/names') {
       if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
@@ -259,6 +299,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     }
 
     if (route === 'POST /api/runner/runs/:/artifacts') {
+      onArtifact(run)
       if (cutUploads > 0) {
         cutUploads--
         return send(res, 503, error('upload_cut_off', 'The file was cut off on its way here. Send it again.'))
@@ -303,7 +344,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, hub, answers, stranger, grants, machines, runs, files, transfers,
+    url, log, hub, answers, stranger, grants, unfinished, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })
@@ -324,7 +365,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
         events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [], target,
       }
-      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
+      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], noSkills: false, ...spec }
       runs.set(run.id, run)
       commands.push({ type: 'run', run: run.spec })
       wake()
@@ -350,13 +391,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return resolve
     },
     dropEvents(when) { drops.push(when) },
-    pollModes, pollTimes, given,
+    pollModes, pollTimes, naming, given,
     holdForget() {
       const { promise, resolve } = Promise.withResolvers()
       forgetting = promise
       return resolve
     },
-    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount } = { beatMs, holdMs, newest, cutUploads, sameAccount, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents, refusesAgent } = { beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents, refusesAgent, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
@@ -395,19 +436,37 @@ function fakeHub(changed) {
     rows, at, asked: [], faults: {},
     press(caller, hub) {
       for (const [id, row] of rows) if (row.caller === caller) rows.delete(id)
+      return this.prepare(caller, hub, 'current')
+    },
+    prepare(caller, hub, place = 'next') {
       const id = `join_${String(++ids).padStart(26, '0')}`
-      rows.set(id, { id, caller, hub, state: 'asked', hash: null, address: null, refusal: null })
+      rows.set(id, { id, caller, hub, place, go: false, state: 'asked', hash: null, address: null, refusal: null })
       changed()
       return rows.get(id)
     },
+    change(row, next) { Object.assign(row, next); changed() },
+    off: new Map(),
     stop(row) { rows.delete(row.id); changed() },
     move(address) { at.address = address; changed() },
     wanted(machine) {
       const all = [...rows.values()]
       const callers = all.filter(row => row.hub === machine && row.hash).map(row => ({ join: row.id, name: row.caller.name, hash: row.hash, address: row.address, state: row.state }))
-      const own = all.find(row => row.caller === machine)
-      const join = own ? { id: own.id, hub: { name: own.hub.name, address: at.address ?? own.hub.hub?.state?.address ?? '' }, state: own.state, hash: own.hash } : null
-      return { rev: createHash('sha256').update(JSON.stringify([callers, join])).digest('hex').slice(0, 32), callers, join }
+      const of = place => all.filter(row => row.caller === machine && row.place === place)
+      const half = own => own ? { id: own.id, hub: { name: own.hub.name, address: at.address ?? own.hub.hub?.state?.address ?? '' }, state: own.state, hash: own.hash } : null
+      const [next] = of('next')
+      const leaving = of('leaving').map(({ id }) => id)
+      const own = { callers, join: half(of('current')[0]), ...(next && { next: { ...half(next), go: next.go } }), ...(leaving.length && { leaving }) }
+      const off = this.off.get(machine)
+      return { rev: createHash('sha256').update(JSON.stringify(own)).digest('hex').slice(0, 32), ...own, ...(off && { off }) }
+    },
+    moved(machine, { join }) {
+      const row = mine(machine, join)
+      if (row?.place === 'current') return { join, state: row.state }
+      if (!row?.go) return { status: 404, code: 'hub_join_gone' }
+      for (const one of rows.values()) if (one.caller === machine && one.place === 'current') one.place = 'leaving'
+      Object.assign(row, { place: 'current', go: false })
+      changed()
+      return { join, state: row.state }
     },
     offer(machine, { join, hash, address }) {
       const row = mine(machine, join)

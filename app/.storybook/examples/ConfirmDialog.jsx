@@ -8,7 +8,7 @@ export default function DeleteTemplate() {
       title: 'Delete “' + name + '”?',
       body: 'Issues and drafts already made from it stay as they are.',
       confirm: 'Delete template',
-      danger: true,
+      tone: 'danger',
       onConfirm: () => new Promise(resolve => setTimeout(resolve, 600)),
     })
     if (!confirmed) return

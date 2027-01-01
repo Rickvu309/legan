@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { within } from './clock.mjs'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
+import { legan } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { plainly } from './builder.mjs'
 import { calls, fakeAgent, fakeOldClaude, saying } from './fake-agents.mjs'
@@ -412,6 +414,148 @@ test('stopping a run ends everything the agent started, so no process is left be
   await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
+async function stoppedWhileSaving(t, { silent = false, prepare = () => {} } = {}) {
+  const { backend, start, commands, dir, home } = await setup(t)
+  const session = 'b5a0c2d4-0000-4000-8000-000000000002'
+  commands.claude = fakeAgent(dir, 'saving', `
+if (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')
+else if (process.argv.includes('auth')) console.log(JSON.stringify({ loggedIn: true }))
+else process.stdin.resume().on('end', () => {
+  const result = () => console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Saved.', total_cost_usd: 0.01 }))
+  const saving = process.cwd().endsWith('/saving') && !require('node:fs').existsSync('saved.md')
+  if (saving) {
+    require('node:fs').writeFileSync('saved.md', String(process.pid))
+    process.on('SIGINT', ${silent} ? () => {} : result)
+    process.on('SIGUSR2', () => process.exit(0))
+    setInterval(() => {}, 1000)
+  }
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: '${session}', model: 'haiku' }))
+  if (!saving) result()
+})`)
+  const { runner } = start({ killGraceMs: 5000 })
+  const run = backend.queueRun({ prompt: 'write', folder: 'saving', ...await prepare({ dir, home }) })
+  await started(backend, run.id)
+  const pid = pidIn(join(home.tasks, 'saving', 'saved.md'))
+  backend.askStop(run.id)
+  if (silent) return { backend, home, runner, session, pid, run }
+  await backend.settled(run.id)
+  assert.ok(alive(pid))
+  assert.equal(backend.events(run.id).at(-1).costUsd, 0.01)
+  return { backend, start, dir, home, runner, session, pid, run }
+}
+
+test('a queued resume leaves its folder untouched when the runner closes', UNIX, async t => {
+  const { backend, home, runner, session, pid } = await stoppedWhileSaving(t)
+  assert.ok(runner.busy().length)
+  const resume = backend.queueRun({ prompt: 'next', folder: 'other', resumeSessionId: session })
+  await eventually(() => runner.runs.get(resume.id)?.state === 'preparing', 'the queued resume')
+  await runner.close()
+  assert.equal(alive(pid), false)
+  await sleep(200)
+  assert.equal(existsSync(join(home.tasks, 'other')), false)
+})
+
+test('a stop reports the cost at the result and holds the folder and session until exit', UNIX, async t => {
+  const { backend, session, pid, run } = await stoppedWhileSaving(t)
+  const same = backend.queueRun({ prompt: 'next', folder: 'saving' })
+  const resume = backend.queueRun({ prompt: 'next', folder: 'other', resumeSessionId: session })
+  const free = backend.queueRun({ prompt: 'next', folder: 'free' })
+  await backend.settled(free.id)
+  assert.equal(free.status, 'done')
+  assert.ok(alive(pid))
+  assert.deepEqual([same, resume].map(r => backend.events(r.id)), [[], []])
+  process.kill(pid, 'SIGUSR2')
+  await Promise.all([same, resume].map(r => backend.settled(r.id)))
+  assert.deepEqual([same.status, resume.status], ['done', 'done'])
+  assert.deepEqual(types(backend.events(run.id)), ['started', 'stopped'])
+  assert.deepEqual(run.uploads, [])
+})
+
+test('a run that loses its lease after a stop holds its folder and the runner until its process exits', UNIX, async t => {
+  const { backend, runner, pid, run } = await stoppedWhileSaving(t, { silent: true })
+  await eventually(() => runner.runs.get(run.id)?.state === 'stopping', 'the stop')
+  backend.loseLease(run.id)
+  await eventually(() => !runner.runs.has(run.id), 'the lost lease')
+  assert.ok(alive(pid))
+  assert.ok(runner.busy().length)
+  const same = backend.queueRun({ prompt: 'next', folder: 'saving' })
+  await eventually(() => runner.runs.get(same.id)?.state === 'preparing', 'the queued run')
+  await sleep(500)
+  assert.deepEqual([alive(pid), backend.events(same.id)], [true, []])
+  process.kill(pid, 'SIGUSR2')
+  await backend.settled(same.id)
+  assert.equal(same.status, 'done')
+  await eventually(() => !runner.busy().length, 'nothing left to wait for')
+})
+
+test('a runner that closes has removed the copy that a stopped chat read', UNIX, async t => {
+  const { home, runner, pid, run } = await stoppedWhileSaving(t, {
+    async prepare({ dir, home }) {
+      const source = repository(dir)
+      assert.equal(await repo(home, ['add', source.folder], () => {}), 0)
+      return { closed: true, read: { repository: source.key } }
+    },
+  })
+  const copy = join(home.tasks, 'saving', 'repository')
+  assert.ok(existsSync(copy))
+  await runner.close()
+  assert.deepEqual([alive(pid), existsSync(copy), home.readState().folders[run.spec.folder].copy], [false, false, undefined])
+})
+
+test('a runner that starts again waits for a stopped Claude Code that is still saving before it takes work', UNIX, async t => {
+  const { backend, start, dir, home, pid, run } = await stoppedWhileSaving(t)
+  const again = join(dir, 'again')
+  cpSync(home.home, again, { recursive: true })
+  const next = legan(again)
+  const seen = []
+  start({ home: next, log: line => { if (/sending what the last runner left unsent/.test(line)) seen.push(alive(pid)) } })
+  await eventually(() => seen.length, 'the next start')
+  assert.deepEqual(seen, [false])
+  assert.deepEqual([run.status, types(backend.events(run.id))], ['stopped', ['started', 'stopped']])
+})
+
+test('a run whose files are still coming when the runner closes gets none of them, and the next start reports it', UNIX, async t => {
+  const { backend, home, start } = await setup(t)
+  const { runner } = start()
+  const inputs = ['one.md', 'two.md'].map(path => ({ fileId: backend.addFile(path, path), path }))
+  const release = backend.holdTransfers('input')
+  const run = backend.queueRun({ prompt: 'write', folder: 'coming', inputs })
+  await eventually(() => backend.transfers.input.now === 2, 'the downloads')
+  await runner.close()
+  release()
+  await sleep(300)
+  assert.deepEqual(readdirSync(join(home.tasks, 'coming')), [])
+  start()
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+})
+
+test('a stop lets a draft that is still going up arrive before it is reported', UNIX, async t => {
+  const { backend, start } = await setup(t)
+  start({ draftWaitMs: WIDE })
+  const release = backend.holdTransfers('artifact')
+  const run = backend.queueRun({ prompt: '[check] [cut-done]', folder: 'draft' })
+  await eventually(() => backend.transfers.artifact.now === 1, 'the draft')
+  backend.askStop(run.id)
+  await sleep(1000)
+  assert.equal(run.status, 'stopping')
+  release()
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads.map(u => u.draft)], ['stopped', [true]])
+})
+
+test('a stop after the draft arrived is reported at the result', UNIX, async t => {
+  const { backend, start } = await setup(t)
+  const { runner } = start()
+  const run = backend.queueRun({ prompt: '[check] [cut-done]', folder: 'drafted' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'text' && e.text === 'Correcting.'), WIDE, 'the check')
+  let working
+  run.onEvent.push(event => { if (event.type === 'stopped') working = runner.busy().length })
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, working], ['stopped', 1])
+})
+
 test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {
   const { backend, start } = await setup(t)
   start({ killGraceMs: WIDE })
@@ -597,6 +741,40 @@ test('a saved conversation that is gone is reported as its own reason, wherever 
   }
 })
 
+const ENDED = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
+const ENDED_SHOWN = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
+
+test('the last words of a program are shown without a path, an address or a key, wherever it says them', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  for (const agent of ['claude', 'codex']) for (const inside of [false, true]) {
+    const run = backend.queueRun({ prompt: `[ends]${JSON.stringify({ words: ENDED, inside })}`, agent, folder: `ends-${agent}-${inside}` })
+    await backend.settled(run.id)
+    const { type, error, reason } = backend.events(run.id).at(-1)
+    assert.deepEqual([type, error, reason], ['failed', ENDED_SHOWN, undefined], `${agent}, ${inside ? 'in its answer' : 'beside its answer'}`)
+  }
+})
+
+test('the reason why a run ended is found in the whole words of the program', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  for (const [at, [spec, ends, reason]] of [
+    [{ resumeSessionId: id }, { words: `'/srv/lan No conversation found with session ID: ${id}'` }, 'conversation_gone'],
+    [{ resumeSessionId: id, agent: 'codex' }, { words: `'/srv/lan no rollout found for thread id ${id}'`, inside: true }, 'conversation_gone'],
+    [{ resumeSessionId: id, agent: 'codex' }, { words: 'Error: thread/resume: thread/resume failed: This chat uses model provider “legan_0e6cf380c114”, which is no longer configured. (code -32600)' }, 'conversation_gone'],
+    [{}, { words: "'/srv/lan Failed to authenticate. API Error: 401 made up'", inside: true }, 'account_expired'],
+    [{ agent: 'codex' }, { words: "'/srv/lan unexpected status 401 Unauthorized: made up'", inside: true }, 'account_expired'],
+    [{}, { words: ENDED, limited: true }, 'plan_limit'],
+  ].entries()) {
+    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${at}` })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.reason], ['failed', reason], ends.words)
+    assert.doesNotMatch(last.error, /srv|made-up|host\.example/)
+  }
+})
+
 test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
   const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
   start()
@@ -659,7 +837,7 @@ test('a revoked token stops polling, ends the agents and says so', async t => {
   const run = backend.queueRun({ prompt: '[wait]', folder: 'rev-1' })
   await started(backend, run.id)
   backend.revoke()
-  assert.equal(await ended, 'revoked')
+  assert.equal(await within(WIDE, ended, 'the runner to stop after its token was revoked'), 'revoked')
   const machine = [...backend.machines.values()][0]
   const polls = machine.polls
   await sleep(500)
@@ -827,17 +1005,19 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   const [call] = calls(dir)
   const after = flag => call.args[call.args.indexOf(flag) + 1]
   assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
-  assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
-  assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
-  assert.deepEqual(settingsOf(call), { disableAllHooks: true, permissions: IN_FOLDER })
+  assert.deepEqual(Object.keys(call.tools), ['legan'])
+  const { url, headers } = call.tools.legan
+  const secret = headers.Authorization.slice('Bearer '.length)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/tools$/)
+  assert.deepEqual(settingsOf(call), { disableAllHooks: true, outputStyle: 'default', permissions: IN_FOLDER })
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
   assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
   assert.ok(!after('--allowedTools').includes('*'))
-  assert.ok(!call.args.join(' ').includes(DECK_TOOLS.token))
-  assert.ok(!lines.join('\n').includes(DECK_TOOLS.token))
+  const keys = [DECK_TOOLS.token, secret]
+  for (const key of keys) assert.ok(![call.args.join(' '), lines.join('\n')].some(text => text.includes(key)))
   const files = readdirSync(home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
   assert.ok(files.length > 0)
-  assert.deepEqual(files.filter(file => readFileSync(file, 'utf8').includes(DECK_TOOLS.token)), [])
+  assert.deepEqual(files.filter(file => keys.some(key => readFileSync(file, 'utf8').includes(key))), [])
 })
 
 test('a run the server marks as closed starts closed, and one it doesn’t mark keeps its tools', async t => {
@@ -897,18 +1077,17 @@ test('a computer whose owner turned on safe mode starts as if no deck tools were
   const run = backend.queueRun({ prompt: 'make slides', folder: 'deck-safe', tools: DECK_TOOLS })
   await backend.settled(run.id)
   const [call] = calls(dir)
-  assert.deepEqual([run.status, call.safeMode, call.tools.token], ['done', '1', null])
+  assert.deepEqual([run.status, call.safeMode, call.tools], ['done', '1', null])
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
-test('Codex, and tools this runner does not know, start as if no tools were given', async t => {
+test('tools this runner does not know start the work as if none were given', async t => {
   const { backend, start, dir } = await setup(t)
   start()
-  const codex = backend.queueRun({ prompt: 'make slides', folder: 'deck-2', agent: 'codex', tools: DECK_TOOLS })
   const strange = backend.queueRun({ prompt: 'make slides', folder: 'deck-3', tools: { ...DECK_TOOLS, allow: ['Bash'] } })
-  await Promise.all([backend.settled(codex.id), backend.settled(strange.id)])
+  await backend.settled(strange.id)
   const [call] = calls(dir)
-  assert.deepEqual([codex.status, strange.status, call.safeMode, call.tools.token], ['done', 'done', '1', null])
+  assert.deepEqual([strange.status, call.safeMode, call.tools], ['done', '1', null])
   assert.ok(!call.args.includes('--mcp-config'))
 })
 

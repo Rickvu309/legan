@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { SERVER_PARTS } from './changes.mjs'
@@ -24,6 +24,19 @@ test('the same tree always splits the same way, and the slowest files with a rec
   const first = parts.map(files => seconds[files[0]]).filter(Boolean)
   const slowest = Object.entries(seconds).filter(([path]) => parts.flat().includes(path)).map(([, s]) => s).sort((a, b) => b - a)
   assert.deepEqual(first.sort((a, b) => b - a), slowest.slice(0, first.length))
+})
+
+test('the eight parts finish close together, and a new test file without a recorded time counts by its size', () => {
+  const seconds = JSON.parse(readFileSync(join(root, 'server/scripts/seconds.json'), 'utf8'))
+  assert.ok(Object.values(seconds).every(time => time > 0))
+  const secondsOf = path => seconds[path] ?? statSync(join(root, 'server', path)).size / 3400
+  const finishOf = paths => {
+    const free = [0, 0, 0]
+    for (const path of paths.toSorted()) free[free.indexOf(Math.min(...free))] += secondsOf(path)
+    return Math.max(...free)
+  }
+  const finishes = partsOf(SERVER_PARTS).map(finishOf)
+  assert.ok(Math.max(...finishes) - Math.min(...finishes) <= 15, finishes.join(' '))
 })
 
 test('a wrong part is an error, never the whole lane', () => {

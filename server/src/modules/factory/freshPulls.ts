@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
+import type { Computer } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Factory } from './context.ts'
 import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
@@ -17,13 +18,14 @@ export const DUE = `select account_id, order_id, delivery, machine, asked_at, ne
 
 type Due = Pull & { account_id: AccountId }
 
-type Check = (tx: Tx, accountId: AccountId, deliveryId: string, request: string) => Promise<RunView>
+type Check = (tx: Tx, accountId: AccountId, person: AccountId, deliveryId: string, request: string) => Promise<RunView>
 
-const NOT_GITHUB: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'factory_off'])
+const NOT_GITHUB: ReadonlySet<string> = new Set(['machine_paused', 'factory_off'])
 
 const NEEDS_A_PERSON: ReadonlySet<string> = new Set(['gh_signed_out', 'gh_missing', 'repo_missing'])
 
-const REMOVED = { reason: 'machine_revoked', error: 'The computer that delivered this work was removed from Legan.' } as const
+const LIMIT_USED_UP = 'GitHub’s hourly limit was used up at the last check.'
+const SAYS_LIMIT = /^GitHub's hourly limit is used up\.|\bAPI rate limit (?:already )?exceeded\b/i
 
 const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage === 'delivered' && delivery.pullRequest?.state === 'open'
 
@@ -31,6 +33,12 @@ const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRe
   if (unseen || !pullRequest) return false
   const { seenAt: _known, ...known } = pullRequest
   return isDeepStrictEqual(now, known)
+}
+
+const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullRequest => {
+  if (now.state !== 'open' || now.merge || now.review || now.checks || known?.head !== now.head) return now
+  const { draft, merge, review, checks } = known
+  return { ...now, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
 }
 
 export type Answers = {
@@ -44,20 +52,23 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   const { db, clock, config, log } = platform
   const off = createSwitch(records)
 
+  const removed = { reason: 'machine_revoked', error: machines.removed.text } as const
+
   const isWaitedFor = async (tx: Tx, accountId: AccountId, order: string): Promise<boolean> =>
     (await records.list(accountId, 'workOrders', { tx, fields: ['blockedBy'] })).some(one => one.data?.blockedBy?.includes(order))
-
-  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
-    const now = clock.now()
-    await plan(tx, accountId, now, pull, now < pull.soon_until && await isWaitedFor(tx, accountId, pull.order_id), change)
-  }
 
   const deliveryOf = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkDelivery | null> => {
     const found = await records.get(accountId, 'workDeliveries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
   }
 
-  const ask = (accountId: AccountId, { order_id: id, machine }: Pull, known: boolean) => db.tx(async tx => {
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }, checksMayCome = false) => {
+    const now = clock.now()
+    const soon = now < pull.soon_until && (checksMayCome || await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
+    await plan(tx, accountId, now, pull, soon, change)
+  }
+
+  const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
     await store.lock(tx, accountId)
     const now = clock.now()
     const pull = await pullOf(tx, accountId, id)
@@ -68,13 +79,18 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       await finish(tx, accountId, id)
       return false
     }
-    if (!known) {
-      const delivery = await deliveryOf(tx, accountId, pull.delivery)
-      if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...REMOVED, at: now.toISOString() } } })
+    const delivery = await deliveryOf(tx, accountId, pull.delivery)
+    const starter = delivery ? (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId : null
+    const current = starter && !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
+    const computer = computers.get(current.machine)
+    if (!computer && current.machine !== machine) return false
+    if (!computer || computer.owner !== starter) {
+      if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: now.toISOString() } } })
       await finish(tx, accountId, id)
       return false
     }
-    const run = await check(tx, accountId, pull.delivery, `timer:${pull.delivery}:${pull.next_at.getTime()}`)
+    if (computer.status !== 'online' || computer.pausedAt) return false
+    const run = await check(tx, accountId, starter, pull.delivery, `timer:${pull.delivery}:${pull.next_at.getTime()}`)
     await planNext(tx, accountId, pull, { run: run.id, misses: pull.misses })
     return true
   })
@@ -97,10 +113,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       if (platform.shutdown.aborted) return
       try {
         if (await stillOut(accountId, pull)) continue
-        const computer = computers.get(pull.machine)
-        const away = computer && (computer.status !== 'online' || computer.pausedAt)
-        if (asked >= AT_ONCE || (away && clock.now() < pull.until)) continue
-        if (await ask(accountId, pull, computer !== undefined)) asked++
+        if (asked >= AT_ONCE) continue
+        if (await ask(accountId, pull, computers)) asked++
       } catch (error) {
         if (!(error instanceof HttpError)) log.warn('factory.pull_not_asked', { accountId, order: pull.order_id, error })
         await postpone(db, accountId, pull.order_id, clock.now(), error instanceof HttpError ? SOON_MS : LATER_MS)
@@ -152,7 +166,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   return {
     async delivered(tx, accountId, order, delivery, machine) {
       if (!isOpen(order, delivery)) await finish(tx, accountId, order.id)
-      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
+      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 }, delivery.pullRequest?.checks?.state === 'none')
     },
 
     async lastSeen(tx, accountId, { id, order, pullRequest }) {
@@ -161,7 +175,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
     },
 
-    async seen(tx, accountId, before, known, run, seen) {
+    async seen(tx, accountId, before, known, run, answer) {
+      const seen = withKnownFacts(answer, known.pullRequest)
       const { unseen: _unseen, ...delivery } = known
       const found = { ...delivery, pullRequest: seen }
       const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)
@@ -180,6 +195,11 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     async missed(tx, accountId, delivery, run) {
       const pull = await pullOf(tx, accountId, delivery.order)
       if (!pull || pull.run !== run.id || run.state === 'queued' || run.state === 'running' || run.state === 'stopping') return
+      if (run.reason === 'machine_revoked') {
+        await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: clock.now().toISOString() } } })
+        await finish(tx, accountId, delivery.order)
+        return
+      }
       if (run.state !== 'failed' || NOT_GITHUB.has(run.reason ?? '')) {
         await letGo(tx, accountId, delivery.order, run.id)
         return
@@ -187,8 +207,10 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       const misses = pull.misses + 1
       await planNext(tx, accountId, pull, { run: null, misses })
       if (!NEEDS_A_PERSON.has(run.reason ?? '') && misses < TELL_AFTER) return
-      if (delivery.unseen?.reason === run.reason) return
-      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error: run.error ?? 'Legan couldn’t check GitHub.' } } })
+      const error = SAYS_LIMIT.test(run.error ?? '') ? LIMIT_USED_UP : run.error ?? 'Legan couldn’t check GitHub.'
+      const { unseen } = delivery
+      if (unseen?.reason === run.reason && (unseen?.error === LIMIT_USED_UP) === (error === LIMIT_USED_UP)) return
+      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error } } })
     },
   }
 }

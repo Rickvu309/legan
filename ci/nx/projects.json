@@ -23,7 +23,7 @@
         "icons": {
           "command": "node ci/nx/task.mjs app bun run --silent check:icons",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled"],
+          "inputs": ["toolchain", "{workspaceRoot}/app/package.json", "{workspaceRoot}/app/tsconfig.json", "{workspaceRoot}/app/scripts/check-icons.mjs", "{workspaceRoot}/app/src/**/*.{js,jsx,ts,tsx}", "appInstalled"],
           "outputs": []
         },
         "lint": {
@@ -35,7 +35,7 @@
         "typecheck": {
           "command": "node ci/nx/task.mjs app bun run --silent typecheck",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/shared/**/*", "appInstalled"],
+          "inputs": ["toolchain", "{workspaceRoot}/app/package.json", "{workspaceRoot}/app/tsconfig.json", "{workspaceRoot}/app/src/**/*.{ts,tsx,json}", "{workspaceRoot}/shared/**/*", "appInstalled"],
           "outputs": []
         },
         "harness": {
@@ -47,7 +47,17 @@
         "ds-audit": {
           "command": "node ci/nx/task.mjs . node cli/legan-ds.js audit app/src/pages --quiet",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/cli/**/*", "appInstalled"],
+          "inputs": [
+            "toolchain",
+            "{workspaceRoot}/app/package.json",
+            "{workspaceRoot}/app/src/**/*",
+            "{workspaceRoot}/app/scripts/atomic-design.mjs",
+            "{workspaceRoot}/app/scripts/motion-rules.mjs",
+            "{workspaceRoot}/app/scripts/motion-todo.txt",
+            "{workspaceRoot}/app/scripts/token-contract.mjs",
+            "{workspaceRoot}/cli/**/*",
+            "appInstalled"
+          ],
           "outputs": []
         },
         "test-contracts": {
@@ -67,7 +77,7 @@
         "typecheck": {
           "command": "node ci/nx/task.mjs server bun run --silent typecheck",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/shared/**/*", "serverInstalled"],
+          "inputs": ["toolchain", "{workspaceRoot}/server/package.json", "{workspaceRoot}/server/tsconfig.json", "{workspaceRoot}/server/src/**/*", "{workspaceRoot}/shared/**/*", "serverInstalled"],
           "outputs": []
         },
         "lint": {
@@ -119,7 +129,7 @@
       "implicitDependencies": ["app", "docs", "runner", "server"],
       "targets": {
         "build": {
-          "command": "node ci/nx/task.mjs site bun run build",
+          "command": "node ci/nx/task.mjs site bun run build:preview",
           "cache": false,
           "inputs": ["toolchain"],
           "outputs": []

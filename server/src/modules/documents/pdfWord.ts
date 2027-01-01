@@ -3,7 +3,8 @@ import JSZip from 'jszip'
 export type Align = 'left' | 'center' | 'right' | 'both'
 export type Edge = { width: number; color: string; space: number }
 export type Letters = { font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; caps: boolean; color: string }
-export type Piece = { text: string; letters: Letters; href: string | null; page?: boolean }
+export type Picture = { bytes: Uint8Array; width: number; height: number }
+export type Piece = { text: string; letters: Letters; href: string | null; page?: boolean; picture?: Picture }
 export type Paragraph = {
   kind: 'paragraph'
   pieces: Piece[]
@@ -76,6 +77,8 @@ const unknown = (element: Element): never => { throw new UnknownWordPart(element
 const child = (element: Element | undefined, name: string) => element?.children.find(c => c.name === name)
 const value = (element: Element) => element.attributes['w:val'] ?? ''
 const isOn = (element: Element) => !['off', '0', 'false', 'none'].includes(value(element))
+const EMU_PER_POINT = 12_700
+const within = (element: Element, path: readonly string[]): Element => path.reduce((at, name) => child(at, name) ?? unknown(at), element)
 const points = (twentieths: string | undefined) => Number(twentieths ?? 0) / 20
 const colorOf = (color: string | undefined) => `#${color && color !== 'auto' ? color : '000000'}`
 
@@ -175,6 +178,11 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
   }
   const [document, styles, numbering, relations, core] = await Promise.all(['word/document.xml', 'word/styles.xml', 'word/numbering.xml', 'word/_rels/document.xml.rels', 'docProps/core.xml'].map(part)) as [Element, Element, Element, Element, Element]
   const targets = new Map(relations.children.map(r => [r.attributes['Id'], r.attributes['Target'] ?? '']))
+  const media = new Map<string | undefined, Uint8Array>()
+  for (const [id, target] of targets) {
+    const file = target.startsWith('media/') ? zip.file(`word/${target}`) : null
+    if (file) media.set(id, await file.async('uint8array'))
+  }
   const named = new Map(styles.children.filter(s => s.name === 'w:style').map(s => [s.attributes['w:styleId'], s]))
   const defaults = child(styles, 'w:docDefaults')
   const style = (id: string) => named.get(id)
@@ -188,7 +196,8 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
     if (!format || !text) throw new UnknownWordPart(`w:num ${number}`)
     if (value(format) === 'bullet') return value(text)
     if (value(format) !== 'decimal') return unknown(format)
-    const n = (counted.get(number) ?? 0) + 1
+    const from = child(level, 'w:start')
+    const n = (counted.get(number) ?? (from ? Number(value(from)) : 1) - 1) + 1
     counted.set(number, n)
     return value(text).replace('%1', String(n))
   }
@@ -209,6 +218,13 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
     return look
   }
 
+  const pictureOf = (drawing: Element): Picture => {
+    const inline = within(drawing, ['wp:inline'])
+    const size = within(inline, ['wp:extent']).attributes
+    const blip = within(inline, ['a:graphic', 'a:graphicData', 'pic:pic', 'pic:blipFill', 'a:blip'])
+    return { bytes: media.get(blip.attributes['r:embed']) ?? unknown(blip), width: Number(size['cx']) / EMU_PER_POINT, height: Number(size['cy']) / EMU_PER_POINT }
+  }
+
   const paragraph = (element: Element): Paragraph => {
     const properties = child(element, 'w:pPr')
     const styled = child(properties, 'w:pStyle')
@@ -222,6 +238,7 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
           case 'w:t': pieces.push({ text: letters.caps ? c.text.toUpperCase() : c.text, letters, href }); break
           case 'w:br': pieces.push({ text: c.attributes['w:type'] ? unknown(c) : '\n', letters, href }); break
           case 'w:instrText': pieces.push({ text: c.text.trim() === 'PAGE' ? '' : unknown(c), letters, href, page: true }); break
+          case 'w:drawing': pieces.push({ text: '', letters, href, picture: pictureOf(c) }); break
           case 'w:rPr': case 'w:fldChar': break
           default: unknown(c)
         }

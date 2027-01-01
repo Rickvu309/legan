@@ -69,6 +69,8 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
   let again = false
   let missed: BotNews[] = []
   let run = 0
+  let checks = 0
+  let applied = 0
   let turns = 0
   let looks = 0
   let leave = () => {}
@@ -153,6 +155,16 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
     if (mine === run) await alone(work)
   }
 
+  function checkState() {
+    const check = ++checks
+    const heard = turns
+    return (said: BotState) => {
+      if (check < applied) return now.state
+      applied = check
+      return heard === turns ? said : { ...said, answering: now.state?.answering ?? null }
+    }
+  }
+
   function readAll(): Promise<void> {
     if (reading) {
       again = true
@@ -161,9 +173,10 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
     again = false
     return alone(async current => {
       try {
+        const accept = checkState()
         const [read, said] = await Promise.all([readPlace(), state()])
         if (!current()) return
-        set({ status: 'ready', ...shown(read), state: said })
+        set({ status: 'ready', ...shown(read), state: accept(said) })
       } catch {
         if (current() && now.status !== 'ready') set({ status: 'failed' })
       }
@@ -213,9 +226,9 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
     },
     async readState(): Promise<void> {
       const mine = run
-      const heard = turns
+      const accept = checkState()
       const said = await state().catch(() => null)
-      if (said && mine === run && now.status === 'ready') set({ state: heard === turns ? said : { ...said, answering: now.state?.answering ?? null } })
+      if (said && mine === run && now.status === 'ready') set({ state: accept(said) })
     },
     async find(id: string): Promise<'shown' | 'gone' | 'failed'> {
       let done: 'shown' | 'gone' | 'failed' = 'shown'
@@ -237,9 +250,10 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
     },
     async latest(): Promise<void> {
       looks++
-      if (now.after === null || now.newer === 'loading') return
+      if (now.after === null) return
       set({ newer: 'loading' })
       await next(async current => {
+        if (now.after === null) return
         try {
           const read = await readFrom(undefined)
           if (current()) set({ ...shown(read), found: null })

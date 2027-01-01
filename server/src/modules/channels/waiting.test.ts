@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { untilItStarts } from './reply.ts'
 import { ALBUM_QUIET_MS } from './queue.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
@@ -11,11 +13,11 @@ const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
-const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
+const OFFLINE = '“CI laptop” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'
 const OFFLINE_AFTER = 60_000
 const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
-const SAVED_OR_NEW = `${SAVED} To make this a new task instead, send /new and your request.`
+const SAVED_OR_NEW = `${SAVED} To make this a new issue instead, send /new and your request.`
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
 const drain = (s: Setup) => s.platform.outbox.drain()
@@ -56,7 +58,7 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   await telegram(s, accountId)
   const update = privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 701)
   await deliver(s, update)
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`])
   const waiting = await onlyRun(s, accountId)
   assert.deepEqual([waiting.state, waiting.queuedCause], ['queued', 'no_computer'])
   assert.match(waiting.queuedReason ?? '', /No computer is connected yet/)
@@ -78,6 +80,34 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
+})
+
+for (const agent of ['codex', 'grok'] as const) for (const router of [true, false]) test(`a private chat offers ${AGENTS[agent].name} just as the page does, ${router ? 'with' : 'without'} the choice of accounts`, async t => {
+  const { name, oldest, planSignIn, byChoice } = AGENTS[agent]
+  t.after(() => Object.assign(AGENTS[agent], { byChoice }))
+  Object.assign(AGENTS[agent], { byChoice: true })
+  const s = await setup(t, { router, grokBuild: 'open' })
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const { token } = await runner(s, accountId)
+  const agents = [{ id: agent, name, version: oldest, model: null }]
+  const accounts = [{ agent, method: planSignIn.method, fingerprint: 'b'.repeat(64), mark: null, plan: null, label: null, address: null, expiresAt: null }]
+  const reported = await s.app.request('/api/runner/poll', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agents, accounts, running: [], version: AGENTS.grok.runsFrom }),
+  })
+  assert.equal(reported.status, 200)
+  await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }))
+  const run = await onlyRun(s, accountId)
+  const offer = `${name} is ready on “CI laptop”. Choose it as your default agent, then ${agent === 'grok' ? 'stop this work and send a new message' : 'send this again'}.`
+  assert.equal(run.queuedReason, offer)
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Soạn thư mời họp). ${offer}`])
+})
+
+test('a chat keeps the usual Claude Code message when an account needs a choice', () => {
+  const queuedReason = 'No Claude Code account is ready on your computers. “Work” is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with “Work”.'
+  const run = { state: 'queued', agent: 'claude', mode: 'work', queuedCause: 'agent_not_ready', queuedReason } as RunView
+  assert.equal(untilItStarts(run), 'Claude Code is not ready on any online computer, so it starts by itself once it is ready on one.')
 })
 
 test('a person with only Codex who sends a mail reads that Claude Code is missing, why, and what to do', async t => {
@@ -117,16 +147,16 @@ test('the waiting message names Router and links to the workspace’s computers 
   const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
   assert.equal(made.status, 201)
   s.platform.mail.sent.length = 0
-  const add = `${NO_COMPUTER}\n\nAdd a computer: https://legan.test/an-legal/settings/agents/computer`
+  const add = `${NO_COMPUTER}\n\nAdd a computer: https://legan.test/an-legal/router`
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}${open('ISS-1')}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Làm báo cáo tháng 12). ${add}${open('ISS-1')}`])
   assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Router, and the work begins.')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.equal(s.platform.mail.sent.at(-1)?.text, `Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${add}${open('ISS-2')}`)
+  assert.equal(s.platform.mail.sent.at(-1)?.text, `Legan saved your request as ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${add}${open('ISS-2')}`)
 })
 
 test('email with no computer: one reply in the same thread, and the same email again sends nothing', async t => {
@@ -137,7 +167,7 @@ test('email with no computer: one reply in the same thread, and the same email a
   await drain(s)
   assert.equal(s.platform.mail.sent.length, 1)
   const [notice] = s.platform.mail.sent
-  assert.equal(notice?.text, `Legan saved your request as work item ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${NO_COMPUTER}`)
+  assert.equal(notice?.text, `Legan saved your request as ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${NO_COMPUTER}`)
   assert.equal(notice?.subject, 'Re: Rà soát hợp đồng thuê nhà trước thứ Sáu')
   assert.equal(notice?.headers?.['In-Reply-To'], '<CAF1a2b3c4d5@mail.khachhang.vn>')
   assert.equal((await onlyRun(s, accountId)).queuedCause, 'no_computer')
@@ -154,13 +184,13 @@ test('a computer that is paired but offline reads differently: wake it, not conn
   await offlineComputer(s, accountId)
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }, 711))
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Soạn thư mời họp). ${OFFLINE}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Soạn thư mời họp). ${OFFLINE}`])
   assert.equal((await onlyRun(s, accountId)).queuedCause, 'chosen_offline')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(m => m.text), [`Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${OFFLINE}`])
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), [`Legan saved your request as ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${OFFLINE}`])
 })
 
 test('follow-ups on a waiting item are saved with a short receipt on Telegram and by email, never the notice again', async t => {
@@ -170,8 +200,8 @@ test('follow-ups on a waiting item are saved with a short receipt on Telegram an
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 721))
   await deliver(s, privateMessage(an, { text: 'Thêm phần chi phí' }, 722))
   await deliver(s, privateMessage(an, { text: 'Và phần doanh thu' }, 723))
-  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. Legan starts on it when the current request is done. To make this a new task instead, send /new and your request.'
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`, receipt, receipt])
+  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. Legan starts on it when the current request is done. To make this a new issue instead, send /new and your request.'
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`, receipt, receipt])
   assert.equal((await s.records.list(accountId, 'agentRuns')).length, 1)
 
   await sendEmail(s, NEW)
@@ -181,7 +211,7 @@ test('follow-ups on a waiting item are saved with a short receipt on Telegram an
   await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('.')[0]), ['Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu)', 'Your message is saved on ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu), which has not started yet'])
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('.')[0]), ['Legan saved your request as ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu)', 'Your message is saved on ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu), which has not started yet'])
 })
 
 test('a request taken while a computer looked online gets one late message when that computer turns out to be offline', async t => {
@@ -191,7 +221,7 @@ test('a request taken while a computer looked online gets one late message when 
   const computer = await runner(s, accountId)
   await computer.claim()
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
-  assert.deepEqual(texts(s), ['Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12), and Legan is working on it.'])
+  assert.deepEqual(texts(s), ['Got it. This is a new issue, ISS-1 (Làm báo cáo tháng 12), and Legan is working on it.'])
   s.platform.clock.advance(OFFLINE_AFTER)
   for (let i = 0; i < 6; i++) await s.runs.sweep()
   await drain(s)
@@ -306,7 +336,7 @@ test('the result, the files and the question of work whose private issue was del
   assert.deepEqual(texts(s), [DELETED, DELETED])
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'Everyone' }))
-  assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
+  assert.equal((await s.runs.get(accountId, second.id))?.state, 'stopped')
   assert.doesNotMatch(JSON.stringify(texts(s)), /alary|ISS-[12]|audit/)
   assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
 })
@@ -322,7 +352,7 @@ for (const asks of [false, true]) test(`the ${asks ? 'question' : 'result'} of w
   await computer.ask(first, 'Which year?')
   await drain(s)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: first.sessionId, agent: 'claude', message: 'Use the salary too', sources: ['PAY-1'] })
   const [middle] = await computer.claim()
   assert.ok(middle)
   await computer.ask(middle, 'Which month?')
@@ -358,7 +388,7 @@ test('the result of work whose private source was left out from the start is tol
   await computer.ask(first, 'Which day?')
   await drain(s)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], importedPrivate: true } }])
-  await s.runs.start(accountId, { sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: first.sessionId, agent: 'claude', message: 'Look here too', sources: ['PAY-1'] })
   const [middle] = await computer.claim()
   assert.ok(middle)
   assert.doesNotMatch(JSON.stringify(middle), /Salary/)
@@ -479,7 +509,7 @@ test('the next receipt does not name the issue before it when that one is privat
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'Another thing' }))
   assert.equal(texts(s).length, 1)
-  assert.match(texts(s)[0] ?? '', /^Got it\. This is a new task, ISS-2/)
+  assert.match(texts(s)[0] ?? '', /^Got it\. This is a new issue, ISS-2/)
   assert.doesNotMatch(texts(s)[0] ?? '', /ISS-1/)
 })
 

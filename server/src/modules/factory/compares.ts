@@ -14,11 +14,13 @@ const MOST_RESULTS = 20
 
 type Row = { account_id: AccountId; repository: string; machine: string; due_at: Date | null; merges: number; asked: number; run: RunId | null; misses: number }
 type Place = Pick<Row, 'repository' | 'machine'>
+type Placed = OpenResult & { starter: AccountId }
+type ResultsOn = (machine: string) => Promise<Placed[]>
 type Computer = Awaited<ReturnType<Factory['machines']['list']>>[number]
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
-const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'machine_offline', 'factory_off', 'build_not_open'])
+const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_offline', 'factory_off', 'build_not_open'])
 
 const idOf = ({ machine, repository }: Place): string => `fits-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
 
@@ -62,60 +64,121 @@ export function createCompares(factory: Factory): Lane {
   const off = createSwitch(records)
   const later = (ms: number): Date => new Date(clock.now().getTime() + ms)
 
-  const resultsOn = async (tx: Tx, { account_id: accountId, repository, machine }: Row) =>
-    (await openResults({ records }, tx, accountId, repository)).filter(one => one.machine === machine)
+  const resultsIn = async (tx: Tx, accountId: AccountId, repository: string): Promise<ResultsOn> => {
+    const found = await openResults({ records }, tx, accountId, repository)
+    const starters = await runs.buildStarters(tx, accountId, found.map(one => one.attempt))
+    const entries = new Map<string, string>()
+    const present = async (person: AccountId, machine: string): Promise<string> => {
+      const key = `${person} ${machine}`
+      if (!entries.has(key)) entries.set(key, (await machines.followed(tx, accountId, person, { machine })).machine)
+      return entries.get(key) ?? machine
+    }
+    const results: Placed[] = []
+    for (const one of found) {
+      const starter = starters.get(one.attempt) ?? accountId
+      results.push({ ...one, starter, machine: await present(starter, one.machine) })
+    }
+    return async machine => {
+      const same: Placed[] = []
+      for (const one of results) if (one.machine === await present(one.starter, machine)) same.push(one)
+      return same
+    }
+  }
 
-  const ask = (accountId: AccountId, place: Place, computer: Computer | undefined) => db.tx(async tx => {
+  const handOn = async (tx: Tx, accountId: AccountId, repository: string, on: ResultsOn): Promise<Place[]> => {
+    const handed: Place[] = []
+    for (const row of (await tx.query<Row>('select * from factory_compares where account_id = $1 and repository = $2 and due_at is not null and run is null order by machine for update', [accountId, repository])).rows) {
+      const results = await on(row.machine)
+      const machine = results.find(one => one.machine !== row.machine)?.machine
+      if (!machine) continue
+      await sayWait({ store }, tx, accountId, results.filter(one => one.machine === row.machine), 'machine_revoked')
+      await tx.query(
+        `insert into factory_compares (account_id, repository, machine, due_at, merges) values ($1, $2, $3, $4, 1)
+         on conflict (account_id, repository, machine) do update set merges = factory_compares.merges + 1, misses = 0, due_at = least(factory_compares.due_at, excluded.due_at)`,
+        [accountId, repository, machine, row.due_at],
+      )
+      await keep(tx, row, { due_at: null })
+      handed.push({ repository, machine })
+    }
+    return handed
+  }
+
+  const ask = (accountId: AccountId, place: Place, computer: Computer | undefined): Promise<Place[]> => db.tx(async tx => {
     await store.lock(tx, accountId)
+    if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return []
+    const on = await resultsIn(tx, accountId, place.repository)
+    const handed = await handOn(tx, accountId, place.repository, on)
+    await askOn(tx, accountId, place, computer, on)
+    return handed
+  })
+
+  const askOn = async (tx: Tx, accountId: AccountId, place: Place, computer: Computer | undefined, on: ResultsOn): Promise<void> => {
     const row = await rowOf(tx, accountId, place)
     if (!row?.due_at || row.due_at > clock.now() || row.run) return
-    if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return
-    const open = await resultsOn(tx, row)
-    if (!computer) {
-      await sayWait({ store }, tx, accountId, open, 'machine_revoked')
+    const results = await on(row.machine)
+    const owned = (one: Placed) => one.starter === computer?.owner
+    const open = results.filter(owned)
+    if (!computer || !open.length) {
+      await sayWait({ store }, tx, accountId, results, 'machine_revoked')
       await keep(tx, row, { due_at: null })
       return
     }
+    if (computer.status !== 'online' || computer.pausedAt) return
     const known = open.filter(one => !one.moved)
-    await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
-    await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+    const sayLeftOut = async () => {
+      await sayWait({ store }, tx, accountId, results.filter(one => !owned(one)), 'machine_revoked')
+      await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
+      await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+    }
     const asked = known.slice(0, MOST_RESULTS)
     const work = workOf(row.repository, asked)
     if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
+      await sayLeftOut()
       await keep(tx, row, { due_at: null })
       return
     }
     if (machines.tooOldFor(computer, work, [], [])) {
+      await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
       await keep(tx, row, { due_at: later(AGAIN_MS) })
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
-  })
+  }
 
   const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {
     const misses = row.misses + 1
     const again = misses <= MOST_MISSES
-    if (why !== 'failed' || !again) await sayWait({ store }, tx, row.account_id, await resultsOn(tx, row), again ? why : 'failed')
+    if (why !== 'failed' || !again) await sayWait({ store }, tx, row.account_id, await (await resultsIn(tx, row.account_id, row.repository))(row.machine), again ? why : 'failed')
     await keep(tx, row, { run: null, misses, due_at: row.due_at ?? (again ? later(Math.min(AGAIN_MS * 2 ** (misses - 1), LONGEST_MS)) : null) })
   }
 
   const settle = (accountId: AccountId, runId: RunId) => db.tx(async tx => {
     await store.lock(tx, accountId)
-    const row = (await tx.query<Row>('select * from factory_compares where account_id = $1 and run = $2 for update', [accountId, runId])).rows[0]
-    if (!row) return
+    const place = (await tx.query<Row>('select * from factory_compares where account_id = $1 and run = $2 for update', [accountId, runId])).rows[0]
+    if (!place) return
     const run = await runs.get(accountId, runId, { tx })
     if (run && LIVE.has(run.state)) return
+    const on = await resultsIn(tx, accountId, place.repository)
+    await handOn(tx, accountId, place.repository, on)
+    const row = await rowOf(tx, accountId, place) ?? place
+    const open = await on(row.machine)
     if (run?.state !== 'done' || !run.compared) {
+      if (run?.reason === 'machine_revoked') {
+        const left = open.filter(one => one.machine === row.machine)
+        await sayWait({ store }, tx, accountId, left, 'machine_revoked')
+        await keep(tx, row, { run: null, due_at: left.length < open.length ? clock.now() : null })
+        return
+      }
       if (!NOT_ITS_FAULT.has(run?.reason ?? '')) return missed(tx, row, 'failed')
       await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
       return
     }
     const answers = new Map(run.compared.map(one => [one.order, one]))
     const noMain = run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')
-    const open = await resultsOn(tx, row)
     for (const one of open) {
       const answer = answers.get(one.order)
       if (answer?.attempt !== one.n || answer.commit !== one.head) continue
@@ -128,8 +191,10 @@ export function createCompares(factory: Factory): Lane {
   })
 
   const lookAt = async (accountId: AccountId, rows: readonly Row[]): Promise<void> => {
-    const computers = new Map((await machines.list(accountId)).map(one => [String(one.id), one]))
-    for (const row of rows) {
+    const listed = async () => new Map((await machines.list(accountId)).map(one => [String(one.id), one]))
+    let computers = await listed()
+    const places: (Place & Partial<Row>)[] = [...rows]
+    for (const row of places) {
       if (platform.shutdown.aborted) return
       try {
         if (row.run) {
@@ -137,8 +202,10 @@ export function createCompares(factory: Factory): Lane {
           continue
         }
         const computer = computers.get(row.machine)
-        if (computer && (computer.status !== 'online' || computer.pausedAt)) continue
-        await ask(accountId, row, computer)
+        const handed = await ask(accountId, row, computer)
+        if (!handed.length) continue
+        computers = await listed()
+        places.push(...handed)
       } catch (error) {
         if (!(error instanceof HttpError)) log.warn('factory.compare_not_asked', { accountId, error })
         await db.query('update factory_compares set due_at = $4 where account_id = $1 and repository = $2 and machine = $3 and run is null and due_at is not null', [accountId, row.repository, row.machine, later(AGAIN_MS)])

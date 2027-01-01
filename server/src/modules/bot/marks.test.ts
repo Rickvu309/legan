@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chat, CLAUDE } from './testing/chat.ts'
-import { mark, marksIn, markStart, withoutMarks } from './marks.ts'
+import { isVietnamese, mark, marksIn, markStart, withoutMarks } from './marks.ts'
 
 const A = '30679c4d147fa338'
 const B = 'a19f6b013fdc9d52'
@@ -41,6 +41,11 @@ for (const [said, left] of [
 ] as const) {
   test(`an answer reads well without a mark: ${said.replaceAll('\n', ' / ')}`, () => assert.equal(clean(said), left))
 }
+
+test('a text is Vietnamese when more than a quarter of its words have a Vietnamese letter', () => {
+  for (const text of ['Bạn muốn nói việc nào?', 'ĐÃ XONG', 'Gửi the report', 'ở', 'one two đã']) assert.equal(isVietnamese(text), true, text)
+  for (const text of ['', ' 12 ? ', 'Which work do you mean?', 'one two three đã', 'Résumé für Zoë', 'ABC-12 \n\n']) assert.equal(isVietnamese(text), false, text)
+})
 
 test('only the marks of the turn are taken out, and other text stays as it is', () => {
   for (const text of ['Commit 0123456789abcdef is  in.\n\n\n\nMaterial, end  ', 'The END of the work', '<<<MATERIAL is a word here>>>']) {
@@ -125,6 +130,26 @@ for (const [said, left] of [
   test(`only the text next to a mark changes: ${said.replaceAll('\n', ' / ')}`, () => assert.equal(clean(said), left))
 }
 
+test('many spaces before two marks in a row go with the marks', () => {
+  assert.equal(clean(`It waits.${' '.repeat(70)}<<<END mark:${A}>>> <<<END mark:${B}>>> Done.`), 'It waits. Done.')
+})
+
+test('every string of a page reads well without the marks of its turn', async t => {
+  const c = await chat(t, { ownRuns: true })
+  const computer = await c.computer('Office Mac', [CLAUDE], '1.0.0')
+  await c.write('Why did it stop?')
+  c.at(1000)
+  await c.handle.look()
+  const [run] = await computer.poll()
+  assert.ok(run)
+  const own = marksIn(run.prompt)[0] ?? ''
+  assert.ok(own)
+  const said = [`${own} is finished.`, `ABC-12 or ${own}`, `${own} ${own.toUpperCase()}`, 'ABC-12  waits. ', `${own} is finished.`, '', `mark:${own}?`, `It is ${own}.`]
+  await computer.report(run, [{ type: 'started' }, ...said.map((title, i) => ({ type: 'step', id: `s${i}`, kind: 'tool', title }))])
+  const { events } = (await (await c.app.request(`/api/runs/${run.id}/events?after=0`, { headers: c.headers })).json()) as { events: { title?: string }[] }
+  assert.deepEqual(events.slice(1).map(event => event.title), ['Other work is finished.', 'ABC-12 or other work', 'Other work other work', 'ABC-12  waits. ', 'Other work is finished.', '', '', 'It is other work.'])
+})
+
 test('a page that is read while its turn ends gives no text and no step', async t => {
   const c = await chat(t, { ownRuns: true })
   const computer = await c.computer('Office Mac', [CLAUDE], '1.0.0')
@@ -142,7 +167,7 @@ test('a page that is read while its turn ends gives no text and no step', async 
   const query = c.db.query.bind(c.db)
   let ended = 0
   t.mock.method(c.db, 'query', async (sql: string, params?: unknown[]) => {
-    if (sql.startsWith('select marks from bot_turns') && !ended++) assert.equal(await computer.report(run, [{ type: 'done', files: [], text: 'It waits.' }], 4), 200)
+    if (sql.startsWith('select marks, ') && !ended++) assert.equal(await computer.report(run, [{ type: 'done', files: [], text: 'It waits.' }], 4), 200)
     return query(sql, params)
   })
   const last = await read()

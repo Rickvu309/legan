@@ -1,4 +1,8 @@
-import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick, WaitingAnswer, WaitingText } from '../../../../shared/index.ts'
+
+type QuoteSource = { run?: string; document?: string }
+
+type RunMessage = WithRequestId & { addedByHand?: readonly string[] | undefined }
 
 type RunsAsk = {
   kind: AiKind
@@ -8,26 +12,48 @@ type RunsAsk = {
   projectId?: string | null | undefined
   sources?: readonly string[] | undefined
   files?: readonly { fileId: string }[] | undefined
+  quote?: QuoteSource | QuoteSource[] | undefined
   pick?: SourcePick | null | undefined
 }
 
 const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
 
+const WORDS: Partial<Record<number, string>> = {
+  403: 'Legan didn’t allow this.',
+  404: 'Legan couldn’t find this. It may be gone.',
+  408: 'That didn’t work. Try again.',
+  409: 'This changed in the meantime. Look at it again, then try once more.',
+  413: 'This is too large to send. Make it smaller, then try again.',
+  429: 'Too many tries right now. Wait a minute, then try again.',
+}
+
+const wordsFor = (status: number): string => WORDS[status] ?? (status >= 500 ? 'Something went wrong on our side. Try again.' : 'That didn’t work.')
+
+export const cameWithoutWords = (code: unknown): boolean => typeof code === 'string' && (code.startsWith('http_') || code === 'invalid_request' || code === 'invalid_json')
+
 export interface ApiErrorFields {
   code: string
   message?: string
   status: number
+  wordless?: boolean
 }
 
 export class ApiError extends Error {
   code: string
   status: number
+  wordless: boolean
 
-  constructor({ code, message, status }: ApiErrorFields) {
+  constructor({ code, message, status, wordless = !message || cameWithoutWords(code) }: ApiErrorFields) {
     super(message || code)
     this.name = 'ApiError'
     this.code = code
     this.status = status
+    this.wordless = wordless
+  }
+
+  static editsKept({ id, title }: Pick<Doc, 'id' | 'title'>, n?: number) {
+    const message = `Your edits to “${title?.trim() || 'Untitled'}” were kept as version ${n ?? 'a new version'}.`
+    return Object.assign(new ApiError({ code: 'document_unsaved', status: 409, message }), { documentId: id })
   }
 
   get network(): boolean {
@@ -88,6 +114,7 @@ export interface ApiOptions {
   EventSource?: typeof globalThis.EventSource
   XMLHttpRequest?: typeof globalThis.XMLHttpRequest | undefined
   base?: string
+  link?: (url: string) => string
   onSignedOut?: () => void
 }
 
@@ -128,6 +155,7 @@ export function createApi({
   XMLHttpRequest = globalThis.XMLHttpRequest,
   EventSource = globalThis.EventSource,
   base = '/api',
+  link = url => url,
   onSignedOut = () => location.replace('/login'),
 }: ApiOptions = {}) {
   let signedOut = false
@@ -138,11 +166,9 @@ export function createApi({
       onSignedOut()
     }
     const error = errorOf(body)
-    return new ApiError({
-      code: typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`,
-      message: typeof error?.message === 'string' ? error.message : '',
-      status,
-    })
+    const code = typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`
+    const said = typeof error?.message === 'string' && !cameWithoutWords(error.code) ? error.message : ''
+    return new ApiError({ code, message: said || wordsFor(status), status, wordless: !said })
   }
 
   const unreachable = () => new ApiError({ code: 'network', message: UNREACHABLE, status: 0 })
@@ -244,14 +270,42 @@ export function createApi({
     })
   }
 
+  const asking = new Map<string, Promise<Fields>>()
+
+  type FileSource = string | { documentId: string; version: number }
+
+  function filePath(fileId: string, source?: FileSource) {
+    const path = `/files/${segment(fileId)}`
+    if (source === undefined) return path
+    if (typeof source === 'string') return `/bot/entries/${segment(source)}` + path
+    return `/documents/${segment(source.documentId)}/versions/${segment(source.version)}` + path
+  }
+
+  function askText(path: string): Promise<Fields> {
+    const joined = asking.get(path)
+    if (joined) return joined
+    const asked = request<Fields>('GET', `${path}/text`).finally(() => asking.delete(path))
+    asking.set(path, asked)
+    return asked
+  }
+
+  async function text(fileId: string, { signal, once, entry }: ReadOptions & { once?: boolean; entry?: string | undefined } = {}): Promise<Fields> {
+    for (;;) {
+      signal?.throwIfAborted()
+      const answer = await askText(filePath(fileId, entry))
+      signal?.throwIfAborted()
+      if (once || answer['reading'] !== true) return answer
+    }
+  }
+
   return {
     request,
     stream,
     files: {
       upload,
-      downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
+      downloadUrl: (fileId: string, source?: FileSource) => link(base + filePath(fileId, source)),
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
-      text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
+      text,
     },
     machines: {
       pairingCode: () => request<Fields>('POST', '/machines/pairing'),
@@ -262,6 +316,9 @@ export function createApi({
       setPaused: async (machineId: string, paused: boolean) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/paused`, { json: { paused } })).computer,
       look: async (machineId: string) => {
         await request('POST', `/machines/${segment(machineId)}/look`)
+      },
+      answerSame: async (machineId: string, earlier: string, same: boolean) => {
+        await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
       },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
       setSource: async (machineId: string, sourceId: string, on: boolean) => {
@@ -287,12 +344,22 @@ export function createApi({
     },
     runs: {
       resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
-      start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
+      start: async (input: RunMessage) => {
+        const { run, waiting } = await request<{ run?: Fields; waiting?: WaitingAnswer }>('POST', '/runs', { json: needsRequestId(input) })
+        return run ?? { waiting }
+      },
+      waiting: {
+        read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
+        send: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`),
+        remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
+      },
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
-      answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
+      answer: async (runId: string, input: RunMessage) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
+      move: async (runId: string, pick: SourcePick) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move`, { json: { pick } })).run,
+      cancelMove: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move/cancel`)).run,
     },
     issues: {
       allowWeb: async (issueId: string, allowed: boolean) => {
@@ -303,11 +370,14 @@ export function createApi({
       save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
-      restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      restore: async (documentId: string, n: number, input: WithRequestId & { keepTitle?: boolean | undefined; rev?: number | undefined }) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      allowWeb: async (documentId: string, allowed: boolean, seen: number) => {
+        await request('POST', `/documents/${segment(documentId)}/web`, { json: { requestId: newRequestId('web'), allowed, seen } })
+      },
       answerProposal: async (documentId: string, n: number, proposalId: string, decision: 'accept' | 'decline' | 'reopen', person: string) => (await request<{ proposal: ProposedIssue }>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/proposals/${segment(proposalId)}`, { json: { decision, person } })).proposal,
       editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
-      exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
+      exportUrl: (documentId: string) => link(`${base}/documents/${segment(documentId)}/export`),
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),
     },
     channels: {

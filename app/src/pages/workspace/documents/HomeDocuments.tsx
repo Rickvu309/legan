@@ -1,6 +1,6 @@
-import { useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover, findsIn } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
@@ -10,6 +10,7 @@ import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, date
 import { documentRole, teamsForDocuments } from './documentState.ts'
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { useDocumentActions } from './DocumentActions.tsx'
+import { useToday } from './useToday.ts'
 import './HomeDocuments.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -25,8 +26,6 @@ type SetView = (changes: HomeDocumentView) => void
 
 type ListView = Required<Pick<HomeDocumentView, 'sort' | 'group' | 'hidden' | 'closed' | 'filters'>>
 
-type Me = AppState['session']['me']
-
 type Row = Doc & { name: string }
 
 export const ownerOf = <P extends { id: string }>(doc: Pick<Doc, 'owner' | 'createdBy'>, people: readonly P[]) => ownerIdOf(doc) === LEGAN.id ? LEGAN : people.find(p => p.id === doc.owner)
@@ -38,15 +37,14 @@ type NoDocumentsProps = { team?: Team | undefined; create: () => void }
 export function NoDocuments({ team, create }: NoDocumentsProps) {
   return (
     <EmptyState illustration="documents" variant="feature" title="No documents yet"
-      text={team ? `Notes and guides shared with ${team.name}` : 'Notes, guides and policies for the whole workspace'}
       action={<Button kind="primary" onClick={create}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
   )
 }
 
-type PinnedCardProps = { doc: Doc; me: Me } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
+type PinnedCardProps = { doc: Doc; session: AppState['session'] } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
 
-export function PinnedCard({ doc, me, ...rest }: PinnedCardProps) {
-  const readable = documentRole(doc, me)
+export function PinnedCard({ doc, session, ...rest }: PinnedCardProps) {
+  const readable = documentRole(doc, session)
   const preview = readable && doc.body?.find((block): block is ParagraphBlock => block.type === 'p' && !!block.text)?.text
   return (
     <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentMark(doc)}
@@ -150,11 +148,15 @@ export function useDocumentFields(documents: readonly Doc[]) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const initiatives = useStore(s => s.initiatives)
-  const today = new Date().setHours(0, 0, 0, 0)
+  const today = useToday()
   return useMemo(() => {
     const person = (p: Person) => ({ value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span> })
     const teamOf = teamsForDocuments(documents, projects)
-    const initiativeOf = (doc: Doc) => initiatives.find(i => i.projects?.includes(doc.project as string))?.id || 'none'
+    const initiativeByProject = new Map<string, string>()
+    for (const init of initiatives) {
+      for (const pid of init.projects ?? []) if (!initiativeByProject.has(pid)) initiativeByProject.set(pid, init.id)
+    }
+    const initiativeOf = (doc: Doc) => (doc.project ? initiativeByProject.get(doc.project) : undefined) || 'none'
     const fields: DocumentField<Doc>[] = [
       { id: 'team', label: 'Team', icon: 'teams', search: true, read: doc => teamOf(doc) || 'none',
         options: [...teams.map(t => ({ value: t.id, label: t.name, icon: t.icon })), { value: 'none', label: 'No team', icon: 'teams' }] },
@@ -214,36 +216,81 @@ type Column = { key: string; label: string; width?: number; sortable: boolean; r
 export function useHomeDocuments(documents: Doc[], team: Team | undefined, active: boolean): HomeDocumentsParts {
   const people = useDisplayPeople()
   const projects = useStore(s => s.projects)
+  const today = useToday()
   const [{ sort, group, hidden, closed, filters }, set] = useDocumentView(team ? 'team:' + team.id : 'workspace')
   const filter = usePopover<HTMLButtonElement>()
   const display = usePopover<HTMLButtonElement>()
   useHotkey('f', filter.show, { enabled: active && !!documents.length })
+
+  const peopleById = useMemo(() => new Map(people.map(p => [p.id, p])), [people])
+  const projectsById = useMemo(() => new Map(projects.map(p => [p.id, p])), [projects])
+  const owner = useCallback((doc: Doc) => (ownerIdOf(doc) === LEGAN.id ? LEGAN : doc.owner ? peopleById.get(doc.owner) : undefined), [peopleById])
+  const project = useCallback((doc: Doc) => (doc.project ? projectsById.get(doc.project) : undefined), [projectsById])
+
+  const fields = useMemo<DocumentField<Doc>[]>(() => {
+    if (!active || !documents.length) return []
+    const ownerIds = new Set<string>()
+    let hasNoOwner = false
+    const projectIds = new Set<string>()
+    let hasNoProject = false
+    for (const d of documents) {
+      const o = owner(d)
+      if (o) ownerIds.add(o.id)
+      else hasNoOwner = true
+      if (team) {
+        const p = project(d)
+        if (p) projectIds.add(p.id)
+        else hasNoProject = true
+      }
+    }
+    return [
+      {
+        id: 'owner', label: 'Owner', icon: 'user', read: d => owner(d)?.id || 'none',
+        options: [
+          ...[...people, LEGAN].filter(p => ownerIds.has(p.id)).map(p => ({
+            value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span>,
+          })),
+          ...(hasNoOwner ? [{ value: 'none', label: 'No owner' }] : []),
+        ],
+      },
+      ...(team ? [{
+        id: 'project', label: 'Project', icon: 'project', read: (d: Doc) => project(d)?.id || 'none',
+        options: [
+          ...projects.filter(p => projectIds.has(p.id)).map(p => ({ value: p.id, label: p.name, icon: 'project' })),
+          ...(hasNoProject ? [{ value: 'none', label: 'No project' }] : []),
+        ],
+      }] : []),
+      {
+        id: 'date', label: 'Last edited', icon: 'calendar', read: d => dateGroup(d, today),
+        options: dates.map(label => ({ value: label, label })),
+      },
+    ]
+  }, [active, documents, people, projects, team, owner, project, today])
+
+  const rows = useMemo<Row[]>(() => {
+    if (!active || !documents.length) return []
+    return sortBy(filterDocuments(documents, filters, fields, findsIn), sort, {
+      name: d => d.title, updated: lastEdit, created: createdSort,
+      owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
+    }).map(doc => ({ ...doc, name: doc.title }))
+  }, [active, documents, filters, fields, sort, owner, project])
+
+  const buckets = useMemo(() => {
+    if (!active || !documents.length) return null
+    const by = fields.find(f => f.id === group)
+    if (!by) return null
+    const map = new Map<string, Row[]>()
+    for (const row of rows) {
+      const val = String(by.read(row))
+      const list = map.get(val)
+      if (list) list.push(row)
+      else map.set(val, [row])
+    }
+    return { options: by.options, map }
+  }, [active, documents.length, fields, group, rows])
+
   if (!active || !documents.length) return {}
 
-  const owner = (doc: Doc) => ownerOf(doc, people)
-  const project = (doc: Doc) => projects.find(p => p.id === doc.project)
-  const fields: DocumentField<Doc>[] = [
-    {
-      id: 'owner', label: 'Owner', icon: 'user', read: d => owner(d)?.id || 'none',
-      options: [
-        ...[...people, LEGAN].filter(p => documents.some(d => owner(d)?.id === p.id)).map(p => ({
-          value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span>,
-        })),
-        ...(documents.some(d => !owner(d)) ? [{ value: 'none', label: 'No owner' }] : []),
-      ],
-    },
-    ...(team ? [{
-      id: 'project', label: 'Project', icon: 'project', read: (d: Doc) => project(d)?.id || 'none',
-      options: [
-        ...projects.filter(p => documents.some(d => d.project === p.id)).map(p => ({ value: p.id, label: p.name, icon: 'project' })),
-        ...(documents.some(d => !project(d)) ? [{ value: 'none', label: 'No project' }] : []),
-      ],
-    }] : []),
-    {
-      id: 'date', label: 'Last edited', icon: 'calendar', read: dateGroup,
-      options: dates.map(label => ({ value: label, label })),
-    },
-  ]
   const columns: Column[] = [
     {
       key: 'name', label: 'Name', sortable: true,
@@ -272,13 +319,8 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
     },
   ]
   const shared = filterProps(fields, filters, set)
-  const rows = sortBy(filterDocuments(documents, filters, fields), sort, {
-    name: d => d.title, updated: lastEdit, created: createdSort,
-    owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
-  }).map(doc => ({ ...doc, name: doc.title }))
-  const by = fields.find(f => f.id === group)
-  const groups = by?.options.map(({ value, label }) => ({
-    id: value, label, open: !closed.includes(value), rows: rows.filter(d => by.read(d) === value),
+  const groups = buckets?.options.map(({ value, label }) => ({
+    id: value, label, open: !closed.includes(value), rows: buckets.map.get(value) ?? [],
     onToggle: () => set({ closed: flip(closed, value) }),
   }))
   const tools = <>

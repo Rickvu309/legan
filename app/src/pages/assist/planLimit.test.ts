@@ -19,3 +19,9 @@ test('the reset is said in the reader’s own time, with the day when it is not 
   assert.equal(resetLine(at(24, 12), now), 'It was due to reset today at 12:00 PM.')
   for (const limit of [undefined, {}, { resetsAt: 'soon' }]) assert.equal(resetLine(limit, now), null)
 })
+
+test('a limit of Grok Build without a time says that Legan doesn’t know when it ends', () => {
+  for (const limit of [undefined, {}, { resetsAt: 'soon' }]) assert.equal(resetLine(limit, now, 'grok'), 'Legan doesn’t know when it ends.')
+  assert.equal(resetLine(at(24, 14), now, 'grok'), 'It resets at 2:00 PM.')
+  assert.equal(resetLine({}, now, 'claude'), null)
+})

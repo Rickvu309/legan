@@ -6,7 +6,7 @@ import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
-import { readableLeft } from './left.ts'
+import { fullUntil, readableLeft } from './left.ts'
 
 const MINUTE = 60_000
 const MARK = 'a'.repeat(64)
@@ -63,12 +63,12 @@ test('a window is kept with its name, the share used, its reset time and the tim
     { window: 'seven_day', used: 10, resetsAt: null, reportedAt: s.iso() },
     { window: 'five_hour', used: 38, resetsAt: RESETS, reportedAt: s.iso(2 * MINUTE) },
   ] }])
-  assert.deepEqual((await s.stored()).map(row => Object.keys(row).toSorted().join()), ['account_id,reported_at,resets_at,sign_in_id,source,used,window_name', 'account_id,reported_at,resets_at,sign_in_id,source,used,window_name'])
+  assert.deepEqual((await s.stored()).map(row => Object.keys(row).toSorted().join()), ['account_id,reached,reported_at,resets_at,sign_in_id,source,used,window_name', 'account_id,reached,reported_at,resets_at,sign_in_id,source,used,window_name'])
   assert.equal((await s.app.request('/api/machines/left')).status, 401)
 })
 
 test('what makes no sense is left out, and the rest of the report still counts', () => {
-  assert.deepEqual(readableLeft([said(5), said(101), said(-1), said(1.5), said(5, { window: 'Five hour!' }), said(5, { agent: 'grok' }), said(5, { agoMs: -1 }), 7, null]), [said(5)])
+  assert.deepEqual(readableLeft([said(5), said(101), said(-1), said(1.5), said(5, { window: 'Five hour!' }), said(5, { agent: 'somebody' }), said(5, { agoMs: -1 }), 7, null]), [said(5)])
   assert.deepEqual(readableLeft([said(5, { resetsAt: 'soon' })]), [said(5, { resetsAt: null })])
   for (const value of [undefined, null, 'text', {}]) assert.deepEqual(readableLeft(value), [])
 })
@@ -171,4 +171,18 @@ test('nobody sees what is left of another person’s account', async t => {
   await theirs.poll([said(38)])
   assert.equal((await s.stored()).length, 1)
   assert.deepEqual(await s.left(), [])
+})
+
+test('a plan is full until its latest full window starts again, a window of one model counts only for that model, and a disconnected account has none', async t => {
+  const s = await setup(t)
+  const { machineId, poll } = await s.pair()
+  const LATER = '2030-01-02T00:00:00.000Z'
+  const until = async (model: string | null = null, now = s.platform.clock.now(), account = s.accountId) => (await fullUntil(s.platform.db, account, { source: SOURCE, model }, now))?.toISOString() ?? null
+  await poll([said(99), said(100, { window: 'seven_day_opus', resetsAt: LATER }), said(100, { window: 'seven_day', resetsAt: null })])
+  assert.deepEqual([await until(), await until('claude-sonnet-5-6'), await until('claude-opus-5-6')], [null, null, LATER])
+  s.platform.clock.advance(1)
+  await poll([said(100)])
+  assert.deepEqual([await until(), await until('claude-opus-5-6'), await until(null, new Date(RESETS)), await until(null, undefined, newId('acct'))], [RESETS, LATER, null, null])
+  await s.disconnect(machineId)
+  assert.equal(await until(), null)
 })

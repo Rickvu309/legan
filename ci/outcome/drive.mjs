@@ -24,7 +24,7 @@ async function until(check, label, ms, every = 1000) {
 }
 
 export async function pool(items, jobs, fn) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let next = 0
   const worker = async () => {
     while (next < items.length) {
@@ -77,7 +77,7 @@ export async function startStack({ code, agent = 'claude', engine = 'new', claud
       writeFileSync(capped, `#!/bin/sh\nif [ "$1" = "--version" ] || [ ! -f "${work}/budget" ]; then exec "${realClaude}" "$@"; fi\nexec "${realClaude}" "$@" --max-budget-usd "$(cat "${work}/budget")"\n`, { mode: 0o755 })
       const shim = agentCommand(work, agent === 'claude' ? capped : realClaude)
       const runnerHome = join(work, 'runner-home')
-      const env = { ...cleanEnv(process.env, { real: true }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: shim.realClaude }
+      const env = { ...cleanEnv(process.env, { real: true }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), LEGAN_GROK: join(work, 'no-grok'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: shim.realClaude }
       const cli = join(root, 'runner/cli.mjs')
       const pairing = await b.api.machines.pairingCode()
       const pair = spawnSync(process.execPath, [cli, 'pair', pairing.code, '--server', server.url, '--name', 'Studio computer'], { env, encoding: 'utf8' })

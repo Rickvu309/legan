@@ -1,0 +1,46 @@
+{
+  "plugins": ["eslint", "unicorn", "oxc", "node", "promise"],
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-undef": "error",
+    "no-unused-vars": "off",
+    "no-control-regex": "off",
+    "eqeqeq": ["error", "smart"],
+    "radix": "error",
+    "no-self-compare": "error",
+    "no-unreachable-loop": "error",
+    "preserve-caught-error": "error",
+    "no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+    "unicorn/no-new-array": "error",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/no-useless-fallback-in-spread": "off",
+    "unicorn/prefer-string-starts-ends-with": "off"
+  },
+  "overrides": [
+    { "files": ["**/site/**", "**/docs-site/**", "**/cli/**"], "env": { "browser": true } },
+    {
+      "files": ["**/proof/shoot.mjs"],
+      "globals": { "document": "readonly", "getComputedStyle": "readonly", "innerHeight": "readonly", "scrollBy": "readonly" }
+    },
+    { "files": ["**/proof-ci.test.mjs"], "globals": { "document": "readonly" } },
+    {
+      "files": ["**/cli/templates/**"],
+      "globals": {
+        "__ID__": "readonly",
+        "__TITLE__": "readonly"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/public/**",
+    "**/*.min.js"
+  ]
+}

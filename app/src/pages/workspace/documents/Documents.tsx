@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPr
 import type { DeletedDocument, Doc, DocumentSort, HomeDocumentView } from '../../../../../shared/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import {
-  copyWithToast, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
+  copyWithToast, findsIn, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
@@ -11,15 +11,18 @@ import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.tsx'
-import { documentLocations, documentRole, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
+import { documentLocations, documentRole, visibleSelection, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
-import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
+import { DocumentFilters, PinnedCard, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
+import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { activityStamp, ago, createStamp, createdOn, createdSort, deletedDay, editStamp, lastEdit, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
+import { useToday } from './useToday.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
+import { nextPick } from '../../../lib/triage.ts'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
@@ -112,7 +115,8 @@ export function Documents({ query, path }: DocumentsProps) {
   const people = useStore(s => s.people)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
+  const today = useToday()
   const isLibrary = path === '/library'
   const queryTab = query['tab']
   const tab: Tab = isLibrary ? 'library' : (listTab(queryTab) ? queryTab : 'recent')
@@ -123,6 +127,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const [selected, setSelected] = useState(() => new Set<string>())
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null)
   const hoverRef = useRef<string | null>(null)
+  const placeRef = useRef<{ id: string; ids: readonly string[] } | null>(null)
   const lastPinned = useRef<Doc[]>([])
   const pointer = useRef<string | null>(null)
   const anchorRef = useRef<string | null>(null)
@@ -130,26 +135,33 @@ export function Documents({ query, path }: DocumentsProps) {
   const filter = usePopover<HTMLButtonElement>()
   const display = usePopover<HTMLButtonElement>()
 
-  const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab), [documents, library, projects, me, tab])
+  const base = useMemo(() => documentsForTab({ documents, library, projects, session }, tab), [documents, library, projects, session, tab])
   const fields = useDocumentFields(base)
   const whereOf = useMemo(() => documentLocations(projects, teams), [projects, teams])
+  const peopleById = useMemo(() => {
+    const map = new Map<string, (typeof people)[number]>()
+    for (const p of people) if (!map.has(p.id)) map.set(p.id, p)
+    return map
+  }, [people])
+  const teamsById = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams])
+  const ownerFor = useMemo(() => (d: Pick<Doc, 'owner' | 'createdBy'>) => ownerIdOf(d) === LEGAN.id ? LEGAN : (d.owner ? peopleById.get(d.owner) : undefined), [peopleById])
   const { rows, context, sections } = useMemo(() => {
     const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
-    const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
+    const matched = filters.length ? filterDocuments(inView, filters, fields, findsIn) : inView
     const { rows, context } = filters.length && parents ? withParents(matched, inView) : { rows: matched, context: new Set() }
 
     const getters = {
       name: (d: Listed) => d.title.toLowerCase(),
       where: (d: Listed) => (tab === 'library' ? d.visibility || '' : whereOf(d)).toLowerCase(),
-      owner: (d: Listed) => (ownerOf(d, people)?.name || '').toLowerCase(),
+      owner: (d: Listed) => (ownerFor(d)?.name || '').toLowerCase(),
       activity: (d: Listed) => activityStamp(d) || lastEdit(d),
       updated: lastEdit,
       edited: lastEdit,
       created: createdSort,
     }
-    const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams })
+    const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams, today })
     return { rows, context, sections }
-  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, whereOf, people])
+  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, today, whereOf, ownerFor])
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
@@ -157,31 +169,34 @@ export function Documents({ query, path }: DocumentsProps) {
   let rowIndex = 2
   const firstRow = sections.map(s => { if (s.id) rowIndex++; const first = rowIndex; rowIndex += s.items.length; return first })
   const tracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
-  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
+  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => (c === 'owner' ? 'fit-content(180px)' : 'auto')), '8px'].join(' ')
 
   useEffect(() => {
     setSelected(new Set())
     setFocusId(null)
+    placeRef.current = null
     setRowMenu(null)
     hoverRef.current = null
   }, [tab])
   const idKey = ids.join()
   useEffect(() => {
     if (focusId && !ids.includes(focusId)) setFocusId(null)
-    setSelected(s => (s.size && [...s].some(id => !ids.includes(id)) ? new Set([...s].filter(id => ids.includes(id))) : s))
+    setSelected(s => visibleSelection(s, ids))
   }, [idKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (focusId && ids.includes(focusId)) placeRef.current = { id: focusId, ids } }, [idKey, focusId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (d: Doc) => navigate('/document/' + d.id)
   const newDoc = () => navigate('/document/new')
   const rowFor = (id: string) => listRef.current?.querySelector<HTMLElement>(`.ws-row[data-doc="${CSS.escape(id)}"]`)
 
+  const unfocus = () => { setFocusId(null); placeRef.current = null }
   const focusLink = useRef(false)
   const move = (dir: number) => {
-    if (!ids.length) return
-    const at = ids.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = ids[at < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, at + dir))]
+    const next = nextPick(placeRef.current?.ids ?? [], ids, focusId ?? placeRef.current?.id ?? hoverRef.current, dir)
+    if (!next) return
     focusLink.current = !!listRef.current?.contains(document.activeElement)
-    setFocusId(next!)
+    setFocusId(next)
   }
   useLayoutEffect(() => {
     if (!focusLink.current || !focusId) return
@@ -212,7 +227,7 @@ export function Documents({ query, path }: DocumentsProps) {
   useHotkey('enter', () => { const d = visible.find(x => x.id === focusId); if (d) open(d) }, { enabled: live && !!focusId })
   useHotkey('x', () => { const id = target(); if (id && ids.includes(id)) select(null, id) }, { enabled: live })
   useHotkey('mod+a', () => setSelected(new Set(ids)), { enabled: live && ids.length > 0 })
-  useHotkey('escape', () => setFocusId(null), { enabled: !!focusId && !selected.size })
+  useHotkey('escape', unfocus, { enabled: (!!focusId || !!placeRef.current) && !selected.size })
   useHotkey('f', filter.show, { enabled: base.length > 0 })
 
   const showContextMenu = (e: KeyboardEvent<HTMLElement>, doc: Doc) => {
@@ -229,7 +244,8 @@ export function Documents({ query, path }: DocumentsProps) {
   const onPointer = (e: MouseEvent<HTMLDivElement>, id: string) => {
     hoverRef.current = id
     const at = e.clientX + ',' + e.clientY
-    if (pointer.current !== at && focusId && focusId !== id && !listRef.current?.contains(document.activeElement)) setFocusId(null)
+    if (pointer.current !== at && focusId && focusId !== id && !listRef.current?.contains(document.activeElement)) unfocus()
+    if (!focusId && (e.movementX || e.movementY)) placeRef.current = null
     pointer.current = at
   }
 
@@ -238,7 +254,7 @@ export function Documents({ query, path }: DocumentsProps) {
 
   const shared = filterProps(fields, filters, set)
   const advanced = () => { if (!filters.some(f => f.id === 'title')) set({ filters: [...filters, { id: 'title', values: [''] }] }) }
-  const pinned = documents.filter(d => d.pinned && documentRole(d, me))
+  const pinned = documents.filter(d => d.pinned && documentRole(d, session))
 
   const tools = (
     <>
@@ -309,10 +325,7 @@ export function Documents({ query, path }: DocumentsProps) {
     return (
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         {newMenu}
-        <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : sharedTab ? 'Nothing shared with you yet' : 'No documents yet'}
-          text={sharedTab ? 'Documents shared with you directly show here'
-            : mine ? 'Documents you write show here, wherever they live'
-              : 'Briefs, notes and letters, next to the work they belong to'}
+        <EmptyState illustration="documents" variant="feature" title={sharedTab ? 'Nothing shared with you yet' : 'No documents yet'}
           action={!sharedTab && <Button kind="primary" onClick={newDoc}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
       </Collection>
     )
@@ -322,13 +335,13 @@ export function Documents({ query, path }: DocumentsProps) {
   if (pinned.length) lastPinned.current = pinned
   const pins = pinnable && (
     <Collapse open={pinned.length > 0}>
-      <DocumentCardGrid className="ws-dgrid">{lastPinned.current.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
+      <DocumentCardGrid className="ws-dgrid">{lastPinned.current.map(d => <PinnedCard key={d.id} doc={d} session={session} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
     </Collapse>
   )
   const span = columns.length + 2
   const cell: Record<ColumnId, (d: Listed) => ReactNode> = {
     where: d => {
-      const team = teams.find(t => t.id === d.team)
+      const team = d.team ? teamsById.get(d.team) : undefined
       const icon = d.project ? 'project' : d.team ? team?.icon || 'teamClient' : d.visibility === 'Workspace' ? 'building' : 'shield'
       return <span role="cell" key="where" className="wx-w">{!lib && <Icon name={icon} size={d.team && !d.project ? 14 : 16} className={d.project ? 'ws-pj' : ''} />}<span>{lib ? d.visibility : whereOf(d)}</span></span>
     },
@@ -336,14 +349,14 @@ export function Documents({ query, path }: DocumentsProps) {
     updated: d => <span role="cell" key="updated" className="wx-d">{ago(updatedDay(d), editStamp(d))}</span>,
     created: d => <span role="cell" key="created" className="wx-d wx-cr">{ago(createdOn(d), createStamp(d))}</span>,
     owner: d => {
-      const owner = ownerOf(d, people)
+      const owner = ownerFor(d)
       return <span role="cell" key="owner" className="wx-o"><Avatar person={owner} size={16} /><span>{owner?.name}</span></span>
     },
     edited: d => <span role="cell" key="edited" className="wx-d">{updatedDay(d)}</span>,
   }
   const headFor = (id: string): Head => {
     if (group !== 'location') return { label: id }
-    const team = teams.find(t => t.id === id)
+    const team = teamsById.get(id)
     if (team) return { label: team.name, icon: team.icon || 'teamClient', team: true, add: { label: `New document in the ${team.name} team`, to: '/document/new?team=' + team.id } }
     if (id === 'workspace') return { label: 'Workspace', icon: 'building', add: { label: 'New workspace document', to: '/document/new?scope=workspace' } }
     return { label: 'Private', icon: 'shield' }
@@ -400,8 +413,8 @@ export function Documents({ query, path }: DocumentsProps) {
           ))}
         </div>
         {!rows.length && <div className="ws-nomatch">{filters.length
-          ? <>No documents match. <Button kind="ghost" onClick={() => set({ filters: [] })}>Clear filters</Button></>
-          : 'No documents in the library yet.'}</div>}
+          ? <>No matching documents <Button kind="ghost" onClick={() => set({ filters: [] })}>Clear filters</Button></>
+          : 'No documents in the library yet'}</div>}
         {lib && <div className="ws-libnote"><Icon name="shield" />Legan uses only the sources you link.</div>}
       </div>
       {reminder}

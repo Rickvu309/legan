@@ -1,4 +1,5 @@
-import type { ActivityItem, Issue, Review, ReviewGroupTarget, ReviewLogEntry, ReviewRecipient, ReviewRevision, ReviewStatus } from '../../../../shared/index.ts'
+import type { ActivityItem, Issue, NewInboxItem, Review, ReviewGroupTarget, ReviewLogEntry, ReviewRecipient, ReviewRevision, ReviewStatus } from '../../../../shared/index.ts'
+import { nowIso } from '../../lib/feed.ts'
 import type { AppState } from '../../lib/store.ts'
 import { canAssign } from '../assist/access.ts'
 import { sentences } from './revisions.ts'
@@ -117,19 +118,21 @@ export function log(id: string, entry: Omit<ReviewLogEntry, 'id'>) {
   commit(id, r => ({ ...r, log: [...(r.log || []), { id: uid('l'), ...entry }] }))
 }
 
-function activity(issue: string | null, who: string, text: string, kind: ActivityItem['kind'] = 'event', time = stamp()) {
+function activity(issue: string | null, who: string, text: string, kind: ActivityItem['kind'] = 'event', time = stamp()): string | undefined {
   if (!issue || !getState().issues.some(i => i.id === issue)) return
-  update(s => ({ activity: { ...s.activity, [issue]: [...(s.activity[issue] || []), { id: uid('a'), kind, who, text, time }] } }))
+  const id = uid('a')
+  update(s => ({ activity: { ...s.activity, [issue]: [...(s.activity[issue] || []), { id, issue, kind, who, text, time }] } }))
+  return id
 }
-function notify(r: Review, who: string, line: string, text: string, state: string) {
+function notify(r: Review, who: string, line: string, text: string, state: string, comment?: string) {
   if (!r.issue || !getState().issues.some(i => i.id === r.issue)) return
   const prefs = getState().settings.notifications
   if (state === 'Sent' ? !prefs.emailSent : !prefs.agentInput) return
   const time = stamp()
   updateInbox((list: AppState['inbox']) => [{
-    id: uid('n'), issue: r.issue, who, kind: who === 'legan' ? 'agent' : 'mention', line, time: time.replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
+    id: uid('n'), issue: r.issue, who, kind: who === 'legan' ? 'agent' : 'mention', line, at: nowIso(), time: time.replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null, ...(comment && { comment }),
     body: { time, text, card: { icon: 'draftDoc', title: r.name ?? r.title, meta: ['Revision ' + r.rev, state], to: '/review/' + r.id }, actions: ['issue'], reply: `Reply to ${personName(who)}…` },
-  }, ...list])
+  } satisfies NewInboxItem, ...list])
 }
 const setIssue = (issue: string | null, changes: Partial<Issue>) => { if (issue && getState().issues.some(i => i.id === issue)) patch('issues', issue, changes) }
 
@@ -264,8 +267,8 @@ export function returnToOwner(id: string, note: string) {
       reviewers: x.reviewers.map(p => ({ ...p, decision: 'changes', note, at: time })),
     }
   })
-  activity(r.issue, 'ln', note, 'comment', time)
-  notify(r, 'ln', 'Lan requested changes to the audience', note, 'Changes requested')
+  const comment = activity(r.issue, 'ln', note, 'comment', time)
+  notify(r, 'ln', 'Lan requested changes to the audience', note, 'Changes requested', comment)
   setAs('mv')
   toast('Returned to Tuấn')
 }

@@ -5,8 +5,9 @@ import { Input } from '../../components/forms/Input/Input.tsx'
 import { SegmentedControl } from '../../components/navigation/SegmentedControl/SegmentedControl.tsx'
 import { fold } from '../../foundations/fold.ts'
 import { DURATION, EASE, reduced } from '../../foundations/motion.ts'
+import { composing } from '../../hooks/composing.ts'
 import { Icon, registerIcons } from '../../icons/Icon.tsx'
-import { isViaKey } from '../modality.ts'
+import { isViaKey, isViaTouch } from '../modality.ts'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { filterIcons } from './filter-icons.ts'
 import './FilterPanel.css'
@@ -256,7 +257,7 @@ export function FilterPanel({ anchor, onClose, view, display = [], filters = [],
 
   const items = () => [...body.current?.querySelectorAll<HTMLElement>('[data-item]') ?? []]
   const focusStart = () => {
-    const touch = !isViaKey() && matchMedia('(pointer: coarse)').matches
+    const touch = isViaTouch()
     const target = touch ? box.current : field.current ?? items().find(el => el.tabIndex === 0) ?? box.current
     target?.focus({ preventScroll: true })
   }
@@ -298,7 +299,7 @@ export function FilterPanel({ anchor, onClose, view, display = [], filters = [],
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.defaultPrevented) return
+    if (composing(event) || event.defaultPrevented) return
     const target = event.target as HTMLElement
     const inField = target === field.current
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey

@@ -11,7 +11,7 @@ import { isHashed } from './carry.mjs'
 import { serveSite } from './serve.mjs'
 
 const site = join(import.meta.dirname, '..')
-const PAGES = ['index', 'login', 'kept', 'choose', 'unsent']
+const PAGES = ['index', 'login', 'kept', 'choose', 'unsent', 'oauth']
 const hostOf = address => new URL(address).host
 const appsAt = field => PRODUCTS.filter(product => product.open).map(product => hostOf(product[field] ?? product.address))
 const HOSTS = [...new Set([...readConfig(site).routes.map(route => route.pattern), ...PRODUCTS.flatMap(product => [product.address, product.nextAddress, ...product.oldAddresses].filter(Boolean).map(hostOf))])]
@@ -116,6 +116,19 @@ test('the pages beside the app files answer only through the Worker', async () =
   }
 })
 
+for (const { when, next, apps } of STATES) test(`the page that connects an agent answers at legan.app through the Worker, and every app address leads there, ${when}`, async () => {
+  const at = (...asked) => askAt(next ? moved : local, ...asked)
+  const asked = `/oauth/authorize?state=${'a%2Fb+c'.repeat(600)}`
+  const page = await at(hostOf(SITE), asked)
+  assert.deepEqual([page.status, page.started, page.headers['x-frame-options'], page.headers['cache-control'], page.headers['referrer-policy'], page.headers['x-robots-tag']], [200, true, 'DENY', 'private, no-store', 'no-referrer', 'noindex'])
+  assert.match(String(page.body), /oauth-B1igFZ6z/)
+  for (const host of apps) {
+    const { status, started, headers } = await at(host, asked)
+    assert.deepEqual([host, status, started, headers.location], [host, 302, true, SITE + asked])
+  }
+  for (const path of ['/oauth', '/oauth/other']) assert.deepEqual([path, (await at(hostOf(SITE), path)).status], [path, 404])
+})
+
 for (const { when, next, apps } of STATES) test(`the address of each app keeps the 404s it gives for files of the site, ${when}`, async () => {
   const at = (...asked) => askAt(next ? moved : local, ...asked)
   for (const host of apps) {
@@ -156,7 +169,7 @@ test('an old address starts the Worker for files of the site and sends people on
 
 test('a prepared page that is not in the build is our 404 page, not an empty answer', async () => {
   const cookie = '__Host-legan_session=one'
-  for (const [host, path] of [[hostOf(SITE), '/login'], [hostOf(SITE), '/app/unsent'], [hostOf(SITE), '/acme'], [APPS[0], '/acme/issues']]) {
+  for (const [host, path] of [[hostOf(SITE), '/login'], [hostOf(SITE), '/app/unsent'], [hostOf(SITE), '/oauth/authorize'], [hostOf(SITE), '/acme'], [APPS[0], '/acme/issues']]) {
     const { status, started, headers, body } = await pageless.get(path, { headers: { host, cookie } })
     assert.deepEqual([host, path, status, started, headers['cache-control'], String(body)], [host, path, 404, true, 'no-store', FILES['/404.html']])
   }

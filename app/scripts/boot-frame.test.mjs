@@ -38,7 +38,7 @@ test('a collapsed Home sidebar puts the panel against the rail', () => {
 })
 
 test('pages whose sidebar the page draws, bare pages and unknown addresses get no panel edge', () => {
-  for (const pathname of ['/acme/inbox', '/acme/workbench/t1', '/acme/settings', '/acme/no-such-page', '/', '/acme']) {
+  for (const pathname of ['/acme/inbox', '/acme/work/t1', '/acme/settings', '/acme/no-such-page', '/', '/acme']) {
     assert.deepEqual(boot(pathname), { side: null, framed: false }, pathname)
   }
 })

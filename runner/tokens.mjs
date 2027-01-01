@@ -23,6 +23,19 @@ export function codexTokens(usage, model) {
 
 export const spentOf = ({ costUsd, tokens }) => ({ ...(costUsd !== undefined && { costUsd }), ...(tokens && { tokens }) })
 
+export function wholeOf(results) {
+  const counted = results.flatMap(({ tokens }) => tokens ?? [])
+  const turns = counted.flatMap(({ turn }) => turn ?? [])
+  const add = (sum, turn) => Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + turn[key]]))
+  return {
+    ...(results.at(-1).type === 'done' && { durationMs: results.reduce((sum, { durationMs }) => sum + (durationMs ?? 0), 0) }),
+    ...spentOf({
+      costUsd: results.findLast(({ costUsd }) => costUsd !== undefined)?.costUsd,
+      tokens: counted.length ? { ...counted.at(-1), ...(turns.length && { turn: turns.reduce(add) }) } : null,
+    }),
+  }
+}
+
 export function spentAt(event) {
   const spent = spentOf(event)
   return Object.keys(spent).length ? { ...spent, ...(event.type === 'done' && { finished: true }) } : null

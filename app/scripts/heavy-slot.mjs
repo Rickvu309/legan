@@ -27,7 +27,7 @@ export const CI_ROUTE = [
   '  node ci/dev.mjs remote <lane>   such as remote stories --only <story id pattern>, remote server <test file> or remote drive <step>...',
   '  node ci/dev.mjs remote <lane> --repeat <n>   runs an unreliable test n times at once on n machines and prints "k of n passed"',
   '  node ci/dev.mjs remote drive --site https://design.legan.app <step>...   design audit pictures of the public design site or landing page, spread over runners',
-  'Or land the branch so CI runs every lane: run node ci/run.mjs changed for the fast preflight, commit, then:',
+  'Or land the branch so CI runs every lane: run node ci/run.mjs quick, commit, then:',
   '  node ci/dev.mjs land --title "type(scope): subject" --body-file <file>   pushes and opens the PR',
   '  node ci/dev.mjs land --status --wait                                    follows CI and prints only the failing lines',
 ]
@@ -73,12 +73,21 @@ export function reasonRefusal(label) {
   ].join('\n')
 }
 
-function alive(pid) {
+export function processAlive(pid, { denied = true } = {}) {
   try {
     process.kill(pid, 0)
-    return true
   } catch (error) {
-    return error.code === 'EPERM'
+    return denied && error.code === 'EPERM'
+  }
+  if (process.platform !== 'linux') return true
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const [state] = fields
+    const threads = fields[17]
+    return state !== 'X' && !(state === 'Z' && threads === '1')
+  } catch {
+    return true
   }
 }
 
@@ -97,7 +106,7 @@ function read(path) {
 }
 
 function stale(path, slot) {
-  if (Number.isInteger(slot.pid)) return !alive(slot.pid)
+  if (Number.isInteger(slot.pid)) return !processAlive(slot.pid)
   try {
     return Date.now() - statSync(path).mtimeMs > UNWRITTEN_MS
   } catch {
@@ -155,14 +164,14 @@ function take(dir, capacity, record) {
 const records = (dir, pattern) => readdirSync(dir).filter(name => pattern.test(name)).sort().map(name => ({ path: join(dir, name), ...read(join(dir, name)) }))
 
 function holders(dir) {
-  return records(dir, SLOT).filter(slot => Number.isInteger(slot.pid) && alive(slot.pid))
+  return records(dir, SLOT).filter(slot => Number.isInteger(slot.pid) && processAlive(slot.pid))
 }
 
 function heldAbove(env) {
   const path = env[HELD]
   if (!path) return false
   const slot = read(path)
-  return Boolean(slot && Number.isInteger(slot.pid) && alive(slot.pid))
+  return Boolean(slot && Number.isInteger(slot.pid) && processAlive(slot.pid))
 }
 
 function worktreeOf(cwd) {
@@ -194,11 +203,29 @@ function refusal(label, capacity, waitMs) {
   ].join('\n')
 }
 
+function elapsedSeconds(text) {
+  const day = /^(\d+)-(.+)$/.exec(text)
+  const clock = (day ? day[2] : text).split(':')
+  if (!clock.length || clock.some(part => !/^\d+$/.test(part))) return null
+  const nums = clock.map(Number)
+  const seconds = nums.length === 1 ? nums[0]
+    : nums.length === 2 ? nums[0] * 60 + nums[1]
+    : nums.length === 3 ? nums[0] * 3600 + nums[1] * 60 + nums[2]
+    : null
+  if (seconds === null) return null
+  return seconds + (day ? Number(day[1]) * 86400 : 0)
+}
+
 function processTable() {
   try {
-    return execFileSync('ps', ['-eo', 'pid=,ppid=,etimes=,args='], { encoding: 'utf8', maxBuffer: 2 ** 26, stdio: ['ignore', 'pipe', 'ignore'] })
-      .split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean)
-      .map(([, pid, ppid, seconds, args]) => ({ pid: Number(pid), ppid: Number(ppid), seconds: Number(seconds), args }))
+    return execFileSync('ps', ['-eo', 'pid=,ppid=,etime=,args='], { encoding: 'utf8', maxBuffer: 2 ** 26, stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').map(line => {
+        const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+        if (!found) return null
+        const seconds = elapsedSeconds(found[3])
+        if (seconds === null) return null
+        return { pid: Number(found[1]), ppid: Number(found[2]), seconds, args: found[4] }
+      }).filter(Boolean)
   } catch {
     return []
   }
@@ -241,7 +268,7 @@ export function sweep(env = process.env, say = line => console.error(line), { tm
       continue
     }
     if (!record.stack || Date.now() - record.start <= idleMs) continue
-    if (Number.isInteger(record.owner) && alive(record.owner)) continue
+    if (Number.isInteger(record.owner) && processAlive(record.owner)) continue
     const unusedMs = record.touched ? Date.now() - lastTouch(record.touched) : null
     if (unusedMs !== null && unusedMs < IN_USE_MS) continue
     const why = `up ${duration(Date.now() - record.start)}${unusedMs === null ? '' : `, unused for ${duration(unusedMs)},`} with its agent gone`

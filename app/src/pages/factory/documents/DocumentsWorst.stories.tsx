@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Doc, ProjectFile } from '../../../../../shared/index.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
@@ -101,5 +102,39 @@ export const CutTitle: Story = {
     await expect(title.scrollWidth, 'the title is cut').toBeGreaterThan(title.clientWidth)
     await userEvent.hover(title)
     await waitFor(() => expect(title.title || screen.queryByRole('tooltip')?.textContent).toBe(full))
+  },
+}
+
+export const KeysMoveTheFocus: Story = {
+  ...page(LIST),
+  name: 'J and K move the focus, so a screen reader says the title',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('group', { name: 'Documents' }))
+    const [first, second] = list.getAllByRole('link')
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(first).toHaveFocus())
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(second).toHaveFocus())
+    await userEvent.keyboard('k')
+    await waitFor(() => expect(first).toHaveFocus())
+    const row = first!.closest('.row')!
+    await expect(getComputedStyle(first!).outlineStyle).toBe('none')
+    await expect(getComputedStyle(row).outlineStyle).toBe('solid')
+    await expect(getComputedStyle(row).outlineWidth).toBe('2px')
+    await expect(getComputedStyle(row).outlineOffset).toBe('-2px')
+  },
+}
+
+export const OIsNotOpen: Story = {
+  ...page(LIST),
+  name: 'O alone opens no document, so O then P can go on',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('group', { name: 'Documents' })
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(canvasElement.querySelector('.fac-doc-row.focused')).toBeVisible())
+    await userEvent.keyboard('o')
+    await expect(getRoute().path).toBe(LIST)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).not.toBe(LIST))
   },
 }

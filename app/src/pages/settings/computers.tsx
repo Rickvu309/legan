@@ -5,15 +5,19 @@ import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Go, Page } from './kit.tsx'
-import { AGENTS, AGENT_IDS, chosenComputer, computersOf, isWindows, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, anyAgent, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { setModel } from './setAgent.ts'
 import { useDates } from './dates.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
-import { ComputersPlace, ON_WINDOWS, computerLine, computerMark } from './computerFacts.ts'
+import { ComputersPlace, computerLine, computerMark, seenLine } from './computerFacts.ts'
+import { pickDefault } from '../../lib/defaultAgent/pickDefault.ts'
+import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
+import { savedComputer } from './workRoutes.ts'
 
 const NONE: ComputerRecord[] = []
 const NO_MODEL = undefined as unknown as string
@@ -31,15 +35,17 @@ export function ComputerRows() {
 }
 
 export function ComputerState({ computer }: { computer: ComputerRecord }) {
-  const { tone, label } = computerMark(computer, useAccounts())
+  const { tone, label } = computerMark(computer, useAccounts(), useStore(s => s.agentAccounts))
   return <State tone={tone}>{label}</State>
 }
 
 function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
   const d = useDates()
-  const seen = computer.lastSeenAt ? `Last seen ${recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}.` : 'Not connected yet.'
+  const accounts = useStore(s => s.agentAccounts)
+  const list = useAccounts()
+  const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
-    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={`${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
+    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={seenLine(computer, { seen, accounts, list })}>
       <ComputerState computer={computer} /><Go />
     </SettingsRow>
   )
@@ -92,12 +98,12 @@ function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
   return (
     <SettingsSection className="s-section" title={title} description={off ? 'Add a computer to choose its agent and models.' : description}>
       <SettingsCard flush>
-        <SettingsRow label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
+        <SettingsRow data-part="default-agent" label="Default agent" disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
-            options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label }))}
-            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            options={givenDefaults(c.agent, list)}
+            onChange={v => pickDefault(v as AgentId)} />
         </SettingsRow>
-        {AGENT_IDS.map(id => <ModelRow key={id} c={target} id={id} off={off} list={list} />)}
+        {givenAgents(list).map(id => <ModelRow key={id} c={target} id={id} off={off} list={list} />)}
       </SettingsCard>
     </SettingsSection>
   )
@@ -107,14 +113,14 @@ export function Computers() {
   const list = useStore(s => s.computers) ?? NONE
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
-  const chosen = chosenComputer(computer, list)
+  const chosen = savedComputer(computer, list)
   const { sub, add, ready } = use(ComputersPlace)
   const none = list.length === 0
   return (
-    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? `Legan does your work on these computers, with ${anyAgent()}.`} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {none ? !ready && (
         <SettingsSection className="s-section">
-          <ComputerList empty="No computer yet" />
+          <ComputerList empty="No computers yet" />
         </SettingsSection>
       ) : (
         <SettingsSection className="s-section">

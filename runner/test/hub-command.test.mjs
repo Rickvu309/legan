@@ -16,7 +16,7 @@ import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels, read
 import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
 import { newKey } from '../hub-callers.mjs'
 import { newInvitation } from '../hub-invite.mjs'
-import { bornAt, hubServiceOf, isStill, recordOf } from '../hub-service.mjs'
+import { bornAt, foundAgain, hubServiceOf, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
 import { tailnetOf } from '../tailscale.mjs'
@@ -25,6 +25,8 @@ import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { hearing } from './hearing.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -33,7 +35,7 @@ const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
 
 async function earlier(t, onTerm = '{}') {
-  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => ${onTerm}); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => ${onTerm}); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   let up = false
   child.stdout.once('data', () => { up = true })
@@ -72,9 +74,10 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-hubcmd-'))
   const backend = await fakeBackend({ me: hub === null ? {} : { hub } })
   const home = legan(join(dir, 'home'))
-  const env = { NODE_OPTIONS: WITH_ME, LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
+  const env = { NODE_OPTIONS: nodeOptions(WITH_ME), LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
   const { token } = await pair(backend, home)
   const store = hubStore(home)
+  hearing(t, store)
   const network = tailnetOf(backend.url, env.LEGAN_TAILSCALE)
   const run = async (args, { input = '' } = {}) => {
     const said = []
@@ -97,12 +100,24 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     })
     return { code, said }
   }
-  t.after(async () => {
+  const stopHub = async () => {
     const live = store.live()
-    store.saveSettings({ on: false, port: null })
-    if (live && live.pid !== process.pid && await isStill(live)) signalTo(live.pid, 'SIGKILL')
-    await backend.close()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    try {
+      store.saveSettings({ on: false, port: null })
+    } finally {
+      if (live && live.pid > 2 && live.pid !== process.pid && (await foundAgain(live))?.sure) signalTo(live.pid, 'SIGKILL')
+    }
+  }
+  t.after(async () => {
+    try {
+      await stopHub()
+    } finally {
+      try {
+        await within(WIDE, backend.close(), 'the stand-in hub backend to close')
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+      }
+    }
   })
   return { dir, backend, home, network, store, run, cli, token, env, port: () => store.settings().port, log: () => existsSync(join(home.home, 'hub.log')) ? readFileSync(join(home.home, 'hub.log'), 'utf8') : '' }
 }
@@ -679,7 +694,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
       const here = await desk(t)
       const clock = join(here.dir, 'clock')
       const setClock = to => writeFileSync(clock, String(to))
-      here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
+      Object.assign(here.env, { NODE_OPTIONS: nodeOptions(WITH_ME, clockIn(clock)) })
       const held = Promise.withResolvers()
       const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
       await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))
@@ -748,7 +763,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     assert.ok(!patient.lines.some(line => /moves to Legan runner/.test(line)))
     patient.finisher()()
     assert.equal(await first.whole, 'first last')
-    await patient.done
+    await within(WIDE, patient.done, 'the hub to finish moving versions')
     setClock(0)
     const hasty = await updating(t, { finishMs: 5000, patienceMs: 500 })
     const second = await hasty.open()
@@ -758,7 +773,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     await eventually(() => hasty.lines.some(line => /moves to Legan runner/.test(line)), 'the hub to lose its patience', 5000)
     hasty.finisher()()
     assert.equal(await second.whole, 'first last')
-    await hasty.done
+    await within(WIDE, hasty.done, 'the hub to finish moving versions')
   })
 }
 
@@ -866,8 +881,18 @@ async function updating(t, times) {
   here.store.saveCallers([{ id: 'c1', name: 'desk', hash, device: { id: 'n1', user: '1' }, addedAt: '' }])
   const lines = []
   let ended = null
-  const done = hubService({ ...here, log: line => lines.push(line), lookMs: 10, own: join(realpathSync(versions), '1.0.0'), ...times }).then(code => { ended = code; return code })
-  t.after(async () => { here.store.saveSettings({ on: false, port: null }); finish?.(); await done })
+  let stopping = false
+  const store = { ...here.store, settings: () => stopping ? { on: false, port: null } : here.store.settings() }
+  const done = hubService({ ...here, store, log: line => lines.push(line), lookMs: 10, own: join(realpathSync(versions), '1.0.0'), ...times }).then(code => { ended = code; return code })
+  t.after(async () => {
+    stopping = true
+    try {
+      here.store.saveSettings({ on: false, port: null })
+    } finally {
+      finish?.()
+      await within(WIDE, done, 'the updating hub to stop')
+    }
+  })
   await eventually(() => here.store.live()?.address, 'the hub')
   const open = async () => {
     const { path, headers, body } = message(key)
@@ -893,7 +918,7 @@ test('a new version cuts no answer: the hub moves when none is open, and takes r
   assert.equal(hub.ended(), null)
   hub.finisher()()
   assert.equal(await second.whole, 'first last')
-  await hub.done
+  await within(WIDE, hub.done, 'the hub to finish moving versions')
   assert.equal(hub.ended(), 75)
 })
 
@@ -906,7 +931,7 @@ test('a hub that is never quiet moves in the end, and still finishes what is ope
   assert.equal(hub.ended(), null)
   hub.finisher()()
   assert.equal(await first.whole, 'first last')
-  await hub.done
+  await within(WIDE, hub.done, 'the hub to finish moving versions')
   assert.equal(hub.ended(), 75)
 })
 
@@ -920,7 +945,7 @@ test('a hub that is told to stop while it moves stays off', POSIX, async t => {
       stop(hub)
       hub.finisher()()
       assert.equal(await first.whole, 'first last')
-      await hub.done
+      await within(WIDE, hub.done, 'the hub to finish moving versions')
       assert.equal(hub.ended(), 0)
     })
   }

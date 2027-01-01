@@ -32,6 +32,18 @@ function visibleTop(el: HTMLElement) {
   return 0
 }
 
+export function besideText(root: HTMLElement, text: Range | Element) {
+  const box = root.getBoundingClientRect()
+  const rects = [...text.getClientRects()].filter(r => r.width || r.height)
+  const first = rects[0] ?? text.getBoundingClientRect()
+  const last = rects.at(-1) ?? first
+  const fits = first.top - HEIGHT - GAP >= visibleTop(root)
+  return {
+    top: Math.round(fits ? first.top - box.top - HEIGHT - GAP : last.bottom - box.top + GAP),
+    left: Math.round(Math.max(0, Math.min(first.left - box.left, box.width - ROOM))),
+  }
+}
+
 export function readSelection(root: HTMLElement | null) {
   const sel = getSelection()
   if (!root || !sel?.rangeCount || sel.isCollapsed) return null
@@ -39,17 +51,11 @@ export function readSelection(root: HTMLElement | null) {
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
   const text = selectedText(root, range)
   if (!text.replace(/[\s\u200b]/g, '')) return null
-  const box = root.getBoundingClientRect()
-  const rects = [...range.getClientRects()].filter(r => r.width || r.height)
-  const first = rects[0] ?? range.getBoundingClientRect()
-  const last = rects.at(-1) ?? first
-  const fits = first.top - HEIGHT - GAP >= visibleTop(root)
   return {
     text,
     blockId: blockOf(range),
     range: range.cloneRange(),
-    top: Math.round(fits ? first.top - box.top - HEIGHT - GAP : last.bottom - box.top + GAP),
-    left: Math.round(Math.max(0, Math.min(first.left - box.left, box.width - ROOM))),
+    ...besideText(root, range),
   }
 }
 
@@ -115,21 +121,25 @@ export function AskSelection({ root, onAsk }: Props) {
         e.preventDefault()
         e.stopPropagation()
         back()
-      } else if (!onButton() && e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (!onButton() && !(e.target as Element).closest('[contenteditable=plaintext-only]') && e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         button.current?.focus()
       }
     }
     document.addEventListener('selectionchange', read)
+    document.addEventListener('scrollend', read, true)
     window.addEventListener('resize', read)
     el.addEventListener('pointerdown', down)
     document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', up)
     el.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('selectionchange', read)
+      document.removeEventListener('scrollend', read, true)
       window.removeEventListener('resize', read)
       el.removeEventListener('pointerdown', down)
       document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', up)
       el.removeEventListener('keydown', key)
     }
   }, [root])

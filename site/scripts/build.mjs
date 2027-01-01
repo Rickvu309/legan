@@ -2,6 +2,8 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } fr
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { siteList } from './runner-list.mjs'
+import pkg from '../../runner/package.json' with { type: 'json' }
 import { buildInstall } from '../../runner/install/build.mjs'
 import { SITE } from '../products.js'
 import { APP_HEADER_RULES } from '../worker/headers.js'
@@ -75,7 +77,9 @@ async function writeSite(name, published, options) {
   if (published.home) copyFileSync(join(gallery, 'Newsreader-OFL.txt'), join(dist, 'fonts/Newsreader-OFL.txt'))
   for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
   writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...frame.files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
-  return { dist, installer: buildInstall(dist) }
+  const installer = buildInstall(dist)
+  await siteList(join(dist, 'runner', installer.version), installer.version, pkg.runnerKeys, process.env, process.argv.slice(2))
+  return { dist, installer }
 }
 
 const { dist, installer } = await writeSite('dist', PUBLISHED)
@@ -86,7 +90,7 @@ await writeSite('dist-former', FORMER)
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
-for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
+for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html', 'oauth.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
 
 const primaryFont = readdirSync(appOut).find(name => /^InterVariable-primary-[\w-]+\.woff2$/.test(name))
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
@@ -97,7 +101,7 @@ const keptName = `kept-page-${hashOf(keptScript)}.js`
 writeFileSync(join(appOut, keptName), keptScript)
 writeFileSync(join(appOut, 'kept.html'), readFileSync(join(src, 'kept.html'), 'utf8').replace('/kept.js', `/${keptName}`))
 const recoverScript = '<script src="/assets/app/recover.js"></script>'
-for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html']) {
+for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html', 'oauth.html']) {
   const file = join(appOut, page)
   let html = readFileSync(file, 'utf8')
   if (!html.includes(fontPreload)) html = html.replace('</head>', `  ${fontPreload}\n</head>`)

@@ -1,19 +1,22 @@
 import { createElement, type ReactNode } from 'react'
 import type { Feedback, FeedbackStatus, FeedbackTheme, PriorityId } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { arrived, factoryApi } from '../api.ts'
+import { sendOnce } from '../kit/sendOnce.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { Made } from './Made.tsx'
 import { counted } from './model.ts'
 import { oneLine } from './words.ts'
-import { nowISO } from '../kit/clock.ts'
+import { nowISO, nowMs } from '../kit/clock.ts'
 
 type Undo = () => void
+type Step = { message: ReactNode; madeAt: number; undo: Undo }
 
-const undos: Undo[] = []
-const MOST_UNDOS = 50
+const steps: Step[] = []
+const MOST_STEPS = 50
+const STEP_COMES_BACK_MS = 60_000
 
 let goBack: ((ids: readonly string[]) => void) | null = null
 
@@ -22,24 +25,23 @@ export function onUndone(run: (ids: readonly string[]) => void): () => void {
   return () => { if (goBack === run) goBack = null }
 }
 
+const show = ({ message, undo }: Step) => toast(message, { action: 'Undo', onAction: undo, replaceKey: 'feedback' })
+
 function done(message: ReactNode, records: readonly { id: string }[], undo: Undo): void {
-  const once = () => {
-    const at = undos.indexOf(once)
+  const step: Step = { message, madeAt: nowMs(), undo: () => {
+    const at = steps.indexOf(step)
     if (at < 0) return
-    undos.splice(at, 1)
+    steps.splice(at, 1)
     undo()
     goBack?.(records.map(record => record.id))
-  }
-  undos.push(once)
-  if (undos.length > MOST_UNDOS) undos.shift()
-  toast(message, { action: 'Undo', onAction: once, replaceKey: 'feedback' })
-}
-
-export function undoLast(): void {
-  const last = undos.at(-1)
-  if (!last) return
-  last()
-  toast('Undone', { replaceKey: 'feedback' })
+    const before = steps.at(-1)
+    if (before && nowMs() - before.madeAt < STEP_COMES_BACK_MS) return void show(before)
+    steps.length = 0
+    toast('Undone', { replaceKey: 'feedback' })
+  } }
+  steps.push(step)
+  if (steps.length > MOST_STEPS) steps.shift()
+  show(step)
 }
 
 const nameOf = (records: readonly { key: string }[], many = 'pieces'): string => records.length === 1 ? records[0]!.key : `${records.length} ${many}`
@@ -77,12 +79,19 @@ export const setThemeAssignee = (themes: readonly FeedbackTheme[], assignee: str
 
 export const archiveThemes = (themes: readonly FeedbackTheme[]): void => change('feedbackThemes', themes, { archivedAt: nowISO() }, `${nameOf(themes, 'themes')} archived`)
 
-export const problemOf = (error: unknown, kept: string): string =>
-  error instanceof ApiError && !error.network && error.status < 500 ? error.message : `Legan can’t be reached. ${kept}`
+const refused = (error: unknown): error is ApiError => error instanceof ApiError && !error.network && error.status < 500
+
+export const problemOf = (error: unknown, kept: string): string => refused(error) ? error.message : `Legan can’t be reached. ${kept}`
+
+const unsavedThemes = new Map<string, () => void>()
 
 export async function newThemeWith(project: string, title: string, items: readonly Feedback[], fields: Partial<FeedbackTheme> = {}): Promise<FeedbackTheme | null> {
+  const input = { project, title: oneLine(title).slice(0, 300), type: items[0]?.type ?? 'other', ...fields, feedback: items.map(item => item.id) }
+  const words = JSON.stringify(input)
   try {
-    const theme = await factoryApi().createTheme({ requestId: newRequestId('theme'), project, title: oneLine(title).slice(0, 300), type: items[0]?.type ?? 'other', ...fields, feedback: items.map(item => item.id) })
+    const theme = await sendOnce(['theme', input], requestId => factoryApi().createTheme({ requestId, ...input }))
+    unsavedThemes.get(words)?.()
+    unsavedThemes.delete(words)
     await arrived('feedbackThemes', theme.id)
     const back = items.filter(item => item.status === 'dismissed')
     for (const item of back) editRecord('feedback', item.id, { status: 'new' })
@@ -92,7 +101,11 @@ export async function newThemeWith(project: string, title: string, items: readon
     })
     return theme
   } catch (error) {
-    toast(problemOf(error, 'No theme was made.'), { tone: 'error' })
+    const dismiss = toast(problemOf(error, `The theme “${input.title}” may not be saved yet.`), {
+      tone: 'error', replaceKey: `theme:${input.title}`,
+      ...(!refused(error) && { duration: Infinity, action: 'Try again', onAction: () => void newThemeWith(project, title, items, fields) }),
+    })
+    if (dismiss) unsavedThemes.set(words, dismiss)
     return null
   }
 }

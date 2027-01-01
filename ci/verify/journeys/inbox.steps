@@ -2,28 +2,28 @@ sign-in
 go /inbox
 drawn
 see No notifications
-go /workbench
+go /work?home=work
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 server computers has Verify computer
-go /workbench
+go /work?home=work
 click textbox Message Legan
 type [stand-in:report] Inbox finished check
 press Mod+Shift+Enter
 find textbox Message Legan
 wait run settled
 server new inbox has "outcome":"done"
-go /workbench
+go /work?home=work
 click textbox Message Legan
 type [stand-in:ask] Inbox question check
 press Mod+Shift+Enter
 find textbox Message Legan
 wait run settled
 server new inbox has "outcome":"waiting_input"
-go /workbench
+go /work?home=work
 click textbox Message Legan
 type Inbox failure check
 press Mod+Shift+Enter
@@ -58,11 +58,11 @@ wait run settled
 server inbox has no "outcome":"working"
 see-no Legan is working on this
 shot answered-done
-go /workbench
+go /work?home=work
 click textbox Message Legan
 type [stand-in:wait] Inbox stop check
 press Enter
-url /workbench/
+url /work/
 click button Stop responding
 wait run settled
 server new agentRuns has "state":"stopped"
@@ -89,11 +89,11 @@ clock +2d
 drawn
 find option ~Unread Legan Inbox failure check
 shot woken
-go /workbench
+go /work?home=work
 click textbox Message Legan
 type [stand-in:report] Inbox watched check
 press Enter
-url /workbench/
+url /work/
 wait run settled
 server new inbox has "outcome":"done"
 find complementary Document pane

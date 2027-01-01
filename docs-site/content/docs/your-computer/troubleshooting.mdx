@@ -12,7 +12,7 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 | --- | --- | --- |
 | The computer shows **Offline** | The computer is asleep, off, behind a network's sign-in page, or the runner stopped | See [Computer and runner](#computer-and-runner) |
 | Work has not started yet | No computer is online, or the agent is not ready | See [Work and results](#work-and-results) |
-| An agent shows **is not signed in.** | Claude Code or Codex was signed out | Run the command shown on that computer |
+| An agent shows **is not signed in.** | The agent was signed out | Run the command shown on that computer |
 | The work failed | The agent or the runner hit an error | See [Work and results](#work-and-results) |
 | Legan’s changes were not applied | Someone edited the document while Legan worked | See [Work and results](#work-and-results) |
 
@@ -24,7 +24,9 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 1. Wake the computer and log in to your user account. The runner starts by itself when you log in.
 2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
-4. If that does not help, copy a fresh command from **Settings**, **Router**, **Add computer** and run it again. This keeps your task folders.
+4. If that does not help, install Legan again without connecting it again: `curl -fsSL https://legan.app/install.sh | bash` on macOS and Linux, or `irm https://legan.app/install.ps1 | iex` in PowerShell on Windows. The computer stays connected and keeps its settings. This stops any Legan work that still runs there. If the terminal says that the command is missing its connection code, or that this computer was disconnected, copy a command from **Settings**, **Router**, **Add computer** and run that one. It then connects as a new computer, and some of its settings start over. If the page of the new computer asks **Is this the same computer?**, select **Yes, same computer** and your choices move over.
+
+If you chose Legan's folder yourself on macOS or Linux, use the `bin` folder in that folder for step 3. Before step 4, run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal.
 
 If a Linux computer goes offline each time you log out of it, run `sudo loginctl enable-linger "$USER"` on it. See [A rented machine](/your-computer/rented-machine#if-it-goes-offline-when-you-log-out).
 </Accordion>
@@ -44,13 +46,21 @@ If it stops at the same step again, send the message to Legan support.
 </Accordion>
 
 <Accordion title="The runner needs an update">
-The computer's page in **Router** shows **Update available**. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
+The computer's page in **Router** shows **Update available**. The runner updates by itself when no Legan work runs on the computer. To update now, copy the command on that page and run it on the computer while no Legan work runs there, in the same user account that Legan was installed in. The update stops work that is running. The computer stays connected and keeps its settings.
+
+If the page shows **This update needs a command**, the new version comes with a newer Node.js, and the runner can't install that by itself. To update, run the command on that page on the computer while no Legan work runs there.
+
+The command from **Add computer** is for connecting a computer. On a connected one it also installs the newest version, but connects the computer again as a new one, and some of its settings start over.
+
+If you chose Legan's folder yourself on macOS or Linux, first run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal.
+
+If the page says **Back on an earlier version** or **The new version didn’t start**, the newest version didn't work on that computer, so it stays on the one it had. You don't need to do anything. It takes the next version by itself.
 </Accordion>
 
 <Accordion title="The uninstall left something in place">
 On macOS and Linux, you may see one of these messages from `legan uninstall`:
 
-- **does not answer. Nothing was removed.**: the uninstall needs the runner and got no answer from it, so Legan is still installed. Copy a fresh command from **Add computer** and run it, then run the uninstall again. If you chose Legan's folder yourself, first run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal. If that folder is your home folder or a system folder, don't do this: remove the computer in **Router** only.
+- **does not answer. Nothing was removed.**: the uninstall needs the runner and got no answer from it, so Legan is still installed. Install it again as in step 4 of [The computer shows Offline](#computer-and-runner), then run the uninstall again. If you chose Legan's folder yourself, first run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal. If that folder is your home folder or a system folder, don't do this: remove the computer in **Router** only.
 - **Couldn't tell Legan to forget this computer**: Legan is gone from the computer, but **Router** may still list it. Remove the computer there.
 - **The background service of a hub on this login may belong to another Legan**: that service stays. If no other Legan on this login uses it, delete the file that the message names. If it names no file, there is nothing to delete.
 - **The background service on this login belongs to Legan in another folder**: that service stays, because it isn't part of the Legan you removed. You have nothing to do.
@@ -63,46 +73,47 @@ The issue says why the work is waiting, and email or Telegram tell you once. The
 
 - **No computer is connected yet**: [install the runner](/your-computer/install).
 - **None of your computers is online**: wake one up, or see **The computer shows Offline** above.
-- **None of your computers has Claude Code ready** (or Codex): install the agent on one and sign in, or send the work again with the other agent.
+- **None of your computers has Claude Code ready** (or Codex, or Grok Build): install the agent on one and sign in, or send the work again with another agent.
 - **A computer is offline**: wake it. To use another one, open **Settings**, then **Router**, choose another **Default computer** under **What goes where**, and send the work again.
 - **You have more than one account**: Legan doesn't guess which one to use. Choose a **Default computer** in the same place, and the work begins.
 </Accordion>
 
 <Accordion title="An agent is not ready">
-Open the computer in **Router**. **What it can run** shows a line for Claude Code and Codex.
+Open the computer in **Router**. **What it can run** shows a line for each agent.
 
 - **is not installed.**: install it, using **How to install**.
-- **is not signed in.**: on that computer, run the command shown, such as `claude` or `codex login`, and sign in.
-- **can't start its safety sandbox on that computer.**: Legan will not run that agent there. Use the other agent on that computer, or update the agent and check again. On Ubuntu, run `~/.legan/bin/legan status` on that computer: if Ubuntu stops the sandbox, it shows how to fix that.
+- **is not signed in.**: on that computer, run the command shown, such as `claude`, `codex login` or `grok login`, and sign in.
+- **can't start its safety sandbox on that computer.**: Legan gives that agent no work there. Use another agent on that computer, or update the agent and check again. On Ubuntu, run `~/.legan/bin/legan status` on that computer: if Ubuntu stops the sandbox, it shows how to fix that.
 - **CLAUDE_CONFIG_DIR on that computer is set to your home folder**, or the same with **CODEX_HOME**: where you set it, change it to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer. If the line stays, restart the computer.
-- **LEGAN_HOME on that computer is set to your home folder**: here `legan restart` isn't enough. Where you set it, change it to a folder of its own, such as `.legan` in your home folder. Open a terminal on that computer and run `export LEGAN_HOME="$HOME/.legan"`, or the folder you chose. Then copy a fresh command from **Add computer** and run it in the same terminal. Legan lists it as a new computer that starts empty. Add your repositories again, and set up again what else you used there: connected AI accounts, AI addresses, sharing and a hub. Your task files stay in `tasks` in the old folder. Then remove the old computer in **Router** only. Don't run `legan uninstall` for the old folder.
+- **LEGAN_HOME on that computer is set to your home folder**: here `legan restart` isn't enough. Where you set it, change it to a folder of its own, such as `.legan` in your home folder. Open a terminal on that computer and run `export LEGAN_HOME="$HOME/.legan"`, or the folder you chose. Then copy a fresh command from **Add computer** and run it in the same terminal. Legan lists it as a new computer that starts empty. Add your repositories again, and set up again what else you used there: connected AI accounts, AI addresses, sharing and a hub. Your task files stay in `tasks` in the old folder. If the page of the new computer asks **Is this the same computer?**, select **Yes, same computer**: your choices move over, and Legan removes the old one from the list. If it still doesn't ask after a few minutes, remove the old computer in **Router** only. Don't run `legan uninstall` for the old folder.
 - **A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder**: find which of the three it is, and do the same.
+- **Legan’s own folder on that computer is in a system folder that Codex can always read**: use Claude Code there, or give Legan a folder outside the system folders, with the **LEGAN_HOME** steps above.
 
-See [Claude Code and Codex](/your-computer/claude-code-and-codex).
+See [Claude Code, Codex and Grok Build](/your-computer/claude-code-and-codex).
 </Accordion>
 
 <Accordion title="A run failed">
-The issue shows what went wrong. Fix the cause, then select **Run again** on the work. By email or Telegram, reply to Legan's message to try again.
+The issue shows what went wrong. Fix the cause, then select **Try again** on the work. If Legan lost contact with the computer or the runner restarted, the button is **Run again**. By email or Telegram, reply to Legan's message to try again.
 
 Common causes:
 
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
 - **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
-- **Stopped at your plan's limit**: the work says when the limit resets. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
-- Another error from Claude Code or Codex itself: fix it in the agent, then run again.
+- **Stopped at your plan's limit**: the work says when the limit resets, but not for Grok Build, which gives no time. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan doesn't move work that has stopped. For new work, you can set [an order of accounts](/your-computer/claude-code-and-codex#when-an-account-reaches-its-limit).
+- Another error from the agent itself: fix it in the agent, then run again.
 </Accordion>
 
 <Accordion title="The result was not applied">
 If someone edited a document or deck while Legan worked on it, Legan does not overwrite their edit. The issue says that Legan’s changes to the document were not applied, and Legan’s version is saved in the document's history. Open the history to compare it with the current text, and restore it if you want it.
 
-If the document was deleted while Legan worked, Legan attaches its file to the issue instead.
+If the document was deleted while Legan worked, Legan attaches its file to the issue instead, unless the document had become private.
 </Accordion>
 
 <Accordion title="An email or Telegram message did not become work">
-For email, open **Bot**, **Bot settings**, **Email** and look under **Held mail**. It lists mail Legan held back in the last 7 days, and why. Select **Allow this sender** for someone you know. See [Email](/channels/email#mail-that-does-not-become-work).
+For email, open **Bot settings**, then **Email**, and check that you wrote from an address under **Allowed senders**. **Held mail** lists mail from the last 7 days that Legan could tell was yours, and why it was held. If a new address there is yours, select **Allow this sender** and confirm it. See [Email](/channels/email#mail-that-does-not-become-work).
 
-For Telegram, check that the **Telegram** page shows **Connected**. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
+For Telegram, check that the **Telegram** page shows **Connected**. If it says **Messages to this bot don’t reach Legan**, connect the bot again there. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
 </Accordion>
 
 ## See also

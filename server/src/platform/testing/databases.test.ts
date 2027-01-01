@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { testApp, testPlatform, type TestPlatform } from './index.ts'
 
 const runAlone = (platform: TestPlatform, body: string) =>
@@ -84,4 +89,38 @@ test('a database that cannot be dropped is named and fails nothing', async t => 
 
   assert.equal(child.status, 0, child.stderr)
   assert.match(child.stderr, new RegExp(`^The test database ${held} was not dropped: `, 'm'))
+})
+
+const suite = process.env['LEGAN_TEST_PG_SUITE']
+
+test('workers copy one migrated schema into independent databases and a SQL edit gets a fresh schema', { skip: !suite || suite !== process.env['LEGAN_TEST_PG_HOST'] || !!process.env['LEGAN_TEST_PG_URL'] }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-schema-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const migration = join(dir, '001_stamp.sql')
+  const run = async () => {
+    const script = `
+      import { testApp } from './index.ts'
+      const migrations = new URL(${JSON.stringify(pathToFileURL(dir + '/').href)})
+      const { platform } = await testApp([{ name: 'stamp', migrations, start: () => ({}) }])
+      try {
+        const { rows } = await platform.db.query('delete from stamp returning id')
+        console.log(platform.database, rows[0].id)
+      } finally {
+        await platform.close()
+      }
+    `
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: import.meta.dirname, env: { ...process.env, NODE_TEST_CONTEXT: '' }, timeout: 90_000,
+    })
+    const [database, id] = stdout.trim().split(' ')
+    assert.ok(database && id)
+    return { database, id }
+  }
+
+  writeFileSync(migration, 'create table stamp as select gen_random_uuid() as id')
+  const [a, b] = await Promise.all([run(), run()])
+  assert.notEqual(a.database, b.database)
+  assert.equal(a.id, b.id)
+  writeFileSync(migration, 'create table stamp as select 42 as id')
+  assert.equal((await run()).id, '42')
 })

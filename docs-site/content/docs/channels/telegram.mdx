@@ -10,7 +10,9 @@ The bot is yours alone. Only the Telegram account that pressed **Start** can use
 
 ## Connect your bot
 
-Open **Bot**, then **Bot settings**. Under **Connections**, select **Telegram**. The page walks you through three steps.
+Open **Bot**. If **Bot settings** isn't open yet, select the gear at the top. Under **Connections**, select **Telegram**. The page walks you through three steps.
+
+If Telegram is only on your phone, select **Copy link** beside **Open BotFather** or **Start in Telegram**, and open the link on your phone.
 
 <Steps>
 <Step title="Make a bot">
@@ -20,7 +22,7 @@ Select **Open BotFather**. In Telegram, send `/newbot` to @BotFather. Pick a nam
 Paste the token into the field on the **Telegram** page and select **Connect**. The step shows **Connected as @yourbot**.
 </Step>
 <Step title="Start the chat">
-Select **Start in Telegram**. It opens a chat with your bot. Press **Start** in that chat. The bot answers that it is linked, and the **Telegram** page shows **Connected**.
+Select **Start in Telegram**. It opens a chat with your bot. The link works for up to one hour and links one chat. Press **Start** in that chat. The bot answers that it is linked, and the **Telegram** page shows **Connected**.
 </Step>
 </Steps>
 
@@ -30,14 +32,14 @@ Keep the token private. Anyone with it can control the bot.
 
 Write to your bot in plain words. Say what you want back and in what form.
 
-- **Text** becomes the request. A new issue takes its title from your first sentence.
-- **Files and photos** are saved on the issue, and the agent can read them. Add a caption to say what to do with them. Telegram does not let bots download files over 20 MB, so send those by email or upload them in the Legan app.
+- **Text** becomes the request. A new issue takes its title from your first sentence. If you name the task, as in "Start a task called Plan the party", it gets that name.<When open="conversation"> If you only say yes to something Legan proposed, the issue is named after that document or that proposal.</When>
+- **Files and photos** are saved on the issue, and the agent can read them. Add a caption to say what to do with them. Telegram does not let bots download files over 20 MB, so upload those in the Legan app.
 - **An album** is one request with all its photos and files. Put your words in the caption.
 - **Voice messages, audio, videos, stickers and locations** do not work yet. The bot says so and asks you to write it as text.
 
 If you forward a message or send a quote without a word of your own, Legan saves it and starts nothing. The bot asks what to do with it. Answer in the chat, for example with "Summarise it". After a day, answer with a reply to the bot's question. A quote that you send as a reply to a message from Legan counts as your answer, and work starts. If you add a comment when you forward, the comment tells Legan what to do, and both go to the same issue. If your comment starts no work, the bot asks what to do with the forward.
 
-The bot answers each <When held="conversation">message</When><When open="conversation">request</When> so you know where it went, for example "Got it. This is a new task, LEG-42, and Legan is working on it." If no computer is online, it also tells you the task starts by itself when one is.
+The bot answers each <When held="conversation">message</When><When open="conversation">request</When> so you know where it went, for example "Got it. This is a new issue, LEG-42 (Summarise the report), and Legan is working on it." If no computer is online, it also tells you the work starts by itself when one is.
 
 If Legan cannot read a message after several tries, the bot says which one and asks you to send it again.
 
@@ -54,7 +56,7 @@ Telegram has no threads, so Legan uses these rules:
 | A reply to a Legan message | The issue that message was about |
 | A message while Legan works on an issue or waits for your answer, also about a forward | Your newest issue |
 | Any other message | A new issue |
-| A message that starts with `/new` | Always a new task |
+| A message that starts with `/new` | Always a new issue |
 | `/now` | Nothing new. The bot lists what needs you, what is working and what is ready to check, also when your computer is off |
 | `/stop` | Nothing new. The bot stops the work you started from Telegram and your messages that wait to start, and says what it stopped |
 | <When open="notices">`/pause`</When> | <When open="notices">Nothing new. No notices until you send `/pause off`. The bot still answers you</When> |
@@ -69,7 +71,7 @@ Your chat with the bot is [your conversation with Legan](/channels/your-conversa
 | You send | What happens |
 | --- | --- |
 | A reply to a Legan message about an issue | It goes to that issue, also with a file |
-| A file, a photo or a forwarded message | A new issue, or your newest one while Legan works on it or waits for your answer |
+| A file, a photo or a forwarded message | A new issue. A comment you send with a forward goes to the same issue |
 | A message that starts with `/new` | Always a new issue |
 | Any other message | Legan answers it, starts a new issue or adds it to one that is still open |
 | `/now` | The bot lists what needs you, what is working and what is ready to check, also when your computer is off |
@@ -88,9 +90,9 @@ When Legan starts work from your message by itself, its answer has the button **
 
 </When></When>
 
-If you send `/new` on its own, the bot asks for the request, and your next message starts a new issue.
+If you send `/new` on its own, the bot asks for the request, and your next message within 30 minutes starts a new issue.
 
-If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
+If Legan is still working when you add to an issue, your message is saved on the issue, and the bot tells you so. When the current work finishes, Legan starts on every message that waited, in one go.
 
 ## Get the result
 
@@ -98,12 +100,18 @@ When the work finishes, the bot replies to your message in the same chat.
 
 | What happened | What the bot sends |
 | --- | --- |
-| The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
+| The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If your message asks for a PDF, a PDF of each document comes with it. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
 | Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
-| The work could not finish | What went wrong. Reply to try again. If Legan answers in your chat, a reply that ends with a question mark, such as "Why did it stop?", gets an answer. |
-| The work was stopped | That it stopped. Reply to start it again. After `/stop`, its list says so instead. |
+| The work could not finish | What went wrong. Reply to try again.<When open="conversation"> A reply that ends with a question mark, such as "Why did it stop?", gets an answer instead.</When> |
+| The work was stopped | That it stopped. Reply to start it again.<When open="conversation"> A reply that ends with a question mark gets an answer instead.</When> After `/stop`, its list says so instead. |
 
-Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan. If a file is too large to send in Telegram, the message names it, and you can download it from the issue.
+Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan.
+
+The PDF comes when you write the word PDF yourself, in a message or a caption. The word in a forwarded or quoted message, in a file name or in a web address does not count. Legan also sends a PDF of each document that the work makes or changes, if it can make them in time. If there is no Word file, it sends one of the first deck instead. If the issue's document needs no change, the message brings its PDF without the Word or PowerPoint file, made from the document as it is now. Some decks, mostly older ones, can't be made into a PDF, and the message says so. If Legan cannot make a PDF, you still get the Word or PowerPoint file it made. With one document or deck, the message says why. With several documents, it names those without a PDF and says which you can try to download in Legan.
+
+Legan looks for the word PDF in your latest messages, up to a limit. If it did not look at all of them, a message with a Word or PowerPoint file can ask you to write PDF again.
+
+If a file is too large to send in Telegram, the message names it, and you can download it from the issue. If you deleted the issue, the message says only that, and nothing from it is sent.
 
 <When open="notices">
 
@@ -118,7 +126,7 @@ The bot also writes first, for work you started in the chat, in the app or in th
 
 For an imported issue that is private, Legan doesn't say which one it is. Open Legan to see it. If a reply here or by email already told you, no notice comes.
 
-From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM, or in the next morning message if it is later than that. Until you choose a time zone, these times are UTC.
+From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM, or in the next morning message if it is later than that. These times follow the time zone in **Bot settings**. Until you choose one there, they follow your workspace’s time zone, or UTC if it has none.
 
 <When open="telegramButtons">
 
@@ -136,16 +144,22 @@ To get one overview a day at a time you pick, turn on **Daily note** in **Bot se
 
 </When>
 
-To change any of this, open **Bot** in Legan, then **Bot settings**. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
+Your notices are also in Legan, under **Bot**.<When held="conversation"> In **Bot settings**, select **Show** next to **Your notices**.</When><When open="telegramButtons"> A notice about failed work has **Try again** there too.</When>
+
+To change any of this, open **Bot settings** in Legan. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
 
 </When>
+
+## If your messages stop reaching Legan
+
+If another service uses the same bot, your messages can go there instead. The **Telegram** page then says **Messages to this bot don’t reach Legan**. Paste the bot's token under **Connect it again** and select **Connect**. The other service then stops getting the messages.
 
 ## Disconnect the bot
 
 On the **Telegram** page, select **Disconnect**. Messages to the bot stop reaching Legan. Issues already in Triage stay where they are. You can connect the same bot again with its token, or connect a different one.
 
 <Callout tone="neutral" title="Your agent still runs on your computer">
-Telegram only carries the messages between you and Legan. The work itself runs with Claude Code or Codex on your own computer. A forwarded message, a quote or a file needs Claude Code. Drafting in the Factory and the newest decks need Claude Code. See [What runs where](/your-computer/what-runs-where).
+Telegram only carries the messages between you and Legan. The work itself runs with Claude Code, Codex or Grok Build on your own computer. A forwarded message, a quote or a file needs Claude Code, or Codex where it [can do such work](/your-computer/what-runs-where#how-the-agent-is-limited). Drafting in the Factory and the newest decks need Claude Code. See [What runs where](/your-computer/what-runs-where).
 </Callout>
 
 ## See also

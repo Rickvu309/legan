@@ -1,0 +1,21 @@
+layer: server-subagents
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform/agents
+  - server/src/platform#testing
+  - server/src/modules/identity
+  - server/src/modules/identity#testing
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/files#testing
+  - server/src/modules/machines
+  - server/src/modules/machines#testing
+  - server/src/modules/runs
+  - server/src/modules/runs#testing
+  - shared
+public:
+  runtime: [index.ts]
+  testing: [testing/wishes.ts]
+enforce_public_types: true
+max_public_names: 6
+owns_tables: [subagents_asks, subagents_counts, subagents_reviews, subagents_runs, subagents_starts, subagents_talks, subagents_told, subagents_wishes]

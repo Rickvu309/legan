@@ -4,17 +4,17 @@ description: Home, the sidebar, the project's documents and settings, and the ke
 icon: home
 ---
 
-The Factory shows one project at a time. Its name is at the top of the sidebar. Select it and type to find another project, or start a new one. You stay in the same part, such as **Tests**.
+The Factory shows one project at a time. Its name is at the top of the sidebar. Select it and type to find another project, or start a new one. You stay in the same part, such as **Tests**. If you have more than one workspace, **Switch workspace** is in the same list.
 
 ## Home
 
-Home starts with a box. Say what the project should do next, or ask about it, then press <Kbd>↵</Kbd>. Legan answers in a panel beside the page. The ideas under the box follow what the project lacks. Selecting one fills the box, so you can change the words before you send it.
+Home starts with a box. Say what the project should do next, or ask about it, then press <Kbd>↵</Kbd> or select **Start chat**. Legan answers in a panel beside the page. The ideas under the box follow what the project lacks. Selecting one fills the box, so you can change the words before you send it.
 
 Under the box, Home shows only what there is something to say about:
 
 | Part | What it shows |
 | --- | --- |
-| **Needs you** | Work that waits for a person, with the next step beside it: answer the agent, look at its suggestions, approve a blueprint, build a work order that is ready, review an attempt, decide on a lesson, deliver it, look at a failed test, test again, sort new feedback |
+| **Needs you** | Work that waits for a person, with the next step beside it, such as: answer the agent, look at its suggestions, approve a blueprint, build a work order that is ready, review an attempt, decide on a lesson or a change that the agent suggests, deliver it, look at a failed test, confirm what the agent tested, test again, sort new feedback |
 | **Under way** | Work orders that are being built, and on which computer. The ones that wait for a computer or are being delivered are here too |
 | **Where you left off** | The chats you started, and the records and documents you opened last |
 | **From requirement to pull request** | Each requirement with its blueprint, its work orders and its pull request |
@@ -31,17 +31,17 @@ A number in a box beside a part counts what waits for you there, such as feedbac
 
 **Agents** shows how many are working right now. It holds the project's chats and builds. [Work with the agent](/software-factory/work-with-the-agent#see-every-agent) has more.
 
-The bell beside the project's name shows what happened, such as a build that finished. **Unread** leaves out what you have seen.
+The bell beside the project's name shows what happened in this project, such as a build that finished. **Unread** leaves out what you have seen.
 
 Your account and **Help** are at the bottom. **Settings** and **Office** are above them in the main menu, and at the end of the list of parts. **Office** leaves the Factory for your issues, inbox and other work.
 
 The button at the left of the page's bar hides the sidebar and brings it back. Drag the sidebar's edge to change its width, or double-click the edge to go back to the usual width.
 
-In **Requirements** and **Blueprints**, a small mark on a row's icon says where it stands: approved, changed since, or waiting for you. Select **View and filter** beside **Search** to filter the list by title, or to order it from A to Z or by what changed last.
+In **Requirements** and **Blueprints**, a small mark on a row's icon says where it stands: approved, changed since, or waiting for you. Select **View and filter** beside **Search** to filter the list by title or key, or to order it from A to Z or by what changed last.
 
 ## Search
 
-**Search**, or <Kbd>⌘</Kbd> <Kbd>K</Kbd>, finds a record of the project by its name, its key or the words in it. The closest names come first. Pick a kind, such as **Blueprints**, to see only those. Before you type, it lists what you opened or what changed last, and what you can do from there.
+**Search**, or <Kbd>⌘</Kbd> <Kbd>K</Kbd>, finds a record of the project by its name, its key or the words in its text. The closest names come first. Pick a kind, such as **Blueprints**, to see only those. Before you type, it lists what you opened or what changed last, and what you can do from there. Search doesn't look in the project's documents. Those are in **Documents**.
 
 **See all results** opens them on a page of their own, with the same kinds. Matches in your other projects are at the end of that page.
 
@@ -49,21 +49,21 @@ In **Requirements** and **Blueprints**, a small mark on a row's icon says where 
 
 ## Lists
 
-**Work orders**, **Tests** and **Feedback** are tables with a search field. **Display and filters** beside it sets the grouping, the order and what you see. The button to make something new is at the end of that line. A row opens over the list, so you keep your place.
+**Work orders**, **Tests** and **Feedback** are tables with a search field. **Display and filters** beside it sets the grouping, the order and what you see. The button to make something new is at the end of that line. A row opens over the list, so you keep your place. A test run opens on a page of its own.
 
 When a search or a filter hides something, a line above the list says how many are left and why. **Clear** brings them all back.
 
 A button you can't use yet is grey. Point at it, tap it or move to it with <Kbd>Tab</Kbd> to read what is missing.
 
-The **⋯** menu of a row and of an open record starts with **Copy link** and ends with **Archive**. What you can do with that kind of record is in between. An archived record leaves the list, and everything in it is kept.
+The **⋯** menu of a row and of an open record starts with **Copy link** and ends with **Archive**. What you can do with that kind of record is in between. While a work order is being built, needs your input or is being delivered, **Archive** isn't there. An archived record leaves the list, and everything in it is kept.
 
 ## Documents
 
 **Documents** holds the research, notes and briefs behind the project. They are the same documents you see on the project's page, with the same history and sharing.
 
-A document can hold others. Select **+** on its row to add one inside it, or drag a document onto another.
+A document can hold others. Open one, and the sidebar lists them all. Select **+** on a row there to add one inside it, or drag a document onto another.
 
-Drop files on the page, or select **New document**, then **Upload files…**. Legan reads the project's files in every chat about it, and the list says when it can't read one. It reads a document when you add it to the chat with **+**.
+Drop files on the page, or select **New document**, then **Upload files…**. Legan reads the project's files in every chat about it, except the ones where **Used by Legan** is off in Office. The list says when it can't read one. It reads a document when you add it to the chat with **+**.
 
 ## Settings
 
@@ -71,10 +71,15 @@ Select **Settings** at the bottom of the sidebar. Its pages take the place of th
 
 | Page | What you can do |
 | --- | --- |
-| **General** | Change the project's name and summary, and see where work orders build and which checks run |
+| **General** | Change the project's name and summary, set how many results may wait for a review, choose the repository that chats read, and see where work orders build and which checks run |
 | **Phases** | Add dated steps that group work orders, rename them, change their dates and their order |
 | **Labels** | Find, add and change labels. Labels are shared across the workspace, and the counts are for this project |
+| **Modules** | Choose which parts the sidebar shows, and in what order |
 | **Computers** | Add a computer, see which are online, pick the default agent and models, and see what Legan may do on them |
+
+In **Modules**, drag a part by its handle to move it, or select the handle and press <Kbd>⌥</Kbd> <Kbd>↑</Kbd> or <Kbd>⌥</Kbd> <Kbd>↓</Kbd>. Turn a part off to hide it. Both count for everyone on the project. **Home**, **Needs you** and **Settings** always stay.
+
+A hidden part leaves the sidebar and the list of parts, and its <Kbd>G</Kbd> shortcut is off. Nothing in it is deleted: links to it still open, Search still finds it, and work that waits for you stays on Home and in **Needs you**. If something in the part needs you, Legan asks before hiding it.
 
 Your computers are yours, not one project's. You can use them in every project, so a change there counts everywhere.
 
@@ -109,8 +114,12 @@ To set a phase aside, open its **⋯** menu and select **Archive**. You find it 
 | Open **Display and filters** in a table | <Kbd>F</Kbd> |
 | Tick the row you are on, in a table with checkboxes | <Kbd>X</Kbd> |
 | Search the list, in a table | <Kbd>/</Kbd> |
+| Copy the link of an open record | <Kbd>⌘</Kbd> <Kbd>⇧</Kbd> <Kbd>,</Kbd> |
+| Copy the ID of an open record | <Kbd>⌘</Kbd> <Kbd>⇧</Kbd> <Kbd>.</Kbd> |
 | Open or close the agent panel | <Kbd>⌘</Kbd> <Kbd>J</Kbd> |
 | Hide or show the sidebar | <Kbd>⌘</Kbd> <Kbd>.</Kbd> or <Kbd>[</Kbd> |
+
+A part that is hidden in **Settings** has no <Kbd>G</Kbd> shortcut. On Home, <Kbd>⌘</Kbd> <Kbd>J</Kbd> takes you to the box while the panel is closed. In a review, <Kbd>[</Kbd> and <Kbd>]</Kbd> go to the previous and the next changed file.
 
 These keys mean something else outside the Factory. <Kbd>⌘</Kbd> <Kbd>/</Kbd> lists the ones that work where you are.
 

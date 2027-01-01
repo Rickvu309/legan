@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { demoDocs, docTemplates } from './documentTemplates.ts'
-import { applyChanges, blockLines, diffHunks, leganChanges, lineDiff, sameBlocks } from './documentBlocks.ts'
+import { applyChanges, blockLines, diffHunks, leganChanges, lineDiff, sameBlocks, titleFromPrompt } from './documentBlocks.ts'
 import { documentContent } from './documentPages.ts'
 import { houseLook, pageSetup } from './pageLook.ts'
 import { toHtml } from './richText.ts'
@@ -60,7 +60,7 @@ test('Layout and Word get heading levels, quotes, callouts, code and marks as th
   ] as Block[] }
   const { blocks } = documentContent(doc, { workspace: { name: 'W' }, issues: [], documents: [] })
   assert.deepEqual(blocks.map(b => b.type), ['title', 'h1', 'h', 'h3', 'p', 'quote', 'callout', 'code', 'p'])
-  assert.ok(blocks.every(b => pageSetup(houseLook).types[b.type]))
+  assert.ok(blocks.every(b => b.type !== 'picture' && pageSetup(houseLook).types[b.type]))
   assert.equal(toHtml(blocks[4]!.runs!), 'Ship <b>today</b>')
   assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
 })
@@ -98,4 +98,18 @@ test('built-in template outlines are plain data, so the synced copy keeps them',
   const memo = synced.find(t => t.id === 'legal-memo')
   assert.deepEqual(memo!.blocks!.filter(b => b.type === 'h').map(b => b.text), ['I. Tóm tắt', 'II. Vấn đề pháp lý', 'III. Cơ sở pháp lý', 'IV. Khuyến nghị'])
   for (const t of synced) assert.ok(t.blocks!.length > 0, t.id)
+})
+
+test('a long first line without spaces gives a title that ends with a whole character', () => {
+  for (const [sign, room] of [['👋', 1], ['👨‍👩‍👧', 4], ['Ễ'.normalize('NFD'), 2]] as const) {
+    const before = 'X'.repeat(80 - room)
+    assert.equal(titleFromPrompt(`${before}${sign}more`), `${before}…`)
+  }
+})
+
+test('another chart kind is a change, and an equal chart is not', () => {
+  const chart = (chartKind?: DraftBlock['chartKind']): DraftBlock[] => [{ id: 'c', type: 'table', ...(chartKind && { chartKind }), rows: [['', 'Net'], ['Q1', '1']] }]
+  assert.equal(sameBlocks(chart('bar'), chart('bar')), true)
+  assert.equal(sameBlocks(chart('bar'), chart('line')), false)
+  assert.equal(sameBlocks(chart('bar'), chart()), false)
 })

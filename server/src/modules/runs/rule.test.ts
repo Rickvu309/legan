@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AiKind, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
 import { decide, placeFor, type Bound, type Decision, type RuleAsk, type RuleFacts } from './rule.ts'
 
 const ME = 'acct_me'
@@ -111,6 +111,90 @@ for (const kind of KINDS) {
     })
   }
 }
+
+const GROK_CHECKED = { agent: 'grok' as const, source: null, model: null }
+const checkedOn = (checking: Partial<Record<string, Partial<SourceComputer>>>, ...places: SourcePlace[]): RuleFacts => {
+  const given = facts(...places)
+  return { ...given, computers: given.computers.map(c => ({ ...c, ...checking[c.id] })) }
+}
+const everywhere = (given: RuleFacts, checking: AgentId[]): RuleFacts => ({ ...given, computers: given.computers.map(c => ({ ...c, checking })) })
+
+test('the check of an agent changes only what work waits for, never what starts, where it runs or what is refused', () => {
+  for (const kind of KINDS) for (const repository of [null, REPO]) for (const row of CASES) {
+    const [plain, other, checked] = [row.facts, everywhere(row.facts, ['grok']), everywhere(row.facts, ['claude', 'codex', 'grok'])].map(given => decide(ask(kind, { ...row.ask, repository }), given))
+    const name = `${kind}, ${repository ?? 'no repository'}: ${row.name}`
+    assert.deepEqual(other, plain, name)
+    if (NEVER_WAITS.includes(kind)) assert.deepEqual(checked, plain, name)
+    else {
+      assert.deepEqual({ ...checked, waits: null }, { ...plain, waits: null }, name)
+      assert.equal(!checked!.waits, !plain!.waits, name)
+    }
+  }
+})
+
+test('an agent that isn’t signed in on a computer changes no decision', () => {
+  for (const kind of KINDS) for (const row of CASES) {
+    const given = { ...row.facts, computers: row.facts.computers.map(c => ({ ...c, signedOut: ['claude', 'codex', 'grok'] as const })) }
+    assert.deepEqual(decide(ask(kind, row.ask), given), decide(ask(kind, row.ask), row.facts), `${kind}: ${row.name}`)
+  }
+})
+
+test('a build and a test are refused in the same words while an agent is checked', () => {
+  for (const kind of NEVER_WAITS) for (const agent of ['claude', 'codex', 'grok'] as const) for (const repository of [null, REPO]) {
+    const asked = ask(kind, { setting: { agent, source: null, model: null }, repository })
+    const refused = decide(asked, facts())
+    assert.ok('refused' in refused)
+    assert.deepEqual(decide(asked, everywhere(facts(), [agent])), refused, `${kind}, ${agent}, ${repository ?? 'no repository'}`)
+  }
+})
+
+const waitsOf = (given: RuleFacts, over: Partial<RuleAsk> = {}) => {
+  const decision = decide(ask('chat', { setting: GROK_CHECKED, ...over }), given)
+  assert.ok(!('refused' in decision))
+  return [decision.machine, decision.waits]
+}
+const checkedThere = (name: string) => [null, { state: 'agent_not_ready', computer: name, unchecked: true }]
+
+test('work names the computer that checks its agent, the one it ran on before the default one, and never one that can’t check', () => {
+  const checking = ['grok' as const]
+  const both = { desktop: { checking }, laptop: { checking } }
+  const nowhere = [null, { state: 'no_place', computer: null }]
+  assert.deepEqual(waitsOf(checkedOn(both)), checkedThere('Laptop'))
+  assert.deepEqual(waitsOf({ ...checkedOn(both), home: null }), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn(both), { earlier: { source: null, agent: 'grok', model: null, machine: 'desktop' } }), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking } })), checkedThere('Desktop'))
+  for (const state of ['offline', 'paused'] as const) {
+    assert.deepEqual(waitsOf(checkedOn({ desktop: { checking }, laptop: { checking, state } })), checkedThere('Desktop'), state)
+    assert.deepEqual(waitsOf(checkedOn({ laptop: { checking, state } })), nowhere, state)
+  }
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking }, laptop: { checking, owner: 'acct_other' } })), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn({ laptop: { checking, owner: 'acct_other' } })), nowhere)
+  const signedOut = place({ agent: 'grok', source: 'grok/mark/one', state: 'signed_out' })
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking } }, signedOut)), [null, { state: 'signed_out', computer: 'Laptop' }])
+})
+
+test('work sent to the computer that still checks the picked agent waits for it there, and a build doesn’t', () => {
+  const given = checkedOn({ desktop: { checking: ['grok'] } })
+  const pick = { agent: 'grok' as const, model: null, machine: 'desktop' }
+  const refused = { refused: 'machine_unknown', waits: null }
+  assert.deepEqual(waitsOf(given, { pick }), ['desktop', { state: 'agent_not_ready', computer: 'Desktop', unchecked: true }])
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, machine: 'laptop' } }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, agent: 'codex' } }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick, repository: REPO }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, machine: 'gone' } }), given)), refused)
+  for (const kind of NEVER_WAITS) for (const repository of [null, REPO]) assert.deepEqual(told(decide(ask(kind, { pick, repository }), given)), refused, `${kind}, ${repository ?? 'no repository'}`)
+  assert.deepEqual(told(decide(ask('chat', { pick }), checkedOn({ desktop: { checking: ['grok'], owner: 'acct_other' } }))), { ...refused, refused: 'not_your_source' })
+})
+
+test('work for a picked computer names that computer when it goes away during the check, or when the check ends without an account', () => {
+  const decision = decide(ask('chat', { pick: { agent: 'grok', model: null, machine: 'desktop' } }), checkedOn({ desktop: { checking: ['grok'] } }))
+  assert.ok(!('refused' in decision) && decision.bound)
+  const elsewhere = place({ agent: 'grok', source: 'grok/mark/one' })
+  for (const [desktop, state] of [[{ state: 'offline' }, 'offline'], [{ state: 'paused' }, 'paused'], [{}, 'no_place']] as const) {
+    assert.deepEqual(placeFor(decision.bound, checkedOn({ desktop }, elsewhere)).waits, { state, computer: 'Desktop' })
+  }
+  assert.equal(placeFor(decision.bound, facts(elsewhere, place({ ...onDesktop, agent: 'grok', source: 'grok/mark/two' }))).machine, 'desktop')
+})
 
 test('a delivery and a run of the checks use no AI and go to the computer that built it', () => {
   for (const kind of ['delivery', 'checks'] as const) {
@@ -275,10 +359,17 @@ test('a computer and a sign-in count only for the person who paired it', () => {
   assert.deepEqual(decide(ask('chat', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
   assert.deepEqual(decide(ask('chat', { setting: { ...setting, source: other } }), both), refused)
   assert.deepEqual(decide(ask('chat', { earlier: { source: other, agent: 'claude', model: null, machine: 'desktop' } }), both), refused)
-  assert.deepEqual(decide(ask('build', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
+  for (const kind of NEVER_WAITS) {
+    const picked = ask(kind, { pick: { source: CLAUDE, machine: 'desktop' } })
+    assert.deepEqual(decide(picked, both), decide(picked, { ...facts(place()), computers: [computer('laptop', 'Laptop')] }))
+  }
   assert.deepEqual(decide(ask('chat'), { ...both, starter: 'acct_third' }), refused)
   assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE } }), given(place({ state: 'offline' }), place(theirs)))), { source: CLAUDE, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'offline', computer: 'Laptop' } })
-  assert.equal('refused' in decide({ ...ask('chat', { machine: 'desktop' }), kind: 'delivery' }, { ...both, starter: 'acct_third' }), false)
+  for (const kind of ['delivery', 'checks'] as const) {
+    const work = { kind, setting, machine: 'desktop' }
+    assert.deepEqual(decide(work, both), decide({ ...work, machine: 'gone' }, both))
+    assert.deepEqual(decide(work, { ...both, starter: theirs.owner }), decide(work, facts()))
+  }
 })
 
 const HUB = 'claude/hub/desktop'
@@ -423,11 +514,11 @@ test('another person’s joined computer is never used, and their plan does not 
   const theirs = { ...hubOnStudio, owner: 'acct_other' }
   const refused = { refused: 'not_your_source', waits: null }
   for (const kind of ON_A_HUB) {
-    assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), refused, kind)
+    assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), kind === 'build' ? { refused: 'machine_unknown', waits: null } : refused, kind)
     for (const over of [{ pick: { source: HUB } }, { setting: { agent: 'claude', source: HUB, model: null } as SourceSetting }]) {
       const at = (all: SourcePlace[]) => decide(ask(kind, over), besideTheirs(...all))
       assert.deepEqual(at([hub(theirs)]), at([]), kind)
-      assert.deepEqual(decide(ask(kind, over), { ...besideTheirs(hub(theirs)), starter: 'acct_third' }), refused, kind)
+      assert.deepEqual(decide(ask(kind, over), { ...besideTheirs(hub(theirs)), starter: 'acct_third' }), kind === 'build' ? decide(ask(kind, over), { ...facts(), computers: [] }) : refused, kind)
     }
     const alone = (all: SourcePlace[]) => decide(ask(kind, { setting: untouched }), besideTheirs(...all))
     assert.deepEqual(alone([hub(theirs)]), alone([]), kind)
@@ -511,4 +602,37 @@ test('a test is refused through a hub, with an address of the person’s own and
 
 test('a test with Codex is refused, however it was asked for', () => {
   for (const pick of [{ source: CODEX, machine: 'desktop' }, { agent: 'codex' as const, machine: 'desktop' }]) assert.deepEqual(told(asTest({ machine: 'desktop', pick }, facts(place(), codexOnDesktop))), { refused: 'needs_claude', waits: null })
+})
+
+const goes = (given: RuleFacts, machine = 'desktop') => {
+  const decision = decide(ask('build', { earlier: { source: CLAUDE, agent: 'claude', model: null, machine, code: 'studio' } }), given)
+  return 'refused' in decision ? decision.refused : [decision.machine, decision.because]
+}
+
+test('the computer that has the code of the earlier build only decides between computers that are equal otherwise', () => {
+  const studio = { own: 'agac_studio/1', machine: 'studio', machineName: 'Studio' }
+  const all = (states: Partial<Record<'laptop' | 'desktop' | 'studio', SourcePlace['state']>> = {}): RuleFacts => ({
+    ...facts(place({ state: states.laptop ?? 'ready' }), place({ ...onDesktop, state: states.desktop ?? 'ready' }), place({ ...studio, state: states.studio ?? 'ready' })),
+    computers: [...computers, computer('studio', 'Studio')],
+  })
+  assert.deepEqual(goes(all()), ['desktop', 'holds_conversation'])
+  assert.deepEqual(goes(all({ desktop: 'offline' })), ['laptop', 'your_default'])
+  assert.deepEqual(goes({ ...all(), home: null }, 'gone'), ['studio', 'has_repository'])
+  assert.deepEqual(goes({ ...all({ studio: 'offline' }), home: null }, 'gone'), ['laptop', 'has_repository'])
+})
+
+test('work that any computer may take gets only ready computers of the same person with the same account', () => {
+  const theirs = place({ own: 'agac_theirs/1', machine: 'theirs', machineName: 'Theirs', owner: 'acct_other' })
+  const asleep = place({ own: 'agac_studio/1', machine: 'studio', machineName: 'Studio', state: 'offline' })
+  const elsewhere = place({ own: 'agac_loft/1', machine: 'loft', machineName: 'Loft', source: 'claude/mark/other' })
+  const all = { ...facts(place(), place(onDesktop), theirs, asleep, elsewhere), computers: [...computers, computer('theirs', 'Theirs', { owner: 'acct_other' }), computer('studio', 'Studio'), computer('loft', 'Loft')] }
+  const given = (over: Partial<RuleAsk>, at = all) => {
+    const decision = decide(ask('chat', { pick: { source: CLAUDE }, spread: true, ...over }), at)
+    assert.ok(!('refused' in decision))
+    return decision.anyOf
+  }
+  assert.deepEqual(given({}), { first: 'laptop', all: ['laptop', 'desktop'] })
+  assert.equal(given({}, { ...all, home: null })?.first, null)
+  assert.equal(given({}, { ...all, home: 'theirs' })?.first, null)
+  for (const over of [{ spread: false }, { pick: { source: CLAUDE, machine: 'laptop' } }, { repository: REPO }, { kind: 'message' }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: 'laptop' } }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: null } }] satisfies Partial<RuleAsk>[]) assert.equal(given(over), undefined, JSON.stringify(over))
 })

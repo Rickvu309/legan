@@ -31,7 +31,7 @@ async function desk(t: TestContext) {
     put('issues', id, { team: null, title, description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, createdAt: AT.toISOString(), ...more }, { account })
   const begins = async (more: Partial<Parameters<typeof c.runs.start>[1]> = {}) => {
     c.at(1000)
-    const made = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'ISS-1', machineId: worker.machineId, agent: 'claude', message: 'Go', ...more })
+    const made = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'ISS-1', machineId: worker.machineId, agent: 'claude', message: 'Go', ...more })
     const spec = (await worker.poll()).find(run => run.id === made.id)
     assert.ok(spec)
     return spec
@@ -105,7 +105,7 @@ test('only the newest work counts, in whichever chat it was, and nothing is said
   const turn = await c.turn()
   assert.match(lineIn(await turn.read()) ?? '', /Which year\?/)
   c.at(1000)
-  await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'ISS-1', machineId: c.worker.machineId, agent: 'claude', message: 'Again' })
+  await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'ISS-1', machineId: c.worker.machineId, agent: 'claude', message: 'Again' })
   assert.equal(lineIn(await turn.read()), null)
 })
 
@@ -216,7 +216,7 @@ for (const [first, second] of [['ses-1', 'ses-2'], ['ses-2', 'ses-1']] as const)
   test(`of two that began in the same millisecond, the later one counts: ${first}, then ${second}`, async t => {
     const c = await desk(t)
     await c.item('ISS-1', 'Client memo')
-    const start = (sessionId: string) => c.runs.start(c.accountId, { sessionId, issueId: 'ISS-1', machineId: c.worker.machineId, agent: 'claude', message: 'Go' })
+    const start = (sessionId: string) => c.runs.start(c.accountId, { startedBy: c.accountId, sessionId, issueId: 'ISS-1', machineId: c.worker.machineId, agent: 'claude', message: 'Go' })
     const old = await start(first)
     const late = await start(second)
     assert.equal(old.createdAt, late.createdAt)
@@ -289,7 +289,7 @@ test('the work of another account is not told, also when its issue has the same 
   await c.item('ISS-1', 'Client memo')
   await c.item('ISS-1', 'Of someone else', {}, other.accountId)
   await c.ends('fails')
-  await c.runs.start(other.accountId, { sessionId: 'ses-other', issueId: 'ISS-1', agent: 'claude', message: 'Theirs' })
+  await c.runs.start(other.accountId, { startedBy: other.accountId, sessionId: 'ses-other', issueId: 'ISS-1', agent: 'claude', message: 'Theirs' })
   const read = await (await c.turn()).read()
   assert.equal(lineIn(read), 'The newest work on it did not finish: The disk is full.')
   assert.doesNotMatch(read, /someone else/)

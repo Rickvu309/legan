@@ -2,8 +2,9 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { BotEntry, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
 import { whenText } from '../../lib/when.ts'
 import type { Source } from './conversation.ts'
+import { whyOf } from './words.ts'
 
-export type Controls = { status: 'loading' | 'failed' | 'ready'; now: BotNotices | null }
+export type Controls = { status: 'loading' | 'failed' | 'ready'; now: BotNotices | null; why?: string }
 
 type Settled = (wanted: BotNoticesChange, now: BotNotices) => BotNotices
 
@@ -44,7 +45,7 @@ export function createControls({ notices, changeNotices }: Pick<Source, 'notices
         saved = await (wanted ? changeNotices(wanted) : notices())
       } catch (error) {
         if (wanted) failed(error)
-        else if (!saved) set({ status: 'failed' })
+        else if (!saved) set({ status: 'failed', why: whyOf(error) })
       }
       if (wanted) waiting = waiting.slice(1)
       show()

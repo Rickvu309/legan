@@ -10,6 +10,7 @@ import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { codexTokens } from '../tokens.mjs'
+import { claudeTools } from '../tools.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 
 const STREAMS = ['textDelta', 'writeDelta']
@@ -263,7 +264,7 @@ test('Claude Code never gets a shell', () => {
   assert.ok(!claude.some(a => /danger|bypass/.test(a)))
 })
 
-const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
+const TOOLS_OF_LEGAN = claudeTools({ allow: ['mcp__legan__read_record'], file: '/made-up/run/tools.json' }, { env: {} })
 const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true }))
 const closedCodex = [undefined, CODEX_SESSION].map(sessionId => codexArgs({ sessionId, closed: true, task: TASK, servers: [] }))
 const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
@@ -312,7 +313,7 @@ test('the web opens only when the server says so, and a server from before modes
 test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
   for (const args of closedClaude) {
     assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
-    assert.deepEqual(Object.keys(JSON.parse(flagOf(args, '--mcp-config')).mcpServers), ['legan'])
+    assert.equal(flagOf(args, '--mcp-config'), '/made-up/run/tools.json')
     assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
   }
   for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
@@ -380,6 +381,11 @@ test('a run starts only when its agent can be held inside its folder', () => {
       assert.equal(codex(undefined), `Codex is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
       assert.equal(buildProblem({ agent: 'codex', version: oldest, commands: true }), null)
       assert.equal(buildProblem({ agent: 'codex', version: before, commands: true }).reason, 'agent_outdated')
+      for (const suffix of ['-beta.1', '+build.7']) {
+        assert.deepEqual([codex(`${oldest}${suffix}`), codex(`${before}${suffix}`)?.includes('too old')], [null, true])
+        assert.deepEqual([problem(`2.1.319${suffix}`), problem(`2.1.10${suffix}`)?.includes('too old')], [null, true])
+        assert.deepEqual([`2.1.341${suffix}`, `2.1.340${suffix}`].map(version => buildProblem({ agent: 'claude', version })?.reason ?? null), [null, 'agent_outdated'])
+      }
     }
   } finally {
     Object.defineProperty(process, 'platform', { value: real })
@@ -435,3 +441,21 @@ test('a suggestion shows while it is being written, then says what was suggested
     { type: 'stepDone', id: 'r1', ok: false },
   ])
 })
+
+for (const [name, input, label] of [
+  ['mcp__legan__suggest_text', { key: 'REQ-1' }, 'Suggested changes to REQ-1'],
+  ['mcp__legan__suggest_text', {}, 'Suggested changes to '],
+  ['mcp__legan__suggest_record', {}, 'Suggested “”'],
+  ['mcp__legan__suggest_record', { title: 'private ' + 'a'.repeat(80) }, 'Suggested “[redacted] ' + 'a'.repeat(48) + '…”'],
+]) {
+  test(`${name} keeps the same label on success and failure ${Object.keys(input).length ? 'after redaction and shortening' : 'without a name'}`, () => {
+    for (const ok of [true, false]) {
+      const parse = createStreamParser({ cwd: '/work', secrets: ['private'] })
+      const block = { type: 'tool_use', id: 's', name }
+      parse(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: block } }))
+      parse(JSON.stringify({ type: 'assistant', message: { content: [{ ...block, input }] } }))
+      const ended = parse(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's', is_error: !ok }] } }))
+      assert.deepEqual(ended, [{ type: 'stepDone', id: 's', ok, label, detail: '' }])
+    }
+  })
+}

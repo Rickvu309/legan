@@ -2,19 +2,20 @@ import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { Page, Val, setIn } from './kit.tsx'
 
 type FeatureId = keyof FeatureSettings
-type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'toggle'; value: boolean; locked?: undefined }
+type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpBeside?: string; type: 'toggle'; value: boolean; locked?: undefined }
 type SelectRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'select'; options: readonly string[]; value?: string; locked?: undefined }
 type InfoRow = { key?: undefined; local?: undefined; label: string; help?: string; type?: undefined; value?: string; locked?: boolean }
 type Row = ToggleRow | SelectRow | InfoRow
 type ControlRow = ToggleRow | SelectRow
 type Section = { title?: string; statuses: true; rows?: undefined } | { title?: string; statuses?: undefined; rows: Row[] }
-type Feature = { title: string; sub: string; open?: { label: string; to: string; shown?: typeof factoryOn }; sections: Section[] }
+type Feature = { title: string; sub?: string; open?: { label: string; to: string; shown?: typeof factoryOn }; sections: Section[] }
 type StatusEntry = { id: string; label: string; color?: string; icon?: string; hint?: string; note?: string }
 
 const opts = (list: readonly string[]) => list.map(v => ({ value: v, label: v }))
@@ -32,7 +33,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
     ],
   },
   'project-statuses': {
-    title: 'Project statuses', sub: 'The stages a project moves through.',
+    title: 'Project statuses',
     sections: [
       { title: 'Statuses', statuses: true },
       { title: 'Health', rows: [
@@ -42,7 +43,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   work: {
     title: 'Work', sub: 'Where Legan works on tasks and prepares drafts for you.',
-    open: { label: 'Open Work', to: '/workbench' },
+    open: { label: 'Open Work', to: '/work' },
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },
@@ -81,7 +82,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
         { key: 'updates', local: true, label: 'Initiative updates', help: 'Ask owners for an update on a schedule.', type: 'select', options: ['Off', 'Weekly', 'Monthly'], value: 'Monthly' },
       ] },
       { title: 'Sub-initiatives', rows: [
-        { label: 'Nested initiatives', help: 'Break an initiative into smaller ones.', locked: true },
+        { label: 'Nested initiatives', locked: true },
       ] },
     ],
   },
@@ -91,17 +92,17 @@ export const FEATURES: Record<FeatureId, Feature> = {
     sections: [
       { rows: [
         { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
-        { key: 'history', label: 'Version history', help: 'Keep every revision of a document.', type: 'toggle', value: true },
-        { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
+        { key: 'history', label: 'Version history', type: 'toggle', value: true },
+        { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', helpBeside: 'When this is off, only the workspace owner can download documents and decks.', type: 'toggle', value: true },
       ] },
     ],
   },
   factory: {
     title: 'Software factory', sub: 'Turn requirements into blueprints, work orders and pull requests, built on your own computers.',
-    open: { label: 'Open the Factory', to: '/factory', shown: factoryOn },
+    open: { label: 'Open Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable the software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },
@@ -111,13 +112,15 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const f = FEATURES[id]
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
+  const isBeside = useStore(besideOthers)
+  const canEdit = useStore(s => may('workspace', 'change', s))
   const savedValues: Record<string, unknown> | undefined = saved
   const groupValues = (group: 'agent'): Record<string, unknown> => settings[group]
   const get = <R extends ControlRow>(r: R) => (r.group ? groupValues(r.group)?.[r.key] : savedValues?.[r.key] ?? r.value) as R['value']
   const set = (r: ControlRow, v: string | boolean) => r.group ? setIn(r.group, { [r.key]: v }) : setIn('features', { [id]: { ...saved, [r.key]: v } })
   const control = (r: Row) => {
-    if (r.type === 'toggle') return <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} />
-    if (r.type === 'select') return <Select variant="field" align="end" value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} />
+    if (r.type === 'toggle') return canEdit ? <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} /> : <Val>{get(r) ? 'On' : 'Off'}</Val>
+    if (r.type === 'select') return canEdit ? <Select variant="field" align="end" value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} /> : <Val>{get(r)}</Val>
     return r.value
   }
   return (
@@ -125,7 +128,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
-            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={(isBeside && 'helpBeside' in r && r.helpBeside) || r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
           </SettingsCard>
         </SettingsSection>
       ))}

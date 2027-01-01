@@ -10,14 +10,14 @@ test('a shared page opens the intended record without running a workflow', () =>
     ['/team/cl/projects', 'team-projects'], ['/team/cl/documents', 'team-documents'], ['/team/mkt/issues?tab=active', 'marketing-issues'],
     ['/team/mkt/issues?view=board', 'marketing-board'], ['/project/q1-launch?tab=issues', 'project-issues'],
     ['/workspace?tab=documents', 'workspace-documents'], ['/library', 'library'], ['/inbox/n1', 'inbox-issue'],
-    ['/workbench', 'work'], ['/search?q=launch', 'search-results'], ['/settings/audit?q=ADV-1', 'settings'],
+    ['/work', 'work'], ['/search?q=launch', 'search-results'], ['/settings/audit?q=ADV-1', 'settings'],
     ['/settings/labels', 'settings-labels'], ['/automation/weekly-launch-digest', 'automation-detail'],
     ['/team/cl?tab=documents', 'team-documents'], ['/team/mkt?tab=automations', 'team-automations'],
     ['/workspace', 'workspace-home'], ['/documents?tab=mine', 'my-documents'], ['/documents?tab=shared', 'shared-with-me'],
     ['/project/q1-launch?tab=activity', 'project-activity'], ['/project/q1-launch?tab=updates', 'project-activity'],
     ['/documents', 'documents'], ['/documents/recently-deleted', 'documents'], ['/project/q1-launch', 'project-detail'], ['/initiative/q1-growth', 'initiative-detail'],
     ['/review/ADV-1?view=recipients', 'review-detail'], ['/person/mv', 'member-profile'],
-    ['/view/due-this-week', 'saved-view'], ['/agent', 'agent-profile'], ['/workbench/run-q1-check', 'work-session'],
+    ['/view/due-this-week', 'saved-view'], ['/agent', 'agent-profile'], ['/work/run-q1-check', 'work-session'],
   ]) {
     const url = new URL(pageLink(path, workflow))
     assert.equal(url.searchParams.get('id'), 'pages--' + id)
@@ -43,6 +43,7 @@ test('old shared links to a tab still select that tab and preserve the record', 
     ['/team/fin?tab=documents', 'team-overview'], ['/team/cl/projects', 'projects'],
     ['/team/fin?tab=automations', 'team-overview'], ['/project/q1-webinar?tab=updates', 'project-detail'],
     ['/documents?tab=shared', 'documents'], ['/documents?tab=mine', 'documents'],
+    ['/workbench', 'work'], ['/workbench/run-q1-check', 'work-session'],
   ]) {
     const link = new URL(workflow)
     link.searchParams.set('id', 'pages--' + id)

@@ -77,12 +77,12 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       return id
     })
   }
-  async function computer(name: string, agents: object[] = [CLAUDE], version?: string, os = 'Ubuntu 24.04', owner = accountId) {
+  async function computer(name: string, agents: object[] = [CLAUDE], version?: string, os = 'Ubuntu 24.04', owner = accountId, accounts?: object[]) {
     const { code } = await computers.createPairingCode(accountId, owner)
     const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name, os }) })
     const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
-    const commands = async (running: string[] = [], legan = version): Promise<RunnerCommand[]> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running, version: legan }) })
+    const commands = async (running: string[] = [], legan = version, more: object = {}): Promise<RunnerCommand[]> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running, version: legan, accounts, ...more }) })
       if (res.status !== 200) throw new Error(`poll answered ${res.status}: ${await res.text()}`)
       return ((await res.json()) as { commands: RunnerCommand[] }).commands
     }
@@ -93,7 +93,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
     return { machineId, token, commands, beat: async () => void (await poll()), poll, report }
   }
   const take = (turnId: string) => db.tx(tx => handle.begin(tx, accountId, turnId))
-  const end = (turnId: string, outcome: Outcome) => db.tx(tx => handle.ended(tx, accountId, turnId, outcome))
+  const end = (turnId: string, outcome: Outcome) => db.tx(tx => handle.ended(tx, accountId, turnId, outcome, 'claude'))
   async function next(): Promise<{ id: string; prompt: string } | null> {
     queued.length = 0
     await handle.look()

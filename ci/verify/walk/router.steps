@@ -7,14 +7,14 @@ drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 {local} go /router
 {local} drawn
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-second-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {live} note the second computer is another machine that was added before this file, with the name verify-second
 go /router
@@ -26,12 +26,12 @@ find region What goes where
 {local} see What is left: not reported.
 {live} note hand check on LEG-352: Router says what is left of a plan only for a plan sign-in that goes straight to its maker. The walk's agent goes through an address of its own, so this line is walked on a local stack
 shot two-computers
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type {stand-in:report} Write a short note on stock counts
 press Enter
-url /workbench/
+url /work/
 wait run settled done
 go /router
 drawn
@@ -39,12 +39,12 @@ find region What happened
 see Claude Code
 shot job-log of region What happened
 note walk step 5: a running job is stopped from Router
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type {stand-in:wait} Write a long handbook on stock counts, with twenty chapters of a full page each
 press Enter
-url /workbench/
+url /work/
 go /router
 drawn
 find region What happened
@@ -76,41 +76,41 @@ shot second-computer-reason of region Accounts on your other computers
 {local} click button ~Issues, chats and tools
 {local} click menuitemradio ~Claude Code, p
 {local} second-computer stop
-{local} jobs-started 0 here, 2 there
-{local} go /workbench
+{local} jobs-started 2 here, 0 there
+{local} go /work
 {local} drawn
 {local} click textbox Message Legan
 {local} type {stand-in:report} Compare the two price lists
 {local} press Enter
-{local} url /workbench/
+{local} url /work/
 {local} see-later Send to another account
 {local} shot job-that-waits
 {local} click button Send to another account
 {local} click menuitem ~Claude Code
 {local} wait run settled done
 {local} second-computer start
-{local} jobs-started 1 here, 2 there
+{local} jobs-started 3 here, 0 there
 {local} go /router
 {local} drawn
 {local} find region What happened
 {local} see You sent it to this account.
 {local} shot waiting-job-sent of region What happened
 {local} note walk step 5: a job that the person stopped starts again on the other account, once
-{local} go /workbench
+{local} go /work
 {local} drawn
 {local} click textbox Message Legan
 {local} type {stand-in:until-told} Count the paper lids
 {local} press Enter
-{local} url /workbench/
-{local} jobs-started 1 here, 3 there
+{local} url /work/
+{local} jobs-started 3 here, 1 there
 {local} click button ~Stop
 {local} wait run settled stopped
 {local} click button Send to another account
 {local} click menuitem ~Claude Code
-{local} jobs-started 2 here, 3 there
+{local} jobs-started 4 here, 1 there
 {local} agent-finish
 {local} wait run settled done
-{local} jobs-started 2 here, 3 there
+{local} jobs-started 4 here, 1 there
 {local} go /router
 {local} drawn
 {local} find region What happened

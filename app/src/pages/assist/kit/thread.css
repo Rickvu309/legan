@@ -2,6 +2,10 @@
 .as-stamp { padding: var(--space-2) 0; text-align: center; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--caption); font-variant-numeric: tabular-nums; user-select: none; }
 .as-msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .as-attached { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
+.btn.as-attached { display: flex; width: fit-content; max-width: 100%; height: auto; padding: 0; text-align: start; white-space: normal; border-radius: var(--r-sm); color: var(--body); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+@media (pointer: coarse) {
+  button.as-attached { min-height: 44px; min-width: 44px; }
+}
 .as-attached .ico { flex: none; }
 .as-bubble { max-width: 70%; padding: 8px 12px; border-radius: var(--r-panel); background: var(--pressed); font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.agent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -39,14 +43,17 @@
 .as-md :is(th, td) { padding: var(--space-1-5) var(--space-3); border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 .as-md a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.as-md li.as-md-task { list-style: none; display: flex; align-items: baseline; column-gap: var(--space-1-5); margin-left: calc(-1 * var(--space-5)); flex-wrap: wrap; }
-.as-md li.as-md-task > .checkbox { flex: none; width: 14px; height: 14px; align-self: center; }
-.as-md li.as-md-task > .as-md-sub { flex-basis: 100%; margin-left: var(--space-5); }
+.as-md li.as-md-task { position: relative; list-style: none; }
+.as-md li.as-md-task > .checkbox { position: absolute; top: calc((1lh - 14px) / 2); left: calc(-1 * var(--space-5)); width: 14px; height: 14px; }
 .as-md li > .as-md-sub { margin: var(--space-1) 0 0; }
 .as-md :is(th, td) { overflow-wrap: normal; min-width: 64px; }
 :is(.as-record, .as-md .as-record) { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1); border-radius: var(--r-item); background: var(--row-highlight); color: var(--heading); text-decoration: none; vertical-align: bottom; }
 .as-record .ico { flex: none; color: var(--caption); }
 .as-record > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.as-record.is-chat { display: inline; padding: 0 2px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.as-record.is-chat .ico { display: inline-block; margin-right: var(--space-1); vertical-align: -1px; }
+.as-record-start { white-space: nowrap; }
+.as-record.is-chat > span { overflow: visible; white-space: normal; }
 
 @media (prefers-reduced-motion: reduce) {
   .as-latest { transition: none; }

@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
 import { fit, safeTitle, tokens } from './words.ts'
 
-export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true; behind?: Behind }
+export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; unnamed?: boolean; issue?: string | null; hidden?: true; behind?: Behind }
 
 export type FullNeed = Listed & { place?: string; hidden?: true; behind?: Behind }
 
@@ -27,11 +27,11 @@ export type Work = Pick<RunsHandle, 'closedRuns'>
 
 type Listing = Pick<RunsHandle, 'latest'>
 
-export type Behind = { issues: readonly string[]; documents: readonly string[]; runs?: readonly string[] }
+export type Behind = { issues: readonly string[]; documents: readonly string[]; runs?: readonly string[]; chat?: { session: string; project: string | null } }
 
 export const behindNeed = (need: Need): Behind => need.behind ?? { issues: need.issue ? [need.issue] : [], documents: [] }
 
-export async function behindNeeds(records: Records, work: Listing, accountId: AccountId, rows: readonly Pick<Listed, 'id' | 'issue' | 'session' | 'run'>[]): Promise<(id: string) => Behind> {
+export async function behindNeeds(records: Records, work: Listing, accountId: AccountId, rows: readonly Pick<Listed, 'id' | 'issue' | 'session' | 'run' | 'project'>[]): Promise<(id: string) => Behind> {
   const ids = [...new Set(rows.flatMap(row => row.session ?? []))]
   const [sessions, latest] = await Promise.all([
     ids.length ? records.list(accountId, 'agentSessions', { ids, fields: ['issue', 'document', 'documents', 'sources'] }) : [],
@@ -39,13 +39,14 @@ export async function behindNeeds(records: Records, work: Listing, accountId: Ac
   ])
   const runOf = new Map(latest.map(run => [run.id as string, run]))
   const chats = new Map(sessions.map(({ id, data }) => [id, data]))
-  const behind = new Map(rows.map(({ id, issue, session, run }) => {
+  const behind = new Map(rows.map(({ id, issue, session, run, project }) => {
     const chat = session ? chats.get(session) : null
     const last = run ? runOf.get(run) : null
     return [id, {
       issues: [...new Set([issue ?? [], chat?.issue ?? [], last?.issueId ?? []].flat())],
       documents: [...new Set([chat?.document ?? [], chat?.documents ?? [], chat?.sources ?? [], last?.documentId ?? [], last?.sources ?? []].flat())],
       ...(run && { runs: [run] }),
+      ...(run && session && !issue && { chat: { session, project } }),
     }]
   }))
   return id => behind.get(id) ?? { issues: [], documents: [] }
@@ -83,7 +84,10 @@ const nameOf = ({ key, title }: Need): string => [key, safeTitle(title) || 'Unti
 const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
 
 const TO_MODEL: Told = {
-  name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
+  name: need => {
+    if (need.unnamed) return `${need.key ?? 'no id'}, name left out`
+    return need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`
+  },
   step: ({ reason, step }) => (reason === 'finished' ? 'finished, ready to check' : step),
 }
 
@@ -96,17 +100,18 @@ function lineOf(need: Need, told: Told): string {
 
 export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
 
-type Group = { heading: string; lines: readonly string[]; count: number }
+type Group = { heading: string; lines: readonly string[]; count: number; unnamed: number }
 
 function groupsOf(needs: readonly Need[], bullet: string, told: Told): (most: number) => string[] {
   const hidden = needs.filter(need => need.hidden).length
   const groups = GROUPS.flatMap(({ heading, reasons }): Group[] => {
     const here = needs.filter(need => !need.hidden && reasons.includes(need.reason))
-    return here.length ? [{ heading, lines: here.slice(0, MOST_SHOWN).map(need => `${bullet} ${lineOf(need, told)}`), count: here.length }] : []
+    return here.length ? [{ heading, unnamed: here.findIndex(need => need.unnamed), lines: here.slice(0, MOST_SHOWN).map(need => `${bullet} ${lineOf(need, told)}`), count: here.length }] : []
   })
   return most => [
     ...groups.map(({ heading, lines, count }) => [heading, ...lines.slice(0, most), ...(count > most ? [`and ${count - most} more`] : [])].join('\n')),
     ...(hidden ? [moreInLegan(hidden)] : []),
+    ...(told === TO_MODEL && groups.some(({ unnamed }) => unnamed >= 0 && unnamed < most) ? ['Legan was not given the names left out here. The person sees them in Legan.'] : []),
   ]
 }
 

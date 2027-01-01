@@ -3,6 +3,7 @@ import { firstPart } from './cut.mjs'
 import { claudeLimits } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { claudeTokens } from './tokens.mjs'
+import { toolsOffIn } from './tools.mjs'
 
 const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', NotebookEdit: 'Editing' }
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
@@ -22,21 +23,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
   const replies = new Map()
   const shown = new Map()
   let texts = 0
-  const flush = (block, force = false) => {
-    if (!streams.includes(DELTA[block.kind]) || (block.kind === 'write' && !block.announced)) return []
-    if (!force && now() - block.last < FLUSH_MS && block.buf.length < FLUSH_CHARS) return []
-    const keep = force ? 0 : held(block.buf, block.kind === 'text' ? folder : '')
-    const text = block.buf.slice(0, block.buf.length - keep)
-    const hider = hiding(block, secrets)
-    block.buf = block.buf.slice(text.length)
-    block.out += hider.push(block.kind === 'text' ? clean(text) : text) + (force ? hider.end() : '')
-    const { out } = block
-    if (!out || (block.kind === 'text' && !block.sent && !out.trim())) return []
-    Object.assign(block, { out: '', last: now(), sent: true })
-    const piece = { type: DELTA[block.kind], id: block.id, text: out }
-    hiddenPieces.add(piece)
-    return [piece]
-  }
+  const flush = livePieces({ streams, now, secrets, clean, folder })
   const settle = id => {
     for (const [key, block] of open) if (block.id === id) return open.delete(key), flush(block, true)
     return []
@@ -82,7 +69,82 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     }
     return [...out, ...flush(block)]
   }
-  const describe = (name, input = {}) => {
+  const describe = stepLabels({ file, short })
+
+  return Object.assign(parse, { rest })
+
+  function parse(line) {
+    let message
+    try {
+      message = JSON.parse(line)
+    } catch {
+      return []
+    }
+    if (message.type === 'stream_event') return early(message.event, message.parent_tool_use_id ?? '')
+    if (message.type === 'rate_limit_event') return [{ type: 'limits', ...claudeLimits(message.rate_limit_info) }]
+    if (message.type === 'system') {
+      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model, ...(toolsOffIn(message.mcp_servers) && { toolsOff: toolsOffIn(message.mcp_servers) }) }] : []
+    }
+    if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {
+      const parent = message.parent_tool_use_id ?? ''
+      return blocks(message).flatMap(block => {
+        if (block.type === 'tool_use' && block.name === 'TodoWrite') return [{ type: 'plan', items: planItems(block.input?.todos) }]
+        if (block.type === 'tool_use') {
+          const [label, detail] = describe(block.name, block.input)
+          const rest = settle(block.id)
+          if (!shown.has(block.id)) return [...rest, { type: 'step', id: block.id, tool: block.name, label, detail }]
+          const suggestion = block.name === 'mcp__legan__suggest_text' || block.name === 'mcp__legan__suggest_record'
+          shown.set(block.id, { suggestion, final: { label, detail } })
+          return rest
+        }
+        if (block.type !== 'text') return []
+        const [id, ...later] = replies.get(parent) ?? []
+        if (id) replies.set(parent, later)
+        const rest = id ? settle(id) : []
+        if (!block.text.trim()) return rest
+        return [...rest, { type: 'text', ...(id && streams.includes(DELTA.text) && { id }), text: clean(block.text) }]
+      })
+    }
+    if (message.type === 'user') {
+      return blocks(message).filter(block => block.type === 'tool_result').map(block => {
+        const step = shown.get(block.tool_use_id)
+        shown.delete(block.tool_use_id)
+        return { type: 'stepDone', id: block.tool_use_id, ok: !block.is_error, ...((!block.is_error || step?.suggestion) && step?.final) }
+      })
+    }
+    if (message.type === 'result') {
+      const stranded = [...rest(), ...[...shown.keys()].map(id => ({ type: 'stepDone', id, ok: false }))]
+      shown.clear()
+      if (message.subtype === 'success' && !message.is_error) {
+        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms, ...claudeTokens(message) }]
+      }
+      const error = (typeof message.result === 'string' && message.result) || message.errors?.join('\n') || `Claude Code ended with ${message.subtype}.`
+      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) }]
+    }
+    return []
+  }
+}
+
+export function livePieces({ streams, now, secrets, clean, folder }) {
+  return (block, force = false) => {
+    if (!streams.includes(DELTA[block.kind]) || (block.kind === 'write' && !block.announced)) return []
+    if (!force && now() - block.last < FLUSH_MS && block.buf.length < FLUSH_CHARS) return []
+    const keep = force ? 0 : held(block.buf, block.kind === 'text' ? folder : '')
+    const text = block.buf.slice(0, block.buf.length - keep)
+    const hider = hiding(block, secrets)
+    block.buf = block.buf.slice(text.length)
+    block.out += hider.push(block.kind === 'text' ? clean(text) : text) + (force ? hider.end() : '')
+    const { out } = block
+    if (!out || (block.kind === 'text' && !block.sent && !out.trim())) return []
+    Object.assign(block, { out: '', last: now(), sent: true })
+    const piece = { type: DELTA[block.kind], id: block.id, text: out }
+    hiddenPieces.add(piece)
+    return [piece]
+  }
+}
+
+export function stepLabels({ file, short }) {
+  return (name, input = {}) => {
     switch (name) {
       case 'Write': return [`Wrote ${file(input.file_path)}`, lineCount(input.content)]
       case 'Edit': case 'MultiEdit': return [`Edited ${file(input.file_path)}`, '']
@@ -103,62 +165,12 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
       default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
     }
   }
-
-  return Object.assign(parse, { rest })
-
-  function parse(line) {
-    let message
-    try {
-      message = JSON.parse(line)
-    } catch {
-      return []
-    }
-    if (message.type === 'stream_event') return early(message.event, message.parent_tool_use_id ?? '')
-    if (message.type === 'rate_limit_event') return [{ type: 'limits', ...claudeLimits(message.rate_limit_info) }]
-    if (message.type === 'system') {
-      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model }] : []
-    }
-    if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {
-      const parent = message.parent_tool_use_id ?? ''
-      return blocks(message).flatMap(block => {
-        if (block.type === 'tool_use' && block.name === 'TodoWrite') return [{ type: 'plan', items: planItems(block.input?.todos) }]
-        if (block.type === 'tool_use') {
-          const [label, detail] = describe(block.name, block.input)
-          const rest = settle(block.id)
-          if (!shown.has(block.id)) return [...rest, { type: 'step', id: block.id, tool: block.name, label, detail }]
-          shown.set(block.id, { label, detail })
-          return rest
-        }
-        if (block.type !== 'text') return []
-        const [id, ...later] = replies.get(parent) ?? []
-        if (id) replies.set(parent, later)
-        const rest = id ? settle(id) : []
-        if (!block.text.trim()) return rest
-        return [...rest, { type: 'text', ...(id && streams.includes(DELTA.text) && { id }), text: clean(block.text) }]
-      })
-    }
-    if (message.type === 'user') {
-      return blocks(message).filter(block => block.type === 'tool_result').map(block => {
-        const final = shown.get(block.tool_use_id)
-        shown.delete(block.tool_use_id)
-        return { type: 'stepDone', id: block.tool_use_id, ok: !block.is_error, ...(!block.is_error && final) }
-      })
-    }
-    if (message.type === 'result') {
-      const stranded = [...rest(), ...[...shown.keys()].map(id => ({ type: 'stepDone', id, ok: false }))]
-      shown.clear()
-      if (message.subtype === 'success' && !message.is_error) {
-        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms, ...claudeTokens(message) }]
-      }
-      const error = (typeof message.result === 'string' && message.result) || message.errors?.join('\n') || `Claude Code ended with ${message.subtype}.`
-      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) }]
-    }
-    return []
-  }
 }
 
+const GONE_HERE = /^(?:Error: )?Session does not exist locally\b/m
+const OTHER_PROVIDER = /^(?:Error: )?thread\/resume: thread\/resume failed: (?:This chat uses model provider |failed to load configuration: Cannot change this thread.s model provider )/m
 export const conversationGone = (sessionId, text) => !!sessionId
-  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`].some(words => text.includes(words))
+  && (GONE_HERE.test(text) || OTHER_PROVIDER.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
 
 export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd

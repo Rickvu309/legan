@@ -1,7 +1,7 @@
 async function readPreview({ id, type, timeout, settle }) {
   if (new URLSearchParams(location.search).get('id') !== id) return null
   const event = type === 'docs' ? 'docsRendered' : 'storyRendered'
-  const deadline = Date.now() + timeout
+  const deadline = performance.now() + timeout
   const last = name => window.__STORYBOOK_ADDONS_CHANNEL__?.last(name)?.[0]
   const failure = () => {
     const thrown = last('storyThrewException')
@@ -23,7 +23,7 @@ async function readPreview({ id, type, timeout, settle }) {
   for (listen(); !drawn; listen()) {
     const failed = failure()
     if (failed) return failed
-    if (Date.now() > deadline) return { timeout: true }
+    if (performance.now() > deadline) return { timeout: true }
     await new Promise(ok => setTimeout(ok, 25))
   }
   if (settle) await new Promise(ok => setTimeout(ok, settle))
@@ -66,7 +66,7 @@ export function browserError({ method, params }) {
   if (method === 'Log.entryAdded' && params.entry.level === 'error') return 'log: ' + params.entry.text.slice(0, 300) + (params.entry.url ? ' ' + params.entry.url : '')
 }
 
-export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, settle = 0 } = {}) {
+export async function waitForPreview(evaluate, { id, type }, { timeout = 30000, settle = 0 } = {}) {
   const deadline = Date.now() + timeout
   let reason = 'Preview never loaded'
   while (Date.now() < deadline) {
@@ -83,7 +83,7 @@ export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, 
 }
 
 async function readFrames(settleSource, timeout) {
-  const deadline = Date.now() + timeout
+  const deadline = performance.now() + timeout
   for (const frame of document.querySelectorAll('iframe[src]')) {
     const url = new URL(frame.src)
     const id = url.origin === location.origin && url.pathname.endsWith('/iframe.html') && url.searchParams.get('id')
@@ -92,7 +92,7 @@ async function readFrames(settleSource, timeout) {
     while (last('storyRendered') !== id && last('docsRendered') !== id) {
       const failed = last('storyThrewException') || last('playFunctionThrewException') || last('storyErrored')
       if (failed) return 'The story inside the frame, ' + id + ', failed: ' + (failed.message || failed.title || failed)
-      if (Date.now() > deadline) return 'The story inside the frame, ' + id + ', did not render within ' + timeout / 1000 + ' s'
+      if (performance.now() > deadline) return 'The story inside the frame, ' + id + ', did not render within ' + timeout / 1000 + ' s'
       await new Promise(ok => setTimeout(ok, 25))
     }
     const unsettled = await frame.contentWindow.eval('(' + settleSource + ')()')

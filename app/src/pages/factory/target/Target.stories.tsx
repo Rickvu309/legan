@@ -16,7 +16,7 @@ const computer = (id: string, name: string, changes: Partial<Computer> = {}): Co
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
 })
 const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
-  id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
+  id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
 })
 const order = (target: WorkOrder['target'], repository: string | null = REPO): WorkOrder => ({
   id: 'order-1', key: 'WO-1', project: 'p1', title: 'Send the reminder email', body: [], outOfScope: '', criteria: [], ready: true, repository, target, pins: null, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: '2026-12-01T00:00:00.000Z',
@@ -27,7 +27,7 @@ const WORKSTATION = computer('desk', 'Workstation', { os: 'Ubuntu 24.04', proxy:
 const THINKPAD = computer('thinkpad', 'ThinkPad', { os: 'Windows 11' })
 const HERE = account('a-studio', 'studio')
 const THERE = account('a-desk', 'desk')
-const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
+const CODEX = account('a-codex', 'desk', { agent: 'codex', method: 'chatgpt', plan: 'Plus', state: 'expired' })
 
 const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
 const THROUGH = 'claude/hub/desk'
@@ -197,6 +197,46 @@ export const BlockedAccount: Story = {
   },
 }
 
+export const GrokBuildCantBuild: Story = {
+  name: 'A Grok Build account can’t build work orders yet, and the page says which agents can',
+  args: { scene: { computers: [computer('box', 'Build box', { os: 'Ubuntu 24.04', agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] })], accounts: [account('a-claude', 'box'), account('a-grok', 'box', { agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' })], order: order({ machine: 'box', account: 'a-grok', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Grok Build can’t build work orders yet. Choose Claude Code or Codex.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+  },
+}
+
+export const GrokBuildInTheAccountMenu: Story = {
+  name: 'The account menu says that Grok Build can’t build work orders yet, and Claude Code can be chosen',
+  args: { scene: { computers: [computer('box', 'Build box', { os: 'Ubuntu 24.04', agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] })], accounts: [account('a-claude', 'box', { label: 'Claude Code account' }), account('a-grok', 'box', { agent: 'grok', method: 'grok.com', plan: null, label: 'Grok Build account' })], order: order({ machine: 'box', account: 'a-claude', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const build = await c.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    const openMenu = async () => {
+      await userEvent.click(c.getByRole('button', { name: /^Account/ }))
+      return screen.findByRole('menu', { name: 'Account' })
+    }
+    await userEvent.click(within(await openMenu()).getByRole('menuitemradio', { name: /^Claude Code Max/ }))
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Account' })).toBeNull())
+    await waitFor(() => expect(build).toBeEnabled())
+    const menu = await openMenu()
+    const claude = within(menu).getByRole('menuitemradio', { name: /^Claude Code Max/ })
+    const grok = within(menu).getByRole('menuitemradio', { name: /^Grok Build/ })
+    await expect(claude).toBeChecked()
+    await waitFor(() => expect(within(claude).getByText('On Build box')).toBeVisible())
+    await expect(menu).not.toHaveTextContent(/grok\.com/i)
+    await waitFor(() => {
+      const [row, shown] = [grok.getBoundingClientRect(), menu.getBoundingClientRect()]
+      return expect(row.top >= shown.top && row.bottom <= Math.min(shown.bottom, window.innerHeight), 'the row is read without scrolling').toBe(true)
+    })
+    await waitFor(() => expect(within(grok).getByText('Can’t build work orders yet.')).toBeVisible())
+    await expect(grok).not.toBeChecked()
+  },
+}
+
 export const CommandOfTwoLines: Story = {
   ...BlockedAccount,
   name: 'A command of two lines keeps clear of the edge of its box',
@@ -235,12 +275,18 @@ export const Removed: Story = {
 
 export const NoComputers: Story = { name: 'No computer yet', args: { scene: { computers: [], accounts: [], order: order(null) } } }
 
+const LENT = 'With the account on Workstation, Claude Code can edit files but can’t run commands. Legan still runs your checks on Studio Mac.'
+
 export const Running: Story = {
   name: 'Fixed while an attempt runs',
-  args: { scene: { ...both, order: order({ machine: 'studio', account: 'a-desk', model: 'sonnet' }), fixed: true } },
+  args: { scene: {
+    ...both, computers: [{ ...STUDIO, commands: true, repos: [{ ...CLIENT, checks: [{ name: 'Links', command: 'npm run links' }] }] }, WORKSTATION],
+    order: order({ machine: 'studio', account: 'a-desk', model: 'sonnet' }), fixed: true, warning: LENT,
+  } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Claude Code Max on Workstation')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent(LENT))
     await expect(c.queryByRole('button', { name: /Computer/ })).toBeNull()
   },
 }
@@ -257,6 +303,7 @@ export const ThroughAHub: Story = {
     await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: THROUGH, model: null }), { timeout: 5000 })
     await expect(await c.findByText('Hub on Workstation')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Account: Claude Code, Hub on Workstation' })).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
   },
 }
@@ -326,6 +373,16 @@ export const HubCharged: Story = {
   },
 }
 
+export const AccountCharged: Story = {
+  name: 'An account that the last build used and that costs money is named with its cost beside Build',
+  args: { scene: { computers: [STUDIO], accounts: [account('a-studio', 'studio', { method: 'api_key', plan: null, label: 'API key' })], order: order(null), last: chosen } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Claude Code, API key costs money for each use.')).toBeVisible())
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+  },
+}
+
 const SIGNED_OUT_THERE = 'None of your computers has a connected Claude Code account, so this runs through the hub on Workstation.'
 
 export const HubStandsIn: Story = {
@@ -358,11 +415,8 @@ export const HubOff: Story = {
     await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan hub on' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     const account = c.getByRole('button', { name: /Account/ })
-    await waitFor(async () => {
-      await userEvent.unhover(account)
-      await userEvent.hover(account)
-      await screen.findByRole('tooltip', {}, { timeout: 1000 })
-    }, { timeout: 5000 })
+    await userEvent.hover(account)
+    await screen.findByRole('tooltip', {}, { timeout: 3000 })
     await expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation')
     await userEvent.unhover(account)
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())

@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
-import { isLimit } from './hub-limits.mjs'
+import { isHeard, isLimit, isMoment, learnBoot } from './hub-limits.mjs'
 import { withLists } from './hub-lock.mjs'
 import { filesIn, removeEmpty, removeFiles } from './own-files.mjs'
 import { secretsOf } from './source.mjs'
@@ -33,15 +33,17 @@ function read(file, otherwise, way = 'Fix it, or move it away.') {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return otherwise
-    throw new Error(`${file} can’t be read. ${way}`)
+    throw new Error(`${file} can’t be read. ${way}`, { cause: error })
   }
 }
 
-function readList(file, key, way) {
-  const list = read(file, { [key]: [] }, way)?.[key]
-  if (!Array.isArray(list)) throw new Error(`${file} holds no list of ${key}. ${way ?? 'Fix it, or move it away.'}`)
-  return list
+function readWhole(file, key, way) {
+  const whole = read(file, { [key]: [] }, way)
+  if (!Array.isArray(whole?.[key])) throw new Error(`${file} holds no list of ${key}. ${way ?? 'Fix it, or move it away.'}`)
+  return whole
 }
+
+const readList = (file, key, way) => readWhole(file, key, way)[key]
 
 function allOf(known) {
   return one => {
@@ -52,6 +54,7 @@ function allOf(known) {
 
 function lastGood(file, key, known, log, more = '') {
   let good = []
+  let beside = {}
   let sound = true
   let looked = null
   const mark = () => {
@@ -67,7 +70,9 @@ function lastGood(file, key, known, log, more = '') {
     if (now === looked) return good
     looked = now
     try {
-      good = readList(file, key).filter(known)
+      const { [key]: all, ...rest } = readWhole(file, key)
+      good = all.filter(known)
+      beside = rest
       sound = true
     } catch {
       sound = false
@@ -79,12 +84,12 @@ function lastGood(file, key, known, log, more = '') {
     list()
     return sound
   }
-  return Object.assign(list, { isSound })
+  return Object.assign(list, { isSound, beside: () => (isSound() ? beside : {}) })
 }
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
+  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent|wait|heard)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp(?:\.\d+\.tmp)?))$/],
   ['usage', /^(?:ledger\.json(?:\.\d+\.tmp)?|stopped)$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
@@ -109,6 +114,10 @@ export function hubStore(home, log = () => {}) {
     }
   }
   const live = () => running('live.json')
+  const markIn = name => {
+    const mark = running(name)?.mark
+    return isText(mark) ? mark : null
+  }
   const loop = () => running('background.json')
   const seen = () => {
     try {
@@ -118,6 +127,7 @@ export function hubStore(home, log = () => {}) {
     }
   }
   const marks = () => readList(path('forgotten.json'), 'joins', REMOVED)
+  const heardAt = () => readWhole(path('forgotten.json'), 'joins', REMOVED).heard
   const forgotten = () => marks().filter(id => id !== WITH_TEAMMATES)
   const isNew = () => {
     try {
@@ -168,7 +178,7 @@ export function hubStore(home, log = () => {}) {
     try {
       renameSync(path(name), path(aside))
     } catch (error) {
-      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`)
+      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`, { cause: error })
     }
   }
   const guests = () => ofTeammates('guests.json', 'guests').filter(isGuest)
@@ -180,13 +190,37 @@ export function hubStore(home, log = () => {}) {
       return null
     }
   }
+  function endingWith(ids) {
+    let entries
+    try {
+      entries = guests()
+    } catch {
+      return ids
+    }
+    const ending = new Set(ids)
+    const devices = new Set()
+    const users = new Set()
+    const before = new Set()
+    for (const one of entries) {
+      if (!ending.has(one.id)) continue
+      devices.add(one.device.id)
+      if (!one.device.tag) users.add(one.device.user)
+      for (const id of one.before ?? []) before.add(id)
+    }
+    for (const one of entries) {
+      if (!one.left || byCommand(one)) continue
+      if (devices.has(one.device.id) || (!one.device.tag && users.has(one.device.user)) || before.has(one.id)) ending.add(one.id)
+    }
+    return [...ending]
+  }
   function saveMarks(ids) {
     const [marks, kept] = [[...new Set([...forgotten().filter(id => !ids.includes(id)), ...ids])], listed()]
     const joins = kept ? [...marks.filter(id => !kept.has(id)).slice(-MOST_MARKS), ...marks.filter(id => kept.has(id))] : marks
-    write('forgotten.json', { joins: [...joins, WITH_TEAMMATES] })
+    const heard = heardAt()
+    write('forgotten.json', { joins: [...joins, WITH_TEAMMATES], ...(isMoment(heard) && { heard }) })
     try { withoutLimits(ids) } catch {}
   }
-  const mark = (ids, options) => amongTeammates(() => saveMarks(ids), options)
+  const mark = (ids, options) => amongTeammates(() => saveMarks(endingWith(ids)), options)
   const callers = () => readList(path('callers.json'), 'callers')
   const saveCallers = callers => write('callers.json', { callers })
   const changeCallers = next => locked(() => saveCallers(next(callers())))
@@ -200,9 +234,9 @@ export function hubStore(home, log = () => {}) {
     folder,
     settings() {
       const saved = read(path('hub.json'), null)
-      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null, owner: isText(saved?.owner) ? saved.owner : null }
+      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null, owner: isText(saved?.owner) ? saved.owner : null, turn: Number.isInteger(saved?.turn) && saved.turn > 0 ? saved.turn : 0 }
     },
-    saveSettings: ({ on, port, owner = null }) => write('hub.json', { on, port, ...(owner && { owner }) }),
+    saveSettings: ({ on, port, owner = null, turn = 0 }) => write('hub.json', { on, port, ...(owner && { owner }), ...(turn && { turn }) }),
     accounts: () => readList(path('accounts.json'), 'accounts'),
     saveAccounts: accounts => write('accounts.json', { accounts }),
     callers,
@@ -211,7 +245,7 @@ export function hubStore(home, log = () => {}) {
     end: ({ marks, allowed }) => locked(() => {
       if (marks.length) {
         begin()
-        saveMarks(marks)
+        saveMarks(endingWith(marks))
       }
       if (allowed.length) saveCallers(callers().filter(({ id }) => !allowed.includes(id)))
     }),
@@ -234,6 +268,18 @@ export function hubStore(home, log = () => {}) {
     }, options),
     dropLimits: (ids, options) => amongTeammates(() => withoutLimits(ids), options),
     mark,
+    heard() {
+      learnBoot()
+      try {
+        return isHeard(heardAt())
+      } catch {
+        return false
+      }
+    },
+    saveHeard: (heard, options) => locked(() => {
+      const joins = marks()
+      if (joins.includes(WITH_TEAMMATES)) write('forgotten.json', { joins, heard })
+    }, options),
     cancel(ids, options) {
       if (!ids.length) return
       amongTeammates(() => {
@@ -255,10 +301,14 @@ export function hubStore(home, log = () => {}) {
           ...joined().filter(({ id }) => !forgotten().includes(id)),
           ...(marks.isSound() ? guests() : []).map(guest => ({ ...guest, guest: true })),
         ],
+        allowed,
         joined,
         forgotten,
         limits: lastGood(path('limits.json'), 'limits', allOf(isLimited), log, ', and no teammate gets an answer until it can'),
         guests: () => listed.isSound() && marks.isSound() ? guests() : null,
+        shared: () => marks.isSound() && marks().includes(WITH_TEAMMATES),
+        heardAt: () => marks.beside().heard,
+        heard: () => isHeard(marks.beside().heard),
         unsure: () => !listed.isSound() || !marks.isSound(),
       }
     },
@@ -277,16 +327,27 @@ export function hubStore(home, log = () => {}) {
     loop,
     setLoop: ({ pid, started, start }) => write('background.json', { pid, started, start }),
     clearLoop: () => loop()?.pid === process.pid && rmSync(path('background.json'), { force: true }),
+    asked() {
+      const left = running('asked.json')
+      return isText(left?.request) && isText(left.action) && Number.isFinite(left.at) ? left : null
+    },
+    saveAsked: ({ request, action, at, hub }) => write('asked.json', { request, action, at, hub: hub && { pid: hub.pid, started: hub.started, start: hub.start } }),
+    clearAsked: () => rmSync(path('asked.json'), { force: true }),
+    waiting: () => markIn('wait.json'),
+    saveWait: mark => write('wait.json', { mark }),
+    clearWait: () => rmSync(path('wait.json'), { force: true }),
+    confirmed: () => markIn('heard.json'),
+    confirm: mark => write('heard.json', { mark }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()
       let timer = null
-      let wrote = 0
+      let wrote = -Infinity
       function save() {
         clearTimeout(timer)
         timer = null
         if (!changed.size) return
-        wrote = Date.now()
+        wrote = performance.now()
         try {
           const before = seen()
           const entries = callers().map(({ id }) => [id, { at: null, refused: null, ...before[id], ...changed.get(id) }])
@@ -298,7 +359,7 @@ export function hubStore(home, log = () => {}) {
       }
       function note(id, fact) {
         changed.set(id, { ...changed.get(id), ...fact })
-        timer ??= setTimeout(save, Math.max(0, wrote + everyMs - Date.now())).unref()
+        timer ??= setTimeout(save, Math.max(0, Math.ceil(wrote + everyMs - performance.now()))).unref()
       }
       const at = () => new Date().toISOString()
       return { used: id => note(id, { at: at() }), refused: (id, reason) => note(id, { refused: { reason, at: at() } }), save }

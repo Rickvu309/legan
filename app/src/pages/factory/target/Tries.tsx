@@ -7,14 +7,16 @@ import { stopBuild } from '../attempts/runApi.ts'
 import { useSend } from '../attempts/useSend.ts'
 import { computersPath } from '../frame/paths.ts'
 import { whenText } from '../kit/clock.ts'
+import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { repositoryName } from '../kit/repository.ts'
 import { Row } from '../review/CheckRow.tsx'
 import { ranked } from '../review/words.ts'
 import { refusalOf } from '../kit/refusal.ts'
+import { triedInstall } from './install.ts'
 import { useMayBuild } from './mayBuild.ts'
 import { NOT_OPEN } from './notOpen.ts'
-import { blockOf, shownOf, subjectOf } from './tries.ts'
+import { blockOf, branchOf, shownOf, subjectOf } from './tries.ts'
 import './tries.css'
 
 const MARK = { good: 'check', bad: 'xCircle', open: 'alert', none: 'facHollow' }
@@ -48,6 +50,7 @@ function Result({ computer, repository, project, held, offer = false }: TryProps
   const { tried, waiting, busy, start, stopping, stop } = useTry(computer.id, repository)
   const [open, setOpen] = useState<boolean | null>(null)
   const { look, says, why } = shownOf(tried, held, waiting)
+  const advice = tried && triedInstall(tried, computer)
   const block = blockOf(computer)
   const running = tried?.state === 'running'
   const rows = !tried || running ? [] : tried.install && tried.install.status !== 'passed' ? [tried.install] : ranked(tried.checks)
@@ -59,10 +62,12 @@ function Result({ computer, repository, project, held, offer = false }: TryProps
     <div className="ft-try" data-state={look}>
       <p className="ft-try-says" role="status">
         <b><span className="ft-try-mark">{look === 'busy' ? <Spinner size="sm" /> : <Icon name={MARK[look]} />}</span>{offer ? says : `${computer.name}: ${summary}`}</b>
-        {tried && <span className="ft-try-at">{tried.commit && <><code>{tried.commit.slice(0, 7)}</code> on {held.defaultBranch ?? 'the default branch'}, </>}{whenText(tried.at, { mid: true })}</span>}
+        {tried && <span className="ft-try-at">{tried.commit && <><code>{tried.commit.slice(0, 7)}</code> on {branchOf(tried, held)}, </>}{whenText(tried.at, { mid: true })}</span>}
       </p>
       <div className="ft-try-rest">
         {why && (tried || !block) && <p>{why}</p>}
+        {advice && <p>{advice.text}</p>}
+        {advice?.command && <CopyCommand command={advice.command} />}
         {block && <p className="ft-try-block"><span>{block.says}</span>{block.fix && <Button size="sm" to={computersPath(project, computer.id, block.fix.at)}>{block.fix.label}</Button>}</p>}
         {seen.length > 0 && <Rows checks={seen} />}
         {passed.length > 0 && (

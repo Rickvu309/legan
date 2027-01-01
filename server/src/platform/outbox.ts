@@ -12,6 +12,7 @@ type Needs<T> = (payload: T) => readonly Need[]
 
 export type Outbox = {
   add(tx: Tx, topic: string, key: string, payload: OutboxPayload): Promise<void>
+  addAll(tx: Tx, topic: string, messages: ReadonlyArray<{ key: string; payload: OutboxPayload }>): Promise<void>
   on<T>(topic: string, handler: OutboxHandler<T>, needs?: Needs<T>): void
   atMost(need: Need, places: number): void
   waiting<T>(topics: readonly string[]): Promise<T[]>
@@ -40,7 +41,7 @@ const CLAIM_LIMITS = { work: 'claiming a message', lockMs: 1000 }
 const GROUP = "coalesce(payload->>'accountId', payload->>'address', id::text)"
 const IN_HAND = 'delivered_at is null and attempts > 0 and last_error is null'
 
-type Due = { id: string; group: string; topic: string; payload: unknown }
+type Due = { id: string; group: string; topic: string; payload: unknown; unordered: boolean }
 type Queued = Pick<Due, 'id' | 'group' | 'topic'> & { needed: readonly Need[]; round: string; seenAt: number }
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number; claims: number; waits: number }
 
@@ -133,10 +134,15 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
 
   async function look(topics: string[]): Promise<Due[]> {
     const { rows } = await db.query<Due>(
-      `select id, "group", topic, payload from (
-         select id, ${GROUP} as "group", topic, case when topic = any($5) then payload end as payload, row_number() over (partition by ${GROUP} order by id) as place from platform_outbox
-         where delivered_at is null and next_attempt_at <= $1 and topic = any($2)) due
-       where place <= $3 and "group" not in (select ${GROUP} from platform_outbox where ${IN_HAND} and next_attempt_at > $1)
+      `select id, "group", topic, payload, unordered from (
+         select id, "group", topic, payload, unordered,
+                row_number() over (partition by unordered, case when unordered then topic else "group" end order by id) as place
+         from (
+           select id, ${GROUP} as "group", topic, case when topic = any($5) then payload end as payload,
+                  payload->>'accountId' is null and payload->>'address' is null as unordered
+           from platform_outbox
+           where delivered_at is null and next_attempt_at <= $1 and topic = any($2)) waiting) due
+       where (unordered or place <= $3) and "group" not in (select ${GROUP} from platform_outbox where ${IN_HAND} and next_attempt_at > $1)
        order by place, id limit $4`,
       [clock.now(), topics, LOOK_AHEAD_PER_GROUP, LOOK_AHEAD, [...needs.keys()]],
     )
@@ -231,9 +237,10 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       lookedAt = seenAt
       const found = (await look(topics)).filter(({ group }) => !failedNow.has(group) && (heldUntil.get(group) ?? -Infinity) <= seenAt)
       const groups = new Set(found.map(({ group }) => group))
-      due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(({ id, group, topic, payload }) => {
+      due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(({ id, group, topic, payload, unordered }) => {
         const needed = needs.get(topic)?.(payload) ?? []
-        return { id, group, topic, needed, round: `${needed.join()} ${group}`, seenAt }
+        const round = unordered ? `topic ${topic}` : `group ${needed.join()} ${group}`
+        return { id, group, topic, needed, round, seenAt }
       })]
       const listed = new Set(due.map(({ round }) => round))
       const kept = new Set([...listed, ...[...taken.values()].map(({ round }) => round)])
@@ -331,6 +338,15 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
         `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
          values ($1, $2, $3, $4, $4) on conflict (topic, key) do nothing`,
         [topic, key, JSON.stringify(payload), clock.now()],
+      )
+      tx.afterCommit(kick)
+    },
+    async addAll(tx, topic, messages) {
+      if (!messages.length) return
+      await tx.query(
+        `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
+         select $1, key, payload, $4, $4 from unnest($2::text[], $3::jsonb[]) with ordinality as message(key, payload, place) order by place on conflict (topic, key) do nothing`,
+        [topic, messages.map(({ key }) => key), messages.map(({ payload }) => JSON.stringify(payload)), clock.now()],
       )
       tx.afterCommit(kick)
     },

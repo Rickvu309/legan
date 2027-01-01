@@ -24,7 +24,7 @@
 .tree-row.is-open:not(.is-current)::before { background: var(--hover-row); }
 .tree-row.is-current::before { background: var(--current); }
 [data-focus=key] .tree-row:focus-visible { outline: var(--focus-outline, none); }
-[data-focus=key] .tree-row:focus-visible::before { outline: 1px solid var(--accent); outline-offset: -1px; }
+[data-focus=key] .tree-row:focus-visible::before { outline: var(--tree-focus-outline, 1px solid var(--accent)); outline-offset: var(--focus-offset, -1px); }
 
 .tree-trail { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); margin-right: 9px; }
 .tree-count { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-weight: var(--nav-count-weight, var(--weight-medium)); font-variant-numeric: tabular-nums; }

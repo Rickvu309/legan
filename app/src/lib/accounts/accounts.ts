@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, HubUse, WorkKind } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, NEEDS, can, isWindows, knowsAgent } from '../agent/computer.ts'
 import { hubPlaces, type HubPlace } from '../hubs/hubs.ts'
 import { useStore } from '../store.ts'
 import { useTimePassed } from '../timePassed/useTimePassed.ts'
@@ -16,6 +16,8 @@ export type Account = {
   computer: Computer | null
   on: (now: Date) => string | null
   called: 'account' | 'address' | 'hub'
+  planSignIn?: boolean
+  onPlan?: boolean
   offered: boolean
   short: string | null
   stops: string | null
@@ -41,6 +43,8 @@ function fromSignIn({ source, agent, label, who, held, situation, takesWork, sta
     source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null, hub: null, lost: null,
     name: label === who ? who : `${label}, ${who}`,
     computer: held[0]?.computer ?? null,
+    planSignIn: held.every(one => one.account.method === AGENTS[agent].planSignIn?.method && !one.account.address?.custom),
+    onPlan: held.every(one => !one.account.address && (one.account.method === 'oauth_token' || AGENT_IDS.some(id => AGENTS[id].planSignIn?.method === one.account.method))),
     stops: takesWork ? null : situation === 'ready' ? 'Its computer is paused' : state,
     mayStillWork: situation === 'expired',
     canPick: !NOT_OFFERED.has(situation),
@@ -74,13 +78,13 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
   })
   const addresses = aiSources.flatMap(address => {
     const computer = computers.find(({ id }) => id === address.machine)
-    return computer && !isWindows(computer) ? [fromAddress(address, computer)] : []
+    return computer && !isWindows(computer) && !AGENTS[address.agent].on(computer).unsupported ? [fromAddress(address, computer)] : []
   })
   return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers, now).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
 
 export const readyWithoutSignIn = (accounts: readonly Account[], { machine, agent }: { machine?: string; agent?: AgentId } = {}): Account[] => accounts
-  .filter(one => one.own && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
+  .filter(one => one.own && knowsAgent(one.agent) && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
   .toSorted((a, b) => Number(b.called === 'hub') - Number(a.called === 'hub'))
 
 export function useAccounts(): Account[] {
@@ -93,16 +97,18 @@ export function useAccounts(): Account[] {
   return useMemo(() => accountsOf({ computers, agentAccounts, aiSources, hubs, hubUses }, now), [computers, agentAccounts, aiSources, hubs, hubUses, now])
 }
 
-const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
-
-const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
+const takes = (kind: WorkKind, { agent }: Account): boolean => {
+  const needs = NEEDS[kind]
+  return needs ? can(agent, needs) : knowsAgent(agent)
+}
 
 type Named = { id: string; name: string; status?: Computer['status'] | undefined; os?: string | null | undefined; lastSeenAt?: string | null | undefined; agents?: Computer['agents'] | undefined }
 
 const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
-const programs = ({ agents }: Named): string => Array.isArray(agents) ? AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ') : ''
+const BOTH = new Intl.ListFormat('en-GB', { type: 'conjunction' })
+const programs = (computer: Named): string => Array.isArray(computer.agents) ? BOTH.format(AGENT_IDS.filter(id => AGENTS[id].on(computer).reported).map(id => AGENTS[id].label)) : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

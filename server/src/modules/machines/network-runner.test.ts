@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AddressStates, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { machines, setPollHold } from './index.ts'
@@ -72,12 +72,16 @@ test('two real runners and the real server give the right reason for sharing off
     if (!children.has(child)) return
     const closed = once(child, 'close')
     child.kill('SIGTERM')
-    await closed
+    try {
+      await waitFor('the network runner to stop after SIGTERM', closed, { seen: () => output })
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }
   }
   t.after(async () => {
     await Promise.all([...children].map(stop))
     if ('closeAllConnections' in server) server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
+    await waitFor('the test server to close', new Promise<void>(resolve => server.close(() => resolve())), { seen: () => output })
     await platform.close()
     rmSync(dir, { recursive: true, force: true })
   })
@@ -104,14 +108,14 @@ else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${
     }))
     says('Running')
     const legan = (...args: string[]) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(own, 'none'), LEGAN_GROK: join(own, 'no-grok'), LEGAN_TAILSCALE: tailscale }, stdio: ['ignore', 'pipe', 'pipe'] })
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
       children.add(child)
       child.on('close', () => children.delete(child))
       return child
     }
     const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
-    assert.equal((await once(legan('pair', code, '--server', url, '--name', name), 'close'))[0], 0, output)
+    assert.equal((await waitFor('the pair command to close', once(legan('pair', code, '--server', url, '--name', name), 'close'), { seen: () => output }))[0], 0, output)
     const { machineId } = JSON.parse(readFileSync(join(own, 'home/runner.json'), 'utf8')) as { machineId: string }
     let running = legan('start')
     return {
@@ -222,7 +226,7 @@ else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${
     await reaches(null, null, hubLine)
     const closed = once(service, 'close')
     settings(false)
-    assert.equal((await closed)[0], 0, output)
+    assert.equal((await waitFor('the hub service to close after being switched off', closed, { seen: () => output }))[0], 0, output)
     await reaches('hub_off', 'other', hubLine)
     const again = turnOn()
     await reaches(null, null, hubLine)
@@ -258,7 +262,7 @@ else console.log(action === 'get' ? 'false' : require('node:fs').readFileSync(${
   }
 
   await reaches('sharing_off', 'other')
-  assert.equal((await once(desktop.legan('proxy', 'on'), 'close'))[0], 0, output)
+  assert.equal((await waitFor('the proxy command to close', once(desktop.legan('proxy', 'on'), 'close'), { seen: () => output }))[0], 0, output)
   await reaches(null, null)
   await connections()
   await reaches(null, null)

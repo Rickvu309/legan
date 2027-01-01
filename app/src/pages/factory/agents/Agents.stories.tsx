@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession } from '../../../../../shared/index.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
@@ -102,8 +103,9 @@ export const NotFound: Story = {
   ...page(`${PATH}/gone`, { setup: smallProject }),
   name: 'A chat that is gone says so and offers a new one',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New chat' }))
-    await waitFor(() => expect(getRoute().path).toBe(PATH))
+    const empty = await within(canvasElement).findByText('Chat not found')
+    await expect(empty).toBeVisible()
+    await expect(within(empty.closest('.empty') as HTMLElement).queryByRole('button', { name: 'New chat' })).toBeNull()
   },
 }
 
@@ -195,5 +197,30 @@ export const SendIsPale: Story = {
     await expect(Number(home)).toBeLessThan(1)
     await userEvent.type(within(canvasElement).getByRole('textbox', { name: /Legan|Ask|Message/ }), 'What is late?')
     await waitFor(() => expect(getComputedStyle(within(canvasElement).getByRole('button', { name: 'Send' })).opacity).toBe('1'))
+  },
+}
+
+const STANDS = 'Which invoices are late?'
+const ASKED = 'Compare the three offers for the kitchen'
+const newIssueChat = async () => {
+  actions.newIssue!({ mode: 'chat' })
+  const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+  return { dialog, field: await dialog.findByRole('textbox', { name: 'Ask about your work…' }) }
+}
+export const ChatFromNewIssue: Story = {
+  ...page(PATH, { setup: () => { smallProject(); update({ composerDrafts: { 'factory-chat:invoices': STANDS } }) } }),
+  name: 'A chat written in New issue goes into the new chat below the text that stands there',
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('textbox', { name: /^Ask Legan/ })
+    await expect(box).toHaveValue(STANDS)
+    const { dialog, field } = await newIssueChat()
+    await userEvent.click(field)
+    await userEvent.paste(ASKED)
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+    await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: /^Ask Legan/ })).toHaveValue(`${STANDS}\n${ASKED}`))
+    await expect(getState().agentSessions, 'nothing is sent yet').toEqual([])
+    await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: /^Ask Legan/ })).toHaveFocus())
+    await expect((await newIssueChat()).field).toHaveValue('')
   },
 }

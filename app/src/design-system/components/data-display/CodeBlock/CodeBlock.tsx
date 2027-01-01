@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../actions/Button/Button.tsx'
 import { copyText } from '../../../foundations/clipboard.ts'
+import { useCut } from '../../../hooks/useCut.ts'
 import './CodeBlock.css'
 
 export interface CodeBlockProps {
@@ -16,6 +17,7 @@ export interface CodeBlockProps {
 export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, showCopy = false, filename, className = '' }: CodeBlockProps) {
   const [status, setStatus] = useState('Copy')
   const copied = status === 'Copied'
+  const [box, scrolls] = useCut<HTMLPreElement>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const lines = code.replace(/\n$/, '').split('\n')
@@ -41,7 +43,7 @@ export function CodeBlock({ code = '', language, lineNumbers = false, copyable =
           <span aria-live="polite">{status}</span>
         </Button>
       )}
-      <pre className="cblock-pre" data-language={language}>
+      <pre ref={box} className="cblock-pre" data-language={language} {...(scrolls && { tabIndex: 0, role: 'group', 'aria-label': filename ?? 'Code' })}>
         <code className={`cblock-code${lineNumbers ? ' numbered' : ''}`}>
           {lines.map((l, i) => (
             <span key={i} className="cblock-line">

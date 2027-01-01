@@ -1,48 +1,54 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
-import { issueIdSource } from '../../lib/issueFields.ts'
+import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
 import { onConflict, remote } from '../../lib/remote/index.ts'
+import { markTold } from '../../lib/told/told.ts'
+import { useNavigationLabel } from '../../lib/presentation.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { projectStatus } from './common.tsx'
+import { whyNotMine } from './keptAnswer.ts'
+import { excerpt, quoted } from './excerpt.ts'
 import { ownerNotice } from './ownerNotice.ts'
+import { refusedNotice, refusedTogether, type Refused } from './refused.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 
 const NONE: Ask[] = []
 
-const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/
-const inItsOwnDirection = (text: string) => (RIGHT_TO_LEFT.test(text) ? `\u2068${text}\u2069` : text)
-const quoted = (text: unknown) => `“${inItsOwnDirection(String(text ?? '').trim()) || 'Untitled'}”`
+let refused: readonly Refused[] = []
+const sentences = new Map<string, string>()
+const sentenceFor = (ask: Ask | undefined) => (ask?.kind === 'refused' ? sentences.get(ask.collection + ':' + ask.record) : undefined)
+const watchers = new Set<() => void>()
+const setRefused = (next: readonly Refused[]) => {
+  refused = next
+  for (const fn of watchers) fn()
+}
+const watch = (fn: () => void) => {
+  watchers.add(fn)
+  return () => { watchers.delete(fn) }
+}
+const useRefused = () => useSyncExternalStore(watch, () => refused)
+const without = ({ id }: Refused) => setRefused(refused.filter(one => one.id !== id))
+
 const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
 }
-const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee' }
+const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', summary: 'Summary', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee', project: 'Project', dueDate: 'Due date' }
 const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FIELDS)
 
-const SHOWN = 140
-const BEFORE = 40
-
-const whole = (text: string, at: number) => (/[\uDC00-\uDFFF]/.test(text[at] ?? '') ? at - 1 : at)
-
-function excerpt(value: unknown, other: unknown): string {
-  const [text, against] = [value, other].map(one => String(one ?? '').replace(/\s+/g, ' ').trim()) as [string, string]
-  if (!text) return 'empty'
-  if (text.length <= SHOWN) return quoted(text)
-  let differs = 0
-  while (differs < text.length && text[differs] === against[differs]) differs++
-  const from = Math.max(0, Math.min(differs - BEFORE, text.length - SHOWN))
-  const word = text.indexOf(' ', from) + 1
-  const start = !from ? 0 : word && word <= differs ? word : whole(text, from)
-  const space = text.lastIndexOf(' ', start + SHOWN)
-  const end = start + SHOWN >= text.length ? text.length : space > Math.max(differs, start + BEFORE) ? space : whole(text, start + SHOWN)
-  return quoted(`${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`)
+function projectOf(id: unknown, unknown: string): string {
+  if (!id) return 'no project'
+  const name = getState().projects.find(project => project.id === id)?.name
+  return name ? quoted(name) : unknown
 }
 
+const dueOf = (side: Ask['theirs'] | undefined): string => dueFields(dueISO(side)).due ?? 'no due date'
+
 function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
-  if (field === 'description') return excerpt(value, other)
+  if (field === 'description' || field === 'summary') return excerpt(value, other)
   if (field === 'priority') return priorityLabel(String(value ?? 'none'))
   if (field === 'assignee') return value ? getState().people.find(person => person.id === value)?.name ?? 'someone else' : 'no assignee'
   if (field !== 'status') return quoted(value)
@@ -51,12 +57,15 @@ function valueOf(ask: Ask, field: string, value: unknown, other: unknown): strin
 
 const pair = (ask: Ask, field: string) => {
   const [mine, theirs] = [ask.mine[field], ask.theirs?.[field]]
+  if (field === 'dueDate') return { mine: dueOf(ask.mine), theirs: dueOf(ask.theirs) }
+  if (field === 'project') return { mine: projectOf(mine, 'a project you can’t open now'), theirs: projectOf(theirs, 'a project you can’t open') }
   return { mine: valueOf(ask, field, mine, theirs), theirs: valueOf(ask, field, theirs, mine) }
 }
 
 const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
-  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved` },
-  projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
+  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved`, project: id => `Project of ${id} wasn’t saved`, dueDate: id => `Due date of ${id} wasn’t saved` },
+  projects: { name: () => 'Project name wasn’t saved', summary: () => 'Project summary wasn’t saved', status: () => 'Project status wasn’t saved' },
+  factoryPhases: { name: () => 'Phase name wasn’t saved' },
   documents: { title: () => 'Document title wasn’t saved' },
 }
 const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved', projects: 'New project wasn’t saved', documents: 'New document wasn’t saved' }
@@ -105,7 +114,7 @@ function details(ask: Ask): string {
   if (ask.kind === 'taken' && ask.collection === 'issues') return [ask.theirs ? `Another issue already uses ${ask.record}.` : `${ask.record} was already used.`, staysIn(ask)].filter(Boolean).join(' ')
   if (ask.kind === 'taken') return 'Another item already uses its address.'
   if (ask.kind === 'gone') return 'Deleted before your change was saved.'
-  if (ask.kind === 'refused') return 'Legan couldn’t save this. Make the change again.'
+  if (ask.kind === 'refused') return sentenceFor(ask) ?? 'Legan couldn’t save this. Make the change again.'
   return fieldsOf(ask).map(field => {
     const { mine, theirs } = pair(ask, field)
     return `Now ${ended(theirs)} Yours was ${ended(mine)}`
@@ -130,6 +139,8 @@ function numbering(ids: Map<string, string | null>) {
 }
 
 function answer(ask: Ask, use: boolean) {
+  const problem = use && whyNotMine(ask, getState().factoryPhases ?? [])
+  if (problem) return void toast(problem, { tone: 'error' })
   const taken = ask.kind === 'taken' && ask.collection === 'issues'
   const ids = new Map<string, string | null>(taken ? [[ask.record, null]] : [])
   const id = !use || ask.kind !== 'taken' ? undefined : taken ? numbering(ids) : uid('p')
@@ -140,13 +151,16 @@ function answer(ask: Ask, use: boolean) {
 
 function Review({ close }: { close: () => void }) {
   const asks = useStore(s => s.askedChanges) ?? NONE
+  const lost = useRefused()
+  const t = useNavigationLabel()
+  const left = asks.length + lost.length
   const body = useRef<HTMLDivElement>(null)
   const at = useRef(0)
   const rows = () => [...body.current?.querySelectorAll('.setlist-row') ?? []]
-  useEffect(() => { if (!asks.length) close() }, [asks.length, close])
+  useEffect(() => { if (!left) close() }, [left, close])
   useLayoutEffect(() => {
-    if (document.activeElement === document.body) rows()[Math.min(at.current, asks.length - 1)]?.querySelector('button')?.focus()
-  }, [asks])
+    if (document.activeElement === document.body) rows()[Math.min(at.current, left - 1)]?.querySelector('button')?.focus()
+  }, [asks, lost, left])
   return (
     <Dialog onClose={close} width={600} title="Changes that weren’t saved">
       <div ref={body} className="dialog-body" onFocus={e => { at.current = rows().findIndex(row => row.contains(e.target)) }}
@@ -158,15 +172,24 @@ function Review({ close }: { close: () => void }) {
               <Button size="sm" {...(quiet && { kind: 'ghost' as const })} aria-label={`${text}: ${label}`} onClick={() => answer(ask, use)}>{text}</Button>
             )
             return (
-              <SettingsRow key={ask.id} label={label} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
+              <SettingsRow key={ask.id} label={label} description={t(details(ask))} control={ask.kind === 'gone' || ask.kind === 'refused'
                 ? <>
-                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>Copy text</Button>}
+                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>{t('Copy text')}</Button>}
                     {choice('Dismiss', false)}
                   </>
                 : <>
                     {choice(ask.kind === 'taken' ? 'Discard' : 'Keep current', false, true)}
                     {choice(ask.kind === 'taken' ? 'Create as new' : 'Use mine', true)}
                   </>} />
+            )
+          })}
+          {lost.map(one => {
+            const label = one.name ? quoted(one.name) : 'Your change'
+            return (
+              <SettingsRow key={one.id} label={label} description={[t(one.message || 'Your change wasn’t saved.'), one.text && one.text !== one.name && `Yours was ${ended(excerpt(one.text, ''))}`].filter(Boolean).join(' ')} control={<>
+                {one.text && <Button size="sm" kind="ghost" aria-label={`${t('Copy text')}: ${label}`} onClick={() => copyWithToast(one.text, 'Text copied')}>{t('Copy text')}</Button>}
+                <Button size="sm" aria-label={`Dismiss: ${label}`} onClick={() => without(one)}>Dismiss</Button>
+              </>} />
             )
           })}
         </SettingsCard>
@@ -177,13 +200,45 @@ function Review({ close }: { close: () => void }) {
 
 export function KeptChanges() {
   const asks = useStore(s => s.askedChanges) ?? NONE
+  const t = useNavigationLabel()
+  const say = useRef(t)
+  say.current = t
   const seen = useRef(0)
+  useEffect(() => {
+    let batch: Parameters<typeof refusedTogether>[0][number][] = []
+    return remote()?.onRefused((change, _reason, info) => {
+      const key = change.collection + ':' + change.id
+      if (info.message) sentences.set(key, info.message)
+      else sentences.delete(key)
+      if (!getState().workspace.isShared && !info.message) return
+      markTold(change)
+      batch.push({ change, info })
+      if (batch.length > 1) return
+      setTimeout(() => {
+        const news = refusedTogether(batch)
+        batch = []
+        if (!news.length) return
+        const ids = new Set(news.map(one => one.id))
+        setRefused([...refused.filter(one => one.text && !ids.has(one.id)), ...news])
+        const [only, ...others] = refused
+        const single = !others.length && !getState().askedChanges?.length ? only : undefined
+        const count = refused.length + (getState().askedChanges?.length ?? 0)
+        toast(say.current(refusedNotice(count, single)).replace('<n>', String(count)), {
+          tone: 'error', replaceKey: 'kept-changes',
+          ...(single && !single.text ? {} : single && !single.message
+            ? { duration: Infinity, action: say.current('Copy text'), onAction: () => void copyWithToast(single.text, 'Text copied').then(copied => { if (copied) without(single) }) }
+            : { duration: Infinity, action: say.current('Review'), onAction: () => openDialog(close => <Review close={close} />) }),
+        })
+      }, 0)
+    })
+  }, [])
   useEffect(() => onConflict('documents', ({ mine, server }) => {
     if (mine.op === 'patch' && 'owner' in mine.data) toast(ownerNotice(mine.data['owner'], server?.data?.['owner'], getState().people), { tone: 'error', replaceKey: 'document-owner' })
   }), [])
   useEffect(() => {
     if (asks.length > seen.current) {
-      toast(notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: 'Review', onAction: () => openDialog(close => <Review close={close} />) })
+      const sentence = asks.length === 1 && sentenceFor(asks[0])
+      toast(sentence ? say.current(sentence) : notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: say.current('Review'), onAction: () => openDialog(close => <Review close={close} />) })
     }
     seen.current = asks.length
   }, [asks])

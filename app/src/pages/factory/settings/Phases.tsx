@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useMemo, useState } from 'react'
+import { useReorder } from '../../../lib/reorder/useReorder.ts'
 import type { FactoryPhase, Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState, SegmentedControl, SettingsCard, SettingsSection, SplitButton, toast, useFlip } from '../../../design-system/index.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../../lib/store.ts'
@@ -22,8 +23,6 @@ function change(changes: ReadonlyMap<string, Fields>, said: string) {
   toast(said, { action: 'Undo', onAction: () => setPhases(old), replaceKey: 'factory-phases' })
 }
 
-type Drag = { id: string; to: number }
-
 export function Phases({ project }: { project: Project }) {
   const all = useStore(s => s.factoryPhases) ?? NONE
   const orders = useRecords('workOrders', project.id)
@@ -33,14 +32,13 @@ export function Phases({ project }: { project: Project }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [refused, setRefused] = useState<{ id: string; text: string } | null>(null)
   const [asked, setAsked] = useState<string | null>(null)
-  const [drag, setDrag] = useState<Drag | null>(null)
   const [said, setSaid] = useState('')
-  const list = useRef<HTMLUListElement>(null)
   const { phases, active, past } = useMemo(() => {
     const phases = all.filter(one => one.project === project.id).toSorted(byOrder)
     return { phases, active: phases.filter(one => !isPast(one, today)), past: phases.filter(one => isPast(one, today)).toReversed() }
   }, [all, project.id, today])
   const showsPast = view === 'past' && past.length > 0
+  const { list, drag, move } = useReorder(active.length, place)
   const preview = drag ? reordered(active, drag.id, drag.to, today) : NONE
   const shown = showsPast ? past : preview.length ? preview : active
   const current = currentPhase(phases, today)
@@ -78,7 +76,7 @@ export function Phases({ project }: { project: Project }) {
     return text
   }
 
-  const place = (id: string, to: number) => {
+  function place(id: string, to: number) {
     const next = reordered(active, id, to, today)
     if (!next.length) return
     const held = document.activeElement
@@ -92,39 +90,6 @@ export function Phases({ project }: { project: Project }) {
     const at = shown.findIndex(one => one.id === phase.id)
     change(new Map([[phase.id, { archivedAt: nowISO() }]]), 'Phase archived')
     focusOn((shown[at + 1] ?? shown[at - 1])?.id)
-  }
-
-  const grab = (id: string, from: number) => (event: PointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || drag || active.length < 2) return
-    const grip = event.currentTarget
-    const pointer = event.pointerId
-    let to = from
-    const stop = new AbortController()
-    grip.setPointerCapture(pointer)
-    setDrag({ id, to })
-    const end = (keep: boolean) => {
-      stop.abort()
-      setDrag(null)
-      if (keep) place(id, to)
-    }
-    const on = <K extends keyof HTMLElementEventMap>(type: K, run: (e: HTMLElementEventMap[K]) => void) => grip.addEventListener(type, run, { signal: stop.signal })
-    on('pointermove', e => {
-      if (e.pointerId !== pointer || !list.current) return
-      const y = e.clientY - list.current.getBoundingClientRect().top
-      const others = [...list.current.children].filter((one): one is HTMLElement => one instanceof HTMLElement && one.dataset['id'] !== id)
-      const next = others.filter(one => one.offsetTop + one.offsetHeight / 2 < y).length
-      if (next === to) return
-      to = next
-      setDrag({ id, to })
-    })
-    on('pointerup', () => end(true))
-    on('pointercancel', () => end(false))
-    window.addEventListener('keydown', e => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      end(false)
-    }, { signal: stop.signal, capture: true })
   }
 
   const closeMoves = () => {
@@ -153,8 +118,8 @@ export function Phases({ project }: { project: Project }) {
           options={[{ id: 'active', label: `Active ${active.length}` }, { id: 'past', label: `Past ${past.length}` }]} />
       )}
       <SettingsCard flush className="fac-set-card">
-        {!phases.length && <EmptyState variant="compact" title="No phases yet" text="The first one starts today and lasts 4 weeks. You can change both." action={<Button kind="primary" icon="plus" onClick={() => add()}>Add phase</Button>} />}
-        {phases.length > 0 && !shown.length && <EmptyState variant="compact" title="No active phases" text="Every phase has ended or is archived." />}
+        {!phases.length && <EmptyState variant="compact" title="No phases yet" action={<Button kind="primary" icon="plus" onClick={() => add()}>Add phase</Button>} />}
+        {phases.length > 0 && !shown.length && <EmptyState variant="compact" title="No active phases" />}
         {shown.length > 0 && (
           <ul className="fac-set-phases" ref={list} data-moving={!!drag || undefined}>
             {shown.map((phase, n) => {
@@ -170,7 +135,7 @@ export function Phases({ project }: { project: Project }) {
                   onRestore={() => change(new Map([[phase.id, { archivedAt: null }]]), 'Phase restored')}
                   problem={refused?.id === phase.id ? refused.text : null}
                   overlap={over && `Overlaps ${over.name} by ${daysText(over.days)}.`}
-                  move={showsPast || active.length < 2 ? undefined : { first: n === 0, last: n === shown.length - 1, dragging: drag?.id === phase.id, by: step => place(phase.id, n + step), grab: grab(phase.id, n) }}>
+                  move={showsPast || active.length < 2 ? undefined : move(phase.id, n)}>
                   {asked === phase.id && moves.length > 0 && (
                     <div className="fac-set-moves" role="group" aria-label={names}>
                       <p className="fac-set-moves-title" role="status">{names}:</p>

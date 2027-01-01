@@ -1,5 +1,5 @@
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
-import type { Block, Criterion } from '../../../../../shared/index.ts'
+import type { Blueprint, Criterion, Requirement } from '../../../../../shared/index.ts'
 import {
   Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
@@ -9,6 +9,7 @@ import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import '../../issue/issue.css'
+import { openRevisions } from '../blueprints/Revisions.tsx'
 import { CommentLayer } from '../comments/CommentLayer.tsx'
 import { CommentsList } from '../comments/CommentsList.tsx'
 import { scrollToThread } from '../comments/passage.ts'
@@ -40,11 +41,9 @@ type MenuItems = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unkn
 
 type PaneId = 'relations' | 'comments' | 'history'
 
-type DocRecord = { id: string; key: string; title: string; project: string; parent?: string | null; archivedAt?: string | null; body: Block[]; criteria?: Criterion[] }
-
 type DocPageProps = {
   kind: DocKind
-  record: DocRecord
+  record: Requirement | Blueprint
   edits: Edits
   isNew: boolean
   placeholder: string
@@ -73,7 +72,9 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const { room, beside } = useRoom(row)
   const [bar, setBar] = useState<Bar>(null)
   const [pane, setPane] = useState<PaneId | null>(null)
-  const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
+  const [whole, setWhole] = useState<string | null>(null)
+  const criteria = 'criteria' in record ? record.criteria : NONE
+  const content = useMemo(() => ({ title: record.title, body: record.body, criteria }), [record.title, record.body, criteria])
   const { changes } = useSuggestions(kind, id)
   const review = useReview({ kind, id, recordKey: key, value: content, changes })
   const [mode, setMode] = useState<Mode>(() => changes.length ? 'review' : 'edit')
@@ -98,7 +99,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   useCopyKeys(kind, key)
   const options = usePopover<HTMLButtonElement>()
   const close = useCallback(() => { setPane(null); setThread(null) }, [])
-  const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
+  const toggle = (next: PaneId) => { setWhole(null); setPane(now => now === next ? null : next) }
   const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
     <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
       {count > 0 && <span className="doc-count" aria-hidden="true">{count}</span>}
@@ -109,7 +110,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && !pane
-  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={() => setPane('relations')} /></PropertyList>
+  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={label => { setWhole(label); setPane('relations') }} /></PropertyList>
   const head = <>
     {!beside && (
       <div className="doc-facts">
@@ -151,7 +152,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
       {options.open && (
         <Menu anchor={options.anchor} onClose={options.close} width={237} items={recordMenu({
           kind, record, open: true, archive: record.archivedAt ? null : () => archiveRecord(kind, record),
-          own: [...menu, ...(inTree ? [
+          own: [{ id: 'history', label: 'See history', icon: 'clock', onSelect: () => openRevisions(record) }, ...menu, ...(inTree ? [
             { id: 'next', label: `Next ${name.toLowerCase()}`, icon: 'chevronDown', shortcut: 'J', disabled: at >= order.length - 1, onSelect: () => step(1) },
             { id: 'previous', label: `Previous ${name.toLowerCase()}`, icon: 'chevronUp', shortcut: 'K', disabled: at <= 0, onSelect: () => step(-1) },
           ] : [])],
@@ -166,7 +167,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
                 <Title className="doc-title type-title" label={`${name} title`} value={record.title} selected={selectTitle} onChange={title => edits.edit({ title })} />
                 {head}
                 <RecordBody id={id} value={record.body} placeholder={placeholder} controls={setBar} onChange={body => edits.edit({ body })} />
-                {kind === 'requirement' && <TestedCriteria id={id} project={record.project} criteria={record.criteria ?? NONE} onChange={criteria => edits.edit({ criteria } as never)} />}
+                {kind === 'requirement' && <TestedCriteria id={id} project={record.project} criteria={criteria} onChange={criteria => edits.edit({ criteria } as never)} />}
               </>}
               {after}
               {!reviewing && <CommentLayer on={on} project={record.project} content={content} column={column} comments={comments} active={thread} onActive={setThread} paneOpen={pane === 'comments'} onPane={room === 'small' ? undefined : () => setPane('comments')} onLink={bar && !bar.view.plain ? bar.run.link : undefined}
@@ -183,7 +184,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
         )}
         {pane && (
           <SidePane id="factory" initial={300} title={{ relations: 'Relations', comments: 'Comments', history: 'History' }[pane]} onClose={close}>
-            {pane === 'relations' && <Relations groups={relations} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
+            {pane === 'relations' && <Relations groups={relations} whole={whole} empty="" />}
             {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => { setThread(one.comment.id); scrollToThread(column.current, one) }} />}
             {pane === 'history' && history}
           </SidePane>

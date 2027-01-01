@@ -24,8 +24,19 @@ export async function factIn<C extends Facts>(records: Pick<WorkspaceHandle, 'ge
 
 const oldestFirst = <T extends { at: string; id: string }>(a: T, b: T) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
 
-export async function listed<C extends Facts>(records: Reader, tx: Tx, accountId: AccountId, collection: C): Promise<FactOf[C][]> {
-  return (await records.list(accountId, collection, { tx })).flatMap(record => (record.data && !record.deleted ? [{ ...record.data, id: record.id } as unknown as FactOf[C]] : []))
+export async function listed<C extends Facts>(records: Reader, tx: Tx, accountId: AccountId, collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }): Promise<FactOf[C][]> {
+  return (await records.list(accountId, collection, { tx, ...options })).flatMap(record => (record.data && !record.deleted ? [{ ...record.data, id: record.id } as unknown as FactOf[C]] : []))
+}
+
+export async function attemptsOf(records: Reader, tx: Tx, accountId: AccountId, order: { id: string; attempts: number; latestAttempt?: string | null }, fields?: readonly string[]): Promise<WorkAttempt[]> {
+  if (!order.attempts) return []
+  const options = fields ? { fields } : undefined
+  if (order.latestAttempt === `${order.id}:${order.attempts}`) {
+    const ids = Array.from({ length: order.attempts }, (_, i) => `${order.id}:${i + 1}`)
+    const found = await listed(records, tx, accountId, 'workAttempts', { ids, ...options })
+    if (found.length === order.attempts) return found
+  }
+  return (await listed(records, tx, accountId, 'workAttempts', options)).filter(item => item.order === order.id)
 }
 
 export const NOT_CLEAR = 'Not clear if this is met: '
@@ -42,9 +53,14 @@ const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria
 
 const NONE: ReadonlySet<string> = new Set()
 
-export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[] }> {
-  const attempts = new Map((await listed(records, tx, accountId, 'workAttempts')).filter(item => item.order === order).map(item => [item.id, item]))
-  const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === order).toSorted((a, b) => a.n - b.n)
+export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string | { id: string; attempts: number; latestAttempt?: string | null }): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[] }> {
+  if (typeof order !== 'string' && !order.attempts) return { asked: [], open: [] }
+  const orderId = typeof order === 'string' ? order : order.id
+  const attemptRows = typeof order === 'string'
+    ? await listed(records, tx, accountId, 'workAttempts')
+    : await attemptsOf(records, tx, accountId, order)
+  const attempts = new Map(attemptRows.filter(item => item.order === orderId).map(item => [item.id, item]))
+  const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === orderId).toSorted((a, b) => a.n - b.n)
   const metSince = new Set<string>()
   const requests: Array<{ asked: WorkFeedback; open: WorkFeedback }> = []
   for (const review of reviews.toReversed()) {

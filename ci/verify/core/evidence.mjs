@@ -204,7 +204,8 @@ function provenance(model) {
   const moved = (x, y) => (x === y ? `\`${short(x)}\`` : `\`${short(x)}\` before, \`${short(y)}\` after: it changed during the run`)
   const calls = readNetwork(model.dir)
   const lines = [
-    `- ${meta.where === 'live' ? 'Driver' : 'Tree'}: \`${short(meta.tree?.commit)}\` on \`${meta.tree?.branch ?? 'no branch'}\`${meta.tree?.dirty ? ', with uncommitted changes' : ', clean'}${meta.base ? `; base \`${meta.base.ref}\` at \`${short(meta.base.commit)}\`` : ''}`,
+    `- ${meta.where === 'live' ? 'Driver' : 'Tree'}: \`${short(meta.tree?.commit)}\`${meta.tree?.dirty ? ', with uncommitted changes' : ', clean'}${meta.base ? `; base \`${meta.base.ref}\` at \`${short(meta.base.commit)}\`` : ''}`,
+    `- Branch: \`${meta.tree?.branch ?? 'no branch'}\``,
     `- Served: site ${moved(b.site, a.site)}, backend ${moved(b.backend, a.backend)}, health ${a.health ?? 'unread'}`,
     `- Account: ${meta.account?.alias ? `\`${meta.account.alias}\`` : 'no alias'}${meta.account?.workspace ? `, workspace \`${meta.account.workspace}\`` : ''}`,
     ...(meta.fakes?.length ? [`- Stand-ins, so claim nothing they decided: ${meta.fakes.map(f => FAKES[f] ?? f).join(' ')}`] : ['- Stand-ins: none']),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun } from '../../../../shared/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { startModules } from '../../platform/index.ts'
 import { eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -291,4 +292,22 @@ test('the agent tests for nobody else, and only where building is open', async (
   t.mayBuild(t.person, false)
   assert.equal((await t.act('p2')).code, 'build_not_open')
   assert.equal(await t.now(), undefined)
+})
+
+test('a test keeps the model of Claude Code when the default agent, which can’t test, is closed to the person', async t => {
+  const b = await bench(1)
+  t.after(() => Object.assign(AGENTS.codex, { byChoice: false }))
+  Object.assign(AGENTS.codex, { byChoice: true })
+  await b.records.mutate(b.person.accountId, 'browser', [{ mutationId: 'default', op: 'put', collection: 'settings', id: 'computer', data: { agent: 'codex', models: { claude: 'opus' } } }])
+  b.platform.config.openAgents = async () => agent => agent !== 'codex'
+  assert.equal((await b.act('p1')).status, 200)
+  const run = await b.claimed()
+  assert.deepEqual([run.agent, run.model], ['claude', 'opus'])
+})
+
+test('it never tests with an agent that a person has to choose', async t => {
+  const b = await bench(1)
+  t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
+  Object.assign(AGENTS.claude, { byChoice: true })
+  assert.equal((await b.act('p1')).code, 'account_missing')
 })

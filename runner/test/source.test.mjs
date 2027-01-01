@@ -11,8 +11,9 @@ import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
 import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf, withoutNames } from '../source.mjs'
 import { plainly } from './builder.mjs'
-import { HOURS, ownClock } from './clock.mjs'
+import { HOURS, ownClock, within as bounded } from './clock.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
+import { firstOutput } from './hub-provider.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
 import { literal, lookFor } from './recorded.mjs'
@@ -100,6 +101,11 @@ test('every address of this computer is left out of a proxy, and no other addres
     return env.NO_PROXY
   }
   for (const [address, host] of Object.entries({ 'http://127.0.0.1:1': '127.0.0.1', 'http://127.9.8.7:1/v1': '127.9.8.7', 'http://LOCALHOST:1': 'localhost', 'https://localhost': 'localhost', 'http://[::1]:1': '[::1],::1', 'http://[0:0:0:0:0:0:0:1]:1': '[::1],::1' })) assert.equal(exceptions(address), `own.example,${host}`, address)
+  for (const [address, list] of [['http://localhost:1', 'mine.example,127.0.0.1,localhost'], ['https://models.example', 'mine.example,127.0.0.1']]) {
+    const opened = openSource({ address, key: KEY }, { sources: place(t), managed: null })
+    const { env } = JSON.parse(readFileSync(opened.settings({ env: { NO_PROXY: 'mine.example,127.0.0.1', no_proxy: 'mine.example,127.0.0.1' } }), 'utf8'))
+    assert.deepEqual([env.NO_PROXY, env.no_proxy], [list, list], `the exceptions that Legan names itself stay, with ${address}`)
+  }
   for (const address of ['http://192.168.1.4:1', 'http://100.64.0.9:1', 'http://desk.local:1', 'http://desk.example.ts.net:1', 'https://models.example']) assert.equal(exceptions(address), undefined, address)
 })
 
@@ -320,6 +326,17 @@ for (const kind of ['document', 'build']) {
   })
 }
 
+test('a model whose name has a slash reaches Claude Code whole, for a document and a build on a source', UNIX, async t => {
+  const c = await computer(t)
+  for (const kind of ['document', 'build']) {
+    const end = (await c.ask(kind, { model: 'vendor/model-1' })).at(-1)
+    assert.equal(end.type, 'done', JSON.stringify(end))
+    const { args } = c.calls().at(-1)
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--model'), ['vendor/model-1'], kind)
+  }
+  assert.equal(c.calls().length, 2)
+})
+
 for (const kind of ['document', 'build']) {
   test(`a ${kind} on a source is not held to the Claude sign-in of this computer, and the same work without a source is`, UNIX, async t => {
     withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }) })
@@ -504,6 +521,7 @@ test('a start of the runner takes the files of ended runs from the sources folde
   const own = ['key', 'settings.json', 'agent']
   put('run-a1B2c3', own.slice(0, 2))
   put('run-empty0', [])
+  put('run-tools0', ['tools.json'])
   put('run-mixed0', [...own.slice(0, 2), 'notes.txt'])
   put('run-mixed1', own.slice(0, 1))
   put('run-mixed1/more', ['key'])
@@ -578,12 +596,13 @@ test('after a crash the next runner ends the agent that still holds a key, and o
   const agent = spawn(process.execPath, ['-e', `const fs = require('node:fs'); process.on('SIGTERM', () => {}); setInterval(() => { if (!fs.existsSync(process.argv[1] + '/key')) fs.writeFileSync(process.argv[2], '') }, 5); console.log('up')`, folders.held, missed], { stdio: ['ignore', 'pipe', 'inherit'] })
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
   t.after(() => { agent.kill('SIGKILL'); other.kill('SIGKILL') })
-  await once(agent.stdout, 'data')
+  await firstOutput(agent, 'the program holding the source key to start')
   writeFileSync(join(folders.held, 'agent'), String(agent.pid))
   writeFileSync(join(folders.reused, 'agent'), String(other.pid))
   c.start()
   await eventually(() => readdirSync(c.home.sources).length === 0, 'the folders to go')
-  assert.ok(agent.signalCode === 'SIGKILL' || await once(agent, 'exit').then(([, signal]) => signal === 'SIGKILL'))
+  if (agent.exitCode === null && agent.signalCode === null) await bounded(30_000, once(agent, 'exit'), 'the program holding the source key to exit')
+  assert.equal(agent.signalCode, 'SIGKILL')
   assert.equal(existsSync(missed), false)
   assert.equal(other.exitCode ?? other.signalCode, null)
 })
@@ -595,12 +614,12 @@ test('an agent left from before gets its time to end by itself, also when the cl
   writeFileSync(join(folder, 'key'), KEY)
   const agent = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => { console.log('asked'); setTimeout(() => process.exit(0), 1000) }); setInterval(() => {}, 1000); console.log('up')", folder], { stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(() => agent.kill('SIGKILL'))
-  await once(agent.stdout, 'data')
+  await firstOutput(agent, 'the program holding the source key to start')
   writeFileSync(join(folder, 'agent'), String(agent.pid))
   const setClock = ownClock(t)
   agent.stdout.once('data', () => setClock(HOURS))
   const ended = once(agent, 'exit')
   c.start({ killGraceMs: 10_000 })
-  assert.deepEqual(await ended, [0, null])
+  assert.deepEqual(await bounded(30_000, ended, 'the previous program to exit after SIGTERM'), [0, null])
   await eventually(() => !existsSync(folder), 'the folder to go')
 })

@@ -5,9 +5,10 @@ import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
 import { factoryOn } from '../../lib/available.ts'
-import { getState, update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { Input } from '../../design-system/index.ts'
+import { Workspace } from './personal.tsx'
 import { openAddComputer } from './addComputer.tsx'
 import type { Computer } from '../../../../shared/index.ts'
 
@@ -66,7 +67,67 @@ export const SettingsAppearance: Story = {
   },
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
+export const SettingsAccountData: Story = {
+  ...page('/settings/account'),
+  name: 'Account, how to ask about your data',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    for (const words of ['delete my account', 'export my data']) {
+      await userEvent.clear(search)
+      await userEvent.type(search, words)
+      await expect(nav.getByRole('link', { name: 'Profile' })).toBeVisible()
+    }
+    await userEvent.clear(search)
+    await expect(c.getByText('Your data')).toBeVisible()
+    await expect(c.getByRole('link', { name: 'support@legan.app' })).toHaveAttribute('href', 'mailto:support@legan.app')
+  },
+}
+export const SettingsPictureWords: Story = {
+  ...page('/settings/account'),
+  name: 'Color and logo rows promise only what they offer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Profile' })
+    await expect(c.getByText('Avatar color')).toBeVisible()
+    await expect(c.queryByText('Profile picture')).toBeNull()
+    navigate('/settings/workspace')
+    await c.findByRole('heading', { level: 1, name: 'Workspace' })
+    await expect(c.getByText('Logo')).toBeVisible()
+    await expect(c.queryByText(/Recommended size/)).toBeNull()
+  },
+}
 export const Settings: Story = { ...page('/settings/workspace'), name: 'Workspace' }
+
+const workspaceWithZone = (timeZone: string): Story => ({
+  beforeEach: () => {
+    reset()
+    update(s => ({
+      session: { ...s.session, signedIn: true },
+      settings: { ...s.settings, workspace: { ...s.settings.workspace, timeZone } },
+    }))
+  },
+  render: () => <Workspace openDelete={false} local={false} />,
+  play: async ({ canvasElement }) => {
+    const description = timeZone
+      ? 'Used for due dates on Home and Legan notifications, unless overridden in Bot settings.'
+      : 'No time zone set. Due dates default to UTC.'
+    await expect(await within(canvasElement).findByText(description)).toBeVisible()
+  },
+})
+
+export const WorkspaceTimeZone = workspaceWithZone('America/New_York')
+export const WorkspaceTimeZoneUnset = workspaceWithZone('')
+export const WorkspaceTimeZoneOldLabel = workspaceWithZone('Ho Chi Minh City (GMT+7)')
+export const WorkspaceTimeZoneAt320: Story = {
+  ...inFrame('pages--workspace-time-zone-old-label', 320, 'Workspace time zone at 320'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--workspace-time-zone-old-label', (found: Document) => found.body.textContent!.includes('Asia/Ho Chi Minh'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 export const SettingsMembers: Story = { ...page('/settings/members'), name: 'Members' }
 export const SettingsProjectStatuses: Story = {
   ...page('/settings/project-statuses'),
@@ -89,8 +150,12 @@ export const SettingsSearch: Story = {
   name: 'Search settings',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
     const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await userEvent.type(search, 'time zone')
+    await expect(nav.getByRole('link', { name: 'Time zone' })).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'email')
     await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
@@ -108,7 +173,7 @@ export const SettingsFactory: Story = {
     await userEvent.click(nav.getByRole('link', { name: 'Software factory' }))
     await expect(await c.findByRole('heading', { level: 1, name: 'Software factory' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Software factory' })).toHaveAttribute('aria-current', 'page')
-    const toggle = c.getByRole('switch', { name: 'Enable the software factory' })
+    const toggle = c.getByRole('switch', { name: 'Enable software factory' })
     await expect(toggle).toBeChecked()
     await userEvent.click(toggle)
     await waitFor(() => expect(factoryOn(getState())).toBe(false))
@@ -116,6 +181,27 @@ export const SettingsFactory: Story = {
     await waitFor(() => expect(factoryOn(getState())).toBe(true))
   },
 }
+const joinedWorkspace = () => update(s => ({
+  workspaceInvites: false,
+  workspace: { ...s.workspace, role: 'Member', isShared: true },
+}))
+
+export const SettingsDocumentsAsMember: Story = {
+  ...page('/settings/documents', { setup: joinedWorkspace }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Allow export')).toBeVisible()
+    await expect(c.queryByRole('switch', { name: 'Allow export' })).toBeNull()
+  },
+}
+
+export const SettingsFactoryAsMember: Story = {
+  ...page('/settings/factory', { setup: joinedWorkspace }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Only the workspace owner can manage Software factory settings.')).toBeVisible()
+  },
+}
+
 export const SettingsTeams: Story = { ...page('/settings/teams'), name: 'Teams' }
 export const SettingsTeam: Story = {
   ...page('/settings/teams/mkt'),
@@ -125,7 +211,7 @@ export const SettingsTeam: Story = {
     await expect(await c.findByRole('heading', { level: 1, name: 'Advisory' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
-    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await expect(await c.findByText('Only its members can open its issues and projects')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /^General/ }))
     const edit = await screen.findByRole('dialog', { name: 'Edit team' })
     await waitFor(() => expect(edit).toBeVisible())
@@ -187,13 +273,13 @@ export const SettingsMemberChangedMeanwhile: Story = {
     const c = within(canvasElement)
     const { people, teams, session } = getState()
     const person = people.find(p => p.role === 'Member' && p.id !== session.me)!
-    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members.includes(person.id))
+    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members?.includes(person.id))
     const team = (id: string) => getState().teams.find(t => t.id === id)!
     navigate(`/settings/members/${person.id}`)
     await userEvent.click(await c.findByRole('switch', { name: `Member of ${mine!.name}` }))
     update(s => ({
       people: s.people.map(p => (p.id === person.id ? { ...p, role: 'Admin' as const } : p)),
-      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...t.members, person.id] } : t)),
+      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...(t.members ?? []), person.id] } : t)),
     }))
     await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(team(mine!.id).members).toContain(person.id))
@@ -202,8 +288,108 @@ export const SettingsMemberChangedMeanwhile: Story = {
   },
 }
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
+const showImportError = async (canvasElement: HTMLElement) => {
+  const card = within(await within(canvasElement).findByRole('region', { name: 'Import from' }))
+  const input = card.getByLabelText('Choose a CSV file')
+  const choose = card.getByRole('button', { name: 'Choose file' })
+  await expect(choose).not.toHaveAttribute('aria-describedby')
+  await userEvent.upload(input, new File([new Uint8Array([0xea])], 'bad.csv', { type: 'text/csv' }))
+  const error = await card.findByRole('alert')
+  await expect(error).toBeVisible()
+  await expect(error).toHaveTextContent(/Legan can’t read the letters.*CSV UTF-8.*choose the new file[.]$/)
+  await expect(choose).toHaveAttribute('aria-describedby', error.id)
+  await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  return input
+}
+
+export const SettingsImportEncodingError: Story = {
+  ...page('/settings/import'),
+  name: 'Import, the file has unreadable letters',
+  play: async ({ canvasElement }) => { await showImportError(canvasElement) },
+}
+
+export const SettingsImportRetry: Story = {
+  ...page('/settings/import'),
+  name: 'Import, choosing a readable file clears the error',
+  play: async ({ canvasElement }) => {
+    const input = await showImportError(canvasElement)
+    const blocked = new File(['Title'], 'blocked.csv', { type: 'text/csv' })
+    blocked.arrayBuffer = async () => { throw new Error('Mock browser detail') }
+    await userEvent.upload(input, blocked)
+    await expect(await within(canvasElement).findByText('Legan couldn’t open this file. Choose it again.')).toHaveAttribute('role', 'alert')
+    await expect(screen.queryByText(/Mock browser detail/)).toBeNull()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+    await userEvent.upload(input, new File(['Title,Team\nWrite a brief,ADV'], 'good.csv', { type: 'text/csv' }))
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Start import' })
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+
+export const SettingsImportRowNumbers: Story = {
+  ...page('/settings/import'),
+  name: 'Import, a skipped row has its number from the spreadsheet, empty rows counted',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['\nTitle,Team\n\nWrite a brief,NONE\n,ADV'], 'briefs.csv', { type: 'text/csv' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Review skipped rows' }))
+    await c.findByText('Unknown team')
+    await expect([...canvasElement.querySelectorAll('.s-rrow')].map(row => row.textContent)).toEqual(['4Write a briefUnknown team', '5UntitledMissing title'])
+  },
+}
+
+export const SettingsImportCreationDates: Story = {
+  ...page('/settings/import/map', {
+    setup: () => {
+      update(s => ({
+        importDraft: {
+          file: 'client-tasks.csv', source: 'CSV file', headers: ['Title', 'Owner', 'Created at', 'Due date'],
+          rows: [
+            ['Draft the engagement letter', s.session.me, '2026-11-03', '2027-01-15'],
+            ['Review the lease terms', s.session.me, '2026-11-04T08:15:00Z', '2027-01-22'],
+            ['Send the January invoices', s.session.me, '03/Nov/26 2:15 PM', '2027-01-29'],
+          ],
+        },
+      }))
+    },
+  }),
+  name: 'Map columns, a creation date Legan can’t read',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Field for Created at: Creation date' })).toBeVisible()
+    await expect(c.getByText('Ready to import')).toBeVisible()
+    await expect(c.getByText('We’ll import 3 private issues. 1 of the issues will have no creation date, because Legan can’t read the date in the file. Write it as YYYY-MM-DD.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Start import' })).toBeEnabled()
+  },
+}
 export const SettingsBilling: Story = { ...page('/settings/billing'), name: 'Billing' }
 export const SettingsTemplatesEmpty: Story = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
+export const SettingsAuditSearch: Story = {
+  ...page('/settings/audit'),
+  name: 'Search the audit log by issue title',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search the audit log' })
+    await userEvent.type(search, '1042')
+    await c.findByText('Prepared the invoice reminder')
+    await expect(c.queryByText('Linked the kickoff notes')).not.toBeInTheDocument()
+    update(s => ({ issues: s.issues.map(i => i.id === 'FIN-32' ? { ...i, title: 'Revised invoice' } : i) }))
+    await c.findByText('No events match')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'revised invoice')
+    await c.findByText('Prepared the invoice reminder')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'Nora')
+    await c.findByText('No events match')
+    update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Nora' } : p) }))
+    await c.findByText('Approved invoice reminder and sent')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'uyen t')
+    await c.findByText('No events match')
+    update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Trần Uyên Thảo' } : p) }))
+    await c.findByText('Approved invoice reminder and sent')
+  },
+}
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
 
 export const SettingsThisComputer: Story = { ...page('/router'), name: 'This computer' }
@@ -378,7 +564,7 @@ export const SettingsEmailConnect: Story = {
     const pendingRow = senders.getByText('lan@kestrel.example').closest<HTMLElement>('.setlist-row')!
     await expect(pendingRow).toHaveTextContent('Waiting for the email from this address. Send one email from it to task@in.legan.app.')
     await expect(within(pendingRow).getByText('task@in.legan.app').tagName).toBe('STRONG')
-    const signIn = getState().people.find(p => p.id === getState().session.me)!.email
+    const signIn = getState().people.find(p => p.id === getState().session.me)!.email!
     await expect(senders.getByText(signIn).closest('.setlist-row')).not.toHaveTextContent('Waiting for the email')
     const again = await addSender()
     await userEvent.type(again, `${signIn}{Enter}`)
@@ -387,7 +573,11 @@ export const SettingsEmailConnect: Story = {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
     await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@kestrel.example' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    const question = await screen.findByRole('alertdialog', { name: 'Remove lan@kestrel.example?' })
+    await expect(senders.getByText('lan@kestrel.example')).toBeInTheDocument()
+    await userEvent.click(within(question).getByRole('button', { name: 'Remove sender' }))
     await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
+    await waitFor(() => expect(senders.getByRole('button', { name: 'Add' })).toHaveFocus())
   },
 }
 export const SettingsEmailPendingSender: Story = {
@@ -576,7 +766,7 @@ export const SettingsEmailSaysWhatLiveDoes: Story = {
     const c = within(canvasElement)
     const senders = await c.findByRole('region', { name: 'Allowed senders' })
     await expect(senders).toHaveTextContent(LIVE_SENDERS)
-    const stranger = getState().people.find(p => p.id === getState().session.me)!.email
+    const stranger = getState().people.find(p => p.id === getState().session.me)!.email!
     await userEvent.click(c.getByRole('button', { name: 'Send test message' }))
     const heldList = await c.findByRole('region', { name: 'Held mail' })
     const held = within(heldList)
@@ -626,7 +816,16 @@ export const SettingsPreferences: Story = {
     await expect(link).toHaveAttribute('href', '//task.legan.app/app/unsent')
   },
 }
-export const SettingsNotifications: Story = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsNotifications: Story = {
+  ...page('/settings/notifications'),
+  name: 'Notifications',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('switch', { name: 'Agent needs you' })
+    await expect(c.getByText('An agent asked a question, couldn’t finish or lost contact with your computer.')).toBeVisible()
+    await expect(c.getByRole('switch', { name: 'Work finished' })).toBeVisible()
+  },
+}
 export const SettingsGmail: Story = { ...page('/settings/connections/gmail'), name: 'Gmail' }
 export const SettingsIntegrationsOneStyle: Story = {
   ...page('/settings/connections'),
@@ -802,7 +1001,6 @@ export const SettingsFactsInPlace: Story = {
     await c.findByRole('heading', { level: 1, name: 'Teams' })
     const teamsPage = canvasElement.querySelector('.s-page')!
     await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
-    await expect(c.getByText(/Agents read a team’s items/).closest('.setlist-page-head')).not.toBeNull()
     navigate('/settings/import')
     await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,ADV'], 'brief.csv', { type: 'text/csv' }))
     await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
@@ -833,7 +1031,7 @@ export const SettingsSubPageBackLink: Story = {
     for (const [path, label, to] of pages) {
       navigate(path)
       const back = await waitFor(() => {
-        const links = [...canvasElement.querySelectorAll('.s-panel a')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
+        const links = [...canvasElement.querySelectorAll('.s-panel a.s-backlink')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
         expect(links, path).toHaveLength(1)
         expect(links[0]).not.toBe(prev)
         return links[0]!

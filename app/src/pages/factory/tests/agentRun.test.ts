@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer, TestAgentRun, TestCase, TestResult, TestRun, TestStatus, WorkAvailability, WorkBlock } from '../../../../../shared/index.ts'
+import type { AgentAbility, AgentAccount, Computer, TestAgentRun, TestCase, TestResult, TestRun, TestStatus, WorkAvailability, WorkBlock } from '../../../../../shared/index.ts'
+import { NEEDS } from '../../../lib/agent/computer.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import type { Facts } from '../target/target.ts'
-import { agentCases, askOf, cantRun, isActive, plannedFor, recordedBy, stateText } from './agentRun.ts'
+import { agentCases, askOf, cantRun, isActive, plannedFor, recordedBy, stateText, stopAfterEnd } from './agentRun.ts'
 import { resultsOf } from './model.ts'
 
 const AT = '2027-01-10T08:00:00.000Z'
@@ -56,7 +58,8 @@ const order = (stage: Parameters<typeof cantRun>[2]['stage'] = 'review') => ({ k
 test('only the computer that built the attempt can test it, with a Claude Code account that is there', () => {
   const claude = signedIn('one', 'studio', 'claude')
   assert.equal(cantRun(facts([claude]), built, order()), null)
-  assert.match(cantRun(facts([claude], fine, fine, []), built, order()) ?? '', /^Studio isn’t in Legan anymore/)
+  assert.equal(cantRun(facts([], fine, fine, []), built, order()), null)
+  assert.equal(cantRun(facts([signedIn('new', 'other', 'claude')], fine, fine, [{ ...studio, id: 'other' }]), built, order()), null)
   assert.match(cantRun(facts([claude], no('machine_offline', 'computer')), built, order()) ?? '', /^Studio is offline/)
   for (const others of [[], [signedIn('two', 'studio', 'codex')], [signedIn('three', 'laptop', 'claude')]]) assert.equal(cantRun(facts(others), built, order()), 'The agent needs a Claude Code account on Studio.')
   assert.match(cantRun(facts([claude], fine, no('account_expired', 'account')), built, order()) ?? '', /has expired/)
@@ -90,4 +93,98 @@ test('a case shows its saved command until this press has a result for it', () =
   assert.equal(plannedFor(run({ agentRun: agentRun({ state: 'ended' }) }), 'a', none), null)
   assert.equal(plannedFor(run({ agentRun: agentRun({ plan: null }) }), 'a', none), null)
   assert.equal(plannedFor(run(), 'a', none), null)
+})
+
+test('the agent set for builds tests first, then the one that built the attempt, and only an agent that can', () => {
+  type Agent = AgentAccount['agent']
+  const claude = signedIn('one', 'studio', 'claude')
+  const codex = signedIn('two', 'studio', 'codex')
+  const says = (accounts: AgentAccount[], by: string, saved: string | null = null) => cantRun(facts(accounts), { ...built, target: { ...built.target, agent: by as Agent } }, order(), saved as Agent | null)
+  for (const [by, saved] of [['codex', null], ['claude', 'codex'], ['quill', 'quill'], ['codex', 'grok']] as const) assert.equal(says([claude], by, saved), null, `${by}, ${saved}: only Claude Code can test`)
+  const needs = NEEDS as { test: AgentAbility }
+  const before = needs.test
+  needs.test = 'builds'
+  try {
+    assert.equal(says([claude], 'claude', 'codex'), 'The agent needs a Codex account on Studio.')
+    assert.equal(says([codex], 'claude', 'codex'), null)
+    assert.equal(says([claude], 'codex'), 'The agent needs a Codex account on Studio.')
+    assert.equal(says([codex], 'codex'), null)
+    assert.equal(says([claude], 'codex', 'claude'), null)
+    assert.equal(says([codex], 'codex', 'claude'), 'The agent needs a Claude Code account on Studio.')
+    assert.equal(says([codex], 'codex', 'grok'), null)
+    assert.equal(says([claude, codex], 'claude'), null)
+  } finally { needs.test = before }
+})
+
+const currentRun = () => run({ key: 'TR-12', agentRun: agentRun() })
+
+test('ending a run tells why the agent could not stop and where to retry', async () => {
+  const messages: string[] = []
+  const refused = new ApiError({ status: 409, code: 'busy', message: 'The computer is busy.' })
+  await stopAfterEnd(agentRun(), () => Promise.reject(refused), text => messages.push(text), currentRun)
+  assert.deepEqual(messages, ['Couldn’t stop the agent. The computer is busy. Open TR-12 and try Stop again.'])
+})
+
+test('ending a run reports a missing answer without claiming the agent stopped', async () => {
+  const messages: string[] = []
+  await stopAfterEnd(agentRun(), () => Promise.reject(new TypeError('offline')), text => messages.push(text), currentRun)
+  assert.deepEqual(messages, ['No answer from Legan. The agent may still be testing. Open TR-12 and try Stop again.'])
+})
+
+test('a delayed stop gives one warning even if the answer arrives later', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const messages: string[] = []
+  const answer = Promise.withResolvers<TestRun>()
+  const done = stopAfterEnd(agentRun(), () => answer.promise, text => messages.push(text), currentRun)
+  t.mock.timers.tick(30_000)
+  await Promise.resolve()
+  const warnings = messages.length
+  answer.reject(new TypeError('offline'))
+  await done
+  assert.equal(warnings, 1)
+  assert.deepEqual(messages, ['No answer from Legan. The agent may still be testing. Open TR-12 and try Stop again.'])
+})
+
+test('ending only asks an active agent to stop and stays quiet on success', async () => {
+  let calls = 0
+  const messages: string[] = []
+  const stop = () => {
+    calls++
+    return Promise.resolve(run({ agentRun: agentRun({ state: 'stopping' }) }))
+  }
+  for (const agent of [null, agentRun({ state: 'ended' }), agentRun()]) await stopAfterEnd(agent, stop, text => messages.push(text), currentRun)
+  assert.equal(calls, 1)
+  assert.deepEqual(messages, [])
+})
+
+test('a stop reply that still shows the agent running offers another try', async () => {
+  const messages: string[] = []
+  await stopAfterEnd(agentRun(), () => Promise.resolve(run({ agentRun: agentRun() })), text => messages.push(text), currentRun)
+  assert.deepEqual(messages, ['The agent hasn’t stopped yet. Open TR-12 and try Stop again.'])
+})
+
+for (const [change, next] of [
+  ['is stopping', agentRun({ state: 'stopping' })],
+  ['has finished', agentRun({ state: 'ended' })],
+  ['has been replaced', agentRun({ run: 'next' })],
+] as const) {
+  test(`a delayed stop stays quiet when the agent ${change}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const messages: string[] = []
+    const answer = Promise.withResolvers<TestRun>()
+    let current = currentRun()
+    const done = stopAfterEnd(current.agentRun, () => answer.promise, text => messages.push(text), () => current)
+    current = run({ agentRun: next })
+    t.mock.timers.tick(30_000)
+    answer.reject(new TypeError('offline'))
+    await done
+    assert.deepEqual(messages, [])
+  })
+}
+
+test('a stop reply about another agent stays quiet', async () => {
+  const messages: string[] = []
+  const another = run({ agentRun: agentRun({ run: 'next' }) })
+  await stopAfterEnd(agentRun(), () => Promise.resolve(another), text => messages.push(text), currentRun)
+  assert.deepEqual(messages, [])
 })

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, CriterionLink, ProofKind, TestCase, TestResult, TestRun, TestStep, WorkOrder } from '../../../../shared/index.ts'
@@ -37,7 +38,7 @@ export async function createTestCaseIn({ store }: Pick<Factory, 'store'>, tx: Tx
 }
 
 export function createTests(factory: Factory): Lane {
-  const { records, requireAccount, results, store } = factory
+  const { records, requireReader, results, store } = factory
   const inProject = within(store)
 
   const resultOf = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult> => {
@@ -58,16 +59,18 @@ export function createTests(factory: Factory): Lane {
   return {
     routes(app) {
       app.post('/factory/test-cases', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const input = testCase.parse(await c.req.json())
-        const made = await store.once(accountId, `test-case:${input.requestId}`, tx => createTestCaseIn(factory, tx, accountId, input))
+        const made = await store.once(accountId, `test-case:${records.replayKey(reader, input.requestId)}`, tx => createTestCaseIn(factory, tx, accountId, input))
         return c.json({ testCase: made })
       })
 
       app.post('/factory/test-runs', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const input = testRun.parse(await c.req.json())
-        const made = await store.once(accountId, `test-run:${input.requestId}`, async tx => {
+        const made = await store.once(accountId, `test-run:${records.replayKey(reader, input.requestId)}`, async tx => {
           await inProject(tx, accountId, 'testCases', input.project, input.cases, 'One of the test cases')
           await attemptOf(tx, accountId, input)
           return (await store.create(tx, accountId, 'testRun', { project: input.project, title: input.title, body: input.body ?? [], cases: input.cases, attempt: input.attempt ?? null, workOrder: input.workOrder ?? null, completedAt: null })).data
@@ -76,16 +79,19 @@ export function createTests(factory: Factory): Lane {
       })
 
       app.post('/factory/test-results', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const { workspace: accountId, person } = reader
         const input = sentResult.parse(await c.req.json())
-        return c.json({ testResult: await store.once(accountId, `test-result:${input.id}`, tx => results.add(tx, accountId, input)) })
+        const key = person === accountId ? `test-result:${input.id}` : `test-result-by:${records.replayKey(reader, createHash('sha256').update(input.id).digest('hex'))}`
+        return c.json({ testResult: await store.once(accountId, key, tx => results.add(tx, accountId, person, input)) })
       })
 
       app.post('/factory/test-results/:id/fix', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = fix.parse(await c.req.json())
-        const made = await store.once(accountId, `test-fix:${id}:${input.requestId}`, async tx => {
+        const made = await store.once(accountId, `test-fix:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const result = await resultOf(tx, accountId, id)
           const linked = result.workOrder ? await store.read(accountId, 'workOrders', result.workOrder, tx) : null
           if (linked && !comesToNothing(linked.data)) return { workOrder: linked.data as WorkOrder, testResult: result }
@@ -103,10 +109,12 @@ export function createTests(factory: Factory): Lane {
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
           const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] }, { steps: input.steps })
-          const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C) =>
-            (await records.list(accountId, collection, { tx })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
-          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints')).filter(each => each.project === result.project)) : []
-          const blockedBy = requirement ? unmergedFor(requirement.id, (await known('workOrders')).filter(each => each.project === result.project), await known('workDeliveries')) : []
+          const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }) =>
+            (await records.list(accountId, collection, { tx, ...options })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
+          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints', { fields: ['project', 'approved', 'archivedAt'] })).filter(each => each.project === result.project)) : []
+          const projectOrders = requirement ? (await known('workOrders', { fields: ['project', 'stage', 'latestDelivery', 'pins'] })).filter(each => each.project === result.project) : []
+          const deliveryIds = projectOrders.flatMap(each => each.latestDelivery ?? [])
+          const blockedBy = requirement && deliveryIds.length ? unmergedFor(requirement.id, projectOrders, await known('workDeliveries', { ids: deliveryIds, fields: ['pullRequest'] })) : []
           return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id, blockedBy }))
         })
         return c.json(made)

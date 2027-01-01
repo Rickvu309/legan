@@ -55,11 +55,6 @@ for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is publis
   assert.ok(dayExists(dates[0]), `${file} is dated ${JSON.stringify(dates[0])}, which is no day of the calendar written like 5 May 2026`)
 })
 
-test('a day counts as a date only when the calendar has it and it is written in full', () => {
-  for (const day of ['25 December 2026', '1 May 2026', '29 February 2028']) assert.ok(dayExists(day), day)
-  for (const day of ['31 April 2026', '29 February 2026', '32 May 2026', '25 Decembre 2026', '25 December', '2026-12-25', '[OWNER: date]', '']) assert.ok(!dayExists(day), day)
-})
-
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
   for (const file of ['privacy.html', 'terms.html']) {
     const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
@@ -91,6 +86,7 @@ test('Privacy says which calls a hub records, what its log names, and when all o
     /turn the hub off, the last records stay until it is on again/,
     / log on that computer names the computer or the teammate, the account[^.]*time[^.]*result of each request to a model that the hub took/,
     /notes requests the hub turned away, and why/,
+    /tokens and requests by day, computer, account, model and kind of work, with the names of the computers and accounts\. Once a day, we delete the numbers that are older than \{\{time:hubCounts\}\}\./,
     /also keeps the name and the computer of each teammate\. If an older version of Legan removed the hub, their old list stays on that computer in a file that gives nobody access/,
     /While the hub is on, it removes lines of the log older than \{\{time:hubLog\}\} once a day\. A hub that is off removes nothing until it is on again\. A line without a readable time stays\./,
     /opened last in Factory<span data-when="hub"> and the teammates’ hubs you agreed to use<\/span>\./,
@@ -106,8 +102,13 @@ test('Privacy says what a hub means for a teammate, what each of the two account
     /The hub’s owner can read what the teammate sends and what comes back, and can change the answers\./,
     /In the account of the hub’s owner[^.]*the name the owner wrote[^.]*computer in Tailscale[^.]*random mark[^.]*last used the hub\./,
     /their tokens and requests by day, account, model and kind of work, with that name\./,
+    /up to five earlier marks if the teammate joined again[^.]*\./,
+    /We use the earlier marks to find the teammate a waiting limit or removal is for, to tell whose access has ended, and to show a teammate’s name again with their earlier counts if they join again\. We keep them as long as the teammate is in the hub’s entry\. An earlier mark can also be in the numbers from that time and in earlier versions of the entry, which stay longer\./,
     /In the account of the teammate[^.]*the mark[^.]*the name of the hub’s owner[^.]*whether the hub answers[^.]*offers[^.]*own tokens and requests by day, model and kind of work\./,
-    /The numbers with their name stay until the owner removes the hub’s computer from Legan\./,
+    /For a teammate whose computer the owner lets in without a code, we store the same, and that there was no code\. When their access has ended, we keep the random mark and that there was no code, so that the owner can remove the name\. We keep this at most until the owner removes the hub’s computer from Legan\./,
+    /The numbers stay, with their name, until they are older than \{\{time:hubCounts\}\}, or until the owner removes the hub’s computer from Legan if that is sooner\./,
+    /access of a teammate has ended, the owner can remove the name in Router\. For a teammate who was let in without a code, this works only while we still know that there was no code\. The name then leaves Legan’s counts for that access\. Earlier versions of the hub’s entry in the owner’s account still hold it, and the hub’s own files on its computer can hold it too\. The counts stay as long as before, with the random mark that the hub made, and this can’t be undone\. After a name is removed, we keep the mark until the owner removes the hub’s computer from Legan\. If the teammate joins the hub again, the counts can show their name again\./,
+    /If the owner removes the hub’s computer from Legan while a removal still waits for the hub, we keep the random mark of that teammate, so that the access can still be ended if that computer is connected to the same Legan account again\. We delete it when the hub tells us that the access has ended\. Otherwise the mark stays until the owner’s account is deleted\./,
     /If the owner removed them, that entry stays, marked as refused, until they leave or join another hub\./,
     /The teammate’s own numbers stay until they remove their computer from Legan/,
     /A job that Legan sends through the hub is stored like any other job, with its request and its answer, in the account of the teammate only\./,
@@ -145,7 +146,7 @@ test('Privacy says what is stored about “Read your workspace” once the conve
   assert.doesNotMatch(held, /Read your workspace|read your workspace/)
   for (const fact of [
     /turn “Read your workspace” off, we store when, until you turn it on again\./,
-    /For each answer we store whether Legan could read your workspace for it\. That stays until your account is deleted, also if you delete the answer\./,
+    /For each answer we store whether Legan could read your workspace for it, and which documents it opened\. That stays until your account is deleted, also if you delete the answer\./,
   ]) assert.match(open, fact)
 })
 

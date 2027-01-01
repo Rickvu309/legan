@@ -4,9 +4,11 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { readCalls } from '../core/call-log.mjs'
 import { botStep, doTurn } from './bot.mjs'
-import { chatStep, doChat } from './chat.mjs'
+import { chatStep, doChat, runTools } from './chat.mjs'
 import { askHub, hubOf } from './hub.mjs'
 import { logCall, readTool, setMode } from './state.mjs'
+import { ASKERS, rememberedIn, talk, talkStep } from './talk.mjs'
+import { doPart, doTeam, partStep, teamStep } from './team.mjs'
 import { doWork, logTo, workStep } from './work.mjs'
 
 const PEOPLE = {
@@ -65,17 +67,28 @@ function work(found, prompt) {
   } })
 }
 
-function chat(step, prompt, act = doChat) {
+function chat(step, prompt, act = doChat, more = {}) {
   const log = logTo(calls)
-  const session = valueOf('--resume') ?? randomUUID()
-  log({ chat: step, session, model: valueOf('--model'), resume: valueOf('--resume'), marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
+  const session = valueOf('--session-id') ?? valueOf('--resume') ?? randomUUID()
+  log({ chat: step, ...more, session, model: valueOf('--model'), resume: valueOf('--resume'), marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
   out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in', ...keySource() })
   process.on('SIGTERM', () => process.exit(143))
-  return act(step, prompt, args, { out, end: code => {
+  return act(step, prompt, args, { out, log, end: code => {
     log({ ended: true, code })
     process.exitCode = code
   } })
 }
+
+function says(result, { out, end }) {
+  out({ type: 'result', subtype: 'success', is_error: false, result, total_cost_usd: 0, duration_ms: 10 })
+  end(0)
+}
+
+const part = async (step, prompt, _args, report) => says(await doPart(partStep(prompt)), report)
+
+const doTalk = async (step, prompt, _args, report) => ASKERS.includes(step)
+  ? runTools(args, report, use => talk(step, { prompt, use }))
+  : says(await talk(step, { prompt, remembered: rememberedIn(readCalls(calls), valueOf('--resume')) }), report)
 
 const OLD = '2.1.320'
 const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
@@ -88,13 +101,19 @@ else {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const prompt = Buffer.concat(chunks).toString('utf8')
-  const turn = botStep(prompt, process.env.LEGAN_TOOLS_URL)
-  const found = !turn && workStep(prompt, valueOf('--resume'), readCalls(calls))
+  const turn = botStep(prompt, valueOf('--allowedTools'))
+  const talks = !turn && talkStep(prompt)
+  const found = !turn && !talks && workStep(prompt, valueOf('--resume'), readCalls(calls))
+  const team = !turn && !talks && !found && teamStep(prompt)
+  const its = !turn && !talks && !found && !team && partStep(prompt)
   const problem = hub && (await askHub(hub, valueOf('--model')))
   if (problem) refused(prompt, problem)
   else if (!hub && (mode === 'expired' || mode === 'signed_out')) refused(prompt)
   else if (found) work(found, prompt)
   else if (turn) await chat(turn, prompt, doTurn)
+  else if (talks) await chat(talks, prompt, doTalk)
+  else if (team) await chat(team, prompt, doTeam)
+  else if (its) await chat('part', prompt, part, { part: its.name })
   else if (chatStep(prompt)) await chat(chatStep(prompt), prompt)
   else {
     Object.defineProperty(process, 'stdin', { value: Readable.from([prompt]) })

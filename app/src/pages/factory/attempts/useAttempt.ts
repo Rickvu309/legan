@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkReview } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { saveDraft } from '../../../lib/drafts.ts'
+import { answerKey } from './answers.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { loadProblem, refusalOf } from '../kit/refusal.ts'
+import { isOnTheMove } from './move.ts'
 import { stopBuild } from './runApi.ts'
 import { runsOf } from './runs.ts'
 import { useSend } from './useSend.ts'
@@ -17,25 +18,21 @@ export function useRuns(attempt: WorkAttempt | null): AgentRun[] {
 }
 
 export function useStop(attempt: WorkAttempt | null, runs: readonly AgentRun[]): { stopping: boolean; stop: () => void } {
-  const { busy, send } = useSend(attempt?.state)
+  const { busy, send } = useSend(`${attempt?.state}:${attempt?.moving?.state}`)
   const run = runs.at(-1)?.id ?? attempt?.run
   const stop = () => {
     if (run) send(`stop:${run}`, () => stopBuild(run), error => toast(refusalOf(error), { tone: 'error' }))
   }
-  return { stopping: busy || attempt?.state === 'stopping', stop }
+  return { stopping: busy || (attempt?.state === 'stopping' && !isOnTheMove(attempt)), stop }
 }
 
-export const answerKey = (attempt: string) => `attempt:${attempt}:answer` as const
+export { answerKey, dropAnswer } from './answers.ts'
 
 const unsentIn = (drafts: Partial<Record<string, string>> | undefined, attempt: Pick<WorkAttempt, 'id' | 'state'> | null): string => attempt?.state === 'stopped' ? drafts?.[answerKey(attempt.id)]?.trim() ?? '' : ''
 
 export const unsentAnswer = (attempt: WorkAttempt | null): string => unsentIn(getState().composerDrafts, attempt)
 
 export const useUnsentAnswer = (attempt: WorkAttempt | null): string => useStore(s => unsentIn(s.composerDrafts, attempt))
-
-export function dropAnswer(attempt: string, sent: string): void {
-  if (getState().composerDrafts?.[answerKey(attempt)]?.trim() === sent) saveDraft(answerKey(attempt), '')
-}
 
 export const answerBoxId = (attempt: string): string => `fac-answer-${attempt}`
 

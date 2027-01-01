@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, SourcePick } from '../../../../shared/index.ts'
+import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO } from './testing/router.ts'
 
@@ -36,12 +37,12 @@ async function world({ signedIn = true, lends = false } = {}) {
   }
   let n = 0
   const start = (pick: SourcePick | null, used: string, sessionId = `test-run-${++n}`) => s.runs.start(s.person.accountId, {
-    sessionId, requestId: `test-${++n}`, message: 'Test attempt 1', prompt: 'Choose commands.', pick, machineId: builder.machineId,
+    startedBy: s.person.accountId, sessionId, requestId: `test-${++n}`, message: 'Test attempt 1', prompt: 'Choose commands.', pick, machineId: builder.machineId,
     work: { action: 'test', order: 'wo-1', key: 'WO-1', attempt: 1, testRun: `run-${n}`, repository: REPO, commit: 'b'.repeat(40), cases: ['case-1'], account: used, proxy: null },
   })
   const placedOn = async (id: string) => (await s.platform.db.query<{ machine_id: string }>('select machine_id from runs_runs where id = $1', [id])).rows[0]?.machine_id
   const both = async (pick: SourcePick | null, used: string, sessionId: string | null = null) => {
-    const said = await s.runs.resolve(s.person.accountId, { kind: 'test', sessionId, pick, repository: REPO, machine: builder.machineId })
+    const said = await s.runs.resolve(s.person.accountId, { kind: 'test', sessionId, pick, repository: REPO, machine: builder.machineId }, { person: s.person.accountId })
     const started = await start(pick, used, sessionId ?? undefined).then(run => ({ run }), (error: unknown) => ({ error }))
     if ('error' in started) assert.ok(started.error instanceof HttpError, String(started.error))
     return {
@@ -98,13 +99,25 @@ for (const [name, { given, ask, gives }] of Object.entries(CASES)) {
   })
 }
 
+test('another agent that can test, set for builds with a hub, is told to test with its own account', async t => {
+  const { can } = LIST.codex
+  t.after(() => void Object.assign(LIST.codex, { can }))
+  Object.assign(LIST.codex, { can: { ...can, agentTests: true } })
+  const s = await world()
+  const source = (await s.joinHub()).replace('claude', 'codex')
+  await s.set({ routes: { build: { agent: 'codex', source, model: null } } })
+  const { asked, started } = await s.both(null, source)
+  const told = ITS_OWN.map(text => text.replace('Claude Code', 'Codex'))
+  assert.deepEqual({ asked, started }, { asked: told, started: told })
+})
+
 test('a second test of the same run looks at what is set now, not at what the first one ran on, asked or started', async () => {
   const s = await world()
   await s.set({ routes: { build: { agent: 'claude', source: `claude/mark/${MARK}`, model: 'opus' } } })
   const own = await s.keyOf(s.builder, 'claude')
   const first = await s.start({ source: own.source, machine: s.builder.machineId, model: 'haiku' }, own.id, 'test-again')
   await s.runs.stop(s.person.accountId, first.id)
-  const said = await s.runs.resolve(s.person.accountId, { kind: 'test', sessionId: 'test-again', pick: null, repository: REPO, machine: s.builder.machineId })
+  const said = await s.runs.resolve(s.person.accountId, { kind: 'test', sessionId: 'test-again', pick: null, repository: REPO, machine: s.builder.machineId }, { person: s.person.accountId })
   const second = await s.start(null, own.id, 'test-again')
   assert.deepEqual([said.chosen?.model, said.chosen?.reason, said.chosen?.source], ['opus', 'your_setting', `claude/mark/${MARK}`])
   assert.deepEqual([second.model, second.choice?.reason, second.choice?.source], ['opus', 'your_setting', `claude/mark/${MARK}`])

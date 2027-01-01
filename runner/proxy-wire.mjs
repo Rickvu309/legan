@@ -14,9 +14,9 @@ export const LIMITS = {
   line: 8 * 1024 * 1024,
 }
 
-export const TIMES = { pingMs: 5000, idleMs: 20000, beatMs: 5000, unheardMs: 60000, connectMs: 15000 }
+export const TIMES = { pingMs: 5000, idleMs: 20000, beatMs: 5000, unheardMs: 60000, connectMs: 15000, handMs: 60000 }
 
-const TYPES = ['ping', 'settings', 'prompt', 'pack', 'sent', 'ready', 'out', 'err', 'patch', 'closed', 'failed']
+const TYPES = ['ping', 'settings', 'prompt', 'pack', 'sent', 'ready', 'out', 'err', 'patch', 'closed', 'failed', 'stop']
 const CODES = new Map(TYPES.map((type, code) => [type, code]))
 const HEAD = 5
 const CHUNK = 64 * 1024
@@ -28,9 +28,9 @@ export class ProxyFailure extends Error {
   }
 }
 
-const KNOWN = new Set([
+export const KNOWN = new Set([
   'proxy_unreachable', 'proxy_off', 'proxy_version', 'proxy_busy', 'proxy_cut', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_unasked', 'account_unnamed', 'account_disconnected', 'account_folder',
-  'machine_revoked', 'machine_offline', 'machine_paused', 'runner_outdated', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'timed_out',
+  'machine_revoked', 'machine_offline', 'machine_paused', 'runner_outdated', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'commit_missing', 'commit_gone', 'repo_missing', 'timed_out', 'legan_unreachable_there',
 ])
 
 export const plain = (text, length = 1000, secrets = []) => firstPart(redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim(), length)

@@ -19,7 +19,7 @@ Open the project's page and select **Factory**, then **Requirements** in the sid
 Say what it should do, for whom, and why.
 </Step>
 <Step title="Add acceptance criteria">
-Under the text, write what a person can check when it's built, one line each. <Kbd>Enter</Kbd> starts the next one. You can paste a list, and each line becomes one criterion.
+Under the text, write what a person can check when it's built, one line each. <Kbd>Enter</Kbd> starts the next one. You can paste a list, and each line becomes one criterion. <Kbd>⌥</Kbd> <Kbd>↑</Kbd> and <Kbd>⌥</Kbd> <Kbd>↓</Kbd> move a criterion up or down.
 </Step>
 </Steps>
 
@@ -33,11 +33,11 @@ To have a first draft written for you, see [Work with the agent](/software-facto
 
 ## Keep the list in order
 
-A requirement can hold others. Drag it onto another one to put it inside, or open its **⋯** menu in the sidebar and select **Add inside**. Drag it between two others to change the order. The number beside a requirement counts its open comments or the suggestions that wait for you.
+A requirement can hold others. Drag it onto another one to put it inside, or open its **⋯** menu in the sidebar and select **Add inside**. Drag it between two others to change the order. **Rename** is in the same menu. When one is open, <Kbd>J</Kbd> goes to the next and <Kbd>K</Kbd> to the previous. The number beside a requirement counts its open comments or the suggestions that wait for you.
 
 ## Format the text
 
-The bar over the text has bold, italic, links, headings, lists, checklists, quotes, callouts, code and tables.
+The bar over the text has undo and redo, bold, italic, underline, strikethrough, links, headings, lists, checklists, quotes, callouts, code, tables and pictures. When you add a photo from your device to this or another text in the Factory, Legan first takes out what your camera saved in the file, such as where and when you took it. Photos added before Legan did this, and copies of them, can still have it, and anyone who can open the text can read it. To take it out, remove the photo and add it again from your device. Earlier versions of the text can keep the old photo.
 
 ## Write criteria someone can check
 
@@ -65,19 +65,33 @@ Select **New blueprint** to say how the requirement will be built. Once it has o
 
 ## Relations and history
 
-Two buttons at the top open a list beside the text:
+Three buttons at the top open a list beside the text:
 
-- **Relations** shows the blueprints, work orders, tests and feedback themes that belong to this requirement, with the state of each.
-- **History** shows each revision, what changed in it, and what happened since.
+- **Relations** shows what customers said, and the blueprints, work orders and tests that belong to this requirement. Each blueprint and work order has its state beside it.
+- **Comments** shows the threads on this requirement.
+- **History** shows numbered revisions and saved texts. An approved revision is the exact text work orders use. A saved text is a safety copy you can go back to, even before approval.
+
+Legan keeps the text before and after a suggestion you accept. Your own edits are kept too, as **Autosaved** copies in steps of up to ten minutes. Older requirements and blueprints get their first saved texts when you change them.
+
+## Put earlier text back
+
+<Steps>
+<Step title="Open History">
+Select **History** at the top of the requirement or blueprint. Under **Versions**, select a row to open its text. If **See all versions** appears, it opens the same list. You can also open the **⋯** menu and select **See history**.
+</Step>
+<Step title="Choose the text to restore">
+In **History for REQ-1**, where **REQ-1** is your record's key, choose a revision or saved text and read it. **Earlier text** is the copy kept before a change. Select **Restore version** to put that text back. Legan keeps the text you had before the restore.
+</Step>
+</Steps>
+
+Restoring changes the draft. It leaves linked requirements, approved revisions and running work orders as they are. Approve the blueprint again to use the restored text in new work.
 
 ## Change it later
 
 Edit the text at any time. What happens next depends on whether a blueprint was approved with it:
 
 - **Not approved yet:** nothing else changes. The requirement shows **Draft**.
-- **Already approved:** the requirement shows **Edited since revision 1**. The approved blueprint and its work orders keep the old text. Select **See changes** to compare, and approve the blueprint again when you want the new text built.
-
-To compare any two revisions, open the **⋯** menu and select **See revisions**.
+- **Already approved:** the requirement shows **Edited since revision 1**. The approved blueprint and its work orders keep the old text. Select **See changes** to compare today's text with the approved revision. Approve the blueprint again when you want the new text built.
 
 ## Archive it
 

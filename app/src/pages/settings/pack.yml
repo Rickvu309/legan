@@ -6,12 +6,24 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib#testing
   - app/src/lib/accounts
+  - app/src/lib/defaultAgent
   - app/src/lib/firstPick
   - app/src/lib/hubs
+  - app/src/lib/names
+  - app/src/lib/importText
+  - app/src/lib/csv
   - app/src/lib/docs
+  - app/src/lib/planWindows
   - app/src/lib/remote
+  - app/src/lib/remote#testing
+  - app/src/lib/subagents
+  - app/src/lib/timePassed
+  - app/src/lib/rights
+  - app/src/lib/saved
   - app/src/lib/titles
   - app/src/lib/why
+  - app/src/lib/workspaceRules
   - app/src/shell
 max_public_names: 7

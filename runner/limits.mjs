@@ -34,9 +34,15 @@ export function codexLimits(answer) {
   return { reached: !!rateLimitReachedType || answer?.ordinaryUsageAllowed === false, windows }
 }
 
-export const windowsUsed = ({ windows, said = windows }) => said
-  .filter(({ window, used }) => window && window !== 'overage' && used !== null)
-  .map(({ window, used, resetsAt = null }) => ({ window, used, resetsAt }))
+export const grokLimits = said => ({ reached: /\bstatus (?:402|429)\b|"http_status": ?(?:402|429)\b/.test(said), windows: [] })
+
+export function windowsUsed({ reached, windows, said = windows }) {
+  const stops = reached ? windows.filter(({ window, full }) => full && window) : []
+  const known = new Set(said.map(({ window }) => window))
+  return [...said, ...stops.filter(({ window }) => !known.has(window)).map(stop => ({ ...stop, used: stop.used ?? 100 }))]
+    .filter(({ window, used }) => window && window !== 'overage' && used !== null)
+    .map(({ window, used, resetsAt = null }) => ({ window, used, resetsAt, ...(stops.some(stop => stop.window === window) && { reached: true }) }))
+}
 
 export function limitOf(reading) {
   if (!reading?.reached) return null

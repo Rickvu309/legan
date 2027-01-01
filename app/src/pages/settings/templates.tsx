@@ -4,8 +4,10 @@ import { useStore, update, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { navigate, hrefTo, useRoute } from '../../lib/router.ts'
 import { stamped, whenText } from '../../lib/when.ts'
-import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
-import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
+import { may } from '../../lib/rights/rights.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
+import { Input, Button, Icon, Avatar, CutText, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
+import { FieldError, Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.tsx'
 
 const FIELDS = ['first name', 'last name', 'company', 'meeting day', 'deliverable', 'due date', 'project', 'amount', 'invoice number', 'sender']
@@ -85,7 +87,7 @@ function TokenEditor({ initial, onChange, apiRef, label }: TokenEditorProps) {
 }
 
 const KINDS = [
-  { id: 'issue', label: 'Issue', menu: 'Issue template', icon: 'issue', empty: 'No issue templates yet', text: 'A template starts new issues with the same fields.' },
+  { id: 'issue', label: 'Issue', menu: 'Issue template', icon: 'issue', empty: 'No issue templates yet', text: 'A template starts new issues with the same title, description and team.' },
   ...available('reviews') ? [{ id: 'draft', label: 'Draft', menu: 'Draft template', icon: 'file', empty: 'No draft templates yet', text: 'A template starts new drafts with the same text.' }] : [],
   { id: 'document', label: 'Document', menu: 'Document template', icon: 'template', empty: 'No document templates yet', text: 'A template starts letters and memos in your house style.' },
 ]
@@ -95,14 +97,15 @@ export function Templates() {
   const templates = useStore(s => s.templates)
   const documentTemplates = useStore(s => s.documentTemplates)
   const teams = useStore(s => s.teams)
+  const writes = useStore(s => may('templates', 'change', s))
   const asked = useRoute().query['kind']
   const [kind, setKind] = useState(() => KINDS.some(k => k.id === asked) ? asked! : 'issue')
   const newMenu = usePopover<HTMLButtonElement>()
   const teamName = (id: string | undefined) => teams.find(t => t.id === id)?.name ?? 'No team'
   const current = KINDS.find(k => k.id === kind)!
 
-  const dup = (t: IssueTemplate) => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
-  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
+  const dup = (t: IssueTemplate) => whenSaved(() => insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }), () => toast('Template duplicated'))
+  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger', body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => whenSaved(() => remove('templates', t.id), () => toast('Template deleted')) })
   const menu: RowActions = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => dup(t) },
@@ -114,7 +117,7 @@ export function Templates() {
 
   return (
     <Page title="Templates" docs="templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
-      actions={<>
+      actions={writes && <>
         <Button ref={newMenu.ref} kind="primary" onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200}
           items={KINDS.map(k => ({ id: k.id, label: k.menu, icon: k.icon, onSelect: () => navigate('/settings/templates/new?type=' + k.id) }))} />}
@@ -123,16 +126,15 @@ export function Templates() {
         <SegmentedControl label="Template kind" options={KINDS.map(k => ({ id: k.id, label: k.label }))} value={kind} onChange={setKind} />
       </div>
       {!rows.length ? (
-        <EmptyState title={current.empty} text={current.text} />
-      ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable label={current.menu + 's'} className="s-templates" rowActions={menu}
-        onRowClick={t => navigate('/settings/templates/' + t.id)}
+        <EmptyState title={current.empty} />
+      ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable<IssueTemplate> label={current.menu + 's'} className="s-templates"
+        {...(writes && { rowActions: menu, onRowClick: t => navigate('/settings/templates/' + t.id) })}
         rows={workRows}
         columns={[
-          { key: 'name', label: 'Name', render: t => (
-            <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
-              <Icon name={current.icon} /><span>{t.name}</span>
-            </a>
-          ) },
+          { key: 'name', label: 'Name', render: t => {
+            const named = <><Icon name={current.icon} /><CutText>{t.name}</CutText></>
+            return writes ? <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>{named}</a> : <span className="s-cell-title">{named}</span>
+          } },
           { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },
           { key: 'owner', label: 'Owner', width: 150, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
@@ -149,6 +151,8 @@ type EditTemplateProps = { id: string; type: string | undefined }
 
 export function EditTemplate({ id, type }: EditTemplateProps) {
   const documentTemplate = useStore(s => (id === 'new' ? type === 'document' : s.documentTemplates.some(t => t.id === id)))
+  const writes = useStore(s => may('templates', 'change', s))
+  if (!writes) return <Templates />
   if (documentTemplate) return <EditDocumentTemplate key={id} id={id} />
   return <EditWorkTemplate id={id} type={type} />
 }
@@ -165,21 +169,23 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
   const [team, setTeam] = useState(existing?.team ?? teams.find(t => !t.archived)?.id)
   const [err, setErr] = useState('')
   const api = useRef<EditorApi | null>(null)
+  const nameField = useRef<HTMLInputElement>(null)
   const fieldMenu = usePopover<HTMLButtonElement>()
   const teamMenu = usePopover<HTMLButtonElement>()
   const back = () => navigate(templatesPath(tType))
 
   if (!existing && !isNew) {
-    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" /></Page>
   }
   const ownerId = existing?.owner ?? me().id
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
   const save = () => {
-    if (!name.trim()) { setErr('Enter a template name'); return }
+    if (!name.trim()) { setErr('Enter a template name'); nameField.current?.focus(); return }
     const rec = { name: name.trim(), subject, body, team, updated: stamped('Jan 15') }
-    if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
-    else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
-    toast(isNew ? 'Template created' : 'Template saved')
+    whenSaved(() => {
+      if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
+      else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
+    }, () => toast(isNew ? 'Template created' : 'Template saved'))
     back()
   }
   const isDraft = tType === 'draft'
@@ -194,8 +200,8 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
       <div className="s-form">
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-name">Name</label>
-          <Input id="tpl-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
-          {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
+          <Input ref={nameField} id="tpl-name" autoFocus={isNew} invalid={!!err} aria-describedby={err ? 'tpl-name-error' : undefined} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
+          {err && <FieldError id="tpl-name-error">{err}</FieldError>}
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-subject">{isDraft ? 'Subject' : 'Issue title'}</label>

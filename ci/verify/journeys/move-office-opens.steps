@@ -16,12 +16,12 @@ fill textbox Requirement title = Show what to reorder
 click button Create requirement
 find-no dialog New requirement
 server requirements has "key":"REQ-1"
-go /workbench
+go /work?home=work
 drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 find-no dialog Add computer
 go /issues
@@ -52,15 +52,15 @@ open {link}
 url {task}{path}
 drawn
 tab C
-go /workbench
+go /work?home=work
 drawn
 click textbox Message Legan
 type {stand-in:until-told} Count the stock until I say stop
 press Enter
-url /workbench/
+url /work/
 see Working until told to finish.
 tab B
-go /workbench
+go /work?home=work
 drawn
 click textbox Message Legan
 type {stand-in:report} Write a short note about oat milk
@@ -89,14 +89,14 @@ value textbox Title = Count the beans twice
 shot old-link-at-office
 note The unsent message comes along, once, and can be sent
 address office
-go /workbench
+go /work?home=work
 url {office}/
 drawn
 value textbox Message Legan = {stand-in:report} Write a short note about oat milk
 unsent task has no oat milk
 click textbox Message Legan
 press Enter
-url /workbench/
+url /work/
 wait run settled done
 see Wrote report.md
 server new agentSessions has once oat milk
@@ -132,8 +132,8 @@ find alertdialog 2 drafts aren’t sent yet
 see An unfinished comment on REQ-1 in the Factory
 click button Log out and lose them
 url {site}/login
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 unsent office has no Ask the roaster on Monday
 unsent task has no Ask the roaster on Monday
 unsent factory has no Ask the owner how many cups are enough

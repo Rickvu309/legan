@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode, RefObject } from 'react'
 import type { Block as DocBlock } from '../../../../../shared/index.ts'
 import { Dialog, Icon, IconButton, Toggle, reduced } from '../../../design-system/index.ts'
@@ -7,10 +7,11 @@ import { blockText } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
 import { linkedName } from './documentState.ts'
 import { numericColumns } from './docxText.ts'
+import { StillPicture } from './PictureBlock.tsx'
 import { safeHref, toHtml } from './richText.ts'
 import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
-import { useScrollCue } from './tableScroll.ts'
+import { diffTables, type CellChange } from './tableChange.ts'
 import './DocHistory.css'
 
 export function RunText({ runs }: { runs: Run[] }) {
@@ -25,10 +26,11 @@ export function RunText({ runs }: { runs: Run[] }) {
 
 type TextProps = { entry: BlockEntry; highlight: boolean }
 
+const markedParts = (parts: CellChange['parts']) => parts.map((part, i) => part.kind === 'ins' ? <ins key={i}>{part.text}</ins>
+  : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
+
 export function Text({ entry, highlight }: TextProps) {
-  if (entry.kind !== 'changed' || !highlight) return blockText(entry.block)
-  return entry.parts.map((part, i) => part.kind === 'ins' ? <ins key={i}>{part.text}</ins>
-    : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
+  return entry.kind !== 'changed' || !highlight ? blockText(entry.block) : markedParts(entry.parts)
 }
 
 const LISTS: readonly string[] = ['li', 'ol', 'check']
@@ -38,15 +40,20 @@ const ROLES: { [kind in BlockEntry['kind']]?: string } = { added: 'insertion', r
 
 const isAmount = (text: string) => numericColumns([['', ''], ['', text]])[1]
 
-function TableText({ block }: { block: Extract<DocBlock, { type: 'table' }> }) {
-  const [cue, more] = useScrollCue()
+type TableBlock = Extract<DocBlock, { type: 'table' }>
+
+function TableText({ block, was }: { block: TableBlock; was?: TableBlock | undefined }) {
   const numeric = numericColumns(block.rows), runs = cellRuns(block)
+  const rows = useMemo(() => was ? diffTables(was.rows, block.rows)
+    : block.rows.map((row, r) => row.map((text, column) => ({ kind: 'same' as const, row: r, column, text, parts: [] }))), [was, block])
   return (
-    <div className={'ws-vh-table-scroll' + (more ? ' scrolls' : '')} ref={cue} role="group" aria-label="Table" tabIndex={0}>
-      <table className="ws-vh-table"><tbody>{block.rows.map((row, r) => (
-        <tr key={r}>{row.map((text, c) => {
+    <div className="ws-vh-table-scroll table-fade" role="group" aria-label="Table" tabIndex={0}>
+      <table className="ws-vh-table"><tbody>{rows.map((row, r) => (
+        <tr key={r}>{row.map((cell, c) => {
           const Cell = r ? 'td' : 'th'
-          return <Cell key={c} data-number={numeric[c] ? '' : undefined} data-amount={isAmount(text) ? '' : undefined}><RunText runs={runs(r, c)} /></Cell>
+          return <Cell key={c} data-number={cell.kind !== 'removed' && numeric[cell.column] ? '' : undefined} data-amount={cell.kind !== 'changed' && isAmount(cell.text) ? '' : undefined}>
+            {cell.kind === 'same' ? cell.text && <RunText runs={runs(cell.row, cell.column)} /> : markedParts(cell.parts.filter(part => part.text))}
+          </Cell>
         })}</tr>
       ))}</tbody></table>
     </div>
@@ -62,10 +69,13 @@ type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | unde
 
 function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
-  const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
+  const mark = highlight && entry.kind !== 'same' ? ' is-' + (entry.kind === 'moved' ? 'changed' : entry.kind) : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change, role: highlight ? ROLES[entry.kind] : undefined }
-  if (b.type === 'table') return <div {...props}><TableText block={b} /></div>
+  if (b.type === 'table') return <div {...props}><TableText block={b} was={highlight && entry.kind === 'changed' ? entry.was : undefined} /></div>
   if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
+  if (b.type === 'picture') {
+    return <div {...props}><figure className="ed-picture"><StillPicture picture={b} version={entry.pictureVersion} />{(b.alt || entry.kind === 'changed') && <figcaption><Text entry={entry} highlight={highlight} /></figcaption>}</figure></div>
+  }
   const text = <Text entry={entry} highlight={highlight} />
   if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
   const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number === undefined ? '' : number + '.'}</span>
@@ -89,12 +99,12 @@ export function Blocks({ entries, highlight, numbers, at, from = 0 }: BlocksProp
   })
 }
 
-type ChangeStepsProps = { total: number; at: number; onGo: (at: number) => void }
+type ChangeStepsProps = { total: number; at: number; moved?: boolean | undefined; onGo: (at: number) => void }
 
-export function ChangeSteps({ total, at, onGo }: ChangeStepsProps) {
+export function ChangeSteps({ total, at, moved, onGo }: ChangeStepsProps) {
   return (
     <>
-      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}</span></span>
+      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}{moved && ', moved'}</span></span>
       <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => onGo(at - 1)} />
       <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => onGo(at + 1)} />
     </>
@@ -105,6 +115,7 @@ type HistoryPaneProps = {
   title: ReactNode
   label: string
   total: number
+  moved?: ((at: number) => boolean) | undefined
   shown: unknown
   highlight: boolean
   setHighlight: (on: boolean) => void
@@ -114,7 +125,7 @@ type HistoryPaneProps = {
   children: (at: number) => ReactNode
 }
 
-export function HistoryPane({ title, label, total, shown, highlight, setHighlight, pane, head, restore, children }: HistoryPaneProps) {
+export function HistoryPane({ title, label, total, moved, shown, highlight, setHighlight, pane, head, restore, children }: HistoryPaneProps) {
   const toggleId = useId()
   const [step, setStep] = useState(0)
   const at = Math.min(step, Math.max(total - 1, 0))
@@ -137,7 +148,7 @@ export function HistoryPane({ title, label, total, shown, highlight, setHighligh
       <div className="ws-vh-bar" role="toolbar" aria-label="History">
         <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
         <label htmlFor={toggleId}>Highlight changes</label>
-        <ChangeSteps total={total} at={at} onGo={go} />
+        <ChangeSteps total={total} at={at} moved={moved?.(at)} onGo={go} />
         {restore}
       </div>
     </div>

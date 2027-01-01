@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, DataTable, Select, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { getState } from '../../lib/store.ts'
+import { countsLater } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { beganText, countText, figure, noneText, requestCount, tokenTable, weekText, weeksSince, type Choice, type Grouping, type TokenRow, type Week, type Words } from './hubTokens.ts'
 import { jobWeek } from './jobTokens.ts'
@@ -32,6 +33,23 @@ export function useHubWeek(id: string, from: string | null, call: Call = 'usage'
     return () => { here = false }
   }, [id, from, call, newest, tries])
   return { answer, busy: answer?.from !== from || answer?.tries !== tries, again: () => setTries(n => n + 1) }
+}
+
+export function useCountsAfter(newest: string): number {
+  const [asks, setAsks] = useState(0)
+  const seen = useRef(newest)
+  const later = useRef<ReturnType<typeof countsLater> | null>(null)
+  useEffect(() => {
+    if (seen.current === newest) return
+    seen.current = newest
+    later.current ??= countsLater(() => setAsks(n => n + 1), hubCalls.countsAfterMs)
+    later.current.used()
+  }, [newest])
+  useEffect(() => () => {
+    later.current?.stop()
+    later.current = null
+  }, [])
+  return asks
 }
 
 const NUMBERS = [
@@ -66,12 +84,12 @@ function Table({ week, by, column, label, unit }: { week: Week; by: Grouping; co
   )
 }
 
-type TokensProps = { id: string; call?: Call; groupings: readonly Choice[]; words: Words; current: string; now: WeekRead; description: ReactNode }
+type TokensProps = { id: string; call?: Call; groupings: readonly Choice[]; words: Words; current: string; now: WeekRead; newest?: string; description: ReactNode }
 
-export function Tokens({ id, call = 'usage', groupings, words, current, now, description }: TokensProps) {
+export function Tokens({ id, call = 'usage', groupings, words, current, now, newest, description }: TokensProps) {
   const [from, setFrom] = useState(current)
   const [by, setBy] = useState<Grouping>('day')
-  const other = useHubWeek(id, from === current ? null : from, call)
+  const other = useHubWeek(id, from === current ? null : from, call, newest)
   const { busy, again } = from === current ? now : other
   const answer = from === current ? now.answer : other.answer ?? now.answer
   if (now.answer && !now.answer.week && !now.answer.error) return null
@@ -84,7 +102,7 @@ export function Tokens({ id, call = 'usage', groupings, words, current, now, des
   const { unit, never } = words
   const { label, column } = groupings.find(({ value }) => value === by)!
   return (
-    <SettingsSection className="s-section" title="Tokens" aria-busy={busy} description={description}
+    <SettingsSection className="s-section" data-part="tokens" title="Tokens" aria-busy={busy} description={description}
       actions={weeks.length > 1 && <Select size="sm" align="end" ariaLabel="Week" value={from} onChange={setFrom} options={weeks.map(one => ({ value: one, label: weekText(one, current), description: one === current ? 'This week' : undefined }))} />}>
       {!answer && <SettingsCard flush><SettingsRow label="Loading token counts…" /></SettingsCard>}
       {answer?.error && (

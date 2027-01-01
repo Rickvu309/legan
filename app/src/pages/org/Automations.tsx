@@ -2,8 +2,9 @@ import { canAssign } from '../assist/access.ts'
 import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { Automation } from '../../../../shared/index.ts'
-import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, EmptyState, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, SettingsCard, SettingsRow } from '../../design-system/index.ts'
+import { DataTable, Field, findsIn, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, EmptyState, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { cutText } from '../../lib/cutText.ts'
 import { useStore, update, insert, uid, getState } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -110,11 +111,11 @@ export function Automations({ canCreate }: { canCreate: boolean }) {
   const tpl = usePopover<HTMLButtonElement>()
 
   const shown = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const t = q.trim(), finds = findsIn(t)
     return automations.filter(a =>
       (tab === 'all' || a.owner === me.id || a.reviewer === me.id) &&
       (status === 'any' || (status === 'paused') === !!a.paused) &&
-      (!t || a.name.toLowerCase().includes(t) || a.description.toLowerCase().includes(t)))
+      (!t || finds(a.name) || finds(a.description)))
   }, [automations, tab, q, status, me])
 
   const groups = useMemo((): AutomationGroup[] => {
@@ -412,7 +413,7 @@ export function AutomationForm({ query }: { query: AutomationQuery }) {
       navigate('/automation/' + source.id)
     } else {
       const id = automationId(fields.name, state.automations)
-      insert('automations', { id, owner: state.session.me, description: fields.instructions.length > 70 ? fields.instructions.slice(0, 67).trimEnd() + '…' : fields.instructions, runs: 0, lastRun: 'Never', nextRun: f.next, paused: false, rulesSince: null, ...fields })
+      insert('automations', { id, owner: state.session.me, description: cutText(fields.instructions, 70), runs: 0, lastRun: 'Never', nextRun: f.next, paused: false, rulesSince: null, ...fields })
       update(s => ({ automationRuns: { ...s.automationRuns, [id]: [] } }))
       toast(`Created “${fields.name}”`)
       navigate('/automation/' + id)

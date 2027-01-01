@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { Secret } from './config.ts'
 import type { Log } from './log.ts'
@@ -12,6 +13,19 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
+const LOCKS_AGAIN_MS = 200
+
+export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work()
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && (error.code === '40P01' || error.code === 'RUN_LOCKS_CHANGED'))) throw error
+      if (attempt === attempts) throw exhausted()
+      if (error.code === 'RUN_LOCKS_CHANGED') await sleep(LOCKS_AGAIN_MS)
+    }
+  }
+}
 
 export class DatabaseTimeout extends Error {
   readonly kind: 'query' | 'lock' | 'connection'
@@ -76,6 +90,20 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   }
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
   const slow = createSlowQueries(log, options.slowMs)
+  let inUse = 0
+  pool.on('acquire', () => inUse++)
+  pool.on('release', () => inUse--)
+  const counts = () => ({ inUse, idle: pool.idleCount, opening: pool.totalCount - pool.idleCount - inUse, waiting: pool.waitingCount })
+  const acquire = (limits: Limits = {}, started = performance.now()) => pool.connect().then(client => {
+    slow.waited(performance.now() - started, counts)
+    return client
+  }, (error: unknown) => {
+    const code = error instanceof Error && 'code' in error ? error.code : null
+    const driverError = typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : null
+    const full = inUse === pool.options.max && error instanceof Error && error.message === 'timeout exceeded when trying to connect'
+    if (!closed) slow.failed(full ? 'all in use' : 'not opened', { driverError, limitMs: connectionTimeoutMillis, work: limits.work ?? usual, ...counts() })
+    throw told(error, limits)
+  })
   const timed = async <T>(sql: string, ask: () => Promise<T>): Promise<T> => {
     const askedAt = performance.now()
     try {
@@ -191,13 +219,29 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     return stop
   }
 
+  const ordinaryQuery = async <R extends Row>(sql: string, params?: readonly unknown[]) => {
+    const values = params && [...params]
+    const client = await acquire()
+    const { promise: lost, reject } = Promise.withResolvers<never>()
+    client.once('error', reject)
+    let failed: Error | undefined
+    try {
+      return await timed(sql, () => Promise.race([run(client.query<R>(sql, values)), lost]))
+    } catch (error) {
+      failed = error as Error
+      throw told(error)
+    } finally {
+      client.off('error', reject)
+      client.release(failed)
+    }
+  }
   return {
-    query: (sql, params) => timed(sql, () => run(pool.query(sql, params && [...params]))).catch((error: unknown) => Promise.reject(told(error))),
+    query: ordinaryQuery,
     listen,
     async tx(fn, limits = {}) {
       const { endsAt = Infinity } = limits
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
-      const client = await pool.connect().catch((error: unknown) => Promise.reject(told(error, limits)))
+      const client = await acquire(limits)
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown

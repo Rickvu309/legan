@@ -5,6 +5,7 @@ import { getState, reset, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { followUp, scriptSaves } from '../sessions.ts'
+import { scriptDraftOwner } from '../putBackOnce.ts'
 import { scriptLocks } from '../sendLock.ts'
 import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { saveDraft } from '../drafts.ts'
@@ -46,12 +47,13 @@ function openChat(issue: string | null = null, state: RunState = 'done') {
   }))
 }
 
-const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID, state: RunState = 'done'): Story => ({
-  ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null, state); return to } }),
+const replyStory = (name: string, play: Story['play'], to = '/work/' + ID, state: RunState = 'done'): Story => ({
+  ...page('/work', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null, state); return to } }),
   name,
   beforeEach: () => {
     server = { starts: [], answers: [], refusal: { status: 409, code: 'not_waiting' }, stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
     localStorage.removeItem('legan.drafts.sent')
+    scriptDraftOwner('story')
     scriptLocks(null)
     scriptFiles(async fileId => fileId === 'file-prices.txt')
     scriptSaves(() => new Promise(resolve => { server.saves.push(() => resolve({ status: 'saved' })) }))
@@ -68,7 +70,7 @@ const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID, 
       if (fileName === 'slow.txt') await new Promise<void>(resolve => { server.uploads.push(resolve) })
       return { id: 'file-' + fileName, name: fileName, size: file.size, text: { status: 'ok', lineCount: 1 } }
     }
-    return () => { scriptRuns(null); scriptSaves(null); scriptFiles(null); scriptLocks(undefined); files.upload = upload }
+    return () => { scriptRuns(null); scriptSaves(null); scriptFiles(null); scriptLocks(undefined); scriptDraftOwner(undefined); files.upload = upload }
   },
   play,
 })
@@ -488,12 +490,75 @@ export const ReplyOnOldPageStill = askedStory('Reply from a page that is out of 
   await refusedWith(canvasElement, NOT_WAITING)
 })
 
+export const ReplyNeedsReloadStill = askedStory('Reply refused because this page is out of date keeps its words, still', async ({ canvasElement }) => {
+  server.refusal = { status: 409, code: 'page_outdated', message: 'Reload this page to go on with this work.' }
+  await answerRefused(canvasElement)
+  const kept = within(await bubble(canvasElement))
+  await waitFor(() => expect(kept.getByText(/^Not sent\./)).toBeVisible())
+  await expect(kept.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
 export const ReplyMeetsNewQuestionStill = askedStory('Reply to an old question while Legan asks something new, still', async ({ canvasElement }) => {
   await answerRefused(canvasElement)
   setRuns('stopped', [{ id: ID + '-r2', state: 'waiting_input' }])
   update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, activities: [...x.activities, { id: ID + '-r2-end', runId: ID + '-r2', at: now(), type: 'elicitation' as const, body: 'Should I leave out the empty shelves?' }] } : x)) }))
   await says(canvasElement, NOT_WAITING)
 })
+
+const NEWER_WORK = 'Not sent. Newer work has started.'
+const LONG_FILE = 'Weekly-stock-count-for-the-warehouse-with-every-supplier-and-price.csv'
+const LONG_ASK = 'Put the prices next to each item, keep the names of the suppliers as they are in https://example.com/warehouse/north/shelves/seven/items-with-prices-and-suppliers, and leave out what nobody ordered this month.'
+const newerWork = () => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? {
+  ...x,
+  runs: [{ ...x.runs[0]!, state: 'waiting_input' as const }, { id: ID + '-r2', state: 'done' as const, startedAt: now(), endedAt: now(), agent: 'claude' as const, model: 'sonnet' }],
+  activities: [...x.activities.filter(a => a.runId === ID + '-r1'), { id: ID + '-r2-ask', runId: ID + '-r2', at: now(), type: 'prompt' as const, body: 'Count shelf nine too.' }, { id: ID + '-r2-end', runId: ID + '-r2', at: now(), type: 'response' as const, body: 'Shelf nine is full.' }],
+} : x)) }))
+
+async function answerPassed(canvasElement: HTMLElement, text: string, name: string) {
+  const draft = replyDraftKey(ID)
+  await box(canvasElement)
+  saveDraft(draft, text)
+  keepExtras(draft, { quote: { label: 'Shelves', text: 'Shelf seven.' } })
+  putBackFiles(draft, [{ fileId: 'file-stock.csv', name, size: 4, text: 'ok', lineCount: 1, truncated: false }])
+  await waitFor(() => expect(chip(canvasElement, name)).toBeVisible())
+  server.refusal = { status: 503, code: 'unavailable' }
+  await userEvent.type(await box(canvasElement), '{Enter}')
+  await savedBy(1)
+  const kept = within(await bubbleOf(canvasElement, text))
+  await kept.findByText('Not sent. Legan had a problem. Try again.')
+  server.refusal = { status: 409, code: 'run_superseded' }
+  newerWork()
+  await userEvent.click(kept.getByRole('button', { name: 'Try again' }))
+  await savedBy(2)
+  await waitFor(() => expect(server.answers).toHaveLength(2))
+  return offersNewMessage(canvasElement, text)
+}
+async function offersNewMessage(canvasElement: HTMLElement, text: string) {
+  const kept = within(await bubbleOf(canvasElement, text))
+  await waitFor(() => expect(kept.getByText(NEWER_WORK)).toBeVisible())
+  await expect(kept.queryByRole('button', { name: 'Try again' })).toBeNull()
+  await expect(kept.getByRole('button', { name: 'Discard' })).toBeVisible()
+  return kept.getByRole('button', { name: 'Send as new message' })
+}
+
+export const ReplyPassedByNewerWork = askedStory('Reply to a question that newer work has passed says so, also after a reload, and is sent once as a new message with its quote and file', async ({ canvasElement }) => {
+  await answerPassed(canvasElement, ASK, 'stock.csv')
+  const { requestId } = getState().pendingReplies![ID]!
+  reloadPage('waiting_input')
+  newerWork()
+  await userEvent.dblClick(await offersNewMessage(canvasElement, ASK))
+  await savedBy(3)
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]).toMatchObject({ message: '> **Shelves**\n> Shelf seven.\n\n' + ASK, files: [{ fileId: 'file-stock.csv' }] })
+  await expect(server.starts[0]!.requestId).not.toBe(requestId)
+  await expect([server.answers.length, server.saves.length]).toEqual([2, 3])
+  await waitFor(() => expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([]))
+})
+
+export const ReplyPassedByNewerWorkStill = askedStory('Reply to a question that newer work has passed, long, still', async ({ canvasElement }) => {
+  (await answerPassed(canvasElement, LONG_ASK, LONG_FILE)).scrollIntoView({ block: 'center' })
+})
+export const ReplyPassedByNewerWorkStillDark: Story = { ...ReplyPassedByNewerWorkStill, name: 'Reply to a question that newer work has passed, long, still, dark', globals: { theme: 'dark' } }
 
 const NEXT = 'Leave out shelf nine.'
 const bubbleOf = async (canvasElement: HTMLElement, text: string) => (await within(canvasElement).findByText(text, { selector: '.as-bubble, .as-bubble *' })).closest<HTMLElement>('.ses-prompt')!
@@ -534,6 +599,8 @@ export const TwoRepliesNotSent = replyStory('Replies that weren’t sent all sta
   await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(unsentWords(canvasElement)).toEqual([]))
   await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([])
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
   await expect(server.starts).toHaveLength(4)
 })
 

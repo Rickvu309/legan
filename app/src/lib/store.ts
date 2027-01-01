@@ -1,19 +1,27 @@
 import { useSyncExternalStore } from 'react'
-import type { ProjectHistory, Synced } from '../../../shared/index.ts'
+import type { CreatedIssue, HubPlan, Issue, ProjectHistory, Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
+import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
 
-type Session = ReturnType<typeof seed>['session']
+type Session = ReturnType<typeof seed>['session'] & { email?: string; invited?: boolean }
 
 type FreshInfo = Parameters<typeof fresh>[1]
 
-type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
+type WorkspaceEntry = {
+  id: string
+  name: string
+  initials: string
+  color?: string
+  slug?: string
+  role?: 'Owner' | 'Admin' | 'Member'
+  own?: true
+  current?: boolean
+}
 
 type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
-type AgentContext = {
-  type?: string
-  id?: string
+type AgentContext = ({ type: 'document'; id?: string | null } | { type?: string; id?: string }) & {
   kind?: string
   title?: string
   issue?: string | null
@@ -53,6 +61,7 @@ type IssueDraft = {
   team: string
   outside?: true
   importedPrivate?: true
+  filled?: true
   status: string
   priority: string
   assignee: string | null
@@ -68,7 +77,7 @@ type IssueDraft = {
   tool?: unknown
 }
 
-type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][] }
+type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][]; spreadsheetRows?: number[] }
 
 type ReviewsUi = { tab: string | null; order: string; showDone: boolean; kind: string; collapsed: Record<string, boolean> }
 
@@ -84,9 +93,9 @@ type ProjectUpload = {
   excerpt?: string[]
 }
 
-type PendingStart = { input?: unknown; at?: string; error?: string | null; sent?: boolean; stopping?: boolean; stoppedAt?: string }
+type PendingStart = { code?: string | undefined; input?: unknown; at?: string; error?: string | null; sent?: boolean; stopping?: boolean; stoppedAt?: string }
 
-type PendingReply = { requestId: string; text: string; quote?: Quote | null; at: string; state: string; reason?: string | null; note?: string | null; saved?: boolean }
+type PendingReply = { code?: string | undefined; requestId: string; text: string; quote?: Quote | null; at: string; state: string; reason?: string | null; note?: string | null; saved?: boolean }
 
 type Rerun = { from: string; at: string }
 
@@ -111,20 +120,26 @@ type LaterState = {
   issueNumbers?: Record<string, number>
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
-  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; endsWithPage?: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; history?: true }[] } | null
+  leaving?: { pending?: boolean; changed?: boolean; state: 'saving' | 'asking' | 'offline'; reachable: boolean; endsWithPage?: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; at?: string; title?: string; history?: true }[] } | null
   projectHistory?: ProjectHistory | 'failed'
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
   olderReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
   stoppedWork?: Record<string, PendingStart>
-  refusedRuns?: Record<string, string>
+  refusedRuns?: Record<string, { run: string; text: string; code: string | undefined } | null>
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
   conversation?: boolean
+  workspaceInvites?: boolean
+  subagentsHere?: boolean
+  linesUp?: boolean
+  waitingTexts?: Record<string, { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string }>
+  takenBack?: string[]
+  hubPlanNews?: { plan: HubPlan | null; ended: readonly string[]; elsewhere: boolean }
 }
 
-export type AppState = Synced & AreaState & LaterState
+export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }
 
 type WorkspaceSnapshot = Omit<AppState, 'session' | 'workspaces' | 'workspaceSnapshots'>
 
@@ -177,7 +192,7 @@ export function update(fn: Patch | ((s: AppState) => Patch)): void {
 
 export function freshState(info: FreshInfo): AppState {
   const base = initial()
-  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, signedIn: state.session.signedIn } }
+  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, ...(info.me && { me: info.me }), signedIn: state.session.signedIn } }
   for (const mod of areas) {
     if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))
@@ -238,15 +253,23 @@ type ListKey = keyof Lists
 
 type ListItem<K extends ListKey> = Lists[K][number]
 
+type Insertion = { [K in ListKey]: [key: K, item: ListItem<K>, atStart?: boolean] }[ListKey]
+
 type Change<K extends ListKey> = Partial<ListItem<K>> | ((item: ListItem<K>) => Partial<ListItem<K>>)
 
 const listOf = <K extends ListKey>(s: AppState, key: K): ListItem<K>[] => s[key] as ListItem<K>[]
 
 export function patch<K extends ListKey>(key: K, id: string, changes: Change<K>): void {
-  update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
+  const changed = (x: ListItem<K>): ListItem<K> => {
+    const next = { ...x, ...(typeof changes === 'function' ? changes(x) : changes) }
+    return key === 'issues' && !remoteMode() ? withDemoTimes(x as Issue, next as Issue, new Date().toISOString()) as ListItem<K> : next
+  }
+  update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? changed(x) : x) }))
 }
-export function insert<K extends ListKey>(key: K, item: ListItem<K>, atStart = false): void {
-  update(s => ({ [key]: atStart ? [item, ...listOf(s, key)] : [...listOf(s, key), item] }))
+
+export function insert(...[key, item, atStart]: Insertion): void {
+  const added = key === 'issues' ? { createdAt: new Date().toISOString(), ...item } satisfies CreatedIssue : item
+  update(s => ({ [key]: atStart ? [added, ...listOf(s, key)] : [...listOf(s, key), added] }))
 }
 export function remove<K extends ListKey>(key: K, id: string): void {
   update(s => ({ [key]: listOf(s, key).filter(x => x.id !== id) }))

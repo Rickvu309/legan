@@ -1,0 +1,6 @@
+metadata:
+  purpose: How a six-digit code from a mail is typed, and how the wait before the next mail is said, for the log-in screens and for confirming while logged in.
+layer: platform
+public: [index.ts]
+dependencies: []
+max_public_names: 4

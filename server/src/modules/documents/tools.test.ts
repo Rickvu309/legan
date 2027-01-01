@@ -111,7 +111,11 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     for (const [path, text] of Object.entries(saved)) ids.push(await send(spec, path, text))
     await report(spec, { type: 'done', text: 'Done.', files: ids })
   }
-  const upload = (name: string, content: string | Uint8Array) => h.files.put(browser.accountId, { name, body: typeof content === 'string' ? new TextEncoder().encode(content) : content, source: 'upload' })
+  const upload = async (name: string, content: string | Uint8Array) => {
+    const file = await h.files.put(browser.accountId, { name, body: typeof content === 'string' ? new TextEncoder().encode(content) : content, source: 'upload' })
+    assert.equal((await h.files.text(browser.accountId, file.id))?.status, 'ok')
+    return file
+  }
   const read = async (spec: RunSpec, path: string) => {
     const file = spec.inputs.find(input => input.path === path)
     return (await app.request(`/api/runner/runs/${spec.id}/inputs/${file?.fileId}`, { headers: auth })).text()
@@ -142,7 +146,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, people: h.identity, records: h.records, files: h.files, runs: h.runs, accountId: browser.accountId, headers: browser.headers, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -260,6 +264,27 @@ test('a report with no title keeps a translated heading in the body and takes th
 test('a memo counts as agreed only what both sides said, and a recommendation the source does not make is marked as the writer’s own', () => {
   assert.ok(rulesOf('client-memo').some(rule => /only what both sides have said/.test(rule)))
   for (const id of ['client-memo', 'one-page-brief']) assert.ok(rulesOf(id).some(rule => /writer’s own judgement[\s\S]*strongest reason against it[\s\S]*still open/.test(rule)), id)
+})
+
+test('every tool is told that its file must hold without the list, and no more firmly than its source', async () => {
+  for (const { id } of TOOLS) {
+    const spec = await s.claim((await s.start({ id, ...(id === 'proposal' && { template: 'dt-offer' }) }, 'Reader: Board')).id)
+    const { rules } = parts(spec)
+    assert.match(rules, /never sees the list of points[^\n]*Leave out a sentence of yours that what they gave you does not support, or word it as a suggestion/, id)
+    assert.match(rules, /nothing more firmly than its source[^\n]*no order, promise or fact[^\n]*a date keeps the meaning/, id)
+    await s.report(spec, { type: 'stopped' })
+  }
+})
+
+test('each tool hears where its own conclusions went into the file as if the source had said them', () => {
+  for (const [id, rule] of [
+    ['client-memo', /each in a message of their own[\s\S]*What one side said stands apart[^.]*with who said it/],
+    ['client-memo', /the sentence that gives yours says that it is the writer’s own judgement/],
+    ['one-page-brief', /the sentence that gives yours says that it is the writer’s own judgement/],
+    ['one-page-brief', /never a condition, a limit or an exception that could change the decision/],
+    ['proposal', /that the notes do not give is your own: leave it out, or call it our suggestion/],
+    ['board-deck', /a cost or a date only as the report does, and give a decision a date only when the report or the person gives it one/],
+  ] as const) assert.ok(rulesOf(id).some(told => rule.test(told)), `${id}: ${rule}`)
 })
 
 test('a tool on a work item that came by mail points to its text, and the mail’s words reach the prompt only inside their marked block', async () => {
@@ -620,20 +645,28 @@ test('the run is told to save the check list, and the list is stored with its ve
   assert.deepEqual((await s.outcome(run.id))?.results, [{ document: id, version: 1, applied: true, file: null, checks }])
 })
 
-test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async () => {
+test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async t => {
   const { id } = await memo({})
   const word = await s.upload('Q4 report.docx', new Uint8Array(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer()))
   const own = await s.upload('Q4 report.txt', 'Total 612')
-  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }] })
+  const ownCopy = await s.upload('Q4 report.txt.txt', 'Total 541')
+  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }, { fileId: ownCopy.id }] })
   const spec = await s.claim(run.id)
-  assert.ok(spec.inputs.some(input => input.path.endsWith('Q4 report.docx.txt')))
+  const copy = spec.inputs.find(input => input.path.endsWith('Q4 report.docx.txt'))
+  assert.ok(copy)
+  const meta = t.mock.method(s.files, 'meta')
+  const origins = t.mock.method(s.files, 'origins')
   const said = { says: 'Q4 report.docx.txt gives 612, Q4 report.txt gives 597.', where: 'Total', source: 'inputs/Q4 report.docx.txt, page 2', quote: 'see Q4 report.docx.txt' }
-  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1' }] }) })
+  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2' }] }) })
+  const copies = new Set([copy.fileId, ownCopy.id])
+  assert.equal(meta.mock.calls.some(({ arguments: [, fileId] }) => copies.has(fileId)), false)
+  const batches = origins.mock.calls.map(({ arguments: [, ids] }) => ids.filter(fileId => copies.has(fileId))).filter(ids => ids.length)
+  assert.deepEqual(batches.map(ids => new Set(ids)), [copies])
   const [checks] = await checksOf(`doc-${run.id}`)
   assert.ok(checks?.ran)
   assert.deepEqual(checks.entries.map(({ says, source, quote }) => [says, source, quote]), [
     ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.docx, page 2', 'see Q4 report.docx.txt'],
-    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1', 'see Q4 report.docx.txt'],
+    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2', 'see Q4 report.docx.txt'],
   ])
 })
 
@@ -784,6 +817,22 @@ const fresh = async (t: TestContext) => {
   t.after(() => on.close())
   return on
 }
+
+test('an item takes the mark from the version its proposal used, or else from the document', async t => {
+  const c = await fresh(t)
+  const { id } = await record(c, 'OPS-1', { checks: [], issues: [STEP] })
+  assert.deepEqual(await decided(await decide(c, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  const marked = () => c.markedProposal(c.accountId, 'OPS-2')
+  const db = c.platform.db
+  await db.query(`insert into documents_versions (account_id, document_id, n, kind, reason, title, content, bytes, opened_at, at, used_web)
+    select account_id, document_id, 2, kind, 'saved', title, content, bytes, opened_at, at, true from documents_versions where document_id = $1 and n = 1`, [id])
+  await db.query('update documents_versions set used_web = false where document_id = $1 and n = 1', [id])
+  assert.equal(await marked(), false)
+  await db.query('delete from documents_versions where document_id = $1 and n = 1', [id])
+  assert.equal(await marked(), true)
+  await c.put('documents', id, null)
+  assert.equal(await marked(), false)
+})
 
 test('two of three proposals are accepted and one is declined: after a fresh read the project has exactly two new issues', async t => {
   const on = await fresh(t)
@@ -970,6 +1019,57 @@ const whileNoTurnIsFree = async (accountId: string, work: () => Promise<void>): 
   }
 }
 
+const lines = (count: number, more = '') => `# Renew the lease\n\n${Array.from({ length: count }, (_, i) => `Point ${i + 1} on the lease.${more}`).join('\n\n')}\n`
+const TOO_LONG = { says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }
+const pagesOfPdf = async (id: string) => Buffer.from(await (await s.get(`/api/documents/${id}/export?format=pdf`)).arrayBuffer()).toString('latin1').match(/\/Type \/Page\b/g)?.length
+
+const madeBy = async (tool: string, report: string, checks: unknown = { checks: [FOUND] }) => {
+  const spec = await s.claim((await s.start({ id: tool }, 'Reader: Board')).id)
+  await s.finish(spec, { 'report.md': report, ...(checks !== null && { 'checks.json': JSON.stringify(checks) }) })
+  const id = `doc-${spec.id}`
+  assert.ok(await s.documentOf(id), 'the document is saved')
+  return { id, checks: (await checksOf(id))[0] }
+}
+
+test('a tool that asks for one page promises it in its definition too', () => {
+  assert.deepEqual(TOOLS.filter(tool => tool.onePage).map(tool => tool.id), TOOLS.filter(tool => tool.rules.some(rule => /\bone page\b/.test(rule))).map(tool => tool.id))
+})
+
+test('a result of two pages from a tool that promises one says so first, also when the run left no list', async () => {
+  const told = { ran: true, entries: [TOO_LONG, FOUND] }
+  for (const tool of ['one-page-brief', 'meeting-record']) {
+    const made = await madeBy(tool, lines(50))
+    assert.equal(await pagesOfPdf(made.id), 2)
+    assert.deepEqual(made.checks, told, tool)
+  }
+  assert.deepEqual((await madeBy('one-page-brief', lines(50), null)).checks, { ran: false, entries: [TOO_LONG] })
+  const full = await madeBy('one-page-brief', lines(50), { checks: Array.from({ length: 30 }, () => FOUND) })
+  assert.deepEqual([full.checks?.entries?.length, full.checks?.entries?.[0]], [30, TOO_LONG])
+})
+
+test('nothing is said about pages when the result has one, or when its tool promises none', async () => {
+  const short = await madeBy('one-page-brief', lines(20))
+  assert.equal(await pagesOfPdf(short.id), 1)
+  assert.deepEqual(short.checks, { ran: true, entries: [FOUND] })
+  assert.deepEqual((await madeBy('client-memo', lines(50))).checks, { ran: true, entries: [FOUND] })
+})
+
+test('a result whose pages cannot be counted is saved with its own list and nothing about pages', async () => {
+  const made = await madeBy('one-page-brief', lines(50, ' 会议'))
+  assert.equal((await s.get(`/api/documents/${made.id}/export?format=pdf`)).status, 422)
+  assert.deepEqual(made.checks, { ran: true, entries: [FOUND] })
+})
+
+test('the finished result of a tool is counted also when its draft was kept before', async t => {
+  const on = await setup()
+  t.after(() => on.close())
+  const spec = await on.claim((await on.start({ id: 'one-page-brief' }, 'Reader: Board')).id)
+  await on.send(spec, 'report.md', lines(10), true)
+  await on.lose()
+  await on.finish(spec, { 'report.md': lines(50), 'checks.json': JSON.stringify({ checks: [FOUND] }) })
+  assert.deepEqual((await on.versionsOf(`doc-${spec.id}`)).map(version => [version.n, version.checks]), [[2, { ran: true, entries: [TOO_LONG, FOUND] }], [1, { ran: false }]])
+})
+
 const judgedByItsText = async (t: TestContext) => {
   const on = await fresh(t)
   const earlier = await record(on, 'OPS-1', { checks: [] })
@@ -979,7 +1079,7 @@ const judgedByItsText = async (t: TestContext) => {
   assert.ok(given)
   on.platform.clock.advance(60_000)
   await on.put('issues', 'OPS-20', { ...PLACE, title: 'Site meeting', status: 'todo' })
-  const run = await on.runs.start(on.accountId, { sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
+  const run = await on.runs.start(on.accountId, { startedBy: on.accountId, sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
   await on.finish(await on.claim(run.id), { 'report.md': '# Second record\n\nLinh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) })
   const id = `doc-${run.id}`
   await on.platform.db.query('update documents_versions set outside = null where document_id = $1', [id])
@@ -1122,6 +1222,32 @@ test('a closed team, a deleted source issue and another account are refused, and
   assert.deepEqual([(await on.issues()).length, (await proposed(on, id))?.[0]?.decision], [0, null])
 })
 
+test('a proposal answers the same for a document closed to the person, a deleted one and one that never was, and nothing is decided', async t => {
+  const on = await fresh(t)
+  const closed = (await record(on, 'OPS-1', { checks: [], issues: [STEP] })).id
+  const deleted = (await record(on, 'OPS-2', { checks: [], issues: [STEP] })).id
+  const undecided = await proposed(on, closed)
+  assert.deepEqual([undecided?.map(({ id, decision }) => [id, decision]), await proposed(on, deleted)], [[['p1', null]], undecided])
+  await on.put('documents', deleted, null)
+  const other = await testSignIn(on.app, on.platform, 'binh@example.com')
+  const answer = async (headers: typeof on.headers, id: string, proposal: string, decision: string) => {
+    const res = await on.app.request(`/api/documents/${id}/versions/1/proposals/${proposal}`, { method: 'POST', headers, body: JSON.stringify({ decision, person: ME }) })
+    const { 'x-request-id': asked, ...rest } = Object.fromEntries(res.headers)
+    assert.ok(asked)
+    return { status: res.status, headers: rest, body: await res.text() }
+  }
+  for (const decision of ['accept', 'decline', 'reopen']) {
+    const missing = await answer(other.headers, 'doc-never', 'p1', decision)
+    assert.deepEqual([missing.status, JSON.parse(missing.body)], [404, { error: { code: 'not_found', message: 'Nothing is here.' } }], decision)
+    for (const [who, headers, id] of [['another person, closed', other.headers, closed], ['another person, deleted', other.headers, deleted], ['its owner, deleted', on.headers, deleted], ['its owner, missing', on.headers, 'doc-never']] as const) {
+      for (const proposal of ['p1', 'p7']) assert.deepEqual(await answer(headers, id, proposal, decision), missing, `${who}, ${proposal}, ${decision}`)
+    }
+  }
+  const { rows } = await on.platform.db.query<{ proposals: ProposedIssue[] }>('select proposals from documents_versions where document_id = any($1)', [[closed, deleted]])
+  assert.deepEqual([rows.map(row => row.proposals), (await on.issues()).map(issue => issue.id).toSorted()], [[undecided, undecided], ['OPS-1', 'OPS-2']])
+  assert.deepEqual(await decided(await decide(on, closed, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-3' })
+})
+
 test('the proposals go into no file and no result list, and an edited document keeps them with the first version', async t => {
   const on = await fresh(t)
   const { spec, id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
@@ -1254,4 +1380,95 @@ test('in a conversation without a work item, the sentence that says why a docume
     assert.match(said[0]!, why)
     assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
   }
+})
+
+test('an Owner outside the private team of the source cannot accept its proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.patch('teams', 'ops', { access: 'private', members: [], joined: true })
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted' })
+  on.people.membershipIn = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
+  await on.patch('teams', 'ops', { members: ['mv'] })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept', { person: 'someone' })), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, ME)
+})
+
+test('a deleted source team gives the Owner a closed team and a Member a missing source', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  await on.put('teams', 'ops', null)
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
+})
+
+async function checkAttribution(on: typeof s, person: string) {
+  const creator = (await on.issues()).find(one => one.id === 'OPS-2')?.data?.['creator']
+  const authors = (await on.comments()).filter(entry => entry['issue'] === 'OPS-2').map(entry => entry['who'])
+  assert.deepEqual([creator, ...authors], [person, person])
+}
+
+test('a Member accepting a proposal is named on the issue and its activity', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
+  await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, other.accountId)
+})
+
+test('an Owner alone keeps the supplied person and a deleted document no longer answers a proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const accept = () => decide(on, id, 'p1', 'accept', { person: 'someone' })
+  assert.deepEqual(await decided(await accept()), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, 'someone')
+  await on.put('documents', id, null)
+  const answer = await accept()
+  assert.equal(answer.status, 404)
+  assert.equal(await answer.text(), '{"error":{"code":"not_found","message":"Nothing is here."}}')
+})
+
+for (const closed of [true, false]) test(closed
+  ? 'a Member leaves a proposal open for the Owner when its new issue would be private'
+  : 'a Member can open the accepted issue and repeat the decision when all sources are open', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] }, { source: { project: null } })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
+  if (closed) await on.put('issues', 'SHUT-1', { title: 'Pay', team: null, project: null, importedPrivate: true })
+  await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }], ...(closed && { issue: 'SHUT-1' }) })
+  let person = other.accountId
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.requireReader = async () => ({ workspace: on.accountId, person })
+  const accept = () => decide(on, id, 'p1', 'accept')
+  const state = async () => [await on.issues(), await on.comments(), await proposed(on, id)]
+  const expected = { kind: 'accepted', issue: 'OPS-2' }
+  if (closed) {
+    const unchanged = await state()
+    const answer = await accept()
+    assert.equal(answer.status, 409)
+    assert.deepEqual(await answer.json(), { error: { code: 'proposal_unavailable', message: 'Legan can’t create this issue for you. Create it yourself.' } })
+    assert.deepEqual(await state(), unchanged)
+    assert.equal((await proposed(on, id))?.[0]?.decision, null)
+    person = on.accountId
+  }
+  assert.deepEqual(await decided(await accept()), expected)
+  assert.deepEqual((await proposed(on, id))?.[0]?.decision, expected)
+  assert.deepEqual(await decided(await accept()), expected)
+  assert.ok(await on.records.get({ workspace: on.accountId, person }, 'issues', 'OPS-2'))
+  const made = (await on.issues()).filter(issue => issue.id === 'OPS-2')
+  assert.equal(made.length, 1)
+  assert.equal(made[0]?.data?.['importedPrivate'] === true, closed)
+  assert.equal(made[0]?.data?.['project'], null)
+  await checkAttribution(on, closed ? ME : other.accountId)
 })

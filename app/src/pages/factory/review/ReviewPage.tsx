@@ -2,33 +2,31 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
-import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
-import { ChangesPane, type Seek } from './changes/ChangesPane.tsx'
+import type { Seek } from './changes/ChangesPane.tsx'
 import { VisibleText } from './changes/parts.tsx'
 import { Checks } from './Checks.tsx'
 import { Criteria } from './Criteria.tsx'
 import { Decision } from './Decision.tsx'
+import { Files } from './Files.tsx'
 import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
-import { ChangedPaths, ShowFile } from './Place.tsx'
-import { pathsOf, unexplained } from './said.ts'
+import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
+import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
-import { useStoredText } from './storedText.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { tookText } from './words.ts'
+import { builtBy, tookText } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
 const TWO_PANES = 900
 const PHONE = 480
 const ABOVE = 16
-const PATCH_BYTES = 24_000_000
 
 function Intro({ review }: { review: ReviewState }) {
   const { order, attempt, before, judging } = review
@@ -36,7 +34,7 @@ function Intro({ review }: { review: ReviewState }) {
   return (
     <header className="fac-rv-intro">
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
-      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. Built by {AGENT_NAME[attempt.target.agent]} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
+      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. {builtBy(attempt.target.agent)} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
         <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
       )}
@@ -63,17 +61,6 @@ function BuiltFrom({ attempt }: { attempt: WorkAttempt }) {
       <dl>{rows.map(([name, value], i) => <div key={i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </section>
   )
-}
-
-function Files({ attempt, seek, onShown }: { attempt: WorkAttempt; seek: Seek | null; onShown: (whole: boolean | null) => void }) {
-  const { evidence } = attempt
-  const patch = useStoredText(evidence?.patch ?? null, PATCH_BYTES)
-  const files = useMemo(() => evidence?.files ?? [], [evidence])
-  const unnamed = useMemo(() => unexplained(attempt.said, files), [attempt.said, files])
-  if (!evidence) return <EmptyState variant="compact" title="No files to show" text="Legan didn’t get the result of this build." />
-  return <>{evidence.redacted && (
-    <Callout tone="error" className="fac-rv-key" title="These changes contain what looks like a key"><p>Legan hides it here, but the pull request would publish it. Ask for it to be removed.</p></Callout>
-  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} unnamed={unnamed} seek={seek} /></>
 }
 
 function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
@@ -128,9 +115,10 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   }, [])
   useEffect(() => root.current?.focus({ preventScroll: true }), [root])
   const changed = useMemo(() => pathsOf(attempt.evidence?.files ?? []), [attempt.evidence])
+  const renamed = useMemo(() => oldNames(attempt.evidence?.files ?? []), [attempt.evidence])
   const evident = attempts.filter(item => item.evidence || item.id === order.latestAttempt)
   return (
-    <ShowFile value={showFile}><ChangedPaths value={changed}><Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
+    <ShowFile value={showFile}><OldNames value={renamed}><ChangedPaths value={changed}><Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
         ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Factory', to: project ? listPath('workOrder', project.id) : FACTORY_START }]),
         { label: order.key, to: orderPath(order.key) },
@@ -156,7 +144,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
-    </Panel></ChangedPaths></ShowFile>
+    </Panel></ChangedPaths></OldNames></ShowFile>
   )
 }
 

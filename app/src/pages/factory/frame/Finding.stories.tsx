@@ -190,7 +190,7 @@ export const WithoutAProject: Story = {
   play: async () => {
     await waitFor(() => expect(actions.commandMenu).not.toBeNull())
     actions.commandMenu!()
-    const menu = within(await screen.findByRole('dialog', { name: 'Search the Factory' }))
+    const menu = within(await screen.findByRole('dialog', { name: 'Search Factory' }))
     await expect(menu.queryByRole('option', { name: /^Go to / })).toBeNull()
     await userEvent.click(menu.getByRole('option', { name: 'Open Invoice follow-ups' }))
     await waitFor(() => expect(getRoute().path).toBe('/factory/invoices'))

@@ -46,6 +46,15 @@ test('a file Legan sees only the name of does not count as read, a picture and a
   assert.equal(engagement({ id: 'p', files: all }, [], [], access).reads, 2)
 })
 
+test('beside others the number Legan reads is given only when every file in use says how it was read', () => {
+  const read = (files: ProjectFile[], isBeside: boolean) => engagement({ id: 'p', resources: ['brief'], files }, documents, [], access, [], isBeside).reads
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b')], true), null)
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b')], false), 3)
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b', true, { text: 'failed' })], true), 2)
+  assert.equal(read([file('off', false), file('photo', true, { kind: 'img' })], true), 2)
+  assert.equal(read([], true), 1)
+})
+
 test('files Legan could not read sort after the ones it reads', () => {
   const { sources } = engagement({ id: 'p', files: [file('broken', true, { text: 'failed' }), file('fine')] }, [], [], access)
   assert.deepEqual(sources.map(s => s.kind === 'file' && s.file.id), ['fine', 'broken'])
@@ -100,4 +109,20 @@ test('a result the reader may not open and one the project already links are not
   const { deliverables, sources } = engagement({ id: 'p', resources: ['linked'] }, all, [], access, [result('document', 'mine', 3), result('document', 'linked', 2), result('document', 'gone', 1)])
   assert.deepEqual(deliverables, [])
   assert.equal(sources.length, 1)
+})
+
+test('the sources count and order use the text each row can read', () => {
+  const waiting = (fileId: string) => file(fileId, true, { fileId, text: 'waiting' })
+  const project = { id: 'p', files: [waiting('scan'), waiting('brief'), file('list')] }
+  const current = new Map([['scan', { text: 'unread' }], ['brief', { text: 'ok' }]])
+  const { reads, sources } = engagement(project, [], [], { ...access, current })
+  assert.deepEqual([reads, sources.map(s => s.kind === 'file' && s.file.id)], [2, ['brief', 'list', 'scan']])
+})
+
+test('a source waiting for text counts as readable once its text arrives', () => {
+  const project = { id: 'p', files: [file('brief', true, { fileId: 'brief', text: 'waiting' })] }
+  const reads = (text: string) => engagement(project, [], [], { ...access, current: new Map([['brief', { text }]]) }).reads
+  assert.equal(engagement(project, [], [], access).reads, 0)
+  assert.equal(reads('ok'), 1)
+  assert.equal(reads('unread'), 0)
 })

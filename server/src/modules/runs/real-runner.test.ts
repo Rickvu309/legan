@@ -108,7 +108,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex'), LEGAN_GROK: join(dir, 'no-grok') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
@@ -195,7 +195,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   platform.clock.advance(61_000)
   await handle.sweep()
   assert.equal(await stateOf(late.id), 'lost')
-  const newer = await handle.rerun(accountId, late.id, { requestId: 'real-late-again' })
+  const newer = await handle.rerun(accountId, late.id, { startedBy: accountId, requestId: 'real-late-again' })
   await new Promise(resolve => setTimeout(resolve, 1000))
   isOffline = false
   await settled(newer.id, ['done', 'failed'], 40_000)

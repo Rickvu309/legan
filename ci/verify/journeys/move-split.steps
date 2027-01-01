@@ -180,7 +180,7 @@ click link ~Turn it on in workspace settings
 url {office}/
 url /settings/factory
 drawn
-click switch Enable the software factory
+click switch Enable software factory
 server storeValues has "factory":{"enabled":true}
 note Logging out of the Factory ends at the sign-in page of legan.app
 address factory
@@ -192,8 +192,8 @@ click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
 url {site}/login
-signed-out factory
-signed-out site
+asks-for-sign-in factory
+asks-for-sign-in site
 note Going back from the split: the whole app is at Office's address again
 move on
 address office

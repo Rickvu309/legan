@@ -9,7 +9,9 @@
     { "pattern": "www.legan.app", "custom_domain": true },
     { "pattern": "task.legan.app", "custom_domain": true },
     { "pattern": "office.legan.app", "custom_domain": true },
-    { "pattern": "factory.legan.app", "custom_domain": true }
+    { "pattern": "factory.legan.app", "custom_domain": true },
+    { "pattern": "router.legan.app", "custom_domain": true },
+    { "pattern": "bot.legan.app", "custom_domain": true }
   ],
   "assets": {
     "directory": "./dist",
@@ -20,7 +22,7 @@
       "/version.json", "/install.*", "/runner/*",
       "/fonts/*", "/*.webp", "/*.pdf", "/Newsreader.*", "/landing.*", "/documentWord.*", "/favicon.svg", "/og.png", "/robots.txt", "/sitemap.xml",
       "/assets/app", "/assets/app/", "/assets/app/*/", "/assets/app/*.html", "/assets/app/*.svg", "/assets/app/*.txt",
-      "/assets/app/index", "/assets/app/login", "/assets/app/kept", "/assets/app/choose", "/assets/app/unsent"
+      "/assets/app/index", "/assets/app/login", "/assets/app/kept", "/assets/app/choose", "/assets/app/unsent", "/assets/app/oauth"
     ]
   },
   "vars": {

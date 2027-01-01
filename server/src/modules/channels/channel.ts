@@ -63,22 +63,23 @@ export type ThreadColumns = {
 
 export type OutboundColumns = { botId?: number; chatId?: number; telegramMessageId?: number; emailMessageId?: string }
 
-export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A }
+export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A; workspace?: AccountId | null | undefined }
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
+export type Outgoing = { text: string; titled?: readonly string[]; files: Array<{ fileId: FileId; name: string }>; onlyWith?: { fileId: FileId; text: string }; drawn?: Drawn; asks?: true; askingAbout?: string; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' | 'cut'
 
 export type SendKit = {
   intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent' | 'deleted'; payload: P }>
-  again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P): Promise<{ status: 'sending' | 'sent' | 'deleted' | 'unknown'; payload: P }>
+  again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P, revise?: (before: P, createdAt: Date, refused: boolean) => P | null): Promise<{ status: 'sending' | 'sent' | 'deleted' | 'unknown'; payload: P }>
   refused(key: string): Promise<boolean>
   wasClosed(key: string): Promise<boolean>
   onlyArrived(accountId: AccountId, key: string): Promise<void>
-  sent(key: string): Promise<void>
+  sent(key: string, mail?: { text: string; subject: string }): Promise<void>
   fitFiles(accountId: AccountId, files: Outgoing['files'], budget: number, single: boolean): Promise<{ fit: Outgoing['files']; left: string[] }>
+  textWith(outgoing: Outgoing, fit: Outgoing['files']): string
   tooLarge(names: string[]): string
   bytesOf(stream: Readable): Promise<Uint8Array>
   recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void>
@@ -115,11 +116,13 @@ export type Adapter<P, A> = {
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
   about(payload: P): string | null
+  ownWords(payload: P): string
   tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<void>
   told(payload: P, text: string): Heard
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   chats: boolean
+  filesChosenInLegan?: boolean
   repliesByMessage: boolean
   noticeAddress(accountId: AccountId): Promise<A | null>
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>

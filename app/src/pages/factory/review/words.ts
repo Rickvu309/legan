@@ -1,4 +1,5 @@
-import type { CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import type { AgentId, CheckStatus, Criterion, CriterionVerdict, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import { AGENTS, said } from '../../../lib/agent/computer.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
 
@@ -9,6 +10,10 @@ export const CHECK: Record<CheckStatus, { word: string; counted: string; icon: s
   passed: { word: 'Passed', counted: 'passed', icon: 'check', rank: 3 },
 }
 
+const UNKNOWN = { word: 'Unknown state', counted: 'has an unknown state', icon: 'help', rank: 2 }
+
+export const checkLook = (status: CheckStatus) => Object.hasOwn(CHECK, status) ? CHECK[status] : UNKNOWN
+
 export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
   { id: 'met', label: 'Met', icon: 'check' },
   { id: 'unmet', label: 'Not met', icon: 'close' },
@@ -17,7 +22,16 @@ export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
 
 export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
-export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
+const MARKED = { unmet: 'not met', unclear: 'unclear' }
+
+export function sentBack(judged: readonly CriterionVerdict[]): string | null {
+  const open = judged.filter(({ verdict }) => verdict !== 'met')
+  if (!open.length) return null
+  const marks = (['unmet', 'unclear'] as const).filter(mark => open.some(({ verdict }) => verdict === mark)).map(mark => MARKED[mark])
+  return `the ${open.length === 1 ? 'criterion' : `${open.length} criteria`} you marked ${marks.join(' or ')}`
+}
+
+export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => checkLook(a.status).rank - checkLook(b.status).rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
 
 const SINCE: Record<NonNullable<WorkCheck['before']>, string> = {
   failed: 'Failed before this build too',
@@ -51,15 +65,23 @@ const CHECK_GAP: Record<Exclude<CheckStatus, 'passed'>, string> = { failed: 'fai
 const NAMED = 5
 const shortName = (path: string): string => (path.length > 120 ? `…${path.slice(-119)}` : path)
 
+type Named = { files: readonly string[]; more?: number }
+const allOf = ({ files, more = 0 }: Named): number => files.length + more
+function namesOf(gap: Named): string {
+  const rest = allOf(gap) - Math.min(NAMED, gap.files.length)
+  return gap.files.length ? `: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${rest > 0 ? `, and ${rest.toLocaleString('en-US')} more` : ''}` : ''
+}
+
 export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string => {
   switch (gap.kind) {
     case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
-    case 'checks': return 'No check ran on this build.'
-    case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
+    case 'checks': return 'No check ran in this build.'
+    case 'check': return visibleText(`${gap.name} ${checkLook(gap.status) === UNKNOWN ? UNKNOWN.counted : CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
     case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'
-    case 'unseen': return `${gap.files.length === 1 ? 'A changed file has' : `${gap.files.length.toLocaleString('en-US')} changed files have`} no text to show: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${gap.files.length > NAMED ? `, and ${(gap.files.length - NAMED).toLocaleString('en-US')} more` : ''}.`
+    case 'unseen': return `${allOf(gap) === 1 ? 'A changed file has' : `${allOf(gap).toLocaleString('en-US')} changed files have`} no text to show${namesOf(gap)}.`
+    case 'unread_tests': return `Legan couldn’t read ${allOf(gap) === 1 ? 'a changed test' : `${allOf(gap).toLocaleString('en-US')} changed tests`}, so look at ${allOf(gap) === 1 ? 'it' : 'them'} yourself${namesOf(gap)}.`
     case 'changes': return 'You can’t see all the changes here.'
     case 'criterion': {
       const n = criteria.findIndex(item => item.id === gap.id) + 1
@@ -69,11 +91,18 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
   }
 }
 
+export function unknownChecks(checks: readonly Pick<WorkCheck, 'status'>[]): string[] {
+  const n = checks.filter(check => checkLook(check.status) === UNKNOWN).length
+  return n ? [plural(n, 'unknown state', 'unknown states')] : []
+}
+
 export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
+  const reported = gaps.filter(gap => gap.kind === 'check')
   const checks = (['failed', 'timed_out', 'not_run'] as const).flatMap(status => {
-    const n = gaps.filter(gap => gap.kind === 'check' && gap.status === status).length
+    const n = reported.filter(gap => gap.status === status).length
     return n ? [`${n} ${CHECK[status].counted}`] : []
   })
+  checks.push(...unknownChecks(reported))
   return [
     ...(gaps.some(gap => gap.kind === 'redacted') ? ['These changes contain what looks like a key'] : []),
     ...(gaps.some(gap => gap.kind === 'evidence') ? ['No result of this build'] : []),
@@ -81,9 +110,19 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
     ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
     ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
     ...(gaps.some(gap => gap.kind === 'weak_tests') ? ['The new tests don’t show that it works'] : []),
-    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${gap.files.length === 1 ? visibleText(shortName(gap.files[0]?.split('/').at(-1) ?? '')) : `${gap.files.length.toLocaleString('en-US')} files`} here`] : [])),
+    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${allOf(gap) === 1 && gap.files[0] ? visibleText(shortName(gap.files[0].split('/').at(-1) ?? '')) : plural(allOf(gap), 'file', 'files')} here`] : [])),
+    ...(gaps.some(gap => gap.kind === 'unread_tests') ? ['Legan couldn’t read a changed test'] : []),
     ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
   ].join('. ')
+}
+
+const AT_THE_BAR: Record<ReviewGap['kind'], 'issues' | 'weak' | 'other' | null> = {
+  check: 'issues', check_doubt: 'issues', checks: 'issues', evidence: 'issues', weak_tests: 'weak', changes: 'other', unseen: 'other', unread_tests: 'other', redacted: 'other', criterion: null,
+}
+
+export function barShort(gaps: readonly ReviewGap[]): { issues: string; weak: string; other: string } {
+  const of = (at: 'issues' | 'weak' | 'other') => evidenceShort(gaps.filter(({ kind }) => AT_THE_BAR[kind] === at))
+  return { issues: of('issues'), weak: of('weak'), other: of('other') }
 }
 
 export const verdictShort = (criteria: readonly Criterion[], verdicts: Readonly<Record<string, Verdict>>): string => {
@@ -105,7 +144,7 @@ export const duration = (ms: number | null): string => {
 export const resultOf = ({ status, exitCode, durationMs }: WorkCheck): string => {
   const time = duration(durationMs)
   if (status === 'timed_out') return time ? `Timed out after ${time}` : 'Timed out'
-  return [CHECK[status].word, ...(status === 'failed' && exitCode !== null ? [`exit code ${exitCode}`] : []), ...(time && status !== 'not_run' ? [time] : [])].join(', ')
+  return [checkLook(status).word, ...(status === 'failed' && exitCode !== null ? [`exit code ${exitCode}`] : []), ...(time && status !== 'not_run' ? [time] : [])].join(', ')
 }
 
 export const plainText = (markdown: string): string => markdown
@@ -117,5 +156,7 @@ export const tookText = (startedAt: string, endedAt: string | null): string | nu
   if (!(ms >= 0)) return null
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000).toLocaleString('en-US')} min`
 }
+
+export const builtBy = (agent: AgentId): string => said(`Built by ${AGENTS[agent].label}`).replace('by another agent', 'by an agent')
 
 export const REMOVE_KEY = 'These changes contain what looks like a key. Remove it, and read it from the environment instead.'

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { pageRequest } from './page-request.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -7,7 +8,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
-import { settleVisuals } from './settle.mjs'
+import { MISSING_ICON, iconsDrawn, readAgainForIcons, settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 
@@ -27,13 +28,12 @@ const roles = Object.values(looks).flatMap(look => look.roles)
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+const server = createServer(pageRequest(async (path, res) => {
   const file = resolve(join(root, path === '/' ? 'index.html' : path))
   if (!file.startsWith(root + sep) && file !== root) { res.writeHead(403); return res.end() }
   try { const body = await readFile(file); res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream', ...keepBuilt(path) }); res.end(body) }
   catch { res.writeHead(404); res.end() }
-})
+}))
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 
@@ -43,20 +43,40 @@ const chrome = spawn(await chromeForCheck(), [
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
 const stopChrome = chromeStopper(chrome, profile)
+const COMMAND_TIMEOUT = 45000
 const wsUrl = await new Promise((ok, no) => {
   let buf = ''
-  chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
-  chrome.once('exit', code => no(new Error(`chrome exited (${code}) before CDP was ready\n${buf}`)))
+  const timer = setTimeout(() => no(new Error(`chrome CDP startup timed out after 15s\n${buf}`)), 15000)
+  const done = (fn, v) => { clearTimeout(timer); fn(v) }
+  chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) })
+  chrome.once('exit', code => done(no, new Error(`chrome exited (${code}) before CDP was ready\n${buf}`)))
 })
 const ws = new WebSocket(wsUrl)
 await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
 let seq = 0
 const pending = new Map()
+ws.addEventListener('close', () => {
+  for (const p of pending.values()) { clearTimeout(p.timer); p.no(new Error('Chromium connection closed')) }
+  pending.clear()
+})
 ws.addEventListener('message', ev => {
   const m = JSON.parse(ev.data)
-  if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.no(new Error(m.error.message)) : p.ok(m.result) }
+  if (m.id && pending.has(m.id)) {
+    const p = pending.get(m.id)
+    pending.delete(m.id)
+    clearTimeout(p.timer)
+    m.error ? p.no(new Error(m.error.message)) : p.ok(m.result)
+  }
 })
-const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
+const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+  const id = ++seq
+  const timer = setTimeout(() => {
+    if (!pending.delete(id)) return
+    no(new Error(`CDP ${method} timed out after ${COMMAND_TIMEOUT}ms`))
+  }, COMMAND_TIMEOUT)
+  pending.set(id, { ok, no, timer })
+  ws.send(JSON.stringify({ id, method, params, sessionId }))
+})
 
 const contexts = []
 let closed = false
@@ -291,7 +311,7 @@ const parity = `(story => {
   if (${!!process.env.VERBOSE}) out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, accent) || near(cs.color, accent) || near(cs.fill, accent) }).length
 
   // visual integrity
-  for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('missing icon in ' + name(ic.closest('button, a, [role=button], div') || ic))
+  for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('${MISSING_ICON} in ' + name(ic.closest('button, a, [role=button], div') || ic))
   for (const img of document.querySelectorAll('img')) if (visible(img) && img.complete && img.naturalWidth === 0) out.integrity.push('broken image ' + (img.getAttribute('src') || '').slice(0, 80))
   for (const c of document.querySelectorAll('button, a, [role=button]')) {
     if (!visible(c)) continue
@@ -338,9 +358,13 @@ async function probeStory(tab, s) {
   if (res.error || res.play || res.timeout) return { ...r, owned: true }
   if (r.section === 'Pages') {
     try {
-      const unsettled = await tab.evaluate(`(${settleVisuals})()`)
-      if (unsettled) throw new Error(unsettled)
-      const p = await tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)
+      const read = async () => {
+        await tab.evaluate(`(${iconsDrawn})()`)
+        const unsettled = await tab.evaluate(`(${settleVisuals})()`)
+        if (unsettled) throw new Error(unsettled)
+        return tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)
+      }
+      const p = await readAgainForIcons(read)
       if (s.id === 'pages--marketing-board') {
         const measured = { board: spec.measured.board, overlays: spec.measured.overlays }
         const issues = await tab.evaluate(`(${boardAndMenus})(${JSON.stringify(measured)})`)

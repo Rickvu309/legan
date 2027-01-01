@@ -1,6 +1,6 @@
 import { AlignmentType, BorderStyle, LineRuleType, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
 import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
-import { nfc } from '../../platform/whole.ts'
+import { cut, nfc } from '../../platform/whole.ts'
 import { MEMO_WORDS, type DocumentLanguage } from './documentLanguage.ts'
 import { withoutControls } from './inline.ts'
 
@@ -16,7 +16,8 @@ export type PageFormat = {
   align: 'left' | 'justify'
 }
 
-export type DocxTemplate = { layout: string; format: PageFormat; fields: Record<string, string>; guidelines: string[] }
+export type ListedField = { id: string; name: string; value: string }
+export type DocxTemplate = { layout: string; format: PageFormat; fields: Record<string, string>; listed?: readonly ListedField[]; guidelines: string[] }
 
 export const HOUSE_LOOK: HouseLook = {
   paper: 'A4',
@@ -58,7 +59,7 @@ const num = (value: unknown, fallback: number, min: number, max: number) =>
 export function pageFormat(value: unknown): PageFormat {
   const f = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
   const m = f['margins'] && typeof f['margins'] === 'object' ? (f['margins'] as Record<string, unknown>) : {}
-  const font = typeof f['font'] === 'string' ? clean(f['font']).trim().slice(0, 64) : ''
+  const font = typeof f['font'] === 'string' ? cut(clean(f['font']).trim(), 64) : ''
   const margin = (k: keyof PageFormat['margins']) => num(m[k], BLANK_FORMAT.margins[k], 0, 100)
   const format: PageFormat = {
     width: num(f['width'], BLANK_FORMAT.width, 50, 1000),
@@ -140,9 +141,8 @@ const placeAndDate = (place: string, date: string): string => [place.trim(), lon
 
 const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
 
-function memoFields(format: PageFormat, rows: [string, string][]): Table {
+function memoFields(format: PageFormat, rows: [string, string][], a = mmToTwips(28)): Table {
   const width = textWidth(format)
-  const a = mmToTwips(28)
   const cell = (size: number, p: Paragraph) => new TableCell({ width: { size, type: WidthType.DXA }, borders: NO_BORDERS, children: [p] })
   return new Table({
     width: { size: width, type: WidthType.DXA },
@@ -156,6 +156,25 @@ function memoFields(format: PageFormat, rows: [string, string][]): Table {
 const LEFT_SHARE = 0.42
 
 type Block = Paragraph | Table
+
+const PRINTED = {
+  'cong-van': ['parentOrg', 'org', 'number', 'subject', 'place', 'date', 'recipient', 'cc', 'signerTitle', 'signer'],
+  'legal-memo': ['to', 'from', 'date', 're'],
+  'consulting-memo': ['to', 'from', 'date'],
+  plain: [],
+} as const satisfies Record<string, readonly string[]>
+
+const otherFields = ({ listed = [] }: DocxTemplate, layout: keyof typeof PRINTED): [string, string][] => {
+  const printed: readonly string[] = PRINTED[layout]
+  return listed.flatMap(({ id, name, value }) => (value.trim() && !printed.includes(id) ? [[`${name.trim().replace(/\s*:$/, '')}:`, value.trim()]] : []))
+}
+
+function fieldList(t: DocxTemplate, layout: keyof typeof PRINTED): Block[] {
+  const rows = otherFields(t, layout)
+  const gap = () => line(t.format, '', { emptySize: 6 })
+  return rows.length ? [gap(), memoFields(t.format, rows, Math.min(mmToTwips(45), Math.round(textWidth(t.format) * 0.35))), gap()] : []
+}
+
 export type Layout = { before: Block[]; after: Block[]; numbering: PageNumbering }
 
 function congVan(_title: string, t: DocxTemplate): Layout {
@@ -189,7 +208,7 @@ function congVan(_title: string, t: DocxTemplate): Layout {
     line(format, '', { after: 1200 }),
     line(format, f('signer'), { align: C, size: 14, bold: true }),
   ])
-  return { before: [header, ...to], after: [signature], numbering: NUMBERING['cong-van'] }
+  return { before: [header, ...to, ...fieldList(t, 'cong-van')], after: [signature], numbering: NUMBERING['cong-van'] }
 }
 
 function legalMemo(_title: string, t: DocxTemplate, language: DocumentLanguage): Layout {
@@ -201,7 +220,7 @@ function legalMemo(_title: string, t: DocxTemplate, language: DocumentLanguage):
     before: [
       line(format, words.legalMemo, { align: C, size: format.size + 2, bold: true, after: 120 }),
       ...(t.guidelines.includes('confidential') ? [line(format, words.confidential, { align: C, italics: true, after: 240 })] : []),
-      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')], [words.about, f('re')]]),
+      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')], [words.about, f('re')], ...otherFields(t, 'legal-memo')]),
       line(format, '', { border: { bottom: LINE }, after: 240 }),
     ],
     after: [],
@@ -217,7 +236,7 @@ function consultingMemo(title: string, t: DocxTemplate, language: DocumentLangua
     before: [
       line(format, words.memo, { size: format.size - 1, bold: true, after: 60 }),
       line(format, title, { size: format.size + 5, bold: true, after: 200 }),
-      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')]]),
+      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')], ...otherFields(t, 'consulting-memo')]),
       line(format, '', { border: { bottom: LINE }, after: 200 }),
     ],
     after: [],
@@ -226,7 +245,7 @@ function consultingMemo(title: string, t: DocxTemplate, language: DocumentLangua
 }
 
 function plain(title: string, t: DocxTemplate): Layout {
-  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numbering: NUMBERING.plain }
+  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 }), ...fieldList(t, 'plain')], after: [], numbering: NUMBERING.plain }
 }
 
 const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate, language: DocumentLanguage) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }

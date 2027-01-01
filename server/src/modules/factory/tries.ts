@@ -13,7 +13,7 @@ const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopp
 
 const tryId = (machine: string, repository: string): string => `try-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
 
-type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'install' | 'checks'>
+type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'branch' | 'install' | 'checks'>
 
 const NOTHING = { reason: null, error: null, commit: null, install: null, checks: [] }
 
@@ -24,22 +24,24 @@ export function triedOf({ state, checked, reason, error }: Pick<RunView, 'state'
   return { ...NOTHING, state: 'failed', reason: reason ?? (state === 'stopped' ? 'stopped' : null), error: error ?? (state === 'stopped' ? 'The checks were stopped.' : 'The checks didn’t finish.') }
 }
 
-export function createTries({ requireAccount, platform, records, machines, runs, store, buildGate }: Factory): Lane {
+export function createTries({ requireReader, platform, records, machines, runs, store, buildGate }: Factory): Lane {
   const saved = async (tx: Tx, accountId: AccountId, id: string): Promise<CheckTry | null> => {
     const found = await records.get(accountId, 'checkTries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id } : null
   }
 
-  const start = async (tx: Tx, accountId: AccountId, { machine, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
+  const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine: asked, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
     await requireOn(buildGate, tx, accountId)
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     const id = tryId(machine, repository)
     const last = await saved(tx, accountId, id)
     if (last?.state === 'running') return last
-    const block = await machines.checksBlock(tx, accountId, { machine, repository })
+    const block = await machines.checksBlock(tx, accountId, person, { machine, repository })
     if (block) throw new HttpError(409, block.reason, block.text)
     const computer = await records.get(accountId, 'computers', machine, { tx })
     if (!computer?.data?.repos?.find(repo => repo.key === repository)?.checks.length) throw new HttpError(409, 'no_checks', `${repository} has no checks on this computer. Add one there with legan repo add . --check "<command>".`)
     const started = await runs.start(accountId, {
+      startedBy: person,
       sessionId: id, requestId: `try:${id}:${request}`, message: 'Try the checks', machineId: machine as MachineId,
       work: { action: 'checks', order: null, key: null, attempt: null, repository, commit: null, install: true, online: true },
     }, { tx })
@@ -62,9 +64,11 @@ export function createTries({ requireAccount, platform, records, machines, runs,
     },
     routes(app) {
       app.post('/factory/checks', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const asked = askBody.parse(await c.req.json())
-        return c.json({ tried: await store.once(accountId, `try:${asked.requestId}`, tx => start(tx, accountId, asked)) })
+        const request = records.replayKey(reader, asked.requestId)
+        return c.json({ tried: await store.once(accountId, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
       })
     },
   }

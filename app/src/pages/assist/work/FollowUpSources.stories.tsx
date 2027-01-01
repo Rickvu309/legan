@@ -8,10 +8,11 @@ import { api } from '../../../lib/remote/index.ts'
 import type { createApi } from '../../../lib/remote/index.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
-import { keepExtras } from '../keptExtras.ts'
+import { extrasOf, keepExtras } from '../keptExtras.ts'
 import { withQuote } from '../kit/quote.ts'
 import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { icons } from '../../../design-system/index.ts'
+import type { AgentSession } from '../../../../../shared/index.ts'
 
 type WithRequestId = Parameters<ReturnType<typeof createApi>['runs']['start']>[0]
 
@@ -26,7 +27,7 @@ type Story = StoryObj
 
 type Sent = { requestId: string; sessionId?: unknown; sources?: unknown; files?: unknown }
 
-type Server = { starts: Sent[]; answers: Sent[]; uploads: string[]; held: Promise<unknown> | null }
+type Server = { starts: Sent[]; answers: Sent[]; uploads: string[]; held: Promise<unknown> | null; refuseStart?: boolean }
 
 type Scripted = NonNullable<Parameters<typeof scriptRuns>[0]>
 
@@ -65,7 +66,7 @@ const followStory = (name: string, path: string, play: Story['play'], setup: () 
   beforeEach: () => {
     server = { starts: [], answers: [], uploads: [], held: null }
     scriptRuns({
-      start: async (input: WithRequestId) => { server!.starts.push(input); return { run: { id: ID + '-r2', requestId: input.requestId, state: 'queued' } } },
+      start: async (input: WithRequestId) => { server!.starts.push(input); if (server!.refuseStart) throw new Error('Try later.'); return { run: { id: ID + '-r2', requestId: input.requestId, state: 'queued' } } },
       answer: async (id: string, input: WithRequestId) => { server!.answers.push(input); return { run: { id, state: 'running' } } },
     } as unknown as Scripted)
     const files = api().files
@@ -96,11 +97,11 @@ const sentWithBoth = async () => {
 
 const answeredWithBoth = async (text: string, more: { quote?: { run: string } } = {}) => {
   await waitFor(() => expect(server!.answers).toHaveLength(1))
-  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text, ...more, sources: [DOC], files: [{ fileId: UPLOADED }] })
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text, ...more, sources: [DOC], addedByHand: [DOC], files: [{ fileId: UPLOADED }] })
   await expect(server!.starts).toHaveLength(0)
 }
 
-export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   const pill = within(box.closest('.as-session') ?? canvasElement)
@@ -109,9 +110,9 @@ export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread',
   await sentWithBoth()
   await waitFor(() => expect(c.queryByRole('group', { name: /files/ })).toBeNull())
   await waitFor(() => expect(c.getByText('Send dates.csv', { selector: '.as-bubble *' })).toBeVisible())
-}, () => { followSession()(); return '/workbench/' + ID })
+}, () => { followSession()(); return '/work/' + ID })
 
-export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel', '/workbench', async () => {
+export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel', '/work', async () => {
   const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
   const box = await root.findByRole('textbox', { name: /Reply to Legan/ })
   await addBoth(root)
@@ -123,7 +124,7 @@ export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel'
   return '/projects'
 })
 
-export const FollowUpSourcesQuestion = followStory('Follow-up sources, a question waits for its answer', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesQuestion = followStory('Follow-up sources, a question waits for its answer', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   const pill = within(box.closest('.as-session') ?? canvasElement)
@@ -133,17 +134,17 @@ export const FollowUpSourcesQuestion = followStory('Follow-up sources, a questio
   await waitFor(() => expect(c.getByText('Send dates.csv', { selector: '.as-bubble *' })).toBeVisible())
   await expect(pill.queryByRole('button', { name: 'Remove Send dates.csv' })).toBeNull()
   await expect(pill.queryByRole('button', { name: 'Remove Land rights memo' })).toBeNull()
-}, () => { followSession({ waiting: true })(); return '/workbench/' + ID })
+}, () => { followSession({ waiting: true })(); return '/work/' + ID })
 
 const QUOTED = { label: 'Alert timing', text: 'Send it on Jan 15 at 9:00.', runId: ID + '-r0' }
 
-export const FollowUpSourcesQuoted = followStory('Follow-up sources, an answer with quoted words and a file names the run that wrote the words', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesQuoted = followStory('Follow-up sources, an answer with quoted words and a file names the run that wrote the words', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   await addBoth(within(box.closest('.as-session') ?? canvasElement))
   await userEvent.type(box, 'Keep this.{Enter}')
   await answeredWithBoth(withQuote(QUOTED, 'Keep this.'), { quote: { run: QUOTED.runId } })
-}, () => { followSession({ waiting: true })(); keepExtras(replyDraftKey(ID), { quote: QUOTED }); return '/workbench/' + ID })
+}, () => { followSession({ waiting: true })(); keepExtras(replyDraftKey(ID), { quote: QUOTED }); return '/work/' + ID })
 
 const questionInPanel = (choices = false) => () => {
   followSession({ waiting: true, choices })()
@@ -151,7 +152,7 @@ const questionInPanel = (choices = false) => () => {
   return '/projects'
 }
 
-export const FollowUpSourcesQuestionPanel = followStory('Follow-up sources, a question in the agent panel is answered with a file', '/workbench', async () => {
+export const FollowUpSourcesQuestionPanel = followStory('Follow-up sources, a question in the agent panel is answered with a file', '/work', async () => {
   const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
   const box = await root.findByRole('textbox', { name: /Reply to Legan/ })
   await addBoth(root)
@@ -159,7 +160,7 @@ export const FollowUpSourcesQuestionPanel = followStory('Follow-up sources, a qu
   await answeredWithBoth('Keep Jan 15.')
 }, questionInPanel())
 
-export const FollowUpSourcesChoice = followStory('Follow-up sources, a choice sends the choice and leaves the files in the box', '/workbench', async () => {
+export const FollowUpSourcesChoice = followStory('Follow-up sources, a choice sends the choice and leaves the files in the box', '/work', async () => {
   const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
   await root.findByRole('textbox', { name: /Reply to Legan/ })
   await addBoth(root)
@@ -169,6 +170,63 @@ export const FollowUpSourcesChoice = followStory('Follow-up sources, a choice se
   await waitFor(() => expect(root.getByRole('button', { name: 'Remove Send dates.csv' })).toBeVisible())
   await waitFor(() => expect(root.getByRole('button', { name: 'Remove Land rights memo' })).toBeVisible())
 }, questionInPanel(true))
+
+const onPage = () => { followSession({ waiting: true, choices: true })(); return '/work/' + ID }
+const changeChat = (change: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, ...change(x) } : x)) }))
+const answerArrives = () => changeChat(x => ({
+  runs: x.runs.map(run => ({ ...run, state: 'running' })),
+  activities: [...x.activities, { id: ID + '-answer', runId: ID + '-r1', at: ago(0), type: 'prompt', body: CHOICES[0]! }],
+}))
+const pressKey = async (button: HTMLElement) => { button.focus(); await userEvent.keyboard('{Enter}') }
+
+export const FollowUpSourcesChoicePage = followStory('Follow-up sources, the chat page offers the answers and keeps the keyboard in the reply box', '/work', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await addBoth(pill)
+  const answers = within(await c.findByRole('group', { name: 'Answers' }))
+  await expect(answers.getAllByRole('button').map(button => button.textContent)).toEqual([...CHOICES, 'You decide'])
+  await pressKey(answers.getByRole('button', { name: CHOICES[0]! }))
+  await waitFor(() => expect(server!.answers).toHaveLength(1))
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text: CHOICES[0] })
+  answerArrives()
+  await waitFor(() => expect(c.queryByRole('group', { name: 'Answers' })).toBeNull())
+  await waitFor(() => expect(box).toHaveFocus())
+  await waitFor(() => expect(pill.getByRole('button', { name: 'Remove Land rights memo' })).toBeVisible())
+  for (const name of ['Remove Send dates.csv', 'Remove Land rights memo']) {
+    await pressKey(await pill.findByRole('button', { name }))
+    await waitFor(() => expect(pill.queryByRole('button', { name })).toBeNull())
+    await waitFor(() => expect(box, name).toHaveFocus())
+  }
+}, onPage)
+
+export const FollowUpSourcesChoiceElsewhere = followStory('Follow-up sources, an answer from another tab takes the answers away and leaves the focus alone', '/work', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByRole('group', { name: 'Answers' })
+  const details = c.getByRole('button', { name: 'Chat details' })
+  details.focus()
+  answerArrives()
+  await waitFor(() => expect(c.queryByRole('group', { name: 'Answers' })).toBeNull())
+  await new Promise(ok => setTimeout(ok, 100))
+  await expect(details).toHaveFocus()
+}, onPage)
+
+export const FollowUpSourcesChoiceRead = followStory('Follow-up sources, the answers are a plain list on a chat that has ended', '/work', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const onlyWords = async () => {
+    await waitFor(() => expect(c.queryByRole('button', { name: CHOICES[0]! })).toBeNull())
+    await expect(within(c.getByRole('list', { name: 'Answers' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(CHOICES)
+  }
+  await c.findByRole('button', { name: CHOICES[0]! })
+  const { creator } = getState().agentSessions.find(x => x.id === ID)!
+  changeChat(() => ({ creator: 'ln' }))
+  await onlyWords()
+  await expect(c.queryByRole('button', { name: 'Reply to this question' })).toBeNull()
+  changeChat(() => ({ creator: creator! }))
+  await c.findByRole('button', { name: CHOICES[0]! })
+  changeChat(x => ({ runs: x.runs.map(run => ({ ...run, state: 'stopped', endedAt: ago(1) })) }))
+  await onlyWords()
+}, onPage)
 
 const inFactory = (build: boolean) => () => {
   followSession({ waiting: true })()
@@ -192,10 +250,10 @@ export const FollowUpSourcesFactoryAnswer = followStory('Follow-up sources, a re
 
 export const FollowUpSourcesFactoryBuild = followStory('Follow-up sources, an answer to a build is the words alone', '/requirement/REQ-1', () => answersInFactory(), inFactory(true))
 
-export const FollowUpSourcesQuestionStill = followStory('Follow-up sources, a question with a file added, still', '/workbench', undefined,
-  () => { followSession({ waiting: true })(); return '/workbench/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
+export const FollowUpSourcesQuestionStill = followStory('Follow-up sources, a question with a file added, still', '/work', undefined,
+  () => { followSession({ waiting: true })(); return '/work/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
 
-export const FollowUpSourcesUploading = followStory('Follow-up sources, Enter waits for an upload', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesUploading = followStory('Follow-up sources, Enter waits for an upload', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   let finish!: (value?: unknown) => void
   server!.held = new Promise(ok => { finish = ok })
@@ -212,7 +270,7 @@ export const FollowUpSourcesUploading = followStory('Follow-up sources, Enter wa
   await userEvent.type(box, '{Enter}')
   await waitFor(() => expect(server!.starts).toHaveLength(1))
   await expect(server!.starts[0]!.files).toEqual([{ fileId: UPLOADED }])
-}, () => { followSession()(); return '/workbench/' + ID })
+}, () => { followSession()(); return '/work/' + ID })
 
 const whenFound = <T,>(find: () => T | null | undefined, then: (found: T) => void) => {
   let stop = false
@@ -247,10 +305,10 @@ function AddedStill({ scope, children }: { scope: string; children: ReactNode })
   return children
 }
 
-export const FollowUpSourcesWorkStill = followStory('Follow-up sources, Work thread, added, still', '/workbench', undefined,
-  () => { followSession()(); return '/workbench/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
+export const FollowUpSourcesWorkStill = followStory('Follow-up sources, Work thread, added, still', '/work', undefined,
+  () => { followSession()(); return '/work/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
 
-export const FollowUpSourcesPanelStill = followStory('Follow-up sources, agent panel, added, still', '/workbench', undefined, () => {
+export const FollowUpSourcesPanelStill = followStory('Follow-up sources, agent panel, added, still', '/work', undefined, () => {
   followSession()()
   update({ agentPanel: { key: 'panel-follow', path: '/projects', session: ID } })
   return '/projects'
@@ -263,7 +321,7 @@ const registered = (name: keyof typeof icons) => {
   return (box.firstChild as Element).innerHTML
 }
 
-export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck wears the deck mark', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck wears the deck mark', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   const pill = within(box.closest('.as-session') ?? canvasElement)
@@ -279,9 +337,9 @@ export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck we
   const chip = (await pill.findByText('Land review deck')).closest('.reslink')
   await expect(drawing(chip)).toBe(registered('deck'))
   await expect(drawing((await pill.findByText('Land rights memo')).closest('.reslink'))).toBe(registered('docRow'))
-}, () => { followSession()(); return '/workbench/' + ID })
+}, () => { followSession()(); return '/work/' + ID })
 
-export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a session lists a report and a deck by kind', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a session lists a report and a deck by kind', '/work', async ({ canvasElement }) => {
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Chat details' }))
   const sources = within(await screen.findByRole('region', { name: 'Sources' }))
   await expect(drawing((await sources.findByText('Land rights memo')).closest('.reslink'))).toBe(registered('docRow'))
@@ -289,10 +347,10 @@ export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a ses
 }, () => {
   followSession()()
   update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, sources: [DOC, 'deck-run-1'] } : x) }))
-  return '/workbench/' + ID
+  return '/work/' + ID
 })
 
-export const FollowUpSourcesTooLarge = followStory('Follow-up sources, a file over 50 MB is refused before it is sent', '/workbench', async ({ canvasElement }) => {
+export const FollowUpSourcesTooLarge = followStory('Follow-up sources, a file over 50 MB is refused before it is sent', '/work', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   const pill = within(box.closest('.as-session') ?? canvasElement)
@@ -303,12 +361,109 @@ export const FollowUpSourcesTooLarge = followStory('Follow-up sources, a file ov
   await waitFor(() => expect(pill.getByText('Send dates.csv')).toBeVisible())
   await waitFor(() => expect(pill.queryByText(/Uploading/)).toBeNull())
   await expect(server!.uploads).toEqual(['Send dates.csv'])
-}, () => { followSession()(); return '/workbench/' + ID })
+}, () => { followSession()(); return '/work/' + ID })
 
 function MenuOpenStill({ scope, children }: { scope: string; children: ReactNode }) {
   useEffect(() => whenFound(() => document.querySelector<HTMLElement>(scope + ' [aria-label="Add to chat"]:not([disabled])'), button => button.click()), [scope])
   return children
 }
 
-export const FollowUpSourcesMenuStill = followStory('Follow-up sources, Work thread, Add to chat open, still', '/workbench', undefined,
-  () => { followSession()(); return '/workbench/' + ID }, [Story => <MenuOpenStill scope=".as-session"><Story /></MenuOpenStill>])
+export const FollowUpSourcesMenuStill = followStory('Follow-up sources, Work thread, Add to chat open, still', '/work', undefined,
+  () => { followSession()(); return '/work/' + ID }, [Story => <MenuOpenStill scope=".as-session"><Story /></MenuOpenStill>])
+
+const DECK = 'deck-run-1'
+const ISSUE = 'ADV-84'
+
+async function pickMemo(scope: ReturnType<typeof within>) {
+  await userEvent.click(await scope.findByRole('button', { name: 'Add to chat' }))
+  await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitemcheckbox', { name: /Land rights memo/ }))
+  await userEvent.keyboard('{Escape}')
+  await scope.findByRole('button', { name: 'Remove Land rights memo' })
+}
+
+const withPageSource = () => {
+  followSession()()
+  update({ workDraft: { sources: [DECK] } })
+  return '/work'
+}
+
+const continueIssue = () => {
+  withPageSource()
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, issue: ISSUE } : x) }))
+  return '/work?issue=' + ISSUE
+}
+
+async function startWithoutText(canvasElement: HTMLElement, pick: boolean, refuse: boolean) {
+  const c = within(canvasElement)
+  await c.findByRole('button', { name: 'Remove Land review deck' })
+  if (pick) await pickMemo(c)
+  server!.refuseStart = refuse
+  await userEvent.click(await c.findByRole('button', { name: 'Continue chat' }))
+  await waitFor(() => expect(server!.starts).toHaveLength(1))
+  await expect(server!.starts[0]).toMatchObject({ sessionId: ID, message: null, sources: pick ? [DECK, DOC] : [DECK] })
+  if (refuse) await screen.findByText('Try later.')
+  server!.refuseStart = false
+  return c.findByRole('textbox', { name: 'Reply' })
+}
+
+export const FollowUpSourcesBarePicked = followStory('Follow-up sources, a start without text puts only the picked document back as a pick', '/work', async ({ canvasElement }) => {
+  const box = await startWithoutText(canvasElement, true, true)
+  await expect(server!.starts[0]).toMatchObject({ addedByHand: [DOC] })
+  await expect(extrasOf(replyDraftKey(ID))).toMatchObject({ sources: [DECK, DOC], addedByHand: [DOC] })
+  await userEvent.type(box, ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[1]).toMatchObject({ sources: [DECK, DOC], addedByHand: [DOC] }))
+}, continueIssue)
+
+export const FollowUpSourcesBarePage = followStory('Follow-up sources, a start without text leaves the page document unmarked in the box', '/work', async ({ canvasElement }) => {
+  const box = await startWithoutText(canvasElement, false, true)
+  await expect(server!.starts[0]).not.toHaveProperty('addedByHand')
+  await expect(extrasOf(replyDraftKey(ID))).toEqual({ sources: [DECK], quote: null })
+  await userEvent.type(box, ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[1]).toMatchObject({ sources: [DECK] }))
+  await expect(server!.starts[1]).not.toHaveProperty('addedByHand')
+}, continueIssue)
+
+export const FollowUpSourcesBareTaken = followStory('Follow-up sources, a sent start leaves the picks already in the box', '/work', async ({ canvasElement }) => {
+  const box = await startWithoutText(canvasElement, false, false)
+  await waitFor(() => expect(extrasOf(replyDraftKey(ID))).toEqual({ sources: [DOC], addedByHand: [DOC], quote: null }))
+  await userEvent.type(box, ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[1]).toMatchObject({ sources: [DOC], addedByHand: [DOC] }))
+}, () => {
+  const path = continueIssue()
+  keepExtras(replyDraftKey(ID), { sources: [DOC], addedByHand: [DOC] })
+  return path
+})
+
+export const FollowUpSourcesNewWork = followStory('Follow-up sources, starting work beside a page chip marks only the new pick', '/work', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByRole('button', { name: 'Remove Land review deck' })
+  await pickMemo(c)
+  await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[0]).toMatchObject({ sources: [DECK, DOC], addedByHand: [DOC] }))
+}, withPageSource)
+
+export const FollowUpSourcesPanelPicks = followStory('Follow-up sources, the panel sends a picked document beside its page context', '/projects', async () => {
+  const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  await panel.findByRole('button', { name: 'Remove Land review deck' })
+  await pickMemo(panel)
+  await userEvent.type(panel.getByRole('textbox', { name: 'Ask Legan' }), ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[0]).toMatchObject({ sources: [DECK, DOC], addedByHand: [DOC] }))
+}, () => {
+  followSession()()
+  update({ agentPanel: { key: 'panel-picks', path: '/projects', sources: [DECK] } })
+  return '/projects'
+})
+
+export const FollowUpSourcesPickedAgain = followStory('Follow-up sources, a removed page chip counts when picked again', '/work', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await userEvent.click(await pill.findByRole('button', { name: 'Remove Land rights memo' }))
+  await pickMemo(pill)
+  await userEvent.type(box, ASK + '{Enter}')
+  await waitFor(() => expect(server!.starts[0]).toMatchObject({ sources: [DECK, DOC], addedByHand: [DOC] }))
+}, () => {
+  followSession()()
+  keepExtras(replyDraftKey(ID), { sources: [DOC, DECK] })
+  return '/work/' + ID
+})

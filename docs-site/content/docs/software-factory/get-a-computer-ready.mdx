@@ -9,7 +9,7 @@ Builds run on a Mac or a Linux computer you own. You allow three things on that 
 ## Before you start
 
 - [Install the runner](/your-computer/install) on the computer. It has to be macOS or Linux.
-- Have the repository on it as a normal, full clone, with a remote you can fetch from.
+- Have the repository on it as a normal, full clone, with a remote you can fetch from. Legan can't build a repository with submodules or with files in Git LFS yet.
 - Set your name and email in Git. Each build is saved as a commit by you.
 
 The commands on this page start with `~/.legan/bin/legan`, which is where the runner keeps its command. If `~/.local/bin` is on your PATH, `legan` on its own works too, once you have run one of these commands.
@@ -37,13 +37,13 @@ To change the checks, add the repository again with the full list. If you give n
 | Command | What it does |
 | --- | --- |
 | `~/.legan/bin/legan repo list` | Shows the repositories Legan may build in, and what is wrong with any it can't use |
-| `~/.legan/bin/legan repo remove .` | Stops Legan from building in this one. Nothing in the folder changes |
+| `~/.legan/bin/legan repo remove .` | Stops Legan from building in this one. Your files and branches stay. [Unfinished code](/software-factory/what-a-build-can-do#what-changes-in-your-repository) that Legan kept there is removed |
 
 ### Install the packages first
 
 Most checks need the packages of your repository. Legan runs the `--install` command with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
 
-A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and never runs it. If they are gone, the attempt goes on without them and says so.
+Legan keeps the packages of a work order on the computer. The next attempt there uses them when it starts from the same commit of the default branch and the command is the same. Otherwise the command runs again before the agent starts. An attempt that builds on an earlier attempt gets the packages of the commit of the default branch that the earlier attempt started from. A package that the earlier attempt added is then not installed.
 
 Only what Git ignores, such as `node_modules`, and what the command puts in the home folder are kept. A cache in the temp folder isn't.
 
@@ -81,7 +81,7 @@ Your checks don't see the environment variables of the computer, apart from [a s
 ~/.legan/bin/legan repo add . --check "npm test" --env DATABASE_HOST
 ```
 
-Give only the name. The value comes from the environment that the Legan runner starts in, which can differ from the one in your terminal. Legan refuses names that look like a password, key or token.
+Give only the name. The value comes from the environment that the Legan runner starts in, which can differ from the one in your terminal. Legan refuses names that look like a password, key or token, and names of addresses that often hold one, such as `DATABASE_URL`.
 
 Adding the repository again keeps the names. To take them all off, use `--env ""`.
 
@@ -118,7 +118,7 @@ Run `~/.legan/bin/legan status` again. When it no longer mentions the sandbox, y
 
 ## Connect an account
 
-A build uses the Claude Code or Codex sign-in on your computer. Legan uses an account that is signed in there until you disconnect it, for builds and for your other work. Accounts work the same with the Factory off.
+A build uses the Claude Code or Codex sign-in on your computer. If your workspace has [a hub](/your-computer/hub), a build can use that instead, and needs no sign-in here. Legan uses an account that is signed in there until you disconnect it, for builds and for your other work. Accounts work the same with the Factory off.
 
 <Steps>
 <Step title="Sign in on the computer">
@@ -140,15 +140,15 @@ Under **Accounts**, the account says **Connected**. If you disconnected it, or a
 
 <Screenshot story="pages-accounts--ready-and-found" alt="The Accounts section of a computer, with one account connected and one disconnected" />
 
-Only you can use your accounts. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops the work that uses it, and Legan starts nothing new with it: no build, chat, document or message. Other work waits and says why. Claude Code or Codex stays signed in on the computer.
+Only you can use your Claude Code or Codex sign-in. Legan has no way to share it with someone else. **Disconnect account**, in the menu next to it, stops the work that uses it on this computer, and Legan starts nothing new with it there: no build, chat, document or message. If the account is connected on another of your computers, Legan can still use it there. If you have a hub of your own, new work with Claude Code or Codex can go through that. Claude Code or Codex stays signed in on the computer.
 
 If another person's account takes the place of yours on the computer, Legan asks before it uses the new one. For an API key, a token or a sign-in without an email address, Legan can't see such a change.
 
 ## Try the checks before you build
 
-Find out whether your checks pass on a computer before you spend a build on it. In the Factory, open **Settings**, **General**, find the repository, and select **Try the checks**. The same button is on a work order before its first build.
+Find out whether your checks pass on a computer before you spend a build on it. In the Factory, open **Settings**, **General**, find the repository, and select **Try the checks**. The same button is on a work order before its first build. It shows once the repository has a check, and it stays grey until building is open for your account.
 
-Legan gets the newest commit of the default branch, installs the packages, and runs every check in the sandbox. No agent starts, no branch is made, and nothing is billed to your agent account. You see each check with its output, the commit it ran on, and the time.
+Legan gets the newest commit of the default branch, installs the packages, and runs every check in the sandbox. No agent starts, no branch is made, and nothing is billed to your agent account. You see each check with its output, the commit it ran on, and the time. **Stop** ends it early. Afterwards the button says **Try again**.
 
 | It says | What to do |
 | --- | --- |
@@ -161,7 +161,7 @@ You can build whatever the checks say. Each computer keeps its newest result for
 
 ## See what is missing
 
-In the Factory, **Settings**, **Computers** has a list called **Ready to build**. It names the computer, the agent account, the repository, its checks and GitHub's command line, and puts the fix beside what is missing. **Check setup**, next to **Build** on a work order, opens the same list for that build.
+In the Factory, **Settings**, **Computers** has a list called **Build setup**. When everything in it is ready, it is called **Ready to build**. It names the computer, the agent account, the repository, its checks and GitHub's command line, and puts the fix beside what is missing. **Check setup**, next to **Build** on a work order, opens the same list for that build.
 
 | Mark | What it means |
 | --- | --- |

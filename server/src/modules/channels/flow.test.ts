@@ -94,7 +94,7 @@ test('mail from a second address the person allowed counts as started by them, a
   assert.equal(shown?.startedFrom, 'an@khachhang.vn')
   assert.doesNotMatch(JSON.stringify(s.platform.logs), /an@khachhang/)
   await computer.finish(spec!, 'Xong.', [])
-  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'])).startedFrom, null)
+  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'], { startedBy: accountId })).startedFrom, null)
 })
 
 test('a question goes back by email, and a reply to the item address answers it with the quote stripped', async t => {
@@ -213,7 +213,7 @@ test('with no computer online the email reply says so in plain words, and the ru
   await drain(s)
   assert.equal((await agentRuns(s, accountId))[0]?.state, 'queued')
   assert.equal(s.platform.mail.sent.length, 1)
-  assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as work item ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
 })
 
 test('a message while the item is busy is kept on the item as unsent, gets the same short receipt by email, and starts the next run when the current one ends', async t => {
@@ -253,7 +253,7 @@ test('Telegram: a message makes an item with an acknowledgement, the result come
   const [ack] = s.telegramCalls
   assert.equal(ack?.method, 'sendMessage')
   assert.equal(ack?.body['chat_id'], an.id)
-  assert.equal(ack?.body['text'], 'Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12), and Legan is working on it.')
+  assert.equal(ack?.body['text'], 'Got it. This is a new issue, ISS-1 (Làm báo cáo tháng 12), and Legan is working on it.')
   assert.deepEqual(ack?.body['reply_parameters'], { message_id: 501, allow_sending_without_reply: true })
 
   const [spec] = await computer.claim()
@@ -300,20 +300,20 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
     return String(s.telegramCalls.find(c => c.method === 'sendMessage')?.body['text'] ?? '')
   }
 
-  assert.equal(await receipt('Làm báo cáo quý 4', 3001), 'Got it. This is a new task, ISS-1 (Làm báo cáo quý 4), and Legan is working on it.')
+  assert.equal(await receipt('Làm báo cáo quý 4', 3001), 'Got it. This is a new issue, ISS-1 (Làm báo cáo quý 4), and Legan is working on it.')
   const [first] = await computer.claim()
   assert.ok(first)
 
   const busy = await receipt('Thêm phần chi phí', 3002)
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item runs joins it')
   assert.match(busy, /^Legan is still working on ISS-1 \(Làm báo cáo quý 4\)\. Your message is saved on it, and Legan starts on it when the current work finishes\./)
-  assert.match(busy, /To make this a new task instead, send \/new and your request\.$/)
+  assert.match(busy, /To make this a new issue instead, send \/new and your request\.$/)
 
   await computer.ask(first, 'Năm nào?')
   await drain(s)
   const answered = await receipt('Năm 2026', 3003)
   assert.equal((await issues(s, accountId)).length, 1, 'a plain message while the item waits for an answer joins it')
-  assert.equal(answered, 'Got it. Added to ISS-1 (Làm báo cáo quý 4). To make this a new task instead, send /new and your request.')
+  assert.equal(answered, 'Got it. Added to ISS-1 (Làm báo cáo quý 4). To make this a new issue instead, send /new and your request.')
   const [second] = await computer.claim()
   assert.equal((await run(s, accountId, second?.id ?? '')).message, 'Thêm phần chi phí\n\nNăm 2026', 'the message that waited goes along with the answer')
 
@@ -321,7 +321,7 @@ test('Telegram: a plain message joins the newest item only while it runs or wait
   await drain(s)
   const fresh = await receipt('Lập danh sách khách mời', 3004)
   assert.deepEqual((await issues(s, accountId)).map(i => i.id).toSorted(), ['ISS-1', 'ISS-2'], 'a plain message after the work is done is a new request')
-  assert.equal(fresh, 'Got it. This is a new task, ISS-2 (Lập danh sách khách mời), and Legan is working on it. To add this to ISS-1 instead, reply to my last message about ISS-1.')
+  assert.equal(fresh, 'Got it. This is a new issue, ISS-2 (Lập danh sách khách mời), and Legan is working on it. To add this to ISS-1 instead, reply to my last message about ISS-1.')
 
   const { rows } = await s.platform.db.query<{ telegram_message_id: string }>("select telegram_message_id from channels_outbound where work_item_id = 'ISS-1' order by telegram_message_id desc limit 1")
   const added = await receipt('Thêm biểu đồ', 3005, Number(rows[0]?.telegram_message_id))
@@ -437,7 +437,7 @@ test('Telegram: a bare /new makes no item and starts no run, and the next messag
   await drain(s)
   assert.equal((await issues(s, accountId)).length, 1)
   assert.equal((await agentRuns(s, accountId)).length, runsBefore)
-  assert.deepEqual(s.telegramCalls.map(c => c.body['text']), ['Send your request in the next message and Legan starts a new task.'])
+  assert.deepEqual(s.telegramCalls.map(c => c.body['text']), ['Send your request in the next message and Legan starts a new issue.'])
 
   await postUpdate(s, privateMessage(an, { text: 'Soạn slide giới thiệu' }, 903))
   await s.handle.processNext()

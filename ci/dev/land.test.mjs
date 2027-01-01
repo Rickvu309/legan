@@ -8,7 +8,7 @@ import { executable, spawnFixture } from './gh-fixture.mjs'
 import { repositories } from '../git-fixture.mjs'
 import { recordPass } from '../checked.mjs'
 import { checksOf, failuresOf, MAX_REFRESHES, run } from './land.mjs'
-import { overlap, specifiers, targets } from './land/overlap.mjs'
+import { newerOverlapping, overlap, specifiers, targets } from './land/overlap.mjs'
 import { runCheck } from './land/pull.mjs'
 import { fakeClock, LIMITED, RESET_AT } from './poll-fixture.mjs'
 
@@ -119,11 +119,11 @@ test('land runs ci/pr-body.mjs on the body file and pushes nothing when it fails
   assert.equal(s.remoteHead('feat/land'), '')
 })
 
-test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
+test('land runs quick, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
   const s = setup({ rules: [NO_PR, OPENED], external: true })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
-  assert.deepEqual(s.changedRuns(), ['changed'])
+  assert.deepEqual(s.changedRuns(), ['quick'])
   assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
   assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
   const calls = s.ghCalls()
@@ -145,16 +145,16 @@ test('a second land on the same branch pushes and reports without opening a seco
   assert.ok(!s.ghCalls().some(c => c.includes('PATCH')))
 })
 
-test('a failing changed run stops land before anything is pushed', async () => {
+test('a failing quick run stops land before anything is pushed', async () => {
   const s = setup({ rules: [NO_PR] })
   const r = await s.land(['--body-file', s.body], { STUB_RUN_EXIT: '1' })
   assert.equal(r.code, 1)
   assert.match(r.text, /pass {2}static/)
-  assert.match(r.lines.at(-1), /changed failed, so nothing was pushed/)
+  assert.match(r.lines.at(-1), /quick failed, so nothing was pushed/)
   assert.equal(s.remoteHead('feat/land'), '')
 })
 
-test('--checked skips changed only when it names the passing run of the files HEAD holds', async () => {
+test('--checked skips quick only when it names the passing run of the files HEAD holds', async () => {
   const s = setup({ rules: [NO_PR, OPENED] })
   writeFileSync(join(s.work, 'thing.txt'), 'checked\n')
   const id = recordPass(s.work)
@@ -310,6 +310,41 @@ const mergeCall = s => merges(s)[0]
 const squashOf = head => ['api', '-X', 'PUT', 'repos/{owner}/{repo}/pulls/7/merge', '-f', `sha=${head}`, '-f', 'merge_method=squash', '--silent']
 
 const HOME = { file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace', content: "import { Work } from '../work/Work.jsx'\nimport { Rival } from '../work/Rival.jsx'\n" }
+
+test('land reads imports in batches and keeps the first-parent paths of a merge', () => {
+  const { git, work, env } = setup({ file: 'ours.ts' })
+  const head = git('rev-parse', 'HEAD')
+  const base = git('rev-parse', 'main')
+  git('switch', '-q', 'main')
+  for (let i = 0; i < 70; i++) writeFileSync(join(work, `page ${i}.ts`), `export const title = 'Café 🪶 ${i}'`)
+  writeFileSync(join(work, 'z.ts'), "import './ours.ts'")
+  git('add', '-A')
+  git('commit', '-qm', 'add pages (#123)')
+  const pages = git('rev-parse', 'HEAD')
+  git('rm', '-q', 'z.ts')
+  git('commit', '-qm', 'remove the importer')
+  git('switch', '-qc', 'topic')
+  writeFileSync(join(work, 'other.ts'), "import './ours'")
+  git('add', 'other.ts')
+  git('commit', '-qm', 'other importer')
+  const other = git('rev-parse', 'HEAD')
+  git('switch', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge topic (#124)', 'topic')
+  const main = git('rev-parse', 'HEAD')
+  const calls = []
+  const read = (...args) => {
+    calls.push(args[0])
+    return git(...args)
+  }
+  const trace = join(work, 'trace')
+  assert.deepEqual(newerOverlapping(read, { base, head, main, cwd: work, env: { ...env, GIT_TRACE: trace } }), [
+    { sha: pages, subject: 'add pages (#123)', reason: 'z.ts imports ours.ts', pull: '123' },
+    { sha: other, subject: 'other importer', reason: 'other.ts imports ours.ts', pull: null },
+    { sha: main, subject: 'merge topic (#124)', reason: 'other.ts imports ours.ts', pull: '124' },
+  ])
+  assert.equal(calls.filter(c => c === 'show').length, 1)
+  assert.equal(readFileSync(trace, 'utf8').match(/cat-file --batch/g)?.length, 2)
+})
 
 test('when main gains a commit that a changed file imports, land updates the branch once CI is green, says why, and merges only the updated head', async () => {
   const s = setup(HOME)
@@ -1095,7 +1130,7 @@ test('a push to the PR while land follows stops it, with or without any limit, a
     ...rules,
   ]))
   waited.git('push', '-q', 'origin', '--delete', 'feat/land')
-  const w = await waited.land(['--body-file', waited.body], {}, { follow: true })
+  const w = await waited.land(['--body-file', waited.body], {}, { follow: true, limits: { pause: async () => {}, jitter: () => 0 } })
   assert.equal(w.code, 1, w.text)
   assert.match(w.text, /GitHub's API limit is reached\. Waiting until/)
   assert.match(w.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)

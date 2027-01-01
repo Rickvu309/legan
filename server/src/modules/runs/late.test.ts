@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LateAnswer, WorkSpec } from '../../../../shared/index.ts'
 import { startModules, type MachineId, type ModuleHandle } from '../../platform/index.ts'
-import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, inThisOrder, testPlatform } from '../../platform/testing/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { bench, REPO, SHARED } from './testing/router.ts'
@@ -31,7 +31,7 @@ async function lost(input: Partial<StartInput> = {}, options: { start?: boolean 
   await s.runs.sweep()
   assert.equal((await s.run(first.id)).state, 'lost')
   const say = (events: Said[], token = desk.token, by = lease) => s.report(token, first.id, by, events)
-  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { requestId: `again-${Math.random()}`, pick: at(on) })
+  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { startedBy: s.person.accountId, requestId: `again-${Math.random()}`, pick: at(on) })
   const record = async (id: string = first.id) => (await s.records.get(s.person.accountId, 'agentRuns', id))?.data as Record<string, unknown> & { late?: LateAnswer }
   const elsewhere = async () => {
     const newer = await again(laptop)
@@ -154,7 +154,7 @@ test('five newer runs that wait for their first agents do not hold up other work
   for (const spec of specs) assert.equal((await s.report(desk.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { requestId: `again-${id}` })
+  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { startedBy: s.person.accountId, requestId: `again-${id}` })
   const other = await s.start({ machineId: desk.machineId })
   const given = (await s.poll(desk, undefined, first.map(({ id }) => id))).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
   assert.deepEqual(given, [other.id])
@@ -357,18 +357,10 @@ test('the newer run of the same agent conversation keeps its own cost when the l
 test('the report and "run again" decide one after the other: the run is back, or its answer is late', async () => {
   for (const reportFirst of [true, false]) {
     const s = await lost()
-    let report: Response | Promise<Response> | undefined
-    let again: Promise<unknown> | undefined
-    await s.platform.db.tx(async tx => {
-      await tx.query('select 1 from runs_runs where id = $1 for update', [s.first.id])
-      if (reportFirst) report = s.say([{ seq: 2, type: 'text', text: 'Back.' }])
-      else again = s.again().catch((error: unknown) => error)
-      await pause()
-      if (reportFirst) again = s.again().catch((error: unknown) => error)
-      else report = s.say([{ seq: 2, ...DONE }])
-      await pause()
-    })
-    const [res, other] = [await report!, await again!]
+    const report = async () => s.say([{ seq: 2, ...(reportFirst ? { type: 'text', text: 'Back.' } : DONE) }])
+    const again = () => s.again().catch((error: unknown) => error)
+    const answers = await inThisOrder(s.platform, tx => tx.query('select 1 from runs_runs where id = $1 for update', [s.first.id]), reportFirst ? [report, again] : [again, report])
+    const [res, other] = (reportFirst ? answers : answers.toReversed()) as [Response, unknown]
     assert.equal(res.status, 200)
     assert.equal((await s.run(s.first.id)).state, reportFirst ? 'running' : 'lost')
     if (reportFirst) assert.equal((other as { code?: string }).code, 'session_busy')

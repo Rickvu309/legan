@@ -20,7 +20,7 @@ const pinned = Date.parse(STORY_NOW)
 const near = (at: number, to: number) => Math.abs(at - to) < 60000
 
 export const Pinned: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW) }),
+  ...page('/work', { now: atClock(STORY_NOW) }),
   name: 'A pinned clock starts at its time, moves on, and leaves other dates alone',
   play: async () => {
     await expect(realClock(), 'the page runs on the pinned clock').toBe(false)
@@ -39,7 +39,7 @@ export const Pinned: Story = {
 }
 
 export const RealAfterPinned: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Smoke check: a page that runs after a pinned one is on the real Date',
   play: async () => {
     await expect(realClock(), 'the real Date is back once the pinned story ends').toBe(true)
@@ -48,7 +48,7 @@ export const RealAfterPinned: Story = {
 
 let stepSaw: string | null = null
 export const PinnedWithItsOwnStep: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), beforeEach: () => { stepSaw = realClock() ? 'the real Date' : 'the pin' } }),
+  ...page('/work', { now: atClock(STORY_NOW), beforeEach: () => { stepSaw = realClock() ? 'the real Date' : 'the pin' } }),
   name: 'A page with a pinned clock and its own beforeEach runs both, pin first',
   play: async () => {
     await expect(realClock(), 'the page runs on the pinned clock').toBe(false)
@@ -75,7 +75,7 @@ export const PinGivesBackRealDate: Story = {
     await expect(realClock(), 'cleanup still runs after a failing play').toBe(true)
 
     const order: string[] = []
-    const composed = page('/workbench', { now: atClock(STORY_NOW), beforeEach: [
+    const composed = page('/work', { now: atClock(STORY_NOW), beforeEach: [
       () => { order.push('first step on ' + (realClock() ? 'the real Date' : 'the pin')); return () => order.push('first step undone on ' + (realClock() ? 'the real Date' : 'the pin')) },
       () => { order.push('second step'); return () => order.push('second step undone') },
     ] })
@@ -85,18 +85,18 @@ export const PinGivesBackRealDate: Story = {
     await expect(order, 'steps run after the pin and are undone in reverse, before the pin is').toEqual(['first step on the pin', 'second step', 'second step undone', 'first step undone on the pin'])
     await expect(realClock(), 'one cleanup undoes the steps and the pin').toBe(true)
 
-    const failing = page('/workbench', { now: atClock(STORY_NOW), beforeEach: () => { throw new Error('a step that fails') } })
+    const failing = page('/work', { now: atClock(STORY_NOW), beforeEach: () => { throw new Error('a step that fails') } })
     await expect(failing.beforeEach!({} as StoryContext)).rejects.toThrow('a step that fails')
     await expect(realClock(), 'a step that fails still gives the real Date back').toBe(true)
 
     await expect(() => failing.render(), 'a pinned page whose steps failed does not render').toThrow('did not run')
 
-    const overridden = { ...page('/workbench', { now: atClock(STORY_NOW) }), beforeEach: (() => {}) as (context: object) => void }
+    const overridden = { ...page('/work', { now: atClock(STORY_NOW) }), beforeEach: (() => {}) as (context: object) => void }
     await overridden.beforeEach({})
     await expect(realClock(), 'a beforeEach set after page() drops the pin').toBe(true)
     await expect(() => overridden.render(), 'so the page refuses to render').toThrow('did not run')
 
-    const kept = page('/workbench', { now: atClock(STORY_NOW) })
+    const kept = page('/work', { now: atClock(STORY_NOW) })
     const done = await kept.beforeEach!({} as StoryContext)
     await done()
     await expect(() => kept.render(), 'a pinned page whose cleanup ran does not render on the real Date').toThrow('did not run')

@@ -101,8 +101,8 @@ try {
     const result = await run('bash', ['-c', command], env)
     console.log(`    took ${((Date.now() - started) / 1000).toFixed(1)}s`)
     assert.equal(result.status, 0, result.output)
-    assert.match(result.output, /Connected to Legan as “.+”\./)
-    assert.match(result.output, /Claude Code: ready/)
+    assert.match(result.output, /Connected as .+ \(/)
+    assert.match(result.output, /✓ Claude Code\s+Ready/)
     machineId = JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId
     let computer
     await eventually(async () => {

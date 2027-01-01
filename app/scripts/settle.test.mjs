@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
+import { MISSING_ICON, iconsDrawn, readAgainForIcons, settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 
 let animations, observers
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
@@ -9,9 +9,10 @@ const element = (...classes) => ({ nodeType: 1, tagName: 'DIV', id: '', classLis
 beforeEach(t => {
   const clock = t.mock.timers
   clock.enable({ apis: ['Date', 'setTimeout', 'setInterval'] })
+  t.mock.method(performance, 'now', Date.now)
   const advance = () => {
     clock.tick(1)
-    if (Date.now() < 5000) next = setImmediate(advance)
+    if (performance.now() < 5000) next = setImmediate(advance)
   }
   let next = setImmediate(advance)
   t.after(() => clearImmediate(next))
@@ -61,6 +62,21 @@ test('a finite animation longer than 500ms is waited for', async () => {
   const slow = animate({ ms: 600 })
   assert.equal(await settleVisuals(), '')
   assert.equal(slow.playState, 'finished')
+})
+
+test('a story that moves the date ahead a day gives an animation the same time to settle', async t => {
+  animate()
+  const normal = await settleVisuals(200)
+  animate()
+  setTimeout(() => t.mock.method(Date, 'now', () => performance.now() + 86_400_000), 10)
+  assert.equal(await settleVisuals(200), normal)
+})
+
+test('a story with a fixed date still reaches the animation limit', async t => {
+  t.mock.method(Date, 'now', () => 0)
+  animate({ ms: 300 })
+  assert.match(await settleVisuals(200), /^Still animating after 200ms: fade on div.row/)
+  assert.equal(performance.now(), 200)
 })
 
 test('an entrance chained off another is waited for', async () => {
@@ -201,4 +217,52 @@ test('a DOM change with no animation during the read does not cause a reread', a
   })
   assert.equal(reads, 1)
   assert.deepEqual(steady, { result: [], rereads: 0, changed: '' })
+})
+
+const icon = (innerHTML, seen = true) => ({ innerHTML, checkVisibility: () => seen })
+
+test('an icon whose drawing arrives late is waited for', async () => {
+  const late = icon('')
+  document.querySelectorAll = () => [icon('<svg/>'), late]
+  setTimeout(() => { late.innerHTML = '<svg/>' }, 700)
+  const start = Date.now()
+  await iconsDrawn()
+  assert.equal(late.innerHTML, '<svg/>')
+  assert.ok(Date.now() - start < 800)
+})
+
+test('an icon that never arrives is waited for up to the limit, and stays for the check to name', async () => {
+  document.querySelectorAll = () => [icon('')]
+  const start = Date.now()
+  await iconsDrawn(300)
+  assert.ok(Date.now() - start >= 300 && Date.now() - start < 400)
+})
+
+test('a story with a fixed date waits only to the frame at the icon limit', async t => {
+  t.mock.method(Date, 'now', () => 0)
+  const late = icon('')
+  document.querySelectorAll = () => [late]
+  setTimeout(() => { late.innerHTML = '<svg/>' }, 400)
+  await iconsDrawn(300)
+  assert.equal(performance.now(), 304)
+})
+
+test('an empty icon that nobody sees is not waited for', async () => {
+  document.querySelectorAll = () => [icon('', false)]
+  const start = Date.now()
+  await iconsDrawn()
+  assert.equal(Date.now(), start)
+})
+
+test('a page that comes after the wait is read once more when an icon was empty, and an icon that stays empty is still named', async () => {
+  const empty = { integrity: [`${MISSING_ICON} in button`] }
+  const drawn = { integrity: [] }
+  const other = { integrity: ['text is cut off'] }
+  const reading = async (...results) => {
+    const left = [...results]
+    return { result: await readAgainForIcons(async () => left.shift()), reads: results.length - left.length }
+  }
+  assert.deepEqual(await reading(empty, drawn), { result: drawn, reads: 2 })
+  assert.deepEqual(await reading(empty, empty, drawn), { result: empty, reads: 2 })
+  assert.deepEqual(await reading(other, drawn), { result: other, reads: 1 })
 })

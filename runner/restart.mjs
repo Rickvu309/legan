@@ -9,9 +9,10 @@ const TRIES = 3
 
 export const isVersion = text => typeof text === 'string' && /^\d+\.\d+\.\d+$/.test(text)
 
+const numbers = version => version.split(/[-+]/)[0].split('.').map(Number)
+
 export function newer(a, b) {
-  const x = a.split('.').map(Number)
-  const y = b.split('.').map(Number)
+  const [x, y] = [numbers(a), numbers(b)]
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
   return false
 }

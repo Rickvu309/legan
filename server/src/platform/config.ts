@@ -27,6 +27,8 @@ export class Secret<T> {
 const secret = z.string().min(1).transform(value => new Secret(value))
 const optionalText = z.string().trim().optional().transform(value => value || undefined)
 
+const hostName = (like: string) => optionalText.pipe(z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, `must be a lowercase name like ${like}, without https:// or a port`).optional())
+
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 const origin = z.url({ protocol: /^https?$/, message: 'must be an address like https://legan.app' }).transform(url => new URL(url).origin)
@@ -38,14 +40,14 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
-type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; ready?: boolean | undefined; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
 
 const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? ''
 const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
   const open = products.filter(product => product.open)
-  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const listed = products.filter(product => product.open || product.ready).flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
   const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
   const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
@@ -59,7 +61,9 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
+  INVITES_OPEN_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
   FACTORY_BUILDERS: workspaceIds,
+  FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
   BOT_THREAD_ACCOUNTS: workspaceIds,
@@ -126,6 +130,12 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  MESSAGES_NOW: z.enum(['off', 'on']).default('off'),
+  GROK_BUILD: z.enum(['off', 'list', 'on']).default('off'),
+  GROK_BUILD_ACCOUNTS: workspaceIds,
+  GROK_BUILD_OPENS: optionalText.pipe(z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && !/\.\d{4}/.test(value), 'must be a time with a zone and at most milliseconds').optional()),
+  CODEX_OUTSIDE_TEXT: z.enum(['off', 'list', 'on']).default('off'),
+  CODEX_OUTSIDE_TEXT_ACCOUNTS: workspaceIds,
   OWN_SOURCES: z.enum(['off', 'list', 'on']).default('off'),
   OWN_SOURCES_ACCOUNTS: workspaceIds,
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(2),
@@ -134,13 +144,19 @@ const schema = z.object({
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
   HUB: z.enum(['off', 'list', 'on']).default('off'),
   HUB_ACCOUNTS: workspaceIds,
-  RUNNER_HOST: optionalText.pipe(z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase name like runner.legan.app, without https:// or a port').optional()),
+  RUNNER_HOST: hostName('runner.legan.app'),
   RUNNER_HOST_TOLD: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
+  MCP: z.enum(['off', 'list', 'on']).default('off'),
+  MCP_ACCOUNTS: workspaceIds,
+  MCP_HOST: hostName('mcp.legan.app'),
+  SUBAGENTS: z.enum(['off', 'list', 'on']).default('off'),
+  SUBAGENTS_ACCOUNTS: workspaceIds,
   BACKEND_ORIGIN: optionalText.pipe(origin.optional()),
   LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
 })
+  .refine(e => e.GROK_BUILD !== 'on' || Boolean(e.GROK_BUILD_OPENS), { path: ['GROK_BUILD_OPENS'], message: 'required when GROK_BUILD is on' })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
   .refine(e => !e.TASK_EMAIL_FROM || Boolean(e.RESEND_API_KEY), { path: ['TASK_EMAIL_FROM'], message: 'needs RESEND_API_KEY and MAIL_FROM' })
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
@@ -150,6 +166,9 @@ const schema = z.object({
   .refine(e => !e.LEGAN_LOOPBACK_PROXIES || isLocal(e.SITE_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
   .refine(e => !e.RUNNER_HOST_TOLD || Boolean(e.RUNNER_HOST), { path: ['RUNNER_HOST_TOLD'], message: 'needs RUNNER_HOST' })
   .refine(e => !e.RUNNER_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['RUNNER_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
+  .refine(e => e.MCP !== 'list' || e.MCP_ACCOUNTS.size > 0, { path: ['MCP_ACCOUNTS'], message: 'required when MCP is list' })
+  .refine(e => e.SUBAGENTS !== 'list' || e.SUBAGENTS_ACCOUNTS.size > 0, { path: ['SUBAGENTS_ACCOUNTS'], message: 'required when SUBAGENTS is list' })
+  .refine(e => !e.MCP_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['MCP_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -178,6 +197,12 @@ export type DecksConfig = { on: boolean; working: number; awake: number; memoryM
 
 export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
+export type McpConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; host: string | null }
+
+export type SubagentsConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; on(workspace: string): boolean }
+
+export const subagentsSwitch = (mode: SubagentsConfig['mode'], accounts: ReadonlySet<string>): SubagentsConfig => ({ mode, accounts, on: workspace => mode === 'on' || (mode === 'list' && accounts.has(workspace)) })
+
 export type OwnSourcesConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
 export type S3Config = {
@@ -196,7 +221,9 @@ export type Config = {
   taskOrigin: string
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
+  invitesOpenFor: 'all' | ReadonlySet<string>
   factoryBuilders: ReadonlySet<string>
+  factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -208,8 +235,13 @@ export type Config = {
   bot: BotConfig
   decks: DecksConfig
   router: boolean
+  messagesNow: boolean
   runnerHost: { name: string; told: boolean } | null
+  mcp: McpConfig
+  subagents: SubagentsConfig
   hub: HubConfig
+  openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
+  outsideTextFor(workspace: string): (agent: string) => boolean
   ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
@@ -218,12 +250,13 @@ export type Config = {
 
 const hostIn = (address: string) => new URL(address).hostname
 
-function runnerHostProblems(name: string, own: readonly string[], { products }: ProductList, site: string, backend: string | undefined): string[] {
+function directHostProblems(setting: 'RUNNER_HOST' | 'MCP_HOST', first: string, name: string | undefined, own: readonly string[], { products }: ProductList, site: string, backend: string | undefined): string[] {
+  if (!name) return []
   const taken = new Set([...own, ...products.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses])].map(hostIn))
-  if (backend && hostIn(backend) === name) return ['RUNNER_HOST: must not be the host of BACKEND_ORIGIN, which the site calls']
-  if (taken.has(name)) return ['RUNNER_HOST: must not be an address people open']
-  if (!name.endsWith(`.${hostIn(site)}`)) return ['RUNNER_HOST: must be a name under the address in SITE_ORIGIN']
-  return /^runner[a-z0-9-]*\./.test(name) ? [] : ['RUNNER_HOST: must begin with runner, like runner.legan.app, so that it is never the address of a page']
+  if (backend && hostIn(backend) === name) return [`${setting}: must not be the host of BACKEND_ORIGIN, which the site calls`]
+  if (taken.has(name)) return [`${setting}: must not be an address people open`]
+  if (!name.endsWith(`.${hostIn(site)}`)) return [`${setting}: must be a name under the address in SITE_ORIGIN`]
+  return new RegExp(`^${first}[a-z0-9-]*\\.`).test(name) ? [] : [`${setting}: must begin with ${first}, like ${first}.legan.app, so that it is never the address of a page`]
 }
 
 function refuse(problems: readonly string[]): never {
@@ -236,7 +269,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
   const e = parsed.data
   const addresses = readAddresses(env, e.SITE_ORIGIN, products)
   const outside = e.LEGAN_LOOPBACK_PROXIES ? addresses.named.filter(({ address }) => !isLocal(address)) : []
-  const problems = [...addresses.problems, ...outside.map(({ name }) => `LEGAN_LOOPBACK_PROXIES: works only when ${name} is localhost`), ...(e.RUNNER_HOST ? runnerHostProblems(e.RUNNER_HOST, addresses.own, products, e.SITE_ORIGIN, e.BACKEND_ORIGIN) : [])]
+  const problems = [...addresses.problems, ...outside.map(({ name }) => `LEGAN_LOOPBACK_PROXIES: works only when ${name} is localhost`), ...directHostProblems('RUNNER_HOST', 'runner', e.RUNNER_HOST, addresses.own, products, e.SITE_ORIGIN, e.BACKEND_ORIGIN), ...directHostProblems('MCP_HOST', 'mcp', e.MCP_HOST, addresses.own, products, e.SITE_ORIGIN, e.BACKEND_ORIGIN)]
   if (problems.length) refuse(problems)
   return {
     databaseUrl: e.DATABASE_URL,
@@ -246,7 +279,9 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     taskOrigin: addresses.main,
     apps: addresses.apps,
     ownOrigins: addresses.own,
+    invitesOpenFor: e.INVITES_OPEN_FOR,
     factoryBuilders: e.FACTORY_BUILDERS,
+    factoryLimitHold: e.FACTORY_LIMIT_HOLD,
     windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
@@ -267,8 +302,20 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
     decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB, togetherMb: e.DECKS_TOGETHER_MB },
     router: e.ROUTER === 'on',
+    messagesNow: e.MESSAGES_NOW === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
+    mcp: { mode: e.MCP, accounts: e.MCP_ACCOUNTS, host: e.MCP_HOST ?? null },
+    subagents: subagentsSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
+    async openAgents(workspace, createdSince) {
+      const listed = e.GROK_BUILD !== 'off' && e.GROK_BUILD_ACCOUNTS.has(workspace)
+      const open = listed || (e.GROK_BUILD === 'on' && !!e.GROK_BUILD_OPENS && await createdSince(new Date(e.GROK_BUILD_OPENS)))
+      return agent => agent !== 'grok' || open
+    },
+    outsideTextFor(workspace) {
+      const open = e.CODEX_OUTSIDE_TEXT === 'on' || (e.CODEX_OUTSIDE_TEXT === 'list' && e.CODEX_OUTSIDE_TEXT_ACCOUNTS.has(workspace))
+      return agent => agent !== 'codex' || open
+    },
     ownSourcesFor: { mode: e.OWN_SOURCES, accounts: e.OWN_SOURCES_ACCOUNTS },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY

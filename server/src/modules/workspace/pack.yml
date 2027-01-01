@@ -2,9 +2,13 @@ layer: server-workspace
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
-  - server/src/modules/identity
+  - server/src/platform/pageAgents
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - shared
-public: [index.ts]
+public:
+  runtime: [index.ts]
+  testing: [testing/queries.ts]
 enforce_public_types: true
 max_public_names: 18
 owns_tables: [workspace_records, workspace_changes, workspace_mutations]

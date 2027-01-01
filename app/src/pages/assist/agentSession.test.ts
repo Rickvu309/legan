@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.ts'
+import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, projectBrief, responseOf, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.ts'
 import type { AgentId, AgentSession, Project, RunState, SessionActivity } from '../../../../shared/index.ts'
 import type { transport as liveTransport } from '../../lib/agent/agentTransport.ts'
 import type { AppState } from '../../lib/store.ts'
-import { createRunner } from './agentRunner.ts'
+import { createRunner, nextPrompt, sessionFor } from './agentRunner.ts'
 import { MARK, workList } from './workList.ts'
 import { clearStart, forgetKept, keptStart, pendingOf, pendingStarts, setElsewhere, startKey, stopStart, stoppedStart } from './pendingWork.ts'
 
@@ -305,12 +305,12 @@ test('the run folder is the issue id; a session without an issue uses its own fo
 })
 
 test('an issue in a project brings the project and the text of the documents Legan may use', async () => {
-  const project = { id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sao Việt', description: 'Mua 65% cổ phần.', files: [
+  const project = { id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sếu Đồng', description: 'Mua 65% cổ phần.', files: [
     { name: 'BCTC 2025.pdf', usedByLegan: true, excerpt: ['Doanh thu 1.284 tỷ.'] },
     { name: 'Nháp.docx', usedByLegan: false, excerpt: ['Không dùng'] },
   ] as Project['files'] }
   const brief = projectBrief(project)
-  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sao Việt\)\nMua 65% cổ phần\./)
+  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sếu Đồng\)\nMua 65% cổ phần\./)
   assert.match(brief, /\n- BCTC 2025\.pdf\n  Doanh thu 1\.284 tỷ\.$/)
   assert.doesNotMatch(brief, /Nháp|Không dùng/)
   assert.equal(projectBrief(undefined), '')
@@ -482,4 +482,29 @@ test('a kept start another tab is sending reads as sending until that tab is don
 
 test('a kept start that cannot be read is left out', () => {
   for (const saved of ['', 'not json', '{}', JSON.stringify({ input: { message: 'x' }, at: NOW })]) assert.equal(pendingOf({ composerDrafts: { [startKey('ses-1')]: saved } }, 'ses-1'), null)
+})
+
+test('the live status names a suggestion that failed without saying it was saved', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 's', tool: 'mcp__legan__suggest_record', label: 'Writing a suggestion' },
+    { type: 'stepDone', id: 's', ok: false, label: 'Suggested “Quiet hours”' },
+  ])
+  assert.equal(statusLine(session), 'The suggestion “Quiet hours” wasn’t saved.')
+})
+
+test('a colleague’s conversation says how its last run stands, without its steps, its title or its agent', () => {
+  const at = (state: RunState, more: object = {}) => ({ id: 'ses-9', issue: null, document: null, project: null, createdAt: NOW, activities: [], runs: [{ id: 'r9', state, startedAt: NOW, endedAt: NOW, ...more }] }) as unknown as AgentSession
+  const states: [RunState, ReturnType<typeof sessionState>][] = [['queued', 'pending'], ['running', 'active'], ['done', 'complete'], ['failed', 'error'], ['stopped', 'stopped'], ['waiting_input', 'awaitingInput'], ['lost', 'lost']]
+  for (const [state, shown] of states) {
+    assert.equal(sessionState(at(state)), shown, state)
+    assert.doesNotMatch(statusLine(at(state)), /undefined/, state)
+    assert.equal(isUnread(at(state)), false, state)
+  }
+  assert.equal(sessionState(at('stopped', { interrupted: true })), 'interrupted')
+  assert.equal(statusLine(at('done')), STATE_LABEL.complete)
+  const mixed = { ...at('failed'), activities: [{ id: 'a1', at: NOW, type: 'response', runId: 'r1', body: 'Mine' }] } as unknown as AgentSession
+  assert.deepEqual([sessionState(mixed), statusLine(mixed)], ['error', STATE_LABEL.error])
+  const [item] = workList({ sessions: [at('done')] }).loose
+  assert.deepEqual([item?.title, item?.status], ['Untitled chat', 'done'])
 })

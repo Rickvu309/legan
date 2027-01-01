@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SourceAnswer, SourcePick } from '../../../../shared/index.ts'
-import { newId } from '../../platform/index.ts'
+import { newId, type Tx } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { NOT_HELD } from './reach.ts'
-import { account, bench, OTHER, REPO } from './testing/router.ts'
+import { account, bench, OTHER, REPO, NOT_HELD } from './testing/router.ts'
 
 type Work = { sessionId?: string; issueId?: string; documentId?: string; projectId?: string; sources?: string[]; files?: { fileId: string }[] }
 
@@ -17,7 +16,11 @@ async function asking() {
     const [result] = await s.records.mutate(by, 'browser', [{ mutationId: randomUUID(), collection, id, op: 'put', data }])
     assert.equal(result?.status, 'applied')
   }
-  const file = async (by = person.accountId) => ({ fileId: String((await s.files.put(by, { name: 'brief.txt', body: new TextEncoder().encode(randomUUID()), source: 'upload' })).id) })
+  const file = async (by = person.accountId) => {
+    const { id } = await s.files.put(by, { name: 'brief.txt', body: new TextEncoder().encode(randomUUID()), source: 'upload' })
+    await s.files.text(by, id)
+    return { fileId: String(id) }
+  }
   const ask = async (work: Work, pick: SourcePick | null = null, kind = work.documentId ? 'document' : 'chat') => {
     const res = await s.request('POST', '/api/runs/resolve', { headers: person.headers, body: { kind, pick, ...work } })
     assert.equal(res.status, 200)
@@ -160,7 +163,7 @@ test('an id from another workspace gets the same answer as an id that never was'
   assert.notEqual(other.accountId, s.person.accountId)
   for (const collection of ['issues', 'documents', 'projects']) await s.write(collection, 'THEIRS', { title: 'Private', name: 'Private', outside: true }, other.accountId)
   const theirs = await s.file(other.accountId)
-  await s.runs.start(other.accountId, { sessionId: 'ses-theirs', message: 'Private', issueId: 'THEIRS' })
+  await s.runs.start(other.accountId, { startedBy: other.accountId, sessionId: 'ses-theirs', message: 'Private', issueId: 'THEIRS' })
   const never = { fileId: newId('file', s.platform.clock.now().getTime()) }
   for (const key of ['issueId', 'documentId', 'projectId', 'sessionId']) {
     const known = await s.ask({ [key]: key === 'sessionId' ? 'ses-theirs' : 'THEIRS' })
@@ -179,10 +182,17 @@ test('asking writes nothing and takes no lock', async t => {
   const said: string[] = []
   const { query, tx } = s.platform.db
   t.mock.method(s.platform.db, 'query', (...args: Parameters<typeof query>) => { said.push(args[0]); return query.apply(s.platform.db, args) })
-  const opened = t.mock.method(s.platform.db, 'tx', (...args: Parameters<typeof tx>) => tx.apply(s.platform.db, args))
+  const inside: string[][] = []
+  t.mock.method(s.platform.db, 'tx', <T>(work: (current: Tx) => Promise<T>) => tx.call(s.platform.db, async (current: Tx) => {
+    const own: string[] = []
+    inside.push(own)
+    const ask = current.query
+    t.mock.method(current, 'query', (...args: Parameters<typeof ask>) => { own.push(args[0]); return ask.apply(current, args) })
+    return work(current)
+  }))
   assert.equal((await s.ask(about)).chosen?.agent, 'claude')
   assert.ok(said.length > 0)
-  assert.equal(opened.mock.callCount(), 0)
+  assert.deepEqual(inside.map(([first]) => first), ['set transaction isolation level repeatable read, read only'])
   assert.deepEqual(reads.map(read => read.mock.callCount()), [0, 0, 0])
-  assert.deepEqual(said.filter(sql => !/^\s*(select|with)\b/i.test(sql) || /\b(for (no key )?(update|share)|insert into|update \w+ set|delete from|pg_advisory\w*)\b/i.test(sql)), [])
+  assert.deepEqual([...said, ...inside.flatMap(([, ...rest]) => rest)].filter(sql => !/^\s*(select|with)\b/i.test(sql) || /\b(for (no key )?(update|share)|insert into|update \w+ set|delete from|pg_advisory\w*)\b/i.test(sql)), [])
 })

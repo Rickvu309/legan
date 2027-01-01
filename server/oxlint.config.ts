@@ -11,6 +11,11 @@ export default defineConfig({
     'typescript/no-floating-promises': 'off',
     'eqeqeq': 'error',
     'no-console': 'error',
+    'radix': 'error',
+    'no-self-compare': 'error',
+    'no-unreachable-loop': 'error',
+    'preserve-caught-error': 'error',
+    'promise/no-return-wrap': 'error',
   },
   overrides: [
     {
@@ -27,16 +32,16 @@ export default defineConfig({
         ],
       },
     },
+    { files: ['**/*.mjs'], rules: { 'no-undef': 'error' } },
     {
       files: ['**/runner/**'],
       rules: {
         'no-console': 'off',
-        'eqeqeq': 'off',
+        'eqeqeq': ['error', 'smart'],
         'unicorn/no-useless-spread': 'off',
         'unicorn/no-array-sort': 'off',
         'unicorn/consistent-function-scoping': 'off',
         'eslint/no-shadow': 'off',
-        'eslint/preserve-caught-error': 'off',
       },
     },
   ],

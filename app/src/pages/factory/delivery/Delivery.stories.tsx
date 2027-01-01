@@ -2,11 +2,15 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
+import { nowMs } from '../kit/clock.ts'
+import { ALL_STAGES } from '../kit/stages.ts'
 import { editRecord } from '../kit/useEdits.ts'
+import { explain } from '../target/target.ts'
 
 const meta = {
   title: 'Pages/Factory delivery',
@@ -23,7 +27,7 @@ type Story = StoryObj<typeof meta>
 const HEAD = 'c70d2e94b1f0c70d2e94b1f0c70d2e94b1f0c70d'
 const REPOSITORY = 'github.com/kestrel/client-portal'
 const TITLE = 'Send the reminder email three days before the due date'
-const LONG_TITLE = 'Gửi thư nhắc khách hàng trước hạn thanh toán ba ngày cho mọi hóa đơn còn nợ của Công ty_Cổ_phần_Dịch_vụ_Tài_chính_Kế_toán_Đông_Nam_Á_chưa_đối_chiếu'
+const LONG_TITLE = 'Gửi thư nhắc khách hàng trước hạn thanh toán ba ngày cho mọi hóa đơn còn nợ của Công ty_Cổ_phần_Dịch_vụ_Tài_chính_và_Kế_toán_Mây_Đồng_chưa_đối_chiếu'
 const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
 
 const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
@@ -179,7 +183,7 @@ export const SignedOut: Story = {
     await expect(await canvas.findByText('GitHub’s command line is signed out on Studio Mac')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Build again' }), 'nothing to build again for').toBeNull()
-    await expect(canvas.queryByText('No Claude Code or Codex account is connected yet.'), 'no advice about a build').toBeNull()
+    await expect(canvas.queryByText(explain('no_accounts').says), 'no advice about a build').toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver again' }))
     await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toBeVisible()
     await expect(canvas.queryByText('GitHub’s command line is signed out on Studio Mac')).toBeNull()
@@ -200,29 +204,136 @@ export const CutOff: Story = {
   },
 }
 
+export const StoppedBeforeItStarted: Story = {
+  ...failed('stopped', 'The delivery was stopped before it started. Deliver again when you’re ready.', { run: { state: 'stopped', claimedAt: null, endedAt: ago(2) } }),
+  name: 'Delivery stopped before a computer took it: nothing was opened, and the page says so',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The delivery was stopped')).toBeVisible()
+    await expect(canvas.getByText('This delivery hadn’t started. Deliver again when you’re ready.')).toBeVisible()
+    await expect(canvas.queryByText(/Legan doesn’t know whether the pull request was opened\./)).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('Not opened yet')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
+export const NotListedYet: Story = {
+  ...failed('pull_request_refused', 'GitHub took the pull request but doesn\'t list it yet. Try again, and Legan will link it.'),
+  name: 'Delivery failed: GitHub doesn’t list the pull request yet, so the page doesn’t claim that GitHub refused it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan couldn’t confirm the pull request')).toBeVisible()
+    await expect(canvas.queryByText('GitHub refused the pull request')).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('Not known')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
+const limited = (error: string, elapsed: number) => page('/work-order/WO-1', {
+  setup: () => {
+    const endedAt = new Date(nowMs() - elapsed * 60000).toISOString()
+    setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'pull_request_refused', error, endedAt } })()
+  },
+})
+const taken = "GitHub took the pull request. GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+
+export const LimitAhead: Story = {
+  ...limited(taken, 2),
+  name: 'GitHub took the pull request and the page says when to deliver again',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^GitHub took the pull request\. The GitHub account on Studio Mac can’t send more requests until .*\d+:\d\d.*\. Deliver again after that\.$/)).toBeVisible()
+  },
+}
+
+export const LimitPassed: Story = {
+  ...limited(taken, 25),
+  name: 'GitHub took the pull request and the reset time has passed',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan couldn’t confirm the pull request')).toBeVisible()
+    await expect(canvas.getByText('GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.')).toBeVisible()
+  },
+}
+
+export const LimitAfterHour: Story = {
+  ...limited("GitHub's hourly limit is used up. Wait up to an hour, then try again.", 65),
+  name: 'An hour has passed without a specific reset time',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('GitHub’s hourly limit was used up')).toBeVisible()
+    await expect(canvas.getByText('It was due to reset by now. Deliver again.')).toBeVisible()
+  },
+}
+
+export const HourlyLimit: Story = {
+  ...limited('GitHub couldn\'t answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.', 2),
+  name: 'Delivery failed: GitHub’s hourly limit is used up, so the page says to wait',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('GitHub’s hourly limit is used up')).toBeVisible()
+    await expect(canvas.getByText(/Wait up to an hour, then deliver again\.$/)).toBeVisible()
+    await expect(within(await section(canvasElement)).getByText('Not known')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
 export const Refused: Story = { ...failed('push_refused', 'GitHub refused the push. Changes must be made through a pull request with signed commits'), name: 'Delivery failed: GitHub refused the branch' }
 
 export const Moved: Story = {
   ...failed('branch_moved', 'The branch has other commits.'),
-  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again',
+  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again once an account is connected',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
-    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Open accounts' }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/settings/computers/mach-studio'))
+    await waitFor(() => expect(canvasElement.querySelector('[data-part="account"][data-pointed]')).toHaveFocus())
+    await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
+  },
+}
+
+export const BuildAgainWithoutAccount: Story = {
+  ...failed('branch_moved', 'The branch has other commits.'),
+  globals: { theme: 'light' },
+  name: 'Build again explains which account is needed beside the button',
+  play: async ({ canvasElement }) => {
+    const again = await within(canvasElement).findByRole('button', { name: 'Build again' })
+    const note = within(again.closest<HTMLElement>('[role="note"]')!)
+    await userEvent.click(again)
+    const reason = explain('no_accounts').says
+    await expect(again).toHaveAttribute('aria-description', reason)
+    await expect(note.getByText(reason)).toBeVisible()
+    const next = within(within(canvasElement).getByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('button', { name: 'Deliver again' })).toBeVisible()
+    await expect(next.queryByText(reason)).toBeNull()
+    await expect(note.getByRole('button', { name: 'Open accounts' })).toBeVisible()
+    await expect(getRoute().path).toBe('/work-order/WO-1')
+    await expect(getState().workAttempts).toHaveLength(1)
   },
 }
 
 export const ComputerRemoved: Story = {
-  ...failed('machine_revoked', '“Studio Mac” is no longer linked to Legan.'),
-  name: 'Delivery failed: the computer was removed, so delivering again is not offered',
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'machine_revoked', error: '“Studio Mac” is no longer linked to Legan.', endedAt: ago(2) } })()
+    update(s => ({
+      computers: s.computers!.map(one => ({ ...one, id: 'mach-desk', name: 'Workstation', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
+    }))
+  } }),
+  name: 'Delivery failed: the computer was removed, so delivering again is not offered and Build again offers another computer',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
-    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
+    await expect(canvas.getByText('The computer you chose was removed from Legan.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
-    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose computer' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Workstation')).toBeVisible())
+    await expect(menu.queryByText('Studio Mac')).toBeNull()
+    await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
   },
 }
 
@@ -235,16 +346,44 @@ export const BuildAgainWaits: Story = {
     const arrive = slowAnswers()
     update(s => ({
       computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
-      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
     await new Promise(resolve => setTimeout(resolve, 300))
+    await expect(within(again.closest<HTMLElement>('[role="note"]')!).queryByRole('status')).toBeNull()
     await userEvent.dblClick(again)
     await waitFor(() => expect(again, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
     await expect(getState().workAttempts).toHaveLength(1)
     arrive()
     await waitFor(() => expect(getState().workAttempts).toHaveLength(2))
     await expect(getState().workOrders?.[0]?.stage).toBe('queued')
+  },
+}
+
+const REASONS = ['branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked', 'gh_missing', 'push_refused', 'not_github', 'stopped']
+const SHOWN = [...ALL_STAGES.filter(stage => stage !== 'delivery_failed').map(stage => ({ stage, reason: null })), ...REASONS.map(reason => ({ stage: 'delivery_failed' as const, reason }))]
+const BUILDS: ReadonlySet<string> = new Set(['ready', 'failed', 'changes_requested', 'closed', 'branch_moved', 'pull_request_closed', 'commit_missing', 'machine_revoked'])
+
+export const EveryBuildSaysItsPrice: Story = {
+  ...at({ stage: 'ready' }),
+  name: 'In every state with a Build button, the page names the account that costs money once',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const { stage, reason } of SHOWN) {
+      const title = `Order that is ${reason ?? stage}`
+      setup({ stage, title, delivery: reason ? { state: 'failed', reason, error: 'It did not work.', endedAt: ago(2) } : null })()
+      update(s => ({
+        computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+        agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'api_key', plan: null, label: 'API key', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+        workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
+      }))
+      const count = BUILDS.has(reason ?? stage) ? 1 : 0
+      await waitFor(() => {
+        expect(canvasElement).toHaveTextContent(title)
+        expect(canvas.queryAllByRole('button', { name: /^Build( again| attempt \d+)?$/ }), title).toHaveLength(count)
+        expect(canvas.queryAllByText('Claude Code, API key costs money for each use.'), title).toHaveLength(count)
+      })
+    }
   },
 }
 
@@ -272,6 +411,17 @@ export const CannotCheck: Story = {
     await expect(canvas.getByText('GitHub’s command line is signed out on Studio Mac. Sign in there, then choose Check GitHub.')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
     await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeEnabled()
+  },
+}
+
+export const CannotCheckLimit: Story = {
+  ...at({ stage: 'delivered', delivery: { state: 'delivered', pullRequest: pullRequest({ seenAt: ago(300) }), endedAt: ago(400), unseen: { at: ago(180), reason: 'pull_request_refused', error: 'GitHub’s hourly limit was used up at the last check.' } } }),
+  name: 'Delivered, and the last check met GitHub’s hourly limit: the page names no waiting time',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan can’t check this pull request now')).toBeVisible()
+    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeEnabled()
+    await expect(canvas.getByText('GitHub’s hourly limit was used up at the last check. Choose Check GitHub to try again.')).toBeVisible()
   },
 }
 
@@ -367,3 +517,84 @@ const narrow = (id: string, name: string): Story => ({
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
 export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')
+
+const LONG_CHECK = `Typecheck_${'x'.repeat(160)}`
+const failedChecks: PullRequest['checks'] = {
+  state: 'failed', passed: 12, failed: 2, waiting: 0,
+  failing: [
+    { name: 'Lint', url: 'https://github.com/kestrel/client-portal/actions/runs/1' },
+    { name: LONG_CHECK, url: 'https://github.com/kestrel/client-portal/actions/runs/2' },
+  ],
+}
+
+export const ChecksFailed: Story = {
+  ...at(delivered({ draft: true, review: 'changes_requested', checks: failedChecks })),
+  name: 'Checks failed, with changes requested',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('2 of 14 checks failed')).toBeVisible()
+    await expect(within(card).getByText('Changes requested')).toBeVisible()
+    await expect(within(card).getByText('Draft')).toBeVisible()
+    await expect(within(card).getByRole('link', { name: 'Lint' })).toHaveAttribute('href', failedChecks.state === 'failed' ? failedChecks.failing[0]?.url : '')
+    await expect(within(card).getByRole('link', { name: LONG_CHECK })).toHaveAttribute('href', 'https://github.com/kestrel/client-portal/actions/runs/2')
+    await expect(within(card).getByText('2 of 14 checks failed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Changes requested').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Draft').closest('.dlv-fact')).not.toHaveAttribute('data-tone')
+  },
+}
+
+export const ChecksPassed: Story = {
+  ...at(delivered({ review: 'approved', checks: { state: 'passed', passed: 14, failed: 0, waiting: 0, failing: [] } })),
+  name: 'All checks passed, and approved',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('All 14 checks passed')).toBeVisible()
+    await expect(within(card).getByText('Approved')).toBeVisible()
+    await expect(within(card).getByText('All 14 checks passed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+    await expect(within(card).getByText('Approved').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+  },
+}
+
+export const ChecksWaiting: Story = {
+  ...at(delivered({ checks: { state: 'waiting', passed: 3, failed: 0, waiting: 2, failing: [] } })),
+  name: 'Checks still running',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Checks still running')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+  },
+}
+
+export const ChecksUnreadable: Story = {
+  ...at(delivered({ checks: { state: 'unreadable' }, merge: 'unknown' })),
+  name: 'Checks can’t be read with this sign-in',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Legan can’t read checks with this GitHub sign-in')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+    await expect(within(card).queryByText(/unknown|passed|Conflicts/)).toBeNull()
+  },
+}
+
+export const Conflicts: Story = {
+  ...at(delivered({ merge: 'conflicts' })),
+  name: 'Conflicts with the default branch',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Conflicts with the default branch')).toBeVisible()
+    await expect(within(card).getByText('Conflicts with the default branch').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+  },
+}
+
+export const ChecksFailedAt320: Story = {
+  ...inFrame('pages-factory-delivery--checks-failed', 320, 'Failed checks on a phone'),
+  name: 'Failed checks at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--checks-failed', found => found.querySelector('.dlv-card'))
+    const card = doc.querySelector('.dlv-card')!
+    await expect(card.scrollWidth, 'nothing in the card is cut').toBeLessThanOrEqual(card.clientWidth)
+    await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
+    const name = [...doc.querySelectorAll('a')].find(link => (link.textContent ?? '').startsWith('Typecheck_'))!
+    await expect(name.scrollWidth, 'a long check name stays in the card').toBeLessThanOrEqual(card.clientWidth)
+  },
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount } from '../../../../shared/index.ts'
 import type { MachineId, Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -30,7 +30,11 @@ test('the real runner and server carry an account from found to connected, chang
   setPollHold(platform, 1000)
   const browser = await testSignIn(app, platform)
   const shown = async () => (await handles.records.snapshot(browser.accountId)).records.filter(r => r.collection === 'agentAccounts').map(r => r.data as Omit<AgentAccount, 'id'>)
-  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  const sent: string[] = []
+  const server = serve({ fetch: async (request: Request) => {
+    sent.push(`${request.url} ${JSON.stringify([...request.headers])} ${await request.clone().text()}`)
+    return app.fetch(request)
+  }, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const dir = mkdtempSync(join(tmpdir(), 'legan-accounts-'))
   const status = join(dir, 'status.json')
@@ -42,23 +46,31 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   chmodSync(claudeBin, 0o755)
   const signIn = (email: string) => writeFileSync(status, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email, subscriptionType: 'max', loginExpiresAt: null, accessToken: 'sk-ant-oat01-PLANTED', credentials: '/home/minh/.claude/.credentials.json' }))
   signIn('minh.tran@example.com')
+  for (const [folder, file] of [['.claude', '.credentials.json'], ['.codex', 'auth.json']] as const) {
+    mkdirSync(join(dir, folder))
+    writeFileSync(join(dir, folder, file), JSON.stringify({ accessToken: 'sk-ant-oat01-PLANTED', refreshToken: 'refresh-PLANTED' }))
+  }
   const children = new Set<ReturnType<typeof spawn>>()
   t.after(async () => {
-    await Promise.all([...children].map(child => { const closed = once(child, 'close'); child.kill('SIGKILL'); return closed }))
+    await Promise.all([...children].map(child => {
+      const closed = once(child, 'close')
+      child.kill('SIGKILL')
+      return waitFor('the account runner to close', closed, { seen: () => output })
+    }))
     if ('closeAllConnections' in server) server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
+    await waitFor('the test server to close', new Promise<void>(resolve => server.close(() => resolve())), { seen: () => output })
     await platform.close()
     rmSync(dir, { recursive: true, force: true })
   })
   let output = ''
   const legan = (...args: string[]) => {
-    const child = spawn(process.execPath, [new URL('../../../../runner/cli.mjs', import.meta.url).pathname, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claudeBin, LEGAN_CODEX: join(dir, 'none') }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [new URL('../../../../runner/cli.mjs', import.meta.url).pathname, ...args], { env: { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claudeBin, LEGAN_CODEX: join(dir, 'none'), LEGAN_GROK: join(dir, 'no-grok') }, stdio: ['ignore', 'pipe', 'pipe'] })
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (output += String(chunk)))
     children.add(child)
     child.on('close', () => children.delete(child))
     return child
   }
-  const done = async (...args: string[]) => (await once(legan(...args), 'close'))[0] as number
+  const done = async (...args: string[]) => (await waitFor(`the ${args[0]} command to close`, once(legan(...args), 'close'), { seen: () => output }))[0] as number
   const { code } = await handles.machines.createPairingCode(browser.accountId)
   assert.equal(await done('pair', code, '--server', `http://127.0.0.1:${(server.address() as AddressInfo).port}`, '--name', 'Studio'), 0, output)
   const { machineId } = JSON.parse(readFileSync(join(dir, 'home/runner.json'), 'utf8')) as { machineId: MachineId }
@@ -84,7 +96,8 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   await reaches('disconnected', 't•••@e•••.org')
 
   const stored = JSON.stringify((await platform.db.query('select * from machines_accounts')).rows)
-  for (const secret of ['sk-ant-oat01-PLANTED', '.credentials.json', 'minh.tran@example.com', 'tuan@example.org']) {
-    for (const text of [stored, JSON.stringify(await shown()), output, readFileSync(join(dir, 'home/accounts.json'), 'utf8')]) assert.ok(!text.includes(secret), secret)
+  assert.ok(sent.some(text => text.includes('/api/runner/poll') && text.includes('t•••@e•••.org')))
+  for (const secret of ['sk-ant-oat01-PLANTED', 'refresh-PLANTED', '.credentials.json', 'minh.tran@example.com', 'tuan@example.org']) {
+    for (const text of [...sent, stored, JSON.stringify(await shown()), output, readFileSync(join(dir, 'home/accounts.json'), 'utf8')]) assert.ok(!text.includes(secret), secret)
   }
 })

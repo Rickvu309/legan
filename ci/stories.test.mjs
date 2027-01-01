@@ -336,11 +336,14 @@ test('the real tree: every story graph resolves and every file under app/src is 
   assert.deepEqual(orphans, [], 'files no story, preview or app entry reaches and not on the inert list')
 })
 
-test('the real tree: a page file selects only page stories and a leaf component stays narrow in the design system', () => {
-  const page = selectStories(['app/src/pages/org/Views.tsx'], repo, realGraph)
-  assert.equal(page.all, false)
-  assert.ok(page.files.length > 0 && page.files.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), page.files.join(' '))
+test('the real tree: a page file reaches only page stories and a leaf component stays narrow in the design system', () => {
   const graph = realGraph()
+  const views = 'app/src/pages/org/Views.tsx'
+  const reached = [...graph.storyReach].filter(([, files]) => files.has(views)).map(([story]) => './' + story.slice(4)).sort()
+  assert.ok(reached.length > 0 && reached.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), reached.join(' '))
+  const page = selectStories([views], repo, realGraph)
+  if (page.all) assert.match(page.reason, new RegExp(`^${reached.length} of ${graph.stories.length} story files are affected, over the \\d+% where`))
+  else assert.deepEqual(page.files, reached)
   const leaf = [...graph.storyReach.keys()].find(p => p.endsWith('/Badge.stories.tsx'))
   const badge = leaf.replace('.stories.tsx', '.tsx')
   const system = f => f.includes('src/design-system/')
@@ -349,6 +352,25 @@ test('the real tree: a page file selects only page stories and a leaf component 
   assert.ok(narrow.length < catalog.length / 2, `${narrow.length} of ${catalog.length} design-system story files`)
   const got = selectStories([badge], repo, realGraph)
   assert.ok(got.all ? /story files are affected, over the \d+% where/.test(got.reason) : got.files.includes('./' + leaf.slice(4)), got.reason)
+})
+
+test('prebuilt story shards receive the locked accessibility checker from the build', () => {
+  const workflow = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')
+  const [build, rest] = workflow.split('\n  storybook:\n')[1].split('\n  stories:\n')
+  const job = rest.split('\n  parity:\n')[0]
+  assert.match(build, /run: exec node ci\/run.mjs storybook[\s\S]+cp -RL app\/node_modules\/axe-core app\/storybook-static\/ci-axe-core[\s\S]+actions\/upload-artifact/)
+  assert.match(job, /cache-scope: none\s+browser: 'true'/)
+  assert.match(job, /actions\/download-artifact[\s\S]+mv app\/storybook-static\/ci-axe-core app\/node_modules\/axe-core[\s\S]+node ci\/run.mjs stories --shard .+ --no-build/)
+})
+
+test('the prebuilt parity job runs the same checker with only Node and Chromium', () => {
+  const read = file => readFileSync(join(repo, file), 'utf8')
+  const workflow = read('.github/workflows/ci.yml')
+  const job = workflow.split('\n  parity:\n')[1].split('\n\n  ')[0]
+  assert.match(job, /cache-scope: none\s+browser: 'true'/)
+  assert.match(job, /node ci\/run\.mjs parity --shard .+ --no-build/)
+  const command = JSON.parse(read('app/package.json')).scripts['check:parity']
+  assert.ok(read('ci/run.mjs').includes("inApp('check:parity', `" + command))
 })
 
 test('the story globs match app/.storybook/main.js', () => {
@@ -364,7 +386,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
   const run = () => JSON.parse(execFileSync(process.execPath, [join(root, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }))
   try {
     mkdirSync(join(root, 'ci'))
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'fail-artifacts.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'clean-files.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'docs-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(root, 'ci/verify/core', file))

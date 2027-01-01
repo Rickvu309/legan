@@ -48,7 +48,7 @@ async function account(enabled = true) {
     endedAt: activities.at(-1)?.at ?? null, factory: null, order: null,
   })) as unknown as Latest
   const sessions = agentSessions.map(data => ({ collection: 'agentSessions', id: data.id, data, rev: 1, deleted: false })) as unknown as WorkspaceRecord<'agentSessions'>[]
-  const list = async () => builds.needs(id, { latest, sessions, settings: await records.get(id, 'storeValues', 'settings') })
+  const list = async (queued: Latest = []) => builds.needs(id, { latest: [...latest, ...queued], sessions, settings: await records.get(id, 'storeValues', 'settings') })
   return { write, remove: (collection: string, one: string) => send(collection, one, 'delete'), list }
 }
 
@@ -67,8 +67,52 @@ test('each project’s rows equal what the Factory’s Home shows as needing the
   assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
 })
 
+test('a build that waits for the plan says so, and one that waits for a computer says that', async () => {
+  const { list } = await account()
+  const { session, run } = cases.records.workAttempts.find(one => one.id === 'portal-wo-queued:1')!
+  const step = async (queuedCause: Latest[number]['queuedCause']) => (await list([{ id: run, sessionId: session, state: 'queued', queuedCause } as Latest[number]])).find(one => one.key === 'WO-19')?.step
+  assert.deepEqual([await step('plan_limit'), await step('chosen_offline'), await step(null)], ['Waiting for the AI account', 'Waiting for a computer', 'Waiting for a computer'])
+})
+
 test('with the Factory off there are no rows', async () => {
   assert.deepEqual(await (await account(false)).list(), [])
+})
+
+test('an open pull request asks for the first problem, and a new problem is a new row', async () => {
+  const { write, list } = await account()
+  const path = '/work-order/WO-4'
+  const base = { url: 'https://github.com/kestrel/portal/pull/7', number: 7, title: '', branch: '', head: '', state: 'open', seenAt: '2027-01-04T06:01:00.000Z' }
+  const failed = { state: 'failed', passed: 1, failed: 2, waiting: 0, failing: [{ name: 'Lint' }] }
+  const row = async () => (await list()).filter(one => one.path === path)
+  assert.deepEqual(await row(), [])
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, lost: true, merge: 'conflicts', checks: failed, review: 'changes_requested' } }], 'patch')
+  const lost = await row()
+  assert.deepEqual(lost.map(one => [one.step, one.id]), [['Check the accepted commit', 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open']])
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, merge: 'conflicts', checks: failed, review: 'changes_requested' } }], 'patch')
+  const conflicts = await row()
+  assert.deepEqual(conflicts.map(one => one.step), ['Resolve the conflicts'])
+  assert.equal(conflicts[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:conflicts')
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, checks: failed, review: 'changes_requested' } }], 'patch')
+  const checks = await row()
+  assert.deepEqual(checks.map(one => one.step), ['See the failed checks'])
+  assert.equal(checks[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:checks')
+  assert.notEqual(checks[0]?.id, conflicts[0]?.id)
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, review: 'changes_requested' } }], 'patch')
+  const changes = await row()
+  assert.deepEqual(changes.map(one => one.step), ['See the requested changes'])
+  assert.equal(changes[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:changes')
+  for (const pullRequest of [
+    { ...base, checks: { state: 'waiting', passed: 0, failed: 0, waiting: 1, failing: [] } },
+    { ...base, checks: { state: 'unreadable' } },
+    { ...base, merge: 'unknown' },
+    { ...base, merge: 'clean', review: 'approved', draft: true, checks: { state: 'passed', passed: 4, failed: 0, waiting: 0, failing: [] } },
+    { ...base, state: 'closed', merge: 'conflicts' },
+  ]) {
+    await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest }], 'patch')
+    assert.deepEqual(await row(), [], JSON.stringify(pullRequest))
+  }
+  const standing = (await list()).find(one => one.key === 'WO-48')
+  assert.deepEqual([standing?.step, standing?.id], ['Check the accepted commit', 'factory:portal:portal-wo-lost:delivered:portal-wo-lost:1:dlv-portal-wo-lost'])
 })
 
 test('an id stays while its fact stays, and a new fact gives a new id', async () => {

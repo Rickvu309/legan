@@ -1,20 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import type { Block as DocBlock, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, EmptyState, Icon, SegmentedControl, Spinner, toast } from '../../../design-system/index.ts'
-import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
+import { api, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.ts'
 import { cloneBlocks, touch } from './DocumentActions.tsx'
-import { changeCount, diffBlocks, effectOf } from './docDiff.ts'
+import { changeCount, diffBlocks, effectOf, movedAt } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
 import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
 import { keptHere, type AnySlide } from './anySlide.ts'
 import { versionsOf } from './deckSlides.ts'
-import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
+import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, rowOf, savedTitle, titleOnRestore, versionName, versionTitle, type HistoryEntry as Row } from './historyRows.ts'
 import { diffSlides } from './runChanges.ts'
+import { numbersOf } from './revisionCompare.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.ts'
@@ -27,11 +28,7 @@ type Entry = BlockEntry | SlideEntry
 
 type Content = readonly AnySlide[] | readonly DocBlock[]
 
-type Diff = (before: Content, after: Content) => Entry[]
-
-type Row = ReturnType<typeof localVersions>[number] | ReturnType<typeof localDeckVersions>[number] | (DocumentVersion & { author: string | null })
-
-type Wanted = Parameters<typeof useVersionContent>[1]
+type Diff = (before: Content, after: Content, history?: Parameters<typeof diffBlocks>[2]) => Entry[]
 
 type Kind = 'deck' | 'document'
 
@@ -56,11 +53,17 @@ function DeckPreview({ entries, highlight }: DeckPreviewProps) {
   return <DeckReading slides={slides} changed={changed} removed={removed} />
 }
 
-export function restoreLocalBody(doc: Pick<Doc, 'id' | 'revisions'>, body: DocBlock[], me: string, restoredFrom?: number) {
+export function restoreLocalBody(doc: Pick<Doc, 'id' | 'title' | 'body' | 'revisions'>, body: DocBlock[], me: string, restoredFrom?: number, title = doc.title) {
   const revs = doc.revisions ?? []
+  const current = revs.find(rev => rev.applied !== false)
   const n = (revs[0]?.n ?? 0) + 1
+  const stamp = { who: me, date: todayLong(), time: timeNow() }
+  const keep = title !== doc.title && (savedTitle(current) !== doc.title)
+  const previous = keep ? [{ ...stamp, n, title: doc.title, body: cloneBlocks(doc.body ?? []) }, ...revs] : revs
+  const revision = keep ? n + 1 : n
   const reason = restoredFrom ? { reason: 'restore' as const, restoredFrom } : {}
-  patch('documents', doc.id, { revision: n, body: cloneBlocks(body), revisions: [{ n, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(body), ...reason }, ...revs], restoredAt: Date.now(), ...touch() })
+  const restored = { ...stamp, n: revision, title, body: cloneBlocks(body), ...reason }
+  patch('documents', doc.id, { title, revision, body: cloneBlocks(body), revisions: [restored, ...previous], restoredAt: Date.now(), ...touch() })
 }
 
 const serverDay = (iso: string) => {
@@ -73,16 +76,11 @@ const whenOf = (v: { at?: string; date?: string; time?: string }) => (v.at ? { d
   : { day: dayLabel(v.date), date: String(v.date ?? '').replace(/, \d{4}$/, ''), time: v.time })
 
 function useBody(doc: Doc, v: Row | undefined, local: boolean, kind: Kind): BodyState {
-  const loaded = useVersionContent(doc.id, local ? undefined : v as Wanted)
+  const loaded = useVersionContent(doc.id, v && 'source' in v ? v.source : undefined)
   if (!v) return { status: 'idle', body: null }
   if (!local) return { ...loaded, body: loaded.status === 'ready' ? contentOf(kind, loaded.version) : null }
   if (kind === 'deck') return { status: 'ready', body: versionsOf(doc).find(r => r.n === v.n)?.slides ?? NOTHING }
   return { status: 'ready', body: doc.revisions?.find(r => r.n === v.n)?.body ?? NOTHING }
-}
-
-function orderedNumbers(entries: readonly Entry[]) {
-  let count = 0
-  return entries.map(e => ('block' in e && e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
 }
 
 type DocHistoryDialogProps = { doc: Doc; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; children: ReactNode }
@@ -105,10 +103,12 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const synced = useServerVersions(doc.id)
+  const [refreshed, setRefreshed] = useState<DocumentVersion | null>(null)
   const localDeck = local && deck ? doc.versions : undefined
-  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => ({ ...v, author: authorOf(v, me) }))
-    : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.revisions, synced, me])
-  const versions = useMemo(() => foldAutosaves(all), [all])
+  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => {
+    const source = refreshed?.document === doc.id && refreshed.n === v.n && (refreshed.rev ?? 0) > (v.rev ?? 0) ? refreshed : v
+    return { ...source, source, author: authorOf(source, me) }
+  }) : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.id, doc.revisions, synced, refreshed, me])
   const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
   const route = useRoute()
   const addressed = route.path.endsWith('/' + doc.id) && route.query['v'] === 'history'
@@ -117,31 +117,48 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const wanted = useStore(s => s.historyAsk?.[doc.id]) ?? null
   useEffect(() => () => update(s => ({ historyAsk: Object.fromEntries(Object.entries(s.historyAsk ?? {}).filter(([key]) => key !== doc.id)) })), [doc.id])
   const selected = (addressed ? asked : picked) ?? wanted
-  const setSelected = (n: number) => (addressed ? navigate(`${route.path}?v=history&n=${n}`, { replace: true }) : setPicked(n))
+  const [opened, setOpened] = useState<readonly number[]>([])
+  const folded = useMemo(() => foldAutosaves(all, opened), [all, opened])
+  const held = rowOf(folded, selected)?.n === selected ? null : selected
+  const versions = useMemo(() => (held === null ? folded : foldAutosaves(all, [...opened, held])), [folded, all, opened, held])
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const restoringWork = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => restoringWork.current?.abort(), [doc.id])
+  const close = () => {
+    restoringWork.current?.abort()
+    onClose()
+  }
   const [saving, setSaving] = useState(false)
   const pane = useRef<HTMLDivElement>(null)
   const chosen = useRef<HTMLButtonElement>(null)
   const saysId = useId()
   const current = newestApplied(versions)?.n
-  const rev = versions.find(v => v.n === selected) || versions.find(v => v.n === current) || versions[0]
-  const gone = selected !== null && !!rev && rev.n !== selected
+  const found = rowOf(versions, selected)
+  const rev = found || versions.find(v => v.n === current) || versions[0]
+  const gone = selected !== null && !!rev && !found
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
+  const isFirst = (rev?.from ?? rev?.n) === 1
   const mine = useBody(doc, rev, local, kind)
   const before = useBody(doc, prev, local, kind)
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
+  const version = rev && ('source' in rev ? rev.source : deck ? versionsOf(doc).find(v => v.n === rev.n) : doc.revisions?.find(v => v.n === rev.n))
+  const earlierTitle = savedTitle(version) ?? doc.title
+  const restoredTitle = titleOnRestore(version, doc.title)
+  const changesTitle = restoredTitle !== doc.title
+  const isCurrent = rev?.n === current && !changesTitle
   const twoWays = rev && rev.n !== current && prev && prev.n !== current
-  const mode = twoWays ? compare ?? 'current' : rev?.n === current ? 'previous' : 'current'
+  const mode = twoWays ? compare ?? 'current' : isCurrent ? 'previous' : 'current'
   const now = (deck ? slides : doc.body) ?? NOTHING
   const diff = (deck ? diffSlides : diffBlocks) as Diff
   const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {
     if (!ready) return []
-    const list = diff(mode === 'current' ? now : prev ? before.body! : NOTHING, mine.body!)
+    const history = !local && !deck && rev ? { documentId: doc.id, before: mode === 'previous' ? prev?.n : undefined, after: rev.n } : undefined
+    const list = diff(mode === 'current' ? now : prev ? before.body! : isFirst ? NOTHING : mine.body!, mine.body!, history)
     return highlight ? list : list.filter(e => e.kind !== 'removed')
-  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff])
+  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff, local, deck, doc.id, rev, isFirst])
   const nameOf = (id: string) => people.find(p => p.id === id)?.name
   const named = (v: Row) => versionName(v, whenOf(v).time)
 
@@ -158,8 +175,8 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
 
   if (!rev) {
     return (
-      <DocHistoryDialog doc={doc} onClose={onClose}>
-        <EmptyState title="No saved versions yet" text="Save a version to keep this point in the history.">
+      <DocHistoryDialog doc={doc} onClose={close}>
+        <EmptyState title="No saved versions yet">
           {!readOnly && <Button kind="primary" loading={saving} onClick={saveFirst}>Save version</Button>}
         </EmptyState>
       </DocHistoryDialog>
@@ -169,20 +186,30 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const restore = async () => {
     if (local) {
       if (deck) restoreVersion(doc.id, rev.n)
-      else restoreLocalBody(doc, mine.body as DocBlock[], me, rev.n)
+      else restoreLocalBody(doc, mine.body as DocBlock[], me, rev.n, restoredTitle)
       toast('Version restored')
       onClose()
       return
     }
+    if (!('source' in rev)) return
+    const work = new AbortController()
+    restoringWork.current = work
     setRestoring(true)
     try {
-      await flushDocument(doc.id)
-      await restoreServerVersion(doc.id, rev.n)
+      await restoreServerVersion(doc, rev.source, { signal: work.signal })
+      if (work.signal.aborted) return
       toast('Version restored')
       onClose()
     } catch (error) {
+      if (work.signal.aborted) return
       toast(refusalText(error, 'restore'), { tone: 'error' })
-      setRestoring(false)
+      if ((error as { code?: string } | null)?.code === 'document_changed') {
+        const signal = AbortSignal.any([work.signal, AbortSignal.timeout(10_000)])
+        const updated = await api().documents.version(doc.id, rev.n, { signal }).catch(() => null) as DocumentVersion | null
+        if (updated && !work.signal.aborted) setRefreshed(updated)
+      }
+    } finally {
+      if (!work.signal.aborted) setRestoring(false)
     }
   }
   const state = failed
@@ -194,16 +221,25 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
     out.at(-1)!.revs.push(r)
     return out
   }, [])
+  const setSelected = (n: number, open: boolean) => {
+    setOpened(now => [...now, ...(rev.held ? [] : [rev.n]), ...(open ? [n] : [])])
+    if (addressed) navigate(`${route.path}?v=history&n=${n}`, { replace: true })
+    else setPicked(n)
+  }
   const moveSelection = (step: number) => {
     const next = versions[versions.indexOf(rev) + step]
-    if (next) setSelected(next.n)
+    if (next) setSelected(next.n, false)
   }
   const restoreButton = !readOnly && <>
     <i />
-    <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
-      aria-describedby={saysId} title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
+    <Button kind="primary" size="sm" disabled={isCurrent || restoring || !ready} onClick={restore}
+      aria-describedby={saysId} title={isCurrent ? 'This is the current version' : undefined}>Restore version</Button>
   </>
-  const says = !ready ? '' : mode === 'current' ? restoreSentence(named(rev), effectOf(diff(now, mine.body!)), deck ? 'slide' : 'block') : changedSentence(named(rev), prev && named(prev))
+  const noun = deck ? 'slide' : 'block'
+  const currentEffect = ready && mode === 'current' ? effectOf(diff(now, mine.body!)) : null
+  const says = !ready ? '' : mode === 'current' && currentEffect
+    ? restoreSentence(named(rev), { ...currentEffect, title: changesTitle }, noun)
+    : changedSentence(named(rev), prev && named(prev), isFirst) + (changesTitle ? ' Restoring this version changes the title.' : '')
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">
@@ -229,10 +265,11 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
             const { date, time } = whenOf(r)
             const shown = day.revs.length > 1 ? time : [date, time].filter(Boolean).join(', ')
             return (
-              <HistoryRow key={r.n} picked={r.n === rev.n} chosen={chosen} autosave={isAutosave(r)} onPick={() => setSelected(r.n)}>
+              <HistoryRow key={r.n} picked={r.n === rev.n} chosen={chosen} autosave={isAutosave(r)} onPick={() => setSelected(r.n, true)}>
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
+                  {row.number && <span><span className="sr-only">, </span>{row.number}</span>}
                   {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
                 </span>
                 {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author as string | undefined} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
@@ -244,11 +281,11 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
       ))}
     </HistoryRail>
   )
-  const numbers = orderedNumbers(entries)
+  const numbers = deck ? [] : numbersOf(entries as readonly BlockEntry[])
   return (
-    <DocHistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
+    <DocHistoryDialog doc={doc} onClose={close} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryPane title={<h1 className="ws-vh-title type-title">{doc.title}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} shown={entries}
+        <HistoryPane title={<h1 className="ws-vh-title type-title">{earlierTitle}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} moved={highlight ? movedAt(entries) : undefined} shown={entries}
           highlight={highlight} setHighlight={setHighlight} pane={pane} head={head} restore={restoreButton}>
           {at => state ?? (deck ? <DeckPreview entries={entries as readonly SlideEntry[]} highlight={highlight} />
             : <Blocks entries={entries as readonly BlockEntry[]} highlight={highlight} numbers={numbers} at={at} />)}

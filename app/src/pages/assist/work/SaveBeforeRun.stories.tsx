@@ -61,7 +61,7 @@ function saveSession({ runs, end }: Ending = DONE) {
       ],
     } satisfies AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/story-save?pane=' + DOC
+  return '/work/story-save?pane=' + DOC
 }
 
 const bodyText = () => getState().documents.find(d => d.id === DOC)?.body!.map((b: { id: string; text?: string }) => b.text).join('\n') ?? ''
@@ -69,7 +69,7 @@ const bodyText = () => getState().documents.find(d => d.id === DOC)?.body!.map((
 let server: { calls: Call[]; saves: { id: string; body: string }[] } | null = null
 
 const saveStory = (name: string, save: SaveFn, play: Story['play'], setup: () => string = saveSession): Story => ({
-  ...page('/workbench', { setup }),
+  ...page('/work', { setup }),
   name,
   beforeEach: () => {
     localStorage.removeItem('legan.split.work-session')
@@ -228,5 +228,5 @@ export const SaveBeforeRunStopped = saveStory('Save before run, stopped while it
   saveSession()
   update(s => ({ pendingWork: { ...s.pendingWork, [WAITING]: { input: { requestId: 'req-waiting', sessionId: WAITING, title: ASK, message: ASK, agent: 'claude', documentId: DOC, issueId: null, projectId: null, model: null, machineId: 'm' }, at: ago(0), error: 'Not sent yet' } } }))
   retryStart(WAITING)
-  return '/workbench/' + WAITING
+  return '/work/' + WAITING
 })

@@ -1,11 +1,14 @@
+import { scriptRuns } from '../replies.ts'
+import { filesKey } from '../keptUploads.ts'
+import { scriptFiles } from '../../../lib/uploads/testing/keptUploads.ts'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
-import type { Computer, ComputerAgent, Doc } from '../../../../../shared/index.ts'
+import type { Computer, ComputerAgent, Doc, SourcePick } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
-import { demoState } from '../../../lib/agent/computer.ts'
+import { anyAgent, demoState } from '../../../lib/agent/computer.ts'
 import { scriptWillRun } from '../workTarget.ts'
 import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { stopWork } from '../sessions.ts'
@@ -43,7 +46,7 @@ const home = async (canvasElement: HTMLElement) => {
 type Canvas = Awaited<ReturnType<typeof home>>
 
 export const WorkHomeCode: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, Code',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -65,7 +68,7 @@ export const WorkHomeCode: Story = {
 const issueChip = (c: Canvas, name: string) => c.getByRole('button', { name: `Remove ${name}` }).closest('.reslink')!
 
 export const WorkHomeIssue: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, link an issue from the add menu',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -94,7 +97,7 @@ export const WorkHomeIssue: Story = {
 }
 
 export const WorkHomeIssueStart: Story = {
-  ...page('/workbench?issue=ADV-84'),
+  ...page('/work?issue=ADV-84'),
   name: 'Work home, start and continue an issue',
   play: async ({ canvasElement }) => {
     let c = await home(canvasElement)
@@ -107,11 +110,11 @@ export const WorkHomeIssueStart: Story = {
     await userEvent.click(start)
     await waitFor(() => expect(getState().agentSessions.find(s => s.issue === 'ADV-84')).toBeTruthy())
     const { id } = getState().agentSessions.find(s => s.issue === 'ADV-84')!
-    await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
+    await waitFor(() => expect(getRoute().path).toBe('/work/' + id))
     await expect(getState().issues.find(i => i.id === 'ADV-84')!.delegate).toBe('legan')
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)!))).toBe(false))
-    navigate('/workbench?issue=ADV-84')
+    navigate('/work?issue=ADV-84')
     c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toBeVisible()
@@ -120,7 +123,7 @@ export const WorkHomeIssueStart: Story = {
     await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('ADV-84 keeps the model it started with.')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Continue chat' }))
-    await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
+    await waitFor(() => expect(getRoute().path).toBe('/work/' + id))
     await expect(getState().agentSessions.filter(s => s.issue === 'ADV-84')).toHaveLength(1)
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)!))).toBe(false))
@@ -128,7 +131,7 @@ export const WorkHomeIssueStart: Story = {
 }
 
 export const WorkHomeIssueKeyboard: Story = {
-  ...page('/workbench?issue=ADV-84'),
+  ...page('/work?issue=ADV-84'),
   name: 'Work home, issue by keyboard',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -150,7 +153,7 @@ export const WorkHomeIssueKeyboard: Story = {
 }
 
 export const WorkHomeStartWithoutOpening: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, start without opening',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -160,16 +163,16 @@ export const WorkHomeStartWithoutOpening: Story = {
     const started = await screen.findByText('Chat started')
     await expect(input).toHaveValue('')
     await expect(input).toHaveFocus()
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await userEvent.click(within(started.closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Open' }))
-    await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/work\/.+/))
     await settled(document)
     await expect(getComputedStyle(canvasElement.querySelector('.wsess-item-sub.fresh')!).opacity).toBe('1')
   },
 }
 
 export const WorkHomeModeByKeyboard: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, mode by keyboard',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -184,7 +187,7 @@ export const WorkHomeModeByKeyboard: Story = {
 }
 
 export const WorkHomeStopKeepsFocus: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, stop keeps the reply focused',
   beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
@@ -207,7 +210,7 @@ const boxOf = (el: Element) => {
 }
 
 export const WorkHomeFollowUpWhileWorking: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, follow-up while Legan works',
   beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
@@ -281,7 +284,7 @@ const stopSession = async (title: string) => {
 }
 
 export const WorkHomeSend: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, send',
   play: async ({ canvasElement }) => {
     const { c, reply, bubble, made } = await sendFromHome(canvasElement, 'Sort the filing checklist')
@@ -301,11 +304,11 @@ export const WorkHomeSend: Story = {
     await expect(getComputedStyle(circle).animationName).toBe('none')
     await expect(reply).toHaveFocus()
     const id = await stopSession('Sort the filing checklist')
-    navigate('/workbench')
+    navigate('/work')
     await home(canvasElement)
     const spy = recordAnimate()
     try {
-      navigate('/workbench/' + id)
+      navigate('/work/' + id)
       const again = await c.findByText('Sort the filing checklist', { selector: '.ses-prompt .as-bubble' })
       await expect(spy.made.filter(m => m.el === again)).toEqual([])
       await expect(cssAnimations(again)).toEqual([])
@@ -318,7 +321,7 @@ export const WorkHomeSend: Story = {
 }
 const REQUEST = 'Draft a one-page memo to the client about the new invoice terms, as a document.'
 export const WorkHomeReadyToSend: Story = {
-  ...page('/workbench', { setup: () => { saveDraft('work', REQUEST) } }),
+  ...page('/work', { setup: () => { saveDraft('work', REQUEST) } }),
   name: 'Work home, a request typed and ready to send',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -328,7 +331,7 @@ export const WorkHomeReadyToSend: Story = {
 }
 
 export const WorkHomeSendReducedMotion: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, send with reduced motion',
   play: async ({ canvasElement }) => withReducedMotion(async () => {
     const { reply, made } = await sendFromHome(canvasElement, 'Check the filing dates')
@@ -356,11 +359,11 @@ const runningSession = () => {
       ],
     }, ...s.agentSessions],
   }))
-  return '/workbench/story-running'
+  return '/work/story-running'
 }
 
 export const WorkSessionFollowUpWhileRunning: Story = {
-  ...page('/workbench', { setup: runningSession }),
+  ...page('/work', { setup: runningSession }),
   name: 'Work session, follow-up while Legan works',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -379,7 +382,7 @@ export const WorkSessionFollowUpWhileRunning: Story = {
 }
 
 export const WorkSessionOpenNoSend: Story = {
-  ...page('/workbench', { setup: runningSession }),
+  ...page('/work', { setup: runningSession }),
   name: 'Work session, opened with no recent send',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -396,7 +399,7 @@ export const WorkSessionOpenNoSend: Story = {
 const pops = (el: Element) => el.getAnimations().filter(a => (a as CSSAnimation).animationName === 'as-pop').length
 
 export const WorkSessionSendSwapPops: Story = {
-  ...page('/workbench', { setup: runningSession }),
+  ...page('/work', { setup: runningSession }),
   name: 'Work session, send pops only when it swaps with Stop',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -413,7 +416,7 @@ export const WorkSessionSendSwapPops: Story = {
 }
 
 export const WorkHomeIssueBusy: Story = {
-  ...page('/workbench?issue=ADV-84', {
+  ...page('/work?issue=ADV-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'ADV-84' } : x) })),
   }),
   name: 'Work home, issue Legan is working on',
@@ -426,17 +429,49 @@ export const WorkHomeIssueBusy: Story = {
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for ADV-84')
     await userEvent.type(input, 'Use the March list too{Enter}')
-    await expect(input).toHaveValue('Use the March list too')
-    await expect(screen.queryByText(/Send this when it finishes/)).toBeNull()
-    await expect(getRoute().path).toBe('/workbench')
-    await userEvent.clear(input)
+    await waitFor(() => expect(getRoute().path).toBe('/work/recipients'))
+    await waitFor(() => expect(within(canvasElement).getByDisplayValue('Use the March list too')).toBeVisible())
+    await expect(getState().composerDrafts?.['work']).toBeUndefined()
+  },
+}
+
+export const WorkHomeIssueBusyDraftKept: Story = {
+  ...WorkHomeIssueBusy,
+  name: 'Work home, a follow-up stays in New chat when the chat already has a draft',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    saveDraft('session:recipients', 'Ask Lan first')
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Use the March list too')
     await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
-    await waitFor(() => expect(getRoute().path).toBe('/workbench/recipients'))
+    await waitFor(() => expect(within(canvasElement).getByDisplayValue('Ask Lan first')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('This chat already has a draft, so your follow-up stays in New chat.')).toBeVisible())
+    await expect(getState().composerDrafts?.['work']).toBe('Use the March list too')
+  },
+}
+
+export const WorkHomeIssueBusyCutOffFile: Story = {
+  ...WorkHomeIssueBusy,
+  name: 'A file that didn’t finish uploading is still named in the chat a follow-up opens',
+  beforeEach: () => {
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    saveDraft('work:files:unsent', JSON.stringify([{ key: 'cut', name: 'march.csv', state: 'uploading' }]))
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Use the March list too')
+    await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
+    await waitFor(() => expect(getRoute().path).toBe('/work/recipients'))
+    const files = within(await within(canvasElement).findByRole('group', { name: 'Attached files' }))
+    await waitFor(() => expect(files.getByText('march.csv')).toBeVisible())
+    await expect(files.getByText('Didn’t finish uploading. Attach it again.')).toBeVisible()
   },
 }
 
 export const WorkHomeNoProjects: Story = {
-  ...page('/workbench', { fresh: true }),
+  ...page('/work', { fresh: true }),
   name: 'Work home, no projects',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -449,7 +484,7 @@ export const WorkHomeNoProjects: Story = {
 }
 
 export const WorkHomeComputer: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, this computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -463,7 +498,7 @@ export const WorkHomeComputer: Story = {
 }
 
 export const WorkHomeDestinations: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, the computer picker open',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -489,20 +524,19 @@ const UBUNTU: Computer = {
 const THINKPAD_CODEX: Computer = { ...THINKPAD, agents: [ready[1]!] }
 
 export const WorkHomePickForAgentGone: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-5-codex-mini' } } })) }),
-  name: 'Work home, a pick for an agent that is no longer ready runs on the ready agent’s default',
+  ...page('/work', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-5-codex-mini' } } })) }),
+  name: 'Work home, a pick for an agent that is no longer ready stays that pick',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    const chip = await c.findByRole('button', { name: /^Model: Claude/ })
-    const picked = chip.getAttribute('aria-label')
+    await expect(await c.findByRole('button', { name: 'Model: GPT-5 Codex Mini' })).toBeVisible()
     update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
-    await waitFor(() => expect(c.getByRole('button', { name: /^Model: / })).toHaveAttribute('aria-label', picked))
+    await waitFor(() => expect(c.getByRole('button', { name: /^Model: Claude/ })).toBeVisible())
   },
 }
 
 export const WorkHomePickElsewhere: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }, THINKPAD_CODEX], workView: { ...s.workView, runWith: { agent: 'codex', model: null } } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }, THINKPAD_CODEX], workView: { ...s.workView, runWith: { agent: 'codex', model: null } } })) }),
   name: 'Work home, a pick for an agent that only an offline computer has stays that pick',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -514,7 +548,7 @@ export const WorkHomePickElsewhere: Story = {
 }
 
 export const WorkHomeComputers: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
   name: 'Work home, two computers',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -536,7 +570,7 @@ export const WorkHomeComputers: Story = {
 const CLAUDE_ONLY: Computer = { ...STUDIO, id: 'mach_claude', name: 'Claude Mac', agents: [{ ...ready[0]!, model: null }] }
 
 export const WorkHomeOneAgent: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [CLAUDE_ONLY], computer: { ...s.computer, agent: 'codex' } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [CLAUDE_ONLY], computer: { ...s.computer, agent: 'codex' } })) }),
   name: 'Work home, a computer with only Claude Code',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -555,7 +589,7 @@ export const WorkHomeOneAgent: Story = {
 const CODEX_MODELS: Computer = { ...STUDIO, agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'] }] }
 
 export const WorkHomeCodexModels: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [CODEX_MODELS], computer: { ...s.computer, agent: 'codex', models: { codex: 'gpt-5-codex' } } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [CODEX_MODELS], computer: { ...s.computer, agent: 'codex', models: { codex: 'gpt-5-codex' } } })) }),
   name: 'Work home, Codex offers its default and the models the computer reports',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -569,19 +603,21 @@ export const WorkHomeCodexModels: Story = {
 }
 
 export const WorkHomeNoComputer: Story = {
-  ...page('/workbench', { setup: () => demoState('not_connected') }),
+  ...page('/work', { setup: () => demoState('not_connected') }),
   name: 'Work home, no computer on this device',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     const chip = c.getByRole('button', { name: 'Add computer' })
     await expect(chip).not.toHaveAttribute('aria-haspopup')
+    await pickMode(c, 'Code')
+    await expect(c.getByText('Add a computer so Legan can start.', { ignore: '.sr-only' })).toBeVisible()
     await userEvent.click(chip)
     await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 
 export const WorkHomeNoComputerSend: Story = {
-  ...page('/workbench', { setup: () => demoState('not_connected') }),
+  ...page('/work', { setup: () => demoState('not_connected') }),
   name: 'Work home, no computer on this device, send',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -634,13 +670,13 @@ const statusWith = (dialog: Canvas, text: string) => dialog.getAllByRole('status
 const WINDOWS_COMMAND = /\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/
 
 export const WorkHomeAddComputer: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, add computer',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement)
     await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
-    await expect(statusWith(dialog, 'Waiting for your computer…')).toBeVisible()
+    await expect(statusWith(dialog, 'Waiting for computer…')).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
     await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(WINDOWS_COMMAND))
@@ -650,7 +686,7 @@ export const WorkHomeAddComputer: Story = {
 }
 
 export const WorkHomeAddComputerOnWindows: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, add computer on Windows',
   decorators: [...withPairing, Story => <OnWindows Story={Story} />],
   play: async ({ canvasElement }) => {
@@ -661,7 +697,7 @@ export const WorkHomeAddComputerOnWindows: Story = {
 }
 
 export const WorkHomeComputerChecking: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, computer connected, checking its agents',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -671,16 +707,16 @@ export const WorkHomeComputerChecking: Story = {
     await expect(await c.findByRole('button', { name: 'Computer: Office desktop, checking', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
     await expect(within(statusWith(dialog, 'Connected')!).getByText('Office desktop')).toBeVisible()
-    await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Checking agents…')).toBeVisible())
     update(state => ({ computers: state.computers!.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
     await expect(await c.findByRole('button', { name: 'Computer: Office desktop', hidden: true })).toBeInTheDocument()
-    await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('listitem', { name: 'Claude Code: Ready' })).toBeVisible())
     await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
 }
 
 export const WorkHomeComputerConnected: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, computer connected',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -704,6 +740,22 @@ const MANY_FILES = [
   { key: 'd', name: 'budget.xlsx', state: 'failed', error: 'The upload failed.' },
   ...Array.from({ length: 16 }, (_, i) => ({ key: `f${i}`, name: `appendix-${i + 1}.pdf`, state: 'ready', text: 'ok' })),
 ] as Parameters<typeof WorkFiles>[0]['files']
+
+const READING_FILES = [
+  { key: 'a', name: 'client-notes.md', state: 'ready', text: 'ok' },
+  { key: 'b', name: LONG_NAME, state: 'ready', text: 'waiting', reading: true },
+  { key: 'c', name: 'budget.xlsx', state: 'ready', text: 'waiting' },
+] as Parameters<typeof WorkFiles>[0]['files']
+
+export const WorkHomeFilesReading: Story = {
+  name: 'Work home, a file still being read',
+  render: () => <div className="as-hero-col" style={{ margin: '40px auto' }}><WorkFiles files={READING_FILES} onRemove={() => {}} /></div>,
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole('group', { name: 'Attached files' })
+    await expect(within(row).getAllByText('Reading the text…')).toHaveLength(1)
+    await expect(within(row).getAllByText(/will try again/)).toHaveLength(1)
+  },
+}
 
 export const WorkHomeManyFiles: Story = {
   name: 'Work home, many files',
@@ -734,7 +786,7 @@ const settledStyle = async (el: Element, prop: 'boxShadow' | 'borderColor', not:
 }
 
 export const WorkHomeFocusShows: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, the card shows focus',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -755,7 +807,7 @@ export const WorkHomeFocusShows: Story = {
 }
 
 export const WorkHomeReplyShowsFocus: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, the reply shows focus',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -776,7 +828,7 @@ export const WorkHomeReplyShowsFocus: Story = {
 }
 
 export const WorkHomeDropFile: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, drop a file',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -789,7 +841,7 @@ export const WorkHomeDropFile: Story = {
     input.dispatchEvent(drop)
     await expect(over.defaultPrevented).toBe(true)
     await expect(drop.defaultPrevented).toBe(true)
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
   },
 }
 
@@ -821,7 +873,7 @@ function Dropping({ Story }: { Story: StoryFn }) {
 }
 
 export const WorkHomeDropRest: Story = {
-  ...page('/workbench', withDropDraft),
+  ...page('/work', withDropDraft),
   name: 'Work home, a draft before a drop',
   play: async ({ canvasElement }) => {
     const { col } = await dropParts(canvasElement)
@@ -830,7 +882,7 @@ export const WorkHomeDropRest: Story = {
 }
 
 export const WorkHomeDropState: Story = {
-  ...page('/workbench', withDropDraft),
+  ...page('/work', withDropDraft),
   decorators: [Story => <Dropping Story={Story} />],
   name: 'Work home, files dragged over the card',
   play: async ({ canvasElement }) => {
@@ -884,7 +936,7 @@ function InCode({ Story }: { Story: StoryFn }) {
 const inCode: Decorator[] = [Story => <InCode Story={Story} />]
 
 export const WorkHomeAgentsChecking: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [{ ...STUDIO, lastSeenAt: null, agents: [] }] }) }),
+  ...page('/work', { setup: () => update({ computers: [{ ...STUDIO, lastSeenAt: null, agents: [] }] }) }),
   name: 'Work home, checking the computer’s agents',
   decorators: inCode,
   play: async ({ canvasElement }) => {
@@ -904,7 +956,7 @@ export const WorkHomeAgentsChecking: Story = {
 }
 
 export const WorkHomeNoAgentReady: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [{ ...STUDIO, agents: [] }] }) }),
+  ...page('/work', { setup: () => update({ computers: [{ ...STUDIO, agents: [] }] }) }),
   name: 'Work home, no agent ready',
   decorators: [...withPairing, ...inCode],
   play: async ({ canvasElement }) => {
@@ -913,7 +965,7 @@ export const WorkHomeNoAgentReady: Story = {
     await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('Legan can’t work on this computer yet.')).toBeVisible())
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Set up an agent…' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
   },
 }
 
@@ -924,7 +976,7 @@ const manyIssues = () => update(s => {
 })
 
 export const WorkHomeManyIssues: Story = {
-  ...page('/workbench', { setup: manyIssues }),
+  ...page('/work', { setup: manyIssues }),
   name: 'Work home, 300 more issues in the add menu',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -953,7 +1005,7 @@ const twoSources = () => {
 }
 
 export const WorkHomeSourcesSent: Story = {
-  ...page('/workbench', { setup: twoSources }),
+  ...page('/work', { setup: twoSources }),
   name: 'Work home, a page that hands over a source adds it to the unsent ones, and sending clears them',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -964,7 +1016,7 @@ export const WorkHomeSourcesSent: Story = {
     await waitFor(() => expect(c.queryByRole('button', { name: /^Remove (Roast log|Stock note)$/ })).toBeNull())
     await expect(extrasOf('work').sources).toEqual([])
     await expect(getState().runs.find(run => run.sources?.includes(KEPT_SOURCE))?.sources).toEqual([KEPT_SOURCE, HANDED_SOURCE])
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
   },
 }
 
@@ -982,7 +1034,7 @@ function OpensAddMenu({ Story }: { Story: StoryFn }) {
 }
 
 export const WorkHomeAddMenu: Story = {
-  ...page('/workbench', { setup: manyIssues }),
+  ...page('/work', { setup: manyIssues }),
   decorators: [Story => <OpensAddMenu Story={Story} />],
   name: 'Work home, the add menu open with its Issues section',
   play: async () => {
@@ -1016,7 +1068,7 @@ function SearchesAddMenu({ Story }: { Story: StoryFn }) {
 }
 
 export const WorkHomeIssueSearchCut: Story = {
-  ...page('/workbench', { setup: manyIssues }),
+  ...page('/work', { setup: manyIssues }),
   decorators: [Story => <SearchesAddMenu Story={Story} />],
   name: 'Work home, an issue search with more matches than it shows',
   play: async () => {
@@ -1033,7 +1085,7 @@ const pickMode = async (c: Canvas, name: string) => {
 }
 
 export const WorkHomeDockSameChips: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, the dock keeps its chips with and without a computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1058,7 +1110,7 @@ const menuItems = () => ['menuitem', 'menuitemradio', 'menuitemcheckbox'].flatMa
 const rowMenus = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('.composer-modes-row [aria-haspopup=menu]')]
 
 export const WorkHomeNoOneItemMenu: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, no menu in the tab row opens with one item',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1080,7 +1132,7 @@ const textAfter = (col: Node, card: Node) => {
 }
 
 export const WorkHomeNothingUnderCard: Story = {
-  ...page('/workbench?issue=ADV-84', {
+  ...page('/work?issue=ADV-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'ADV-84' } : x) })),
   }),
   name: 'Work home, nothing sits under the card',
@@ -1099,7 +1151,7 @@ export const WorkHomeNothingUnderCard: Story = {
 }
 
 export const WorkHomeNoComputerEnter: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, Enter with no computer opens Add computer and keeps the draft',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1111,7 +1163,7 @@ export const WorkHomeNoComputerEnter: Story = {
     await expect(send).toHaveAccessibleDescription(/computer/i)
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
@@ -1130,11 +1182,11 @@ const backInDraft = async (c: Canvas, draft: string) => {
   await expect([input.value, input.selectionStart, input.selectionEnd]).toEqual([draft, draft.length, draft.length])
   await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
   await userEvent.keyboard('{Enter}')
-  await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
+  await waitFor(() => expect(getRoute().path).toMatch(/^\/work\/.+/))
 }
 
 export const WorkHomeDoneBackToDraft: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, Done in Add computer returns to the draft and Enter sends it',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1147,7 +1199,7 @@ export const WorkHomeDoneBackToDraft: Story = {
 }
 
 export const WorkHomeNoComputerEnterThenSend: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, Enter with no computer, pair, Done, then Enter sends',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1159,7 +1211,7 @@ export const WorkHomeNoComputerEnterThenSend: Story = {
 }
 
 export const WorkHomeTabs: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, Issue, Chat and Code tabs',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1177,7 +1229,7 @@ export const WorkHomeTabs: Story = {
 }
 
 export const WorkHomeTabsHoldHeight: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, the card holds one height across tabs',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1193,7 +1245,7 @@ export const WorkHomeTabsHoldHeight: Story = {
 }
 
 export const WorkHomeChatModelShort: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, Chat model chip shows the short name',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1203,7 +1255,7 @@ export const WorkHomeChatModelShort: Story = {
 }
 
 export const WorkHomeOneOnline: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, one computer online',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1217,7 +1269,7 @@ export const WorkHomeOneOnline: Story = {
 const modelChip = (c: Canvas) => c.getByRole('button', { name: /^Model: / })
 
 export const WorkHomeNoComputerModel: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, Code with no computer names the model it will use',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1229,7 +1281,7 @@ export const WorkHomeNoComputerModel: Story = {
 }
 
 export const WorkHomeNoComputerNoModel: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [], computer: { ...s.computer, models: {} } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [], computer: { ...s.computer, models: {} } })) }),
   name: 'Work home, Code with no computer and no model known names the agent',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1241,7 +1293,7 @@ export const WorkHomeNoComputerNoModel: Story = {
 }
 
 export const WorkHomeNoComputerChip: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  ...page('/work', { setup: () => update({ computers: [] }) }),
   name: 'Work home, no computer',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1256,7 +1308,7 @@ export const WorkHomeNoComputerChip: Story = {
 }
 
 export const WorkHomeRecentResults: Story = {
-  ...page('/workbench', { setup: () => update(s => {
+  ...page('/work', { setup: () => update(s => {
     const [first, second] = s.documents
     const made = (id: string, document: string, ended: string) => ({ ...s.agentSessions[0]!, id, document, documents: [document], activities: [], runs: [{ id: 'run-' + id, state: 'done' as const, agent: 'claude' as const, startedAt: ended, endedAt: ended }] })
     return { agentSessions: [made('story-old', first!.id, '2026-11-01T09:00:00.000Z'), made('story-new', second!.id, '2026-11-02T09:00:00.000Z')] }
@@ -1268,14 +1320,14 @@ export const WorkHomeRecentResults: Story = {
     const shelf = within(c.getByRole('region', { name: 'Recent results' }))
     const rows = shelf.getAllByRole('link')
     await expect(rows.map(row => row.querySelector('.as-shelf-name')!.textContent)).toEqual([second!.title, first!.title])
-    await expect(rows[0]).toHaveAttribute('href', expect.stringContaining('/workbench/story-new'))
+    await expect(rows[0]).toHaveAttribute('href', expect.stringContaining('/work/story-new'))
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'x')
     await waitFor(() => expect(c.queryByRole('region', { name: 'Recent results' })).toBeNull())
   },
 }
 
 export const WorkHomeStarts: Story = {
-  ...page('/workbench', { setup: () => update({ agentSessions: [], runs: [] }) }),
+  ...page('/work', { setup: () => update({ agentSessions: [], runs: [] }) }),
   name: 'Work home, a new workspace starts from a deliverable',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1288,36 +1340,60 @@ export const WorkHomeStarts: Story = {
   },
 }
 
+const chatRoute = { agent: 'codex', source: 'codex/mark/1', model: null } as const
+let askedPick: SourcePick | null = null
+
 function RuledElsewhere({ Story }: { Story: StoryFn }) {
-  const [asked] = useState(() => scriptWillRun(async ({ pick }) => ({
-    chosen: { agent: pick?.agent ?? 'codex', source: 'codex/mark/1', label: 'm…v@kestrel.example', model: pick ? pick.model ?? null : null, machine: pick?.machine ?? UBUNTU.id, account: 'agac_1', reason: pick ? 'picked' : 'your_setting', because: pick?.machine ? 'picked' : 'same_source' },
-    waiting: null, refused: null,
-  })))
+  const [asked] = useState(() => scriptWillRun(async ({ pick }) => {
+    askedPick = pick ?? null
+    return {
+      chosen: { ...chatRoute, agent: pick?.agent ?? chatRoute.agent, label: 'm…v@kestrel.example', model: pick?.model ?? null, machine: pick?.machine ?? UBUNTU.id, account: 'agac_1', reason: pick ? 'picked' : 'your_setting', because: pick?.machine ? 'picked' : 'same_source' },
+      waiting: null, refused: null,
+    }
+  }))
   useEffect(() => () => scriptWillRun(null), [])
   return <Story key={String(asked)} />
 }
 
+export const WorkHomePickedComputerGone: Story = {
+  ...page('/work', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }, THINKPAD], computer: { ...s.computer, agent: 'claude', machine: UBUNTU.id, routes: { chat: chatRoute } }, workView: { ...s.workView, runWith: { machine: STUDIO.id, model: null } } })) }),
+  decorators: Story => <RuledElsewhere Story={Story} />,
+  name: 'Work home, new work goes to the computer the chip shows after the picked one was removed',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible())
+    await waitFor(() => expect(askedPick).toMatchObject({ machine: STUDIO.id }))
+    update({ computers: [{ ...UBUNTU, agents: ready }, THINKPAD] })
+    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
+    await waitFor(() => expect(askedPick?.machine ?? null).toBeNull())
+  },
+}
+
 export const WorkHomeFollowsYourSetting: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }], computer: { ...s.computer, agent: 'claude', machine: STUDIO.id } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }], computer: { ...s.computer, agent: 'claude', machine: STUDIO.id, routes: { chat: chatRoute } } })) }),
   decorators: Story => <RuledElsewhere Story={Story} />,
   name: 'Work home, a new job shows where your setting sends it, and a pick is for that job only',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
-    await pickMode(c, 'Code')
-    await expect(await c.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Computer: Office desktop' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Studio Mac' }))
-    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible())
-    await expect(getState().workView?.runWith).toMatchObject({ agent: 'codex', machine: STUDIO.id })
-    await expect(c.queryByText(/^Uses /)).toBeNull()
-    update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
-    await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
+    for (const mode of ['Chat', 'Code']) {
+      await pickMode(c, mode)
+      await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
+      if (mode === 'Code') await expect(await c.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+      await userEvent.click(c.getByRole('button', { name: 'Computer: Office desktop' }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Studio Mac' }))
+      await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible())
+      await expect(getState().workView?.runWith).toEqual({ machine: STUDIO.id, model: null })
+      await waitFor(() => expect(askedPick).toEqual({ agent: 'codex', machine: STUDIO.id, model: null }))
+      if (mode === 'Code') await expect(c.getByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+      await expect(c.queryByText(/^Uses /)).toBeNull()
+      update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
+      await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
+    }
   },
 }
 
 export const WorkHomeOneOffline: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [THINKPAD] }) }),
+  ...page('/work', { setup: () => update({ computers: [THINKPAD] }) }),
   name: 'Work home, one computer offline',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
@@ -1327,6 +1403,7 @@ export const WorkHomeOneOffline: Story = {
     await pickMode(c, 'Code')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
+    await expect(c.getByText('Your computer is offline. Wake it, or start Legan on it again.', { ignore: '.sr-only' })).toBeVisible()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
@@ -1334,7 +1411,7 @@ export const WorkHomeOneOffline: Story = {
 }
 
 export const WorkHomeOfflineChooseAnother: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [THINKPAD, STUDIO], computer: { ...s.computer, machine: THINKPAD.id } })) }),
+  ...page('/work', { setup: () => update(s => ({ computers: [THINKPAD, STUDIO], computer: { ...s.computer, machine: THINKPAD.id } })) }),
   name: 'Work home, offline computer with another one online',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1348,7 +1425,7 @@ export const WorkHomeOfflineChooseAnother: Story = {
 }
 
 export const WorkHomeCodeTab: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   decorators: inCode,
   name: 'Work home, Code tab',
   play: async ({ canvasElement }) => {
@@ -1372,7 +1449,7 @@ function InIssue({ Story }: { Story: StoryFn }) {
 }
 
 export const WorkHomeIssueTab: Story = {
-  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  ...page('/work', { setup: () => update({ computers: [STUDIO] }) }),
   decorators: [Story => <InIssue Story={Story} />],
   name: 'Work home, Issue tab',
   play: async ({ canvasElement }) => {
@@ -1384,7 +1461,7 @@ export const WorkHomeIssueTab: Story = {
 }
 
 export const WorkHomeIssueCreate: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, create an issue from the Issue tab',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1395,7 +1472,7 @@ export const WorkHomeIssueCreate: Story = {
     const made = getState().issues.find(i => i.title === 'Check the filing date')
     await expect(made).toBeTruthy()
     const toast = await screen.findByText(`${made!.id} created`)
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await expect(getState().issueDrafts?.[made!.team!]).toBeUndefined()
     const fresh = within(await c.findByRole('group', { name: 'New issue' }))
     await waitFor(() => expect(fresh.getByRole('textbox', { name: 'Issue title' })).toHaveValue(''))
@@ -1405,7 +1482,7 @@ export const WorkHomeIssueCreate: Story = {
 }
 
 export const WorkHomeLinkedIssue: Story = {
-  ...page('/workbench?issue=ADV-84'),
+  ...page('/work?issue=ADV-84'),
   name: 'Work home, a linked issue on the card',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -1416,7 +1493,7 @@ export const WorkHomeLinkedIssue: Story = {
 }
 
 export const WorkHomeIssueChipWords: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   decorators: [Story => <InIssue Story={Story} />],
   name: 'Work home, every issue chip says what it is',
   play: async ({ canvasElement }) => {
@@ -1453,7 +1530,7 @@ const greetingAbove = async (canvasElement: HTMLElement) => {
   await expect(greeting.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.top)
 }
 export const WorkHomeGreeting: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work home, only the greeting above the composer, which keeps its place',
   play: async ({ canvasElement }) => {
     await home(canvasElement)
@@ -1470,7 +1547,7 @@ export const WorkHomeGreeting: Story = {
   },
 }
 
-export const WorkHomeNoComputerNarrow = { ...page('/workbench', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
+export const WorkHomeNoComputerNarrow = { ...page('/work', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
 
 const visibleChip = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('.as-computer')].find(el => el.checkVisibility())!
 const box = (story: { render: () => ReactNode }, width: number) => () => <div className="as-story-box" style={{ width, height: '100dvh', overflow: 'hidden' }}>{story.render()}</div>
@@ -1523,7 +1600,7 @@ const computersNamed = (name: string) => () => update(s => ({ computers: [{ ...S
 const LONG_COMPUTER = 'Studio Mac mini in the back office'
 
 export const WorkHomeLongComputerName = {
-  ...page('/workbench', { setup: computersNamed(LONG_COMPUTER) }),
+  ...page('/work', { setup: computersNamed(LONG_COMPUTER) }),
   name: 'Work home, a long computer name, still',
 }
 
@@ -1599,7 +1676,7 @@ export const WorkHomeAddComputerUnfoldsWhereItFits: Story = {
 }
 
 const SHORT_COMPUTER = 'Mac mini'
-const computerNamed = (name: string) => page('/workbench', { setup: computersNamed(name) })
+const computerNamed = (name: string) => page('/work', { setup: computersNamed(name) })
 export const WorkHomeShortComputerName: Story = { ...computerNamed(SHORT_COMPUTER), name: 'Work home, a short computer name, still' }
 
 const tabsOf = (root: ParentNode) => root.querySelector<HTMLElement>('.as-hero-composer .composer-modes')!
@@ -1773,5 +1850,417 @@ export const WorkHomeFoldedTabLongPress: Story = {
     await expect(chat, 'lifting the finger keeps Chat').toHaveAttribute('aria-checked', 'true')
     await expect(code).toHaveAttribute('aria-checked', 'false')
     await expect(page.getByRole('tooltip'), 'the tip stays after the finger lifts').toBeVisible()
+  },
+}
+
+const THREE_AGENTS: Computer = {
+  ...UBUNTU, id: 'mach_linux', name: 'Linux desktop',
+  agents: [
+    { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null },
+    { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] },
+    { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one', 'model-two'] },
+  ],
+}
+const withGrok = (path: string, computer: Computer) => page(path, { setup: () => update(s => ({ computers: [computer], computer: { ...s.computer, machine: computer.id, agent: 'grok', models: {} } })) })
+const menuFits = (menu: HTMLElement) => {
+  const { left, right, top, bottom } = menu.getBoundingClientRect()
+  return left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight
+}
+
+export const GrokThreeAgents: Story = {
+  ...withGrok('/work', THREE_AGENTS),
+  name: 'The model menu lists three agents, and a model of Grok Build can be picked',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(canvas.getByRole('radio', { name: 'Code' }))
+    const chip = await canvas.findByRole('button', { name: 'Model: Grok Build default' })
+    await expect(chip).toHaveTextContent('Grok Build default')
+    await userEvent.click(chip)
+    const list = await screen.findByRole('menu', { name: 'Model' })
+    const menu = within(list)
+    for (const name of ['Claude Code', 'Codex', 'Grok Build']) await waitFor(() => expect(menu.getByText(name, { exact: true })).toBeVisible())
+    await waitFor(() => expect(menuFits(list)).toBe(true))
+    await expect(menu.getByRole('menuitemradio', { name: 'Grok Build default' })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemradio', { name: 'Codex default' })).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'model-two' }))
+    await expect(await canvas.findByRole('button', { name: 'Model: model-two' })).toHaveTextContent('model-two')
+    await expect(getState().workView?.runWith).toMatchObject({ agent: 'grok', model: 'model-two' })
+  },
+}
+
+export const GrokNoModelsReported: Story = {
+  ...withGrok('/work', { ...THREE_AGENTS, agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }),
+  name: 'Grok Build offers only its default when the computer reports no models',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(canvas.getByRole('radio', { name: 'Code' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Model: Grok Build default' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByRole('menuitemradio', { name: 'Grok Build default' })).toBeVisible())
+    await expect(menu.getAllByRole('menuitemradio')).toHaveLength(1)
+  },
+}
+
+export const GrokBuildModel: Story = {
+  ...withGrok('/issue/ADV-1', THREE_AGENTS),
+  name: 'The build model of an issue names Grok Build and the model it reports',
+  play: async () => {
+    const chip = await screen.findByRole('button', { name: 'Build model: Grok Build default' })
+    await expect(chip).toHaveTextContent('Grok Build default')
+    await userEvent.click(chip)
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await userEvent.click(await menu.findByRole('menuitemradio', { name: 'model-one' }))
+    await expect(await screen.findByRole('button', { name: 'Build model: model-one' })).toHaveTextContent('model-one')
+    await expect(getState().issues.find(issue => issue.id === 'ADV-1')?.build).toMatchObject({ agent: 'grok', model: 'model-one' })
+  },
+}
+
+const attached = 'Biên bản bàn giao công trình khu vực phía bắc.pdf'
+const request = 'Summarize the attached file.'
+const outsideLabel = () => `Choose ${anyAgent('outsideText')}`
+const fileStarts: unknown[] = []
+let answerSwitch: (() => void) | null = null
+const fileWork = (ready: boolean, method = 'claude.ai', switching = false, path = '/work') => page(path, {
+  setup: () => {
+    const computers = switching ? [THREE_AGENTS, { ...UBUNTU, agents: THREE_AGENTS.agents }] : [THREE_AGENTS]
+    update(s => ({
+      computer: { ...s.computer, machine: THREE_AGENTS.id, agent: switching ? 'codex' : 'grok', routes: {} }, computers,
+      aiSources: [], hubs: [], hubUses: [],
+      agentAccounts: ready ? computers.map(({ id }, index) => ({ id: index ? 'two' : 'one', agent: 'claude' as const, machine: id, method, state: 'ready' as const, source: 'claude/mark/one', label: 'Plan', plan: null, connectedAt: null, checkedAt: null, expiresAt: null })) : [],
+    }))
+    saveDraft('work', request)
+    saveDraft(filesKey('work'), JSON.stringify([{ key: 'file', fileId: 'file', name: attached, state: 'ready' }]))
+  },
+  beforeEach: () => {
+    fileStarts.length = 0
+    scriptFiles(async () => false)
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: input => { fileStarts.push(input); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => {
+      if (switching && pick?.machine && !pick.source) {
+        askedPick = pick
+        await new Promise<void>(resolve => { answerSwitch = resolve })
+      }
+      return pick?.source || (switching && !pick) ? {
+        chosen: { agent: 'claude', source: pick?.source ?? 'claude/mark/one', label: 'Plan', model: null, machine: pick?.machine ?? THREE_AGENTS.id, account: 'one', reason: pick ? 'picked' : 'default_agent', because: 'same_source' }, waiting: null, refused: null,
+      } : { chosen: null, waiting: null, refused: { reason: 'not_held', text: `Choose ${anyAgent('outsideText')} for this work, then run it again.`, machine: null, account: null } }
+    })
+    return () => { answerSwitch?.(); answerSwitch = null; scriptRuns(null); scriptWillRun(null); scriptFiles(null) }
+  },
+})
+
+export const NewOutsideWork: Story = {
+  ...fileWork(true),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: outsideLabel() })).toBeVisible()
+    await expect(canvasElement).toHaveTextContent(`${outsideLabel()} for this work, then send it.`)
+    await expect(canvasElement).not.toHaveTextContent('run it again')
+  },
+}
+
+export const NewOutsideWorkPaid: Story = {
+  ...fileWork(true, 'api_key'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: outsideLabel() })).toBeVisible()
+    const cost = canvas.getByText('Charged per use.')
+    await expect(cost).toBeVisible()
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
+  },
+}
+
+export const WelcomePickedAccountCosts: Story = {
+  ...fileWork(true, 'api_key', false, '/work?home=office'),
+  name: 'The welcome screen still says what an account costs after a person chose it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await waitFor(() => expect(canvas.getByText('Charged per use.')).toBeVisible())
+    await expect(fileStarts).toEqual([])
+  },
+}
+
+export const NewOutsideWorkPicked: Story = {
+  ...fileWork(true),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(request)
+    await expect(canvas.getByText(attached)).toBeVisible()
+    await expect(fileStarts).toEqual([])
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: request, pick: { source: 'claude/mark/one' }, files: [{ fileId: 'file', name: attached }] })
+  },
+}
+
+export const NewOutsideWorkOnAnotherComputer: Story = {
+  ...fileWork(true, 'claude.ai', true),
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText(attached)).toBeVisible()
+    await expect(await canvas.findByRole('button', { name: /^Model: Claude/ })).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Linux desktop' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await waitFor(() => expect(answerSwitch).not.toBeNull())
+    await expect(askedPick).toEqual({ agent: 'codex', machine: UBUNTU.id, model: null })
+    await expect(canvas.getByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    answerSwitch!()
+    const choose = await canvas.findByRole('button', { name: outsideLabel() })
+    await expect(canvas.getByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    await userEvent.click(choose)
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await expect(canvas.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible()
+    await expect(fileStarts).toEqual([])
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: request, pick: { source: 'claude/mark/one', machine: UBUNTU.id }, files: [{ fileId: 'file', name: attached }] })
+  },
+}
+
+export const NewWorkChosenComputerGone: Story = {
+  ...fileWork(true, 'claude.ai', true),
+  name: 'New chat, a computer chosen on the open page is removed before the chat starts',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    update(s => ({ computers: [...s.computers!, STUDIO] }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Computer: Linux desktop' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await waitFor(() => expect(answerSwitch).not.toBeNull())
+    answerSwitch!()
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await expect(canvas.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible()
+    update(s => ({ computers: s.computers!.filter(c => c.id !== UBUNTU.id), agentAccounts: s.agentAccounts!.filter(a => a.machine !== UBUNTU.id) }))
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Computer: Linux desktop' })).toBeVisible())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(request)
+    await expect(canvas.getByText(attached)).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: outsideLabel() }), 'the account stays chosen').toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: request, pick: { source: 'claude/mark/one' }, files: [{ fileId: 'file', name: attached }] })
+    await expect(fileStarts[0], 'the removed computer is not asked for').not.toHaveProperty('pick.machine')
+  },
+}
+
+export const NewOutsideWorkWithoutAccount: Story = {
+  ...fileWork(false),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('link', { name: 'Open Router' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull()
+  },
+}
+
+export const NewOutsideWorkAt360: Story = {
+  ...inFrame('pages--new-outside-work-paid', 360, 'Choose an account on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use.'))
+    const col = doc.querySelector('.as-hero-col')!
+    await expect(col.scrollWidth).toBeLessThanOrEqual(col.clientWidth)
+  },
+}
+
+const waitsFor = (agent: 'codex' | 'grok', model: string, problem: 'unchecked' | 'signed_out', text: string) => page('/work', {
+  setup: () => {
+    const agents = THREE_AGENTS.agents.map(one => one.id === agent ? { id: one.id, name: one.name, version: one.version, model: null, problem } : one)
+    update(s => ({
+      computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...THREE_AGENTS, agents }],
+      agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent, model, pickedAgent: true } },
+    }))
+    saveDraft('work', chosenRequest)
+  },
+  beforeEach: () => {
+    fileStarts.length = 0
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: input => { fileStarts.push(input); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => ({
+      chosen: { agent: pick?.agent ?? 'claude', source: null, label: null, model: pick?.model ?? null, machine: THREE_AGENTS.id, account: null, reason: pick ? 'picked' : 'default_agent', because: 'your_default' },
+      waiting: pick?.agent === agent ? { cause: 'chosen_not_ready', text } : null, refused: null,
+    }))
+    return () => { scriptRuns(null); scriptWillRun(null) }
+  },
+})
+const chosenRequest = 'Write a one-page summary of the client call.'
+const GROK_CHECKED = 'Grok Build on “Linux desktop” isn’t ready yet. Legan is still checking it there, and then the work begins.'
+const CODEX_SIGNED_OUT = 'Codex is signed out on “Linux desktop”. Run ~/.legan/bin/legan account login codex there, and the work begins.'
+
+export const ChosenAgentBeingChecked: Story = {
+  ...waitsFor('grok', 'model-one', 'unchecked', GROK_CHECKED),
+  name: 'A new chat keeps the chosen agent and model while the computer checks it',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Choose another agent' })).toBeVisible()
+    await expect(canvas.getByText(GROK_CHECKED, { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Model: model-one' })).toBeVisible()
+  },
+}
+
+const GROK_TO_CHOOSE = 'Grok Build is ready on “Office desktop”. Choose it for this work, then send.'
+
+export const NewGrokToChoose: Story = {
+  ...page('/work', {
+    setup: () => {
+      update(s => ({
+        computer: { ...s.computer, machine: UBUNTU.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...UBUNTU, agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one', 'model-two'] }] }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [],
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => ({
+        chosen: { agent: pick?.agent ?? 'claude', source: null, label: null, model: null, machine: pick?.agent === 'grok' ? UBUNTU.id : null, account: null, reason: pick ? 'picked' : 'default_agent', because: null },
+        waiting: pick?.agent === 'grok' ? null : { cause: 'agent_not_ready', text: GROK_TO_CHOOSE }, refused: null,
+      }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says to choose the only agent that is ready, then send',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText(GROK_TO_CHOOSE, { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Choose another agent' })).toBeVisible()
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
+  },
+}
+
+export const ChosenAgentBeingCheckedSent: Story = {
+  ...ChosenAgentBeingChecked,
+  name: 'Send starts the agent and model on the button',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Model: model-one' })).toBeVisible()
+    await canvas.findByRole('button', { name: 'Choose another agent' })
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: chosenRequest, agent: 'grok', model: 'model-one', pick: { agent: 'grok', model: 'model-one' } })
+  },
+}
+
+export const ChosenAgentSignedOut: Story = {
+  ...waitsFor('codex', 'gpt-6-luna', 'signed_out', CODEX_SIGNED_OUT),
+  name: 'A new chat says when the chosen agent isn’t ready',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Model: Codex not ready' })).toBeVisible()
+    await expect(canvas.getByText(CODEX_SIGNED_OUT, { ignore: '.sr-only' })).toBeVisible()
+  },
+}
+
+export const ChosenAgentReplacedByHand: Story = {
+  ...ChosenAgentSignedOut,
+  name: 'Another agent takes the work only when it is chosen',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose another agent' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
+    await expect(menu.getAllByRole('menuitemradio', { checked: true }).map(row => row.textContent)).toEqual(['GPT-6 Luna'])
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Opus' }))
+    await expect(await canvas.findByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Choose another agent' })).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
+    await expect(fileStarts).toEqual([])
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: chosenRequest, pick: { agent: 'claude', model: 'opus' } })
+  },
+}
+
+export const IssueKeepsChosenAgent: Story = {
+  ...waitsFor('codex', 'gpt-6-luna', 'signed_out', CODEX_SIGNED_OUT),
+  ...page('/issue/ADV-1', { setup: () => update(s => ({
+    computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'claude', models: {}, routes: {} },
+    computers: [{ ...THREE_AGENTS, agents: THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' } : one) }],
+    issues: s.issues.map(issue => issue.id === 'ADV-1' ? { ...issue, build: { agent: 'codex', model: 'gpt-6-luna', at: seen } } : issue),
+  })) }),
+  name: 'An issue keeps its chosen agent and says when it isn’t ready',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Build model: Codex not ready' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'false')
+  },
+}
+
+const NO_AGENT = 'Claude Code isn’t installed on your computer.'
+
+export const NoAgentSaysWhy: Story = {
+  ...page('/work', {
+    setup: () => {
+      update(s => ({ computer: { ...s.computer, machine: STUDIO.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...STUDIO, agents: [] }], agentAccounts: [], aiSources: [], hubs: [], hubUses: [] }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async () => ({ chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says on the page why Send is held when no agent is ready',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText(NO_AGENT, { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Start chat' })).toHaveAccessibleDescription(NO_AGENT)
+    await expect(canvas.queryByRole('button', { name: 'Choose another agent' })).toBeNull()
+  },
+}
+
+export const NoAgentSaysWhyAt360: Story = {
+  ...inFrame('pages--no-agent-says-why', 360, 'Why Send is held on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--no-agent-says-why', found => found.body.textContent!.includes(NO_AGENT))
+    const line = await waitFor(() => within(doc.body).getByText(NO_AGENT, { ignore: '.sr-only' }))
+    const { left, right, top, bottom } = line.getBoundingClientRect()
+    await expect([left >= 0, right <= 360, top >= 0, bottom <= doc.defaultView!.innerHeight]).toEqual([true, true, true, true])
+  },
+}
+
+const STANDS_IN = 'Codex isn’t ready on “Linux desktop”, so this goes to Claude Code.'
+
+export const AnotherAgentStandsIn: Story = {
+  ...page('/work', {
+    setup: () => {
+      const agents = THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' as const } : one)
+      update(s => ({
+        computer: { ...s.computer, machine: STUDIO.id, agent: 'codex', models: {}, routes: {} }, computers: [STUDIO, { ...THREE_AGENTS, agents }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: null as unknown as undefined },
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => ({
+        chosen: { agent: pick?.agent ?? 'codex', source: null, label: null, model: pick?.model ?? null, machine: pick?.machine ?? STUDIO.id, account: null, reason: pick ? 'picked' : 'default_agent', because: 'your_default' }, waiting: null, refused: null,
+      }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says which agent stands in when the usual one isn’t ready on the chosen computer',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    await expect(canvas.queryByText(/so this goes to/)).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Linux desktop' }))
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    const chip = canvas.getByRole('button', { name: /^Model: Claude/ })
+    await expect(chip).toBeVisible()
+    const status = (one: 'online' | 'offline') => update(state => ({ computers: state.computers!.map(each => each.id === THREE_AGENTS.id ? { ...each, status: one } : each) }))
+    status('offline')
+    await expect(await canvas.findByText('“Linux desktop” is offline. Choose another computer.', { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.queryByText(STANDS_IN)).toBeNull()
+    status('online')
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: /^Model: Claude/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Opus' }))
+    await waitFor(() => expect(canvas.queryByText(STANDS_IN)).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
   },
 }

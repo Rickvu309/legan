@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { addressesOf, nameOf, readList } from '../../products.mjs'
-import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
+import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, stackNeeds, StepError, stepsFile } from './steps.mjs'
 
 const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)].join('|')
 
@@ -11,7 +11,7 @@ const EXAMPLES = {
   'sign-in builder': ['sign-in builder', { verb: 'sign-in', email: null, list: 'builder' }],
   'sign-in bot': ['sign-in bot', { verb: 'sign-in', email: null, list: 'bot' }],
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
-  'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
+  'go <route>': ['go /work', { verb: 'go', route: '/work' }],
   reload: ['reload', { verb: 'reload' }],
   'tab <name>': ['tab B', { verb: 'tab', name: 'B' }],
   'tab <name> in another browser': ['tab B in another browser', { verb: 'tab', name: 'B', another: true }],
@@ -24,10 +24,14 @@ const EXAMPLES = {
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
   'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
+  'move open|ready|hide <product>': ['move open factory', { verb: 'move', app: 'factory', state: 'open' }],
   'move next on|back|off': ['move next on', { verb: 'move', next: 'on' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
+  [`asks-first ${AT}`]: ['asks-first router', { verb: 'asks-first', at: 'router' }],
   [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
   [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],
+  'signed-in': ['signed-in', { verb: 'signed-in' }],
+  'may-build': ['may-build', { verb: 'may-build' }],
   'mail-later [email]': ['mail-later', { verb: 'mail-later', email: null }],
   [`signed-out ${AT}`]: ['signed-out site', { verb: 'signed-out', at: 'site' }],
   [`asks-for-sign-in ${AT}`]: ['asks-for-sign-in factory', { verb: 'asks-for-sign-in', at: 'factory' }],
@@ -40,28 +44,40 @@ const EXAMPLES = {
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'connect-second-computer [name]': ['connect-second-computer', { verb: 'connect-second-computer', name: 'Second computer' }],
-  'second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
+  'second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
   'hub-key-hidden': ['hub-key-hidden', { verb: 'hub-key-hidden' }],
   'hub-asked <n>': ['hub-asked 1', { verb: 'hub-asked', n: 1 }],
   'agents-ran <n> here, <n> there': ['agents-ran 0 here, 1 there', { verb: 'agents-ran', here: 0, there: 1 }],
   'jobs-started <n> here, <n> there': ['jobs-started 2 here, 3 there', { verb: 'jobs-started', here: 2, there: 3 }],
   'pull-requests <n> [with <words>]': ['pull-requests 1 with REQ-1 revision 2', { verb: 'pull-requests', n: 1, words: 'REQ-1 revision 2' }],
   'stand-in <tool> <mode> [there]': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
-  'repository add|remove': ['repository add', { verb: 'repository', action: 'add' }],
+  'repository add|remove [there]': ['repository add there', { verb: 'repository', action: 'add', second: true }],
   'remote <action> [<branch>]': ['remote occupy legan/wo-1-attempt-1', { verb: 'remote', action: 'occupy', branch: 'legan/wo-1-attempt-1' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
   'twice <step>': ['twice press Mod+Enter', { verb: 'twice', inner: { verb: 'press', keys: 'Mod+Enter', said: 'press Mod+Enter' } }],
+  'unless-seen <text> : <step>': ['unless-seen Accepted : in form Accept: click button ~Accept', { verb: 'unless-seen', text: 'Accepted', inner: { verb: 'click', role: 'button', name: '~Accept', scope: { role: 'form', name: 'Accept' }, said: 'in form Accept: click button ~Accept' } }],
   'upload <file>[, <file>] [to <label>]': ['upload a.csv, b.csv to Attach files to the description', { verb: 'upload', files: ['a.csv', 'b.csv'], label: 'Attach files to the description' }],
   'find <role> <name>': ['find dialog Add computer', { verb: 'find', role: 'dialog', name: 'Add computer' }],
+  'find-later <role> <name>': ['find-later button Done', { verb: 'find-later', role: 'button', name: 'Done' }],
+  'snapshot-unchanged': ['snapshot-unchanged', { verb: 'snapshot-unchanged' }],
+  'copy-number keep|same': ['copy-number same', { verb: 'copy-number', action: 'same' }],
   'find-no <role> <name>': ['find-no button ~change role for', { verb: 'find-no', role: 'button', name: '~change role for' }],
   'in <role> <name>: <step>': ['in dialog Create team: click button Create team', { verb: 'click', role: 'button', name: 'Create team', scope: { role: 'dialog', name: 'Create team' } }],
   'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
-  'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
+  'url <text>': ['url /work/', { verb: 'url', text: '/work/' }],
   'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
   'server [new] <collection> has [no|once] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
+  'server-refuses {link}': ['server-refuses {link}', { verb: 'server-refuses' }],
+  'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
+  'grok-on': ['grok-on', { verb: 'grok-on' }],
+  woken: ['woken', { verb: 'woken' }],
+  'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
+  'silence-over': ['silence-over', { verb: 'silence-over' }],
+  'agents-working <n> here, <n> there': ['agents-working 1 here, 2 there', { verb: 'agents-working', here: 1, there: 2 }],
+  'invitations-open': ['invitations-open', { verb: 'invitations-open' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
   drawn: ['drawn', { verb: 'drawn' }],
@@ -79,6 +95,8 @@ const EXAMPLES = {
   'width <px>': ['width 390', { verb: 'width', px: 390 }],
   'slow <ms>': ['slow 3000', { verb: 'slow', ms: 3000 }],
   'server-down': ['server-down', { verb: 'server-down' }],
+  'server-up grok on|off': ['server-up grok off', { verb: 'server-up', grokBuild: 'off' }],
+  'connect-grok-computer': ['connect-grok-computer', { verb: 'connect-grok-computer' }],
   'server-up': ['server-up', { verb: 'server-up' }],
   'feature <name> on|off': ['feature factory on', { verb: 'feature', name: 'factory', on: true }],
   'edit-elsewhere <collection> <words> : <field> = <text>': ['edit-elsewhere requirements REQ-1 : title = A = b', { verb: 'edit-elsewhere', collection: 'requirements', words: 'REQ-1', field: 'title', text: 'A = b' }],
@@ -134,7 +152,7 @@ test('a control step needs a known role and a name, and a value step needs " = "
   assert.deepEqual(parseStep('fill textbox Workspace name ='), { said: 'fill textbox Workspace name =', verb: 'fill', role: 'textbox', name: 'Workspace name', text: '' })
   assert.deepEqual(parseStep('fill textbox Workspace name = '), parseStep('fill textbox Workspace name ='))
   assert.throws(() => parseStep('mark button Save ='), /separate it with " = "/)
-  assert.throws(() => parseStep('go workbench'), /starts with \//)
+  assert.throws(() => parseStep('go work'), /starts with \//)
   assert.throws(() => parseStep('value textbox Title'), /value <role> <name> = <text>/)
   assert.throws(() => parseStep('server issues Stock'), /server \[new\] <collection> has \[no\|once\] <words>/)
   assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)
@@ -223,4 +241,15 @@ test('point and arrow take an optional note, arrow splits on " -> " so names can
     assert.throws(() => parseStep(said), error => error instanceof StepError && /a note of 91 characters; shorten it to 90 or fewer, a picture is not a paragraph/.test(error.message), said)
   }
   assert.equal(parseStep(`mark button Done = ${'x'.repeat(90)}`).note.length, 90)
+})
+
+test('the steps say which stack they need', () => {
+  const needs = (...lines) => stackNeeds(parseSteps(lines))
+  assert.deepEqual(needs('sign-in', 'go /members'), { twoAddresses: false, invitations: false })
+  assert.deepEqual(needs('invitations-open', 'sign-in'), { twoAddresses: false, invitations: true })
+  assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
+  assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
+  assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
+  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
+  assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)
 })

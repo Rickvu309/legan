@@ -1,27 +1,44 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
-import type { Block, BlockType } from '../../../../../shared/index.ts'
-import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast } from '../../../design-system/index.ts'
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { ClipboardEvent, DragEvent, FocusEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
+import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
+import { ActionMenu, Button, Checkbox, ContextMenu, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
+import { available } from '../../../lib/available.ts'
+import { askBeforeClosing } from '../../../lib/closing/askBeforeClosing.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
-  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
+  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, holdsOtherPictures, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
-import { numericColumns } from './docxText.ts'
+import { indentLines, replaceText } from './codeEdit.ts'
+import type { CodeEdit } from './codeEdit.ts'
+import { nextNumber, numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
+import { asSlideTable, documentTableActions, opensCellMenu } from './documentTable.ts'
+import type { Press } from './documentTable.ts'
+import { cellItems } from './tableActions.ts'
+import { canOpen, documentRole, linkedName } from './documentState.ts'
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
-import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
-import { createEditHistory } from './editHistory.ts'
+import { openDocumentLink } from './documentLink.ts'
+import { OpenLink } from './OpenLink.tsx'
+import { createEditHistory, historyAction, type HistoryStep } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
+import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
+import { ReportChart } from './ReportChart.tsx'
+import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
+import { looksLikePicture } from './pictureFile.ts'
+import { filled, isLocal, isUnkept, isWaiting, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { holdEdits } from './openEdits.ts'
+import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
+import { useDesignView } from './DesignView.tsx'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string }
+type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; start?: number; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -34,6 +51,7 @@ type Handlers = {
   paste: (e: ClipboardEvent<HTMLDivElement>, b: EdBlock) => void
   blur: (b: EdBlock, el: HTMLDivElement) => void
   replace: (b: EdBlock) => void
+  reshape: (table: EdBlock, row: number, column: number) => void
   remove: (id: string) => void
   openPage: (path: string) => void
 }
@@ -44,6 +62,7 @@ const TEXTUAL: string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout', 'c
 const levelOf = (b: EdBlock | Kind) => b.level || 2
 
 const SLASH: SlashItem[] = [
+  { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
   { id: 'h1', label: 'Heading 1', icon: 'edH1', to: { type: 'h', level: 1 } },
   { id: 'h2', label: 'Heading 2', icon: 'edH2', to: { type: 'h' } },
   { id: 'h3', label: 'Heading 3', icon: 'edH3', to: { type: 'h', level: 3 } },
@@ -52,11 +71,12 @@ const SLASH: SlashItem[] = [
   { id: 'checklist', label: 'Checklist', icon: 'checkSel', to: { type: 'check' } },
   { id: 'quote', label: 'Quote', icon: 'quote', to: { type: 'quote' } },
   { id: 'code', label: 'Code block', icon: 'edCode', to: { type: 'code' } },
+  { id: 'design', label: 'Design preview', icon: 'edCode' },
   { id: 'callout', label: 'Callout', icon: 'edCallout', to: { type: 'callout' } },
   { id: 'table', label: 'Table', icon: 'iTable' },
+  { id: 'picture', label: 'Picture', icon: 'picture' },
   { id: 'issue', label: 'Link an issue', icon: 'issue' },
   { id: 'doc', label: 'Link a document', icon: 'docRow' },
-  { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
 ]
 
 const BLOCK_RULES: [RegExp, Kind][] = [
@@ -78,7 +98,7 @@ function blockShortcut(e: KeyboardEvent): Kind | null | undefined {
 }
 
 function retype<B extends EdBlock>(b: B, { type, level, done }: Kind): B {
-  const { level: _level, done: _done, ...rest } = b
+  const { level: _level, done: _done, start: _start, ...rest } = b
   const next: EdBlock = { ...rest, type }
   if (type === 'h' && level && level !== 2) next.level = level
   if (type === 'check') next.done = !!done
@@ -93,12 +113,13 @@ function textNodes(el: HTMLElement) {
   while (walk.nextNode()) out.push(walk.currentNode as Text)
   return out
 }
-function offsetIn(el: HTMLElement, node: Node, offset: number) {
+function textBefore(el: HTMLElement, node: Node, offset: number) {
   const range = document.createRange()
   range.selectNodeContents(el)
   range.setEnd(node, offset)
-  return visible(range.toString())
+  return range.toString()
 }
+const offsetIn = (el: HTMLElement, node: Node, offset: number) => visible(textBefore(el, node, offset))
 function selectionIn(el: HTMLElement | null | undefined): Sel | null {
   const sel = getSelection()!
   if (!el || !sel.rangeCount || !el.contains(sel.anchorNode)) return null
@@ -160,6 +181,19 @@ function typingMarks(el: HTMLElement, runs: Run[], at: number): Marks {
 }
 const codeDom = (text: string) => text + (text.endsWith('\n') ? '\n' : '')
 const codeText = (el: HTMLElement) => el.textContent.replace(/\n$/, '')
+function codeSelection(el: HTMLElement | null | undefined): { start: number; end: number } | null {
+  const sel = getSelection()
+  if (!el || !sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return null
+  const r = sel.getRangeAt(0)
+  return { start: textBefore(el, r.startContainer, r.startOffset).length, end: textBefore(el, r.endContainer, r.endOffset).length }
+}
+function revealCodeCaret(el: HTMLElement) {
+  const lines = el.textContent.slice(0, codeSelection(el)?.end ?? 0).split('\n')
+  el.previousElementSibling?.children[lines.length - 1]?.scrollIntoView({ block: 'nearest' })
+  if (!lines.at(-1)) { el.scrollLeft = 0; return }
+  const caret = getSelection()!.getRangeAt(0).getBoundingClientRect(), box = el.getBoundingClientRect()
+  el.scrollLeft += Math.max(0, caret.right + 16 - box.right) - Math.max(0, box.left - caret.left)
+}
 function dropPlaceholder(el: HTMLElement) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
@@ -173,9 +207,9 @@ const tidy = (el: HTMLElement) => !el.textContent.includes(' ') && [...el.query
 const CHANGED = 'Changed by Legan'
 const LINE_HINT = 'Type / for commands'
 
-type EditableProps = { b: EdBlock; className: string; ph?: string; hint?: string; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers; plain?: boolean; changed?: boolean; outer?: boolean }
+type EditableProps = { b: EdBlock; className: string; ph?: string; hint?: string; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers; plain?: boolean; changed?: boolean; outer?: boolean; list?: string | undefined; option?: string | undefined }
 
-const Editable = memo(function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer }: EditableProps) {
+const Editable = memo(function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer, list, option }: EditableProps) {
   const ref = useRef<HTMLDivElement>(null)
   const html = plain ? null : blockHtml(b)
   useLayoutEffect(() => {
@@ -187,8 +221,9 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
   return (
     <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-hint={readOnly ? undefined : hint} data-block={b.type === 'cell' ? undefined : b.id}
       data-changed={changed && outer ? '' : undefined} aria-description={changed ? CHANGED : undefined}
-      contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
-      aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
+      contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning tabIndex={readOnly ? undefined : 0} role={list ? 'combobox' : 'textbox'}
+      aria-expanded={list ? true : undefined} aria-autocomplete={list ? 'list' : undefined} aria-controls={list} aria-activedescendant={option}
+      aria-multiline={list ? undefined : plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
       onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent as InputEvent)}
       onKeyDown={readOnly ? undefined : e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229) on.key(e, b, e.currentTarget) }}
       onPaste={readOnly ? undefined : e => on.paste(e, b)}
@@ -199,18 +234,19 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
 type CodeBlockProps = { b: EdBlock; reg: Register; readOnly?: boolean | undefined; on: Handlers; changed: boolean }
 
 const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: CodeBlockProps) {
+  const { label, preview } = useDesignView(b.text || '')
   const lines = (b.text || '').split('\n').length
   return (
-    <div className="ed-code ed-node" data-changed={changed ? '' : undefined}>
+    <div className="ed-code ed-node" data-block={preview ? b.id : undefined} data-changed={changed ? '' : undefined}>
       <div className="ed-code-bar">
-        <span className="ed-code-lang">Plaintext</span>
+        {label}
         <IconButton icon="copy" label="Copy code" size="sm" onClick={() => copyWithToast(b.text || '', 'Code copied')} />
         {!readOnly && <><i className="ed-code-sep" /><IconButton icon="trash" label="Remove code block" size="sm" onClick={() => on.remove(b.id)} /></>}
       </div>
-      <div className="ed-code-body">
+      {preview ?? <div className="ed-code-body">
         <div className="ed-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <div key={i}>{i + 1}</div>)}</div>
         <Editable b={b} plain className="wx-code" label="Code" reg={reg} readOnly={readOnly} on={on} changed={changed} />
-      </div>
+      </div>}
     </div>
   )
 })
@@ -218,7 +254,7 @@ const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: Cod
 const cellBlock = (table: string, row: number, column: number, runs: Run[]): EdBlock => withRuns({ id: cellId(table, row, column), type: 'cell' as const }, runs)
 
 function pastedRuns(pasted: PastedBlock[]): Run[] {
-  const lines = pasted.flatMap(p => (p.type === 'table' ? cellsOf(p).map(row => concatRuns(...row.flatMap((cell, i) => (i ? [[{ text: ' ' }], cell] : [cell])))) : [p.type === 'code' ? [{ text: p.text }] : p.runs]))
+  const lines = pasted.flatMap(p => (p.type === 'table' ? cellsOf(p).map(row => concatRuns(...row.flatMap((cell, i) => (i ? [[{ text: ' ' }], cell] : [cell])))) : [p.type === 'code' ? [{ text: p.text }] : p.type === 'picture' ? (p.alt ? [{ text: p.alt }] : []) : p.runs]))
   return concatRuns(...lines.flatMap((line, i) => (i ? [[{ text: '\n' }], line] : [line])))
 }
 
@@ -234,18 +270,30 @@ type TableBlockProps = { b: EdBlock; reg: Register; on: Handlers; readOnly?: boo
 const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: TableBlockProps) {
   const table = b as EdBlock & Table
   const runs = cellRuns(table)
-  const [cue, more] = useScrollCue()
   const numeric = numericColumns(b.rows!)
+  const press = useRef<Press | null>(null)
+  const [stood, setStood] = useState<{ row: number; column: number } | null>(null)
+  const selected = (cell: HTMLElement) => selectionIn(cell)?.collapsed === false
+  const itemsAt = (row: number, column: number) => cellItems(asSlideTable(table), documentTableActions(table, on.reshape), row - 1, column)
+  const itemsOver = (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, row: number, column: number) => opensCellMenu({
+    keyboard: e.type === 'keydown', pointer: (e.nativeEvent as Partial<PointerEvent>).pointerType, press: press.current,
+    selected: selected(e.currentTarget), link: !!(e.target as Element).closest('a'),
+  }) ? itemsAt(row, column) : null
+  const leave = (e: FocusEvent<HTMLElement>) => {
+    const to = e.relatedTarget as HTMLElement | null
+    if (to && !e.currentTarget.contains(to) && (to.isContentEditable || to.matches('input:not([type="checkbox"], [type="radio"], [type="file"]), textarea'))) setStood(null)
+  }
   return (
-    <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
-      <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
+    <div data-block={b.id} onBlur={leave} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
+      <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
               <tr key={r}>{row.map((_, c) => (
-                <td key={c} className={r === 0 ? 'wx-head' : undefined} data-number={numeric[c] ? '' : undefined}>
+                <ContextMenu as="td" key={c} disabled={!!readOnly} className={r === 0 ? 'wx-head' : ''} data-number={numeric[c] ? '' : undefined} items={e => itemsOver(e, r, c)}
+                  onFocus={() => setStood({ row: r, column: c })} onPointerDown={e => { press.current = { pointer: e.pointerType, selected: selected(e.currentTarget) } }}>
                   <Cell id={cellId(b.id, r, c)} html={toHtml(runs(r, c))} head={r === 0} label={`Row ${r + 1}, column ${c + 1}`} reg={reg} readOnly={readOnly} on={on} />
-                </td>
+                </ContextMenu>
               ))}</tr>
             ))}
           </tbody>
@@ -255,6 +303,9 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
         <div className="ed-table-tools">
           <button onClick={() => on.replace(withRow(table))}>Add row</button>
           <button onClick={() => on.replace(withColumn(table))}>Add column</button>
+          <ActionMenu label="Row and column" align="start" width={220} items={() => (stood ? itemsAt(Math.min(stood.row, table.rows.length - 1), Math.min(stood.column, table.rows[0]!.length - 1)) : [])}>
+            <Button kind="ghost" size="sm" disabled={!stood}>Row and column<Icon name="caretDown" /></Button>
+          </ActionMenu>
           <button onClick={() => on.remove(b.id)}>Remove table</button>
         </div>
       )}
@@ -267,7 +318,8 @@ type LinkBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined
 const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBlockProps) {
   const mark = { 'data-changed': changed ? '' : undefined, 'aria-description': changed ? CHANGED : undefined }
   const issues = useStore(s => s.issues)
-  const documents = useStore(s => s.documents)
+  const name = useStore(s => b.type === 'doc' ? linkedName(s, { type: 'doc', ref: b.ref! }) : '')
+  const readable = useStore(s => b.type === 'doc' && canOpen(s, b.ref!))
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
@@ -277,10 +329,9 @@ const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBloc
       </div>
     )
   }
-  const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
-      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      {readable ? <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{name}</span></a> : <span className="wx-gone"><Icon name="docRow" /><span>{name}</span></span>}
       {!readOnly && <IconButton size="xs" icon="close" aria-label="Remove link" onClick={() => on.remove(b.id)} />}
     </div>
   )
@@ -311,7 +362,9 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 }
 
 type Props = {
+  documentId?: RefObject<string | null | undefined>
   initial: Block[]
+  pictureVersion?: Parameters<typeof PictureFigure>[0]['version']
   incoming?: Block[] | undefined
   pressed?: RefObject<boolean> | undefined
   onChange?: ((blocks: Block[]) => void) | undefined
@@ -319,31 +372,59 @@ type Props = {
   onAskAbout?: ((picked: { blockId: string | null; text: string; blocks: Block[] }) => void) | undefined
   onOpenPage?: ((path: string) => void) | undefined
   readOnly?: boolean | undefined
+  language?: DocumentLanguage | undefined
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
+  takesPictures?: boolean
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, controls }: Props) {
+export function Editor({ documentId, initial, pictureVersion, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
   const [picker, setPicker] = useState<{ id: string; kind: string } | null>(null)
   const [link, setLink] = useState<LinkAt | null>(null)
   const refs = useRef<Record<string, HTMLElement | null>>({})
-  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string } | null>(null)
+  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string; reveal?: boolean } | null>(null)
   const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
+  const compositions = useRef(0)
   const slashList = useRef<HTMLDivElement>(null)
+  const slashBox = useRef<HTMLDivElement>(null)
+  const slashId = useId()
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
+  const session = useStore(s => s.session)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
-  const show = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
-  const commit = (next: EdBlock[]) => { if (controls) history.note(blocks, next); show(next) }
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pictureAt = useRef<string | null>(null)
+  const pictures = usePictureUploads(() => latest.current.arrived())
+  const unkept = isUnkept(blocks, pictures.uploads)
+  useEffect(() => (unkept ? askBeforeClosing(() => true) : undefined), [unkept])
+  const missing = blocks.filter(isWaiting)
+  const picture = !missing.length ? null : missing.some(block => pictures.uploads[block.id]?.state === 'failed') ? 'failed' : 'uploading'
+  useLayoutEffect(() => {
+    if (!documentId || !picture) return undefined
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const release = holdEdits({ id: () => documentId.current, flush() {}, picture: picture === 'failed' ? null : promise })
+    return () => { release(); resolve() }
+  }, [documentId, picture])
+  const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
+  const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
+    history.note(from, next, separate, composition)
+    show(next)
+  }
+  const arrived = () => {
+    const next = filled(blocks, pictures.stored)
+    if (next === blocks) return
+    if (sentOf(next).length === sentOf(blocks).length) setBlocks(next)
+    else show(next)
+  }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
-  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
+  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string; reveal?: boolean }) => { focusReq.current = { id, pos, ...extra } }
   const shownFields = (): Field[] => {
     const ids = new Map(Object.entries(refs.current).map(([id, el]) => [el, id]))
     return [...root.current?.querySelectorAll<HTMLElement>('[contenteditable]') ?? []].flatMap(el => {
@@ -372,13 +453,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (f.pending != null) { el.innerHTML = f.pending; caretAfterPlaceholder(el) }
     else if (f.end != null) select(el, f.pos as number, f.end)
     else placeCaret(el, f.pos)
+    if (f.reveal) revealCodeCaret(el)
   })
 
   const adopted = useRef(incoming)
   useLayoutEffect(() => {
     if (!incoming || incoming === adopted.current) return
     adopted.current = incoming
-    const next = incoming.length ? incoming : [newBlock()]
+    const next = withWaiting<EdBlock>(incoming.length ? incoming : [newBlock()], blocks)
     const kept = new Set(next.map(b => b.id))
     const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
     const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
@@ -406,28 +488,83 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
   }
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
-  const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
+  const reshape = (table: EdBlock, row: number, column: number) => {
+    commit(blocks.map(b => (b.id === table.id ? table : b)), true)
+    focus(cellId(table.id, row, column), 'end')
+  }
+  const editCode = (b: EdBlock, { text, start, end }: CodeEdit) => {
+    const from = visible(text.slice(0, start)), to = visible(text.slice(0, end))
+    if (text === (b.text || '')) return select(refs.current[b.id], from, to)
+    commit(withField(b.id, { ...b, text }), true)
+    focus(b.id, from, { end: to, reveal: start === end })
+  }
+  const writable = (b: EdBlock) => TEXTUAL.includes(b.type) && (b.type !== 'code' || !!refs.current[b.id])
+  const remove = (id: string) => {
+    const i = idx(id)
+    const rest = blocks.filter(b => b.id !== id)
+    const next: EdBlock[] = rest.length ? rest : [newBlock()]
+    const near = (fits: (b: EdBlock) => boolean) => next.slice(i).find(fits) ?? next.slice(0, i).findLast(fits)
+    const to = near(writable) ?? near(b => b.type === 'table' && !b.chartKind)
+    commit(next)
+    if (to) focus(writable(to) ? to.id : cellId(to.id, 0, 0), next.indexOf(to) < i ? 'end' : 'start')
+  }
 
-  const slashItems = slash ? SLASH.filter(s => s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
-  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : SLASH.length - 1), Math.max(0, slashItems.length - 1)) : 0
+  const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
+  const slashActive = slash ? Math.min(slash.i ?? 0, Math.max(0, slashItems.length - 1)) : 0
   useLayoutEffect(() => {
     const list = slashList.current, item = list?.querySelector<HTMLElement>('.active')
     if (!item || !list) return
     if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 4
     else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 4
   }, [slash, slashActive])
+  const slashOn = slash && slashItems.length ? slash.id : null
+  useLayoutEffect(() => { if (slashOn) slashBox.current?.scrollIntoView({ block: 'nearest' }) }, [slashOn])
 
   const pick = (item: SlashItem | undefined, b: EdBlock) => {
     setSlash(null)
     if (!item) return
     if (item.to) { replace(b.id, retype(withText(b, ''), item.to)); focus(b.id, 'start') }
-    else if (item.id === 'table') {
+    else if (item.id === 'design') {
+      const text = '<!doctype html><html data-design><head><title>New screen / Default</title>\n<style>body{font:16px system-ui;padding:24px}</style></head>\n<body><h2>New screen</h2><p>Choose Code to edit this design.</p></body></html>'
+      const after = newBlock()
+      commit(blocks.flatMap<EdBlock>(x => x.id === b.id ? [{ id: b.id, type: 'code', text }, after] : [x]))
+      focus(after.id, 'start')
+    } else if (item.id === 'table') {
       const t: EdBlock = { id: b.id, type: 'table', rows: [['', '', ''], ['', '', ''], ['', '', '']] }
       const after = newBlock()
       commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [t, after] : [x])))
       focus(after.id, 'start')
-    } else if (item.id === 'legan') { replace(b.id, withText(b, '')); focus(b.id, 'start'); onAskLegan?.() }
+    } else if (item.id === 'picture') { replace(b.id, withText(b, '')); focus(b.id, 'start'); choosePictures(b.id) } else if (item.id === 'legan') { replace(b.id, withText(b, '')); focus(b.id, 'start'); onAskLegan?.() }
     else { replace(b.id, withText(b, '')); setPicker({ id: b.id, kind: item.id }) }
+  }
+
+  const choosePictures = (at: string) => {
+    pictureAt.current = at
+    fileInput.current?.click()
+  }
+
+  const addPictures = (files: Iterable<File>, at: string | null) => {
+    const picked = [...files].filter(looksLikePicture)
+    if (!picked.length) {
+      toast('Only pictures can go here', { tone: 'error' })
+      return
+    }
+    const made = picked.map((): EdBlock => ({ id: uid('b'), type: 'picture', file: '', alt: '', width: 640, height: 480 }))
+    const found = at === null ? -1 : idx(at)
+    const i = found < 0 ? blocks.length - 1 : found
+    const here = blocks[i]!
+    const blank = here.type === 'p' && !here.text
+    const below = blank ? here : blocks[i + 1]
+    const next = below && writable(below) ? below : newBlock()
+    commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
+    focus(next.id, 'start')
+    made.forEach((block, n) => pictures.start(block.id, picked[n]!))
+  }
+
+  const leavePicture = (id: string, way: 'up' | 'down') => {
+    const i = idx(id)
+    const to = way === 'up' ? blocks.slice(0, i).findLast(writable) : blocks.slice(i + 1).find(writable)
+    if (to) placeCaret(refs.current[to.id], way === 'up' ? 'end' : 'start')
   }
 
   const convert = (b: EdBlock, to: Kind) => {
@@ -456,15 +593,59 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
   }
 
-  const goBack = (way: 'undo' | 'redo') => {
+  const goBack = (way: HistoryStep) => {
     const to = history[way](blocks)
     if (!to) return
     lastRule.current = null
     setSlash(null)
     show(to.blocks)
     const at = to.id && refs.current[to.id] ? selectionIn(refs.current[to.id]) : null
-    if (to.id) focus(to.id, at ? at.end : 'end')
+    const table = to.blocks.find(b => b.id === to.id && b.rows && !b.chartKind)
+    if (!table) { if (to.id) focus(to.id, at ? at.end : 'end'); return }
+    const active = Object.keys(refs.current).find(id => refs.current[id] === document.activeElement) ?? ''
+    const cell = cellAt(active), inside = to.blocks.find(b => b.id === (cell?.table ?? active))
+    if (inside && (!cell || inside.rows?.[cell.row]?.[cell.column] !== undefined)) return
+    const { row, column } = cell?.table === table.id ? cell : { row: 0, column: 0 }
+    focus(cellId(table.id, Math.min(row, table.rows!.length - 1), Math.min(column, table.rows![0]!.length - 1)), 'end')
   }
+
+  const composing = useRef<EventTarget | null>(null)
+  const shortcut = useRef<HistoryStep | null>(null)
+  const takeStep = (way: HistoryStep, target: EventTarget | null) => {
+    const rule = lastRule.current
+    goBack(way)
+    if (way === 'undo' && rule && (rule.table ? rule.made === blocks : refs.current[rule.id] === target)) focus(rule.before.id, rule.caret)
+  }
+  const historyKey = (e: KeyboardEvent): boolean => {
+    composing.current = null
+    const action = historyAction(e.nativeEvent, true)
+    if (!action || action === 'cancel') return false
+    e.preventDefault()
+    shortcut.current = action
+    takeStep(action, e.currentTarget)
+    return true
+  }
+  useLayoutEffect(() => {
+    const editor = root.current
+    if (!editor || readOnly) return
+    const beforeInput = (event: InputEvent) => {
+      const field = event.target instanceof Element && event.target.matches('.ws-b[contenteditable], .ed-picture-words input')
+      const action = historyAction(event, field, composing.current === event.target, shortcut.current)
+      if (!action) return
+      event.preventDefault()
+      shortcut.current = null
+      if (action !== 'cancel') latest.current.takeStep(action, event.target)
+    }
+    const release = () => { shortcut.current = null }
+    editor.addEventListener('beforeinput', beforeInput)
+    window.addEventListener('keyup', release)
+    window.addEventListener('blur', release)
+    return () => {
+      editor.removeEventListener('beforeinput', beforeInput)
+      window.removeEventListener('keyup', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [readOnly])
 
   const caret = useRef<{ id: string; sel: Sel } | null>(null)
   const place = (): { b: EdBlock; sel: Sel } | null => {
@@ -474,7 +655,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       const length = (b.text || '').length
       return { b, sel: { ...at.sel, start: Math.min(at.sel.start, length), end: Math.min(at.sel.end, length) } }
     }
-    const last = blocks.findLast(x => TEXTUAL.includes(x.type))
+    const last = blocks.findLast(writable)
     const end = (last?.text || '').length
     return last ? { b: last, sel: { start: end, end, collapsed: true } } : null
   }
@@ -527,12 +708,18 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       commit(blocks.flatMap(x => (x.id === at ? [x, table] : [x])))
       focus(cellId(table.id, 0, 0), 'start')
     }),
+    picture: () => {
+      const at = place()
+      choosePictures(at ? cellAt(at.b.id)?.table ?? at.b.id : blocks.at(-1)!.id)
+    },
     undo: () => goBack('undo'),
     redo: () => goBack('redo'),
   }, blocks)
 
   const onInput = (b: EdBlock, el: HTMLElement, native: InputEvent) => {
-    if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
+    const composition = /Composition/.test(native?.inputType ?? '') ? compositions.current : null
+    const write = (nb: EdBlock) => commit(withField(b.id, nb), false, blocks, composition)
+    if (b.type === 'code') { setSlash(null); write({ ...b, text: codeText(el) }); return }
     dropPlaceholder(el)
     const sel = selectionIn(el)
     if (!tidy(el)) {
@@ -564,7 +751,11 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
-    replace(b.id, next)
+    const rule = lastRule.current
+    if (!rule) return write(next)
+    const typed = withField(b.id, rule.before)
+    history.note(blocks, typed, false, composition)
+    commit(withField(b.id, next), true, typed)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLElement) => {
@@ -578,22 +769,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       if ((e.key === 'Enter' || e.key === 'Tab') && slashItems.length) { e.preventDefault(); pick(slashItems[slashActive], b); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return }
     }
+    if (historyKey(e)) return
     const rule = lastRule.current
     if (!rule?.table && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
     const mod = e.metaKey || e.ctrlKey
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
-      e.preventDefault()
-      lastRule.current = null
-      if (rule.table) commit(blocks.map(x => (x.id === rule.table!.id ? rule.table! : x)))
-      else replace(b.id, rule.before)
-      focus(rule.before.id, rule.caret)
-      return
-    }
-    if (controls && mod && !e.altKey) {
-      const key = e.key.toLowerCase()
-      const back = key === 'z' && !e.shiftKey
-      if (back || (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) { e.preventDefault(); goBack(back ? 'undo' : 'redo'); return }
-    }
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
@@ -614,6 +793,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (b.type === 'cell') {
       if (e.key === 'Enter') { e.preventDefault(); if (!mod) document.execCommand('insertLineBreak') }
+      if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const { table, row, column } = cellAt(b.id)!
+        e.preventDefault()
+        documentTableActions(blocks.find(x => x.id === table) as EdBlock & Table, reshape).moveRow(row - 1, row + (e.key === 'ArrowUp' ? -2 : 0), column)
+        return
+      }
       const step = { ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowRight: [0, 1] }[e.key]
       if (!step || !sel.collapsed || mod || e.shiftKey || e.altKey || sel.start !== (step[0]! + step[1]! < 0 ? 0 : length)) return
       const at = cellAt(b.id)!
@@ -625,7 +810,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (to) { e.preventDefault(); convert(b, to); return }
     if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
 
-    if (e.key === 'Tab' && code && !mod) { e.preventDefault(); document.execCommand('insertText', false, '  '); return }
+    if (e.key === 'Escape' && code) { e.preventDefault(); el.blur(); return }
+    if (e.key === 'Tab' && code && !mod) {
+      e.preventDefault()
+      const at = codeSelection(el)
+      if (at && (e.shiftKey || at.start !== at.end)) editCode(b, indentLines(b.text || '', at.start, at.end, e.shiftKey))
+      else document.execCommand('insertText', false, '  ')
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       if (code) {
@@ -642,7 +834,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       const nextType = b.type === 'h' ? 'p' : b.type
       const fresh = newBlock(nextType, '', nextType === 'check' ? { done: false } : undefined)
       if (sel.collapsed && sel.start === 0 && b.text) {
-        commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : fresh, ...blocks.slice(i)])
+        commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : b.start === undefined ? fresh : { ...fresh, start: b.start }, ...blocks.slice(i)])
         focus(b.id, 'start')
         return
       }
@@ -663,19 +855,19 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       if (i > 0) {
         const prev = blocks[i - 1]!
         e.preventDefault()
-        if (TEXTUAL.includes(prev.type)) {
+        if (writable(prev)) {
           const at = (prev.text || '').length
           const joined = prev.type === 'code' ? { ...prev, text: (prev.text as string) + (b.text as string) } : withRuns(prev, concatRuns(blockRuns(prev), blockRuns(b)))
           commit([...blocks.slice(0, i - 1), joined, ...blocks.slice(i + 1)])
           focus(prev.id, at || 'start')
-        } else if (!b.text) remove(b.id)
+        } else if (!b.text && prev.type !== 'code') remove(b.id)
       }
       return
     }
     if (e.key === 'ArrowUp' && sel.collapsed && sel.start === 0 && i > 0) {
-      for (let j = i - 1; j >= 0; j--) if (TEXTUAL.includes(blocks[j]!.type)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'end'); break }
+      for (let j = i - 1; j >= 0; j--) if (writable(blocks[j]!)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'end'); break }
     } else if (e.key === 'ArrowDown' && sel.collapsed && sel.start === length && i < blocks.length - 1) {
-      for (let j = i + 1; j < blocks.length; j++) if (TEXTUAL.includes(blocks[j]!.type)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'start'); break }
+      for (let j = i + 1; j < blocks.length; j++) if (writable(blocks[j]!)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'start'); break }
     }
   }
 
@@ -684,7 +876,13 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const el = refs.current[b.id]
     const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
     if (b.type === 'code') {
-      plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
+      const at = codeSelection(el)
+      if (at && plain) editCode(b, replaceText(b.text || '', at.start, at.end, plain))
+      return
+    }
+    const files = [...e.clipboardData.files]
+    if (takesPictures && files.length && !plain.trim() && !htmlToBlocks(e.clipboardData.getData('text/html')).length) {
+      addPictures(files, cellAt(b.id)?.table ?? b.id)
       return
     }
     const length = (b.text || '').length
@@ -697,8 +895,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       return
     }
     const html = e.clipboardData.getData('text/html')
+    const blocksIn = html ? htmlToBlocks(html) : []
+    const goesIn = (p: PastedBlock) => p.type !== 'picture' || (b.type !== 'cell' && takesPictures && (!isLocal(p.file) || available('localFiles')))
+    if (holdsOtherPictures(html) || !blocksIn.every(goesIn)) toast('Pictures were left out')
     if (b.type === 'cell') {
-      const blocksIn = html ? htmlToBlocks(html) : []
       const only = blocksIn.length === 1 ? blocksIn[0]! : null
       const grid = only?.type === 'table' ? cellsOf(only) : blocksIn.length ? null : tabbedCells(plain)
       if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
@@ -716,16 +916,18 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       focus(b.id, sel.start + textOf(added).length)
       return
     }
-    let pasted = html ? htmlToBlocks(html) : []
+    let pasted = blocksIn
     if (!pasted.length) {
       if (!plain) return
       if (!plain.includes('\n') && !hasMarkdown(plain)) { document.execCommand('insertText', false, plain); return }
       pasted = markdownToBlocks(plain)
       if (!pasted.length) return
     }
+    pasted = pasted.filter(goesIn)
+    if (!pasted.length) return
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
-      if (p.type === 'table') return { ...p, id: uid('b') }
+      if (p.type === 'table' || p.type === 'picture') return { ...p, id: uid('b') }
       if (p.type === 'code') return newBlock('code', p.text)
       return withRuns(retype(newBlock('p'), p), p.runs)
     })
@@ -742,6 +944,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   const onBlur = (b: EdBlock, el: HTMLElement) => {
+    setSlash(open => (open?.id === b.id ? null : open))
     if (b.type !== 'code' && el.textContent.includes(ZWSP)) el.innerHTML = blockHtml(b)
   }
 
@@ -758,11 +961,21 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const a = (e.target as Element).closest?.('.ws-b a[href]')
     if (!a || (!readOnly && !e.metaKey && !e.ctrlKey)) return
     e.preventDefault()
-    const href = safeHref(a.getAttribute('href'))
-    if (!href) return
-    if (href.startsWith('#/')) onOpenPage(href.slice(1))
-    else if (href.startsWith('#')) location.hash = href
-    else window.open(href, '_blank', 'noopener,noreferrer')
+    openDocumentLink(a.getAttribute('href'), onOpenPage)
+  }
+
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    const shown = [...root.current!.querySelectorAll<HTMLElement>('[data-block]')]
+    const at = shown.findLast(el => el.getBoundingClientRect().top <= e.clientY)
+    addPictures(e.dataTransfer.files, at?.dataset['block'] ?? null)
   }
 
   const slashTop = () => {
@@ -771,20 +984,31 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   let count = 0
-  const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
+  const numbers = blocks.map(b => (count = nextNumber(count, b)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
-  const latest = useRef<Handlers>(null!)
+  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void; takeStep: typeof takeStep }>(null!)
   useLayoutEffect(() => {
-    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage }
+    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), reshape, remove, openPage: onOpenPage,
+      arrived, takeStep, again: pictures.again, leave: leavePicture, back: historyKey,
+      words: (id, alt) => { const b = blocks.find(x => x.id === id); if (b) replace(id, { ...b, alt }) },
+    }
   })
   const [on] = useState((): Handlers => ({
     input: (...args) => latest.current.input(...args),
     key: (...args) => latest.current.key(...args),
-    paste: (...args) => latest.current.paste(...args),
+    paste: (...args) => history.paste(() => latest.current.paste(...args)),
     blur: (...args) => latest.current.blur(...args),
     replace: b => latest.current.replace(b),
+    reshape: (...args) => latest.current.reshape(...args),
     remove: id => latest.current.remove(id),
     openPage: path => latest.current.openPage(path),
+  }))
+  const [onPicture] = useState((): PictureHandlers => ({
+    words: (...args) => latest.current.words(...args),
+    remove: id => latest.current.remove(id),
+    leave: (...args) => latest.current.leave(...args),
+    again: id => latest.current.again(id),
+    back: e => { latest.current.back(e) },
   }))
 
   const render = (b: EdBlock, i: number) => {
@@ -792,7 +1016,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'table':
+        if (b.chartKind) return <ReportChart key={b.id} block={b as ChartBlock} locale={(language ?? documentLanguage({ body: blocks })) === 'vi' ? 'vi-VN' : 'en-US'} readOnly={readOnly} changed={marked ? CHANGED : undefined} onRows={rows => replace(b.id, { ...b, rows })} onRemove={() => remove(b.id)} />
+        return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'picture': return <PictureFigure key={b.id} version={pictureVersion} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"
@@ -816,35 +1043,39 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
           <Editable {...common} label="Callout" className="type-reading wx-callout" />
         </div>
       )
-      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} hint={LINE_HINT} className="type-reading p ed-text" />
+      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} hint={LINE_HINT}
+        list={slashOn === b.id ? slashId : undefined} option={slashOn === b.id ? `${slashId}-${slashItems[slashActive]!.id}` : undefined} className="type-reading p ed-text" />
     }
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}
+      onCompositionStart={e => { compositions.current += 1; composing.current = e.target }} onCompositionEnd={() => { composing.current = null }}
+      onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
+      {!readOnly && <OpenLink root={root} onOpenPage={onOpenPage} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
       {slash && slashItems.length > 0 && (
-        <div className="ws-slash" style={{ top: slashTop() }} role="listbox" aria-label="Insert">
+        <div className="ws-slash" ref={slashBox} style={{ top: slashTop() }} onMouseDown={e => e.preventDefault()}>
           <div className="ws-slash-head">Insert</div>
-          <div className="ws-slash-list" ref={slashList}>
+          <div className="ws-slash-list" ref={slashList} id={slashId} role="listbox" aria-label="Insert">
             {slashItems.map((s, k) => (
-              <div key={s.id} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
-                onMouseDown={e => { e.preventDefault(); pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseEnter={() => setSlash(sl => ({ ...sl, i: k }) as Slash)}>
+              <div key={s.id} id={`${slashId}-${s.id}`} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
+                onMouseDown={() => { pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseMove={e => { if (k !== slashActive && (e.movementX || e.movementY)) setSlash(sl => ({ ...sl, i: k }) as Slash) }}>
                 <Icon name={s.icon} size={s.icon === 'vessel' ? 18 : s.icon.startsWith('ed') ? 14 : undefined} />{s.label}
               </div>
             ))}
           </div>
-          <div className="ws-slash-foot">Review the draft before sharing.</div>
         </div>
       )}
       {picker && (
         <Menu anchor={refs.current[picker.id]} onClose={() => { setPicker(null); focus(picker.id, 'start') }} search placeholder={picker.kind === 'issue' ? 'Link an issue…' : 'Link a document…'} width={320}
           items={picker.kind === 'issue'
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
-            : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
+            : documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
+      {!readOnly && takesPictures && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
       {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}
     </div>
   )
@@ -852,6 +1083,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
 
 export const blockLines = (bl: EdBlock) => {
   if (bl.type === 'table') return [bl.rows!.map(r => r.join(' | ')).join(' / ')]
+  if (bl.type === 'picture') return [pictureWords(bl.alt)]
   if (bl.type === 'issue') return ['Linked ' + bl.ref]
   if (bl.type === 'doc') return ['Linked document ' + bl.ref]
   return bl.text ? [bl.text] : []

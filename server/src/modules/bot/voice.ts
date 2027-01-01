@@ -1,7 +1,8 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from './entries.ts'
+import { APP, holdBack, keepInApp, lockConversation, type Choice, type EntryWorkspace, type RecordEntry } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { endsItsSend, type DropRest } from './ending.ts'
 import type { Kind } from './controls.ts'
 import { isClosedNow, madeThen, MOST_BEHIND, notedIn, type Noted } from './hidden.ts'
 import type { Behind } from './needs.ts'
@@ -10,7 +11,7 @@ import { CANT_SEND, firstWords, QUESTION_DROPPED } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; titled?: readonly string[]; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type About = { subject: string; kind: StopKind | null }
 
@@ -22,7 +23,7 @@ export type Partly = (spoken: Spoken) => Promise<boolean>
 
 export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; workspace?: EntryWorkspace; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; usedWeb?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
@@ -30,7 +31,7 @@ type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: 
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, record: RecordEntry, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, dropRest: () => DropRest | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   const tell = async (asked: Asked, cut = false): Promise<void> => {
@@ -67,19 +68,20 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
       return
     }
     const went = await speak()?.({ ...spoken, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
-    if (went === 'cut') await tell(asked, true)
+    if (went === 'cut' && !unasked) await tell(asked, true)
   }
 
-  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))
+  outbox.on<Asked>(SAY_TOPIC, endsItsSend(({ payload }) => tell(payload), ({ key }) => [key], dropRest), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, workspace, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, usedWeb, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
       const all = madeFrom && await records.withOrigins(accountId, madeFrom, { tx })
       const behind = all && all.length > MOST_BEHIND ? [records.unknownOrigin] : all
-      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
+      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now(), ...(workspace !== undefined && { workspace }) }
+      const details = { ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }), ...(usedWeb && { usedWeb }) }
       const id = question
-        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }) }, expiresAt: question.expiresAt })
-        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }) } })
+        ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...details }, expiresAt: question.expiresAt })
+        : await record(tx, accountId, { ...said, kind: 'message', content: { files: [], ...(answers.length > 0 && { replies: answers }), ...details } })
       if (channel === APP) await tx.query('update bot_entries set sent_at = at where id = $1 and sent_at is null', [id])
       else await outbox.add(tx, SAY_TOPIC, key, { accountId, key, ...(markdown && { markdown }), ...(unasked && { unasked }), ...(told && { told }), ...(notice && { notice }) })
       return id

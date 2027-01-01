@@ -8,6 +8,7 @@ import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
+import { isOnTheMove } from './moving.ts'
 import { revisionId, type Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
@@ -30,7 +31,7 @@ export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { de
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
-  startAttempt(tx: Tx, accountId: AccountId, id: string): Promise<AttemptInputs>
+  startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
 }
@@ -130,30 +131,35 @@ export const stageOfText = (data: Readonly<Record<string, unknown>>): Partial<Wo
 
 type FactCollection = 'workAttempts' | 'workReviews' | 'workDeliveries'
 
-type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore }
+export type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore; look?: typeof askToLook }
 
-function createFacts({ platform, records, store }: Stores) {
+const stored = <T>(data: T): T => JSON.parse(JSON.stringify(data)) as T
+
+function createFacts({ platform, records, store, look = askToLook }: Stores) {
   const read = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string | null): Promise<DataOf<C> | null> => {
     const found = id ? await records.get(accountId, collection, id, { tx }) : null
     return found && !found.deleted ? found.data : null
   }
 
   const save = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void> => {
-    if (!isDeepStrictEqual(await read(tx, accountId, collection, id), JSON.parse(JSON.stringify(data)))) await store.put(tx, accountId, collection, id, data)
+    if (!isDeepStrictEqual(await read(tx, accountId, collection, id), stored(data))) await store.put(tx, accountId, collection, id, data)
   }
 
-  const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>): Promise<WorkOrder> => {
+  const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>, written: WorkAttempt | null = null): Promise<WorkOrder> => {
     const next = { ...order, ...change }
     const current = next.acceptedAttempt ?? next.latestAttempt
-    const attempt = await read(tx, accountId, 'workAttempts', current)
+    const attempt = written && written.id === current ? stored(written) : await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
     const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
     const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, delivery?.attempt === current ? delivery : null) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
-    if (!Object.keys(patch).length) return order
-    if ('stage' in patch || 'blockedBy' in patch) await askToLook(platform, tx, accountId)
+    if (!Object.keys(patch).length) {
+      if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
+      return order
+    }
+    if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
-    return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
+    return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
   }
 
   const lock = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder> => {
@@ -165,15 +171,15 @@ function createFacts({ platform, records, store }: Stores) {
 }
 
 export function createOrders({ revisions, ...stores }: Stores & { revisions: Pick<Revisions, 'several'> }): Orders {
-  const { store } = stores
+  const { platform, store, look = askToLook } = stores
   const { read, save, settle, lock } = createFacts(stores)
 
   return {
     lock,
 
-    async startAttempt(tx, accountId, id) {
+    async startAttempt(tx, accountId, id, { moves = false } = {}) {
       const order = await lock(tx, accountId, id)
-      allow(order, START)
+      if (!moves || GATE[order.stage] !== 'building') allow(order, START)
       if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
@@ -194,9 +200,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       if ('attempt' in fact) {
         const { attempt } = fact
         const order = await lock(tx, accountId, attempt.order)
-        const stored = await read(tx, accountId, 'workAttempts', attempt.id)
-        await save(tx, accountId, 'workAttempts', attempt.id, stored ? { ...attempt, ...inputsOf(stored), review: stored.review ?? attempt.review } : attempt)
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {})
+        const before = await read(tx, accountId, 'workAttempts', attempt.id)
+        const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -213,7 +219,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       const last = await read(tx, accountId, 'workDeliveries', order.latestDelivery ?? null)
       const before = delivery.id === last?.id ? last : await read(tx, accountId, 'workDeliveries', delivery.id)
       await save(tx, accountId, 'workDeliveries', delivery.id, delivery)
-      await askToLook(stores.platform, tx, accountId)
+      await look(platform, tx, accountId)
       await askToCompare(stores, tx, accountId, before, delivery)
       return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
     },
@@ -239,7 +245,6 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   feedback: attempt.feedback,
   ...(attempt.answers && { answers: attempt.answers }),
   ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
-  builtOn: attempt.builtOn,
   checks: attempt.checks,
   startedAt: attempt.startedAt,
 })
@@ -338,13 +343,13 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
 }
 
 export function createWorkOrders(factory: Factory): Lane {
-  const { requireAccount, platform, store } = factory
+  const { requireReader, platform, records, store } = factory
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
   const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
     const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
-    const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
+    const run = attempt && (LIVE.has(attempt.state) || isOnTheMove(attempt)) ? parseId('run', attempt.run) : null
     if (run) await factory.runs.stop(accountId, run)
     await stopDelivery(factory, accountId, order.id)
     await stopPresses(factory, accountId, order.id)
@@ -372,25 +377,28 @@ export function createWorkOrders(factory: Factory): Lane {
   return {
     routes(app) {
       app.post('/factory/work-orders', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${request}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const workOrder = await store.once(accountId, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
         return c.json({ workOrder })
       })
 
       app.post('/factory/work-orders/:id/links', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `links:${id}:${request}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
+        const workOrder = await store.once(accountId, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
       app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `pins:${id}:${input.requestId}`, async tx => {
+        const workOrder = await store.once(accountId, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const order = await lock(tx, accountId, id)
           allow(order, MOVE)
           const source = input.blueprint ?? order.pins?.blueprint.id
@@ -406,10 +414,11 @@ export function createWorkOrders(factory: Factory): Lane {
 
       for (const [action, change] of Object.entries(ACTIONS)) {
         app.post(`/factory/work-orders/:id/${action}`, async c => {
-          const accountId = await requireAccount(c)
+          const reader = await requireReader(c)
+          const accountId = reader.workspace
           const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
-          const workOrder = await store.once(accountId, `${action}:${id}:${request}`, async tx => {
+          const workOrder = await store.once(accountId, `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })

@@ -1,13 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { AgentSession } from '../../../../../shared/index.ts'
+import type { ActivityItem, AgentSession } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { navigate, getRoute } from '../../../lib/router.ts'
 import { scriptFiles } from '../../../lib/uploads/testing/keptUploads.ts'
 import { followUp, retryStart } from '../sessions.ts'
+import { scriptDraftOwner } from '../putBackOnce.ts'
 import { scriptLocks } from '../sendLock.ts'
-import { scriptRuns } from '../replies.ts'
+import { replyDraftKey, scriptRuns } from '../replies.ts'
+import { extrasKey, extrasOf, keepExtras } from '../keptExtras.ts'
+import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
 import { startKey } from '../pendingWork.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 
@@ -23,7 +26,7 @@ type Input = { requestId: string; message: string; sources?: string[]; insteadOf
 
 const ID = 'ses-story-unsent'
 const ASK = 'Count the weekly stock and list what runs out first.'
-const DELETED = 'This chat was deleted or never existed'
+const DELETED = 'Chat not found'
 const now = () => new Date().toISOString()
 
 let server: { calls: Input[]; answer: () => Promise<{ id: string; state: string }> }
@@ -31,20 +34,21 @@ const never = () => new Promise<never>(() => {})
 const started = async () => ({ id: 'run-story-unsent', state: 'queued' })
 const gone = () => Promise.reject(Object.assign(new Error('One of the files is gone. Attach it again.'), { code: 'file_not_found', status: 404 }))
 
-const unsentStory = (name: string, files: Input['files'], play: Story['play']): Story => ({
-  ...page('/workbench', {
+const unsentStory = (name: string, files: Input['files'], play: Story['play'], answer = never): Story => ({
+  ...page('/work', {
     setup: () => {
       const input = { requestId: 'req-story-unsent', sessionId: ID, issueId: null, documentId: null, projectId: null, title: 'Count the weekly stock', message: ASK, agent: 'claude', model: 'sonnet', machineId: 'mach-story', sources: [], ...(files && { files }) }
       update(s => ({ pendingWork: { ...s.pendingWork, [ID]: { input, at: now(), error: 'waiting' } } }))
       void retryStart(ID)
-      return '/workbench/' + ID
+      return '/work/' + ID
     },
     beforeEach: () => {
-      server = { calls: [], answer: never }
+      server = { calls: [], answer }
+      scriptDraftOwner('story')
       scriptLocks(null)
       scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
       scriptFiles(async fileId => fileId === 'file-gone')
-      return () => { scriptRuns(null); scriptFiles(null); scriptLocks(undefined) }
+      return () => { scriptRuns(null); scriptFiles(null); scriptLocks(undefined); scriptDraftOwner(undefined) }
     },
   }),
   name,
@@ -102,13 +106,13 @@ export const UnsentStartDiscarded = unsentStory('Unsent start is gone for good o
   await c.findByText('Sending…', { selector: '.ses-status *' })
   reloadPage()
   await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+  await waitFor(() => expect(getRoute().path).toBe('/work'))
   await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
   await waitFor(() => expect(row(canvasElement)).toBeUndefined())
   await expect(c.queryByText(DELETED)).toBeNull()
   reloadPage()
   await expect(row(canvasElement)).toBeUndefined()
-  navigate('/workbench/' + ID)
+  navigate('/work/' + ID)
   await c.findByText(DELETED)
 })
 
@@ -208,6 +212,72 @@ export const UnsentStartSentThrice = unsentStory('Unsent start sent three times 
 const QUOTE = { label: 'Prices', text: 'Rice costs more.' }
 const busyWithIt = () => Promise.reject(Object.assign(new Error('Legan is still working on this. Stop it or wait for it to finish, then try again.'), { code: 'session_busy', status: 409 }))
 const upload = (name: string) => ({ fileId: 'file-' + name, name, size: 4, text: 'ok', lineCount: 1, truncated: false })
+
+const waiting = 'Legan already has your first message. This chat shows it in a moment, and your reply goes back in the box.'
+async function waitForFirst(canvasElement: HTMLElement) {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  const edited = Promise.withResolvers<never>()
+  server.answer = () => edited.promise
+  await userEvent.type(box(canvasElement), REPLY + '{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await expect(server.calls[1]!.insteadOf).toEqual([server.calls[0]!.requestId])
+  edited.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
+  await c.findByText(waiting)
+  await expect(c.queryByText('Legan couldn’t start')).toBeNull()
+  await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+}
+
+export const UnsentStartStoppingEdit = unsentStory('Discard stays available while an edited start is stopping', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  await userEvent.type(box(canvasElement), 'Include the totals.{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+  await c.findByText('Stopping…', { selector: '.ses-status *' })
+  await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+})
+
+export const UnsentStartWaitsForFirst = unsentStory('An edited start keeps the reply while waiting for the first message', undefined, ({ canvasElement }) => waitForFirst(canvasElement))
+
+const editedBefore = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
+
+export const UnsentStartEditedElsewhere = unsentStory('A first message waits for the chat of its edited version', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitFor(() => expect(c.getByText(ASK, { selector: '.as-bubble *, .as-bubble' })).toBeVisible())
+  await waitFor(() => expect(c.queryByText('Sending…', { selector: '.ses-status *' })).toBeNull())
+  await expect(c.queryByText('Legan couldn’t start')).toBeNull()
+  for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
+}, editedBefore)
+
+export const UnsentStartWaitUndone = unsentStory('Undo restores the reply and keeps waiting for the first message', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitForFirst(canvasElement)
+  await userEvent.click(c.getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(getRoute().path).toBe('/work'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await c.findByText(waiting)
+  await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  running(server.calls[0]!.requestId, ASK)
+  await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY))
+  await expect(server.calls).toHaveLength(2)
+})
+
+export const UnsentStartFirstArrived = unsentStory('An edited start waits for the original run and puts the reply above newer typing', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitForFirst(canvasElement)
+  await userEvent.type(box(canvasElement), 'And the totals.')
+  running(server.calls[0]!.requestId, ASK)
+  await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+  await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY + '\n\nAnd the totals.'))
+  await expect(c.queryByText(waiting)).toBeNull()
+  await expect(server.calls).toHaveLength(2)
+})
 
 export const UnsentStartReplyPutBack = unsentStory('Unsent start that Legan already runs puts the later reply back in the box, above what is typed there', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
@@ -367,7 +437,7 @@ export const UnsentStartDiscardUndone = unsentStory('Unsent start comes back fro
   reloadPage()
   await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench/' + ID))
+  await waitFor(() => expect(getRoute().path).toBe('/work/' + ID))
   await c.findByText('Not sent', { selector: '.ses-callout *' })
   await userEvent.click(c.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(server.calls).toHaveLength(2))
@@ -389,3 +459,188 @@ export const UnsentStartNoRoom = unsentStory('Unsent start on a full device is s
     Storage.prototype.setItem = setItem
   }
 })
+
+const ISSUE = 'ADV-77'
+const CHAT = 'ses-story-on-issue'
+const REQUEST = 'req-story-on-issue'
+const COMMENT = 'Compare the hours with the budget.'
+const NOT_READY = '“Studio Mac” is offline. Turn it on, then try again.'
+const refuses = () => Promise.reject(Object.assign(new Error(NOT_READY), { code: 'machine_offline', status: 409 }))
+
+const onIssue = (message: string | null, reply: typeof server.answer) => page('/issue/' + ISSUE, {
+  setup: () => {
+    const input = { requestId: REQUEST, sessionId: CHAT, issueId: ISSUE, documentId: null, projectId: null, title: 'Research hours', message, agent: 'claude', model: null, machineId: 'mach-story', sources: [] }
+    update(s => ({
+      agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE),
+      activity: { ...s.activity, [ISSUE]: [
+        ...(message ? [{ id: 'act-story-ask', kind: 'comment', who: s.session.me, text: '@legan ' + message, at: now(), replies: [] } satisfies ActivityItem] : []),
+        { id: 'act-story-start', kind: 'session', who: 'legan', session: CHAT, at: now() } satisfies ActivityItem,
+      ] },
+      pendingWork: { ...s.pendingWork, [CHAT]: { input, at: now(), error: 'waiting' } },
+    }))
+    void retryStart(CHAT)
+  },
+  beforeEach: () => {
+    server = { calls: [], answer: reply }
+    scriptLocks(null)
+    scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
+    return () => { scriptRuns(null); scriptLocks(undefined) }
+  },
+})
+
+const arrives = () => update(s => ({
+  agentSessions: [{
+    id: CHAT, issue: ISSUE, document: null, project: null, title: 'Research hours', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: null, plan: null, activities: [],
+    runs: [{ id: 'run-story-unsent', requestId: REQUEST, state: 'running', startedAt: now(), claimedAt: now(), agent: 'claude' }],
+  } satisfies AgentSession, ...s.agentSessions],
+}))
+
+const chats = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.iss-activity .ses-card, .iss-activity .ses-threaded')]
+const oneChat = (root: HTMLElement) => waitFor(() => {
+  const [chat, ...others] = chats(root)
+  expect(chat, 'the start shows in the activity').toBeTruthy()
+  expect(others, 'no second chat').toEqual([])
+  return chat!
+})
+
+export const IssueStartRefused: Story = {
+  ...onIssue(null, refuses),
+  name: 'A start that was refused shows its reason on the issue, and Try again sends it once more',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    const c = within(chat)
+    await waitFor(() => expect(c.getByText(NOT_READY)).toBeVisible())
+    await expect(c.getByText('Legan couldn’t start')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+    server.answer = started
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.calls.map(call => call.requestId)).toEqual([REQUEST, REQUEST]))
+    await waitFor(() => expect(c.queryByText(NOT_READY)).toBeNull())
+    arrives()
+    await waitFor(() => expect(getState().pendingWork?.[CHAT]).toBeUndefined())
+    await expect(await oneChat(canvasElement)).toBe(chat)
+  },
+}
+
+export const IssueStartRefusedStill: Story = { ...onIssue(null, refuses), name: 'A refused start on an issue, still' }
+
+export const IssueStartArrives: Story = {
+  ...onIssue(null, never),
+  name: 'A start on its way becomes the running chat in the same card, and the focus stays',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await waitFor(() => expect(within(chat).getByText('is starting')).toBeVisible())
+    const menu = within(chat).getByRole('button', { name: 'More for this chat' })
+    menu.focus({ preventScroll: true })
+    const place = () => {
+      const before = chat.previousElementSibling ?? chat.parentElement!
+      return Math.round(chat.getBoundingClientRect().top - before.getBoundingClientRect().top)
+    }
+    const top = place()
+    arrives()
+    await waitFor(() => expect(within(chat).getByText('is working')).toBeVisible())
+    await expect(await oneChat(canvasElement), 'the card is the same one').toBe(chat)
+    await expect(menu, 'the focus stays').toHaveFocus()
+    await expect(place(), 'the card stays where it was in the activity').toBe(top)
+  },
+}
+
+export const IssueCommentStartRefused: Story = {
+  ...onIssue(COMMENT, refuses),
+  name: 'A refused start stands under the comment that asked for it',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await expect(chat.closest('.iss-cm'), 'the chat is inside the comment').toHaveTextContent('@legan ' + COMMENT)
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    server.answer = started
+    await userEvent.click(within(chat).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.calls.map(call => call.requestId)).toEqual([REQUEST, REQUEST]))
+    await waitFor(() => expect(within(chat).queryByText(NOT_READY)).toBeNull())
+  },
+}
+
+const ADDED = 'Only the hours of this year.'
+
+export const IssueCommentStartReplied: Story = {
+  ...onIssue(COMMENT, refuses),
+  name: 'A reply under a refused start can be read there when the start is refused again',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await expect(within(chat).queryByText(COMMENT), 'the thread does not repeat the comment above it').toBeNull()
+    const reply = within(chat.closest<HTMLElement>('.iss-cm')!)
+    await userEvent.type(reply.getByPlaceholderText('Leave a reply…'), ADDED)
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(server.calls.map(call => call.message)).toEqual([COMMENT, COMMENT + '\n\n' + ADDED]))
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await waitFor(() => expect(within(chat).getByText(ADDED, { exact: false })).toBeVisible())
+    await expect(await oneChat(canvasElement)).toBe(chat)
+  },
+}
+
+function reloadIssue() {
+  const { activity } = getState()
+  reloadPage()
+  update(s => ({ activity, agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE) }))
+}
+
+export const IssueStartAfterReload: Story = {
+  ...onIssue(null, refuses),
+  name: 'After a reload, a refused start still stands on the issue as not sent, and Discard takes it away',
+  play: async ({ canvasElement }) => {
+    await within(await oneChat(canvasElement)).findByText(NOT_READY)
+    reloadIssue()
+    await waitFor(() => expect(within(chats(canvasElement)[0]!).getByText('Not sent')).toBeVisible())
+    const c = within(await oneChat(canvasElement))
+    await expect(c.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(chats(canvasElement)).toEqual([]))
+    await expect(getRoute().path).toBe('/issue/' + ISSUE)
+  },
+}
+
+const memo = 'doc-run-1'
+const deck = 'deck-run-1'
+const pickedReply = { sources: ['ADV-84', memo], addedByHand: [memo] }
+
+async function latePicks(canvasElement: HTMLElement, otherTab: boolean) {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  addServerDocuments()
+  update(s => ({ computer: { ...demoComputer(), ...s.computer, status: 'online' } }))
+  server.answer = busyWithIt
+  followUp(ID, REPLY, otherTab ? {} : pickedReply)
+  await c.findByText('Legan couldn’t start')
+  const draft = replyDraftKey(ID)
+  keepExtras(draft, { sources: [deck], addedByHand: [deck] })
+  await userEvent.type(box(canvasElement), 'Check the deck.')
+  const stored = { [draft]: REPLY, [extrasKey(draft)]: JSON.stringify(pickedReply) }
+  const previous = localStorage.getItem('legan.drafts.back')
+  const previousDraft = localStorage.getItem('legan.drafts.story')
+  if (otherTab) {
+    localStorage.setItem('legan.drafts.back', JSON.stringify([server.calls[1]!.requestId]))
+    localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: stored }))
+  }
+  try {
+    running('req-story-unsent', ASK, 'done')
+    await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY + '\n\nCheck the deck.'))
+    const both = { sources: ['ADV-84', memo, deck], addedByHand: [memo, deck] }
+    await expect(extrasOf(draft)).toMatchObject(both)
+    server.answer = started
+    await userEvent.type(box(canvasElement), '{Enter}')
+    await waitFor(() => expect(server.calls[2]).toMatchObject(both))
+  } finally {
+    if (otherTab) {
+      if (previous === null) localStorage.removeItem('legan.drafts.back')
+      else localStorage.setItem('legan.drafts.back', previous)
+      if (previousDraft === null) localStorage.removeItem('legan.drafts.story')
+      else localStorage.setItem('legan.drafts.story', previousDraft)
+    }
+  }
+}
+
+export const UnsentStartLatePicks = unsentStory('Unsent start, a late reply returns its picks beside those in the box', undefined, ({ canvasElement }) => latePicks(canvasElement, false))
+
+export const UnsentStartStoredPicks = unsentStory('Unsent start, a draft put back in another tab keeps both sets of picks', undefined, ({ canvasElement }) => latePicks(canvasElement, true))

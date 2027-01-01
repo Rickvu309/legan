@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
+import { authorName } from './historyRows.ts'
 import { adoptKept, authorOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.ts'
 
 const v = (n: number, over: Partial<DocumentVersion> = {}) => ({ id: `ver_x_${n}`, document: 'deck-1', n, kind: 'deck', reason: 'saved', by: 'acct_1', run: null, restoredFrom: null, rev: n, applied: true, title: 'Deck', bytes: 10, at: `2026-12-17T0${n}:00:00.000Z`, ...over }) as DocumentVersion
@@ -9,6 +10,7 @@ test('the history of one document is its own synced versions, newest first', () 
   const records = [v(1), v(3), { ...v(2), document: 'deck-2' }, v(2), { id: 'bad', document: 'deck-1' } as DocumentVersion]
   assert.deepEqual(versionsFor(records, 'deck-1').map(x => x.n), [3, 2, 1])
   assert.deepEqual(versionsFor(undefined, 'deck-1'), [])
+  assert.notEqual(versionKey('deck-1', v(1)), versionKey('deck-1', v(1, { rev: 2 })))
   assert.notEqual(versionKey('deck-1', v(1)), versionKey('deck-1', { ...v(1), at: '2026-12-17T09:00:00.000Z' }))
 })
 
@@ -29,18 +31,30 @@ test('the header claims a saved version only when one exists, and says edited on
   assert.deepEqual(headerState([v(3, { reason: 'conflict', applied: false }), v(2)], { n: 2, content: slides }, slides), { n: 2, edited: false })
 })
 
-test('the author is Legan, the person or unknown', () => {
-  assert.equal(authorOf(v(1, { by: 'legan' }), 'mv'), 'legan')
-  assert.equal(authorOf(v(1), 'mv'), 'mv')
-  assert.equal(authorOf(v(1, { by: null }), 'mv'), null)
+test('alone the author is Legan, the reader or unknown', () => {
+  assert.equal(authorOf(v(1, { by: 'legan' }), 'mv', false), 'legan')
+  assert.equal(authorOf(v(1), 'mv', false), 'mv')
+  assert.equal(authorOf(v(1, { by: null }), 'mv', false), null)
+})
+
+test('beside others a version keeps the person who made it, so a colleague’s is not shown as one’s own', () => {
+  const nameOf = (id: string) => (id === 'acct_2' ? 'Hana Pham' : undefined)
+  const shown = (by: string | null) => authorName(authorOf(v(1, { by }), 'acct_1', true), 'acct_1', nameOf)
+  assert.deepEqual(['acct_1', 'acct_2', 'legan', null].map(shown), ['You', 'Hana Pham', 'Legan', ''])
+  assert.equal(authorOf(v(1, { by: 'acct_3' }), 'acct_1', true), 'acct_3')
 })
 
 test('a save answer and a refusal say what happened', () => {
   assert.equal(savedText({ status: 'saved', rev: 4, version: v(3) }, 'deck'), 'Saved version 3')
   assert.equal(savedText({ status: 'conflict', rev: 5, version: v(4, { reason: 'conflict' }) }, 'deck'), 'This deck changed while you saved. Your copy is kept as version 4, not applied.')
   assert.match(refusalText({ code: 'network' }, 'save'), /can’t be reached.*save again/)
-  assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Try the restore again.')
+  assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Review the version before restoring again.')
+  assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'use Legan’s version'), 'The document changed just now. Try to use Legan’s version again.')
+  assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'save'), 'Legan couldn’t find this. It may be deleted. Copy your text before you leave this page.')
+  assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'restore'), 'Legan couldn’t find this. It may be deleted. Reload the page to see what is there now.')
+  assert.equal(refusalText({ code: 'invalid_content', message: 'block 3: text is too long: at most 20,000 characters; block 4: it needs an id' }, 'save'), 'Part of this can’t be saved. Block 3: text is too long: at most 20,000 characters. Change it, then try again.')
   assert.equal(refusalText({ code: 'too_large', message: 'Too large.' }, 'save'), 'Too large.')
+  assert.equal(refusalText({ code: 'unavailable', message: 'That didn’t work.', wordless: true }, 'save'), 'Could not save. Try again.')
   assert.equal(refusalText(new TypeError(), 'save'), 'Could not save. Try again.')
 })
 
@@ -98,7 +112,7 @@ test('the local header skips a revision Legan kept without applying it', () => {
   assert.deepEqual(localDocumentHeader({ ...doc, revisions: [{ ...doc.revisions[0]!, applied: true }, doc.revisions[1]!] }), { n: 2, edited: true })
 })
 
-type Step = { save: () => { status: string; version: { n: number } } | null; restore?: () => unknown }
+type Step = { save: () => { status: string; version?: { n: number } } | null; restore?: () => unknown }
 
 const steps = ({ save, restore }: Step) => {
   const done: string[] = []
@@ -116,6 +130,13 @@ test('using a kept version saves unsaved edits first, then restores it', async (
   const clean = steps({ save: () => ({ status: 'saved', version: { n: 3 } }) })
   await adoptKept({ edited: false, save: clean.save, restore: clean.restore })
   assert.deepEqual(clean.done, ['restore'])
+})
+
+test('unsaved edits must get a version number before a kept version is restored', async () => {
+  const run = steps({ save: () => ({ status: 'saved' }) })
+  await assert.rejects(adoptKept({ edited: true, save: run.save, restore: run.restore }),
+    { message: 'The current text couldn’t be saved, so nothing was replaced. Try again.' })
+  assert.deepEqual(run.done, ['save'])
 })
 
 test('using a kept version changes nothing when the save fails or conflicts', async () => {

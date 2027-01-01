@@ -18,8 +18,8 @@ const longProject = () => update(s => {
   return { projects: s.projects.map(p => p.id === first.id ? { ...p, name: LONG_PROJECT } : p), workDraft: { project: first.id } }
 })
 
-export const ComposerFootChips: Story = { ...page('/workbench'), name: 'Composer foot chips' }
-export const ComposerFootChipsLong: Story = { ...page('/workbench', { setup: longProject }), name: 'Composer foot chips, a long project name' }
+export const ComposerFootChips: Story = { ...page('/work'), name: 'Composer foot chips' }
+export const ComposerFootChipsLong: Story = { ...page('/work', { setup: longProject }), name: 'Composer foot chips, a long project name' }
 
 const SHORT = 'pages--composer-foot-chips'
 const LONG = 'pages--composer-foot-chips-long'
@@ -114,7 +114,7 @@ export const ComposerFootLongAt320 = longAt(320)
 export const ComposerFootLongAt390 = longAt(390)
 
 const noModel = () => update(s => ({ computers: [], computer: { ...s.computer, models: {} } }))
-export const ComposerFootChipsAgent: Story = { ...page('/workbench', { setup: noModel }), name: 'Composer foot chips, Code naming the agent' }
+export const ComposerFootChipsAgent: Story = { ...page('/work', { setup: noModel }), name: 'Composer foot chips, Code naming the agent' }
 const AGENT = 'pages--composer-foot-chips-agent'
 
 const agentAt = (width: number): Story => ({

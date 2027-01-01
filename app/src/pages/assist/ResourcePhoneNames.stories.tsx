@@ -48,7 +48,7 @@ const withSessionFile = () => {
 }
 
 export const ResourcePhoneNamesSession: Story = {
-  ...page('/workbench/ses-phone-names', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => { longNames(); addSession('ses-phone-names', { sources: ['q1-brief', 'ADV-84'] }); return '/workbench/ses-phone-names' } }),
+  ...page('/work/ses-phone-names', { now: atClock(STORY_NOW), beforeEach: withSessionFile, setup: () => { longNames(); addSession('ses-phone-names', { sources: ['q1-brief', 'ADV-84'] }); return '/work/ses-phone-names' } }),
   name: 'Resource phone names, a session',
 }
 

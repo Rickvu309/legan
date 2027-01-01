@@ -8,6 +8,7 @@ import { documents } from '../documents/index.ts'
 import { factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -46,16 +47,19 @@ async function person() {
   assert.equal(await h.needs.zone(accountId), 'Asia/Ho_Chi_Minh')
   const send = (method: string, path: string, body: unknown, token?: string) =>
     app.request(path, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
-  const { code } = await h.machines.createPairingCode(accountId)
-  const { token } = (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json()) as { token: string }
-  const claim = async (): Promise<RunSpec> => {
-    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, closes: true }, token)).json()) as { commands: RunnerCommand[] }
+  const pair = async (owner = accountId) => {
+    const { code } = await h.machines.createPairingCode(accountId, owner)
+    return (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json() as { token: string }).token
+  }
+  const token = await pair()
+  const claim = async (runner = token): Promise<RunSpec> => {
+    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, closes: true }, runner)).json()) as { commands: RunnerCommand[] }
     const spec = commands.flatMap(one => (one.type === 'run' ? [one.run] : []))[0]
     if (!spec) throw new Error('nothing claimed')
     return spec
   }
-  const report = async (spec: RunSpec, event: Record<string, unknown>) =>
-    assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, token)).status, 200)
+  const report = async (spec: RunSpec, event: Record<string, unknown>, runner = token) =>
+    assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, runner)).status, 200)
   const save = async (spec: RunSpec, path: string, text: string): Promise<string> => {
     const form = new FormData()
     form.set('leaseToken', spec.leaseToken)
@@ -66,7 +70,7 @@ async function person() {
     return ((await res.json()) as { fileId: string }).fileId
   }
   const start = (sessionId: string, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
-    h.runs.start(accountId, { sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
+    h.runs.start(accountId, { startedBy: accountId, sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
   const ends = async (sessionId: string, event: Record<string, unknown>, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
     const run = await start(sessionId, extra)
     const spec = await claim()
@@ -82,12 +86,64 @@ async function person() {
     return ((await res.json()) as { needs: Need[] }).needs
   }
   const ids = async () => (await list()).map(one => one.id).toSorted()
-  return { accountId, write, claim, report, save, start, ends, list, ids }
+  return { accountId, headers: who.headers, pair, write, claim, report, save, start, ends, list, ids }
 }
 
 const DONE = { type: 'done', text: 'Ready.' }
 const ASKS = { type: 'question', text: 'Which year?' }
 const FAILS = { type: 'failed', error: 'Out of credit.' }
+
+test('personal Today shows only the owner’s waiting question after a member joins', async t => {
+  const owner = await person()
+  const address = 'member@example.test'
+  const member = await testSignIn(app, platform, address)
+  platform.config.invitesOpenFor = new Set([owner.accountId])
+  assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  const invite = await app.request('/api/members/invitations', { method: 'POST', headers: owner.headers, body: JSON.stringify({ address, role: 'Member', name: 'Taylor' }) })
+  assert.ok(invite.ok, await invite.text())
+  const inbox = await app.request('/api/auth/invitations', { headers: member.headers })
+  const [entry] = (await inbox.json() as { invitations: { id: string }[] }).invitations
+  assert.ok(entry)
+  const joined = await app.request('/api/auth/invitations/' + entry.id, { method: 'POST', headers: member.headers, body: JSON.stringify({ accept: true, name: 'Member' }) })
+  assert.equal((await joined.json() as { status: string }).status, 'accepted')
+  const own = await owner.ends('ses-owner', ASKS)
+  const token = await owner.pair(member.accountId)
+  const other = await owner.start('ses-member', { startedBy: member.accountId, title: 'Private member title' })
+  const spec = await owner.claim(token)
+  assert.equal(spec.id, other.id)
+  await owner.report(spec, { type: 'question', text: 'Private question?' }, token)
+  assert.equal((await h.runs.get(owner.accountId, other.id))?.state, 'waiting_input')
+  assert.equal((await app.request('/api/needs', { headers: { ...member.headers, 'x-legan-workspace': owner.accountId } })).status, 404)
+  assert.deepEqual((await owner.list()).map(row => [row.id, row.title]), [[`waiting:${own}`, 'Chat ses-owner']])
+  assert.equal(await h.needs.sharedIssueNotice(owner.accountId, other.id), undefined)
+
+  await t.test('only a notice can include a member’s shared issue while its source is readable', async () => {
+    await owner.write('teams', 'all', { name: 'All', access: 'open', members: [] })
+    await owner.write('issues', 'ABC-12', { title: 'Client memo', status: 'todo', team: 'all', project: null })
+    const reader = { workspace: owner.accountId, person: member.accountId }
+    const [created] = await h.records.mutate<string>(reader, 'browser', [{
+      collection: 'documents', id: 'source', mutationId: 'create', op: 'put',
+      data: { title: 'Source', body: [], owner: member.accountId, visibility: 'Workspace', draft: false, access: [] },
+    }])
+    assert.equal(created?.status, 'applied')
+    const shared = await owner.start('ses-shared', { startedBy: member.accountId, issueId: 'ABC-12', sources: ['source'] })
+    const job = await owner.claim(token)
+    assert.equal(job.id, shared.id)
+    await owner.report(job, ASKS, token)
+    const notice = () => h.needs.sharedIssueNotice(owner.accountId, shared.id)
+    assert.equal((await notice())?.title, 'Client memo')
+    assert.deepEqual(await owner.ids(), [`waiting:${own}`])
+    const personal = await owner.ends('ses-personal', ASKS, { sources: ['source'] })
+    assert.ok((await owner.ids()).includes(`waiting:${personal}`))
+    const [closed] = await h.records.mutate<string>(reader, 'browser', [{
+      collection: 'documents', id: 'source', mutationId: 'restrict', op: 'patch', baseRev: created.record.rev, data: { visibility: 'Restricted' },
+    }])
+    assert.equal(closed?.status, 'applied')
+    assert.equal(await notice(), undefined)
+    assert.deepEqual(await owner.ids(), [`waiting:${own}`])
+  })
+})
 
 test('one fact of each kind gives exactly those rows, newest first, with both notices switched off', async () => {
   const p = await person()
@@ -119,7 +175,7 @@ test('one fact of each kind gives exactly those rows, newest first, with both no
     path: '/issue/ADV-1', step: 'Finish it or move the date', count: 1, issue: 'ADV-1', session: null, run: null,
   })
   const chat = rows.find(one => one.reason === 'finished')!
-  assert.deepEqual([chat.title, chat.key, chat.path, chat.issue], ['Chat ses-finished', null, '/workbench/ses-finished', null])
+  assert.deepEqual([chat.title, chat.key, chat.path, chat.issue], ['Chat ses-finished', null, '/work/ses-finished', null])
   assert.deepEqual(await h.records.list(p.accountId, 'inbox'), [])
   assert.deepEqual(await p.list(), rows)
 })
@@ -156,7 +212,7 @@ test('a question leaves when it is answered or its work is closed, not when it i
     assert.deepEqual(await p.ids(), [])
     await p.write('agentSessions', 'ses-ask', { [field]: null }, 'patch')
   }
-  const next = await h.runs.answer(p.accountId, run, { text: '2026' })
+  const next = await h.runs.answer(p.accountId, run, { startedBy: p.accountId, text: '2026' })
   assert.deepEqual(await p.ids(), [`working:${next.id}`])
 })
 
@@ -165,7 +221,7 @@ test('the same failure keeps its id over two calls, and a second failure gets a 
   const first = await p.ends('ses-fail', FAILS)
   assert.deepEqual(await p.ids(), [`failed:${first}`])
   assert.deepEqual(await p.ids(), [`failed:${first}`])
-  const again = await h.runs.rerun(p.accountId, first)
+  const again = await h.runs.rerun(p.accountId, first, { startedBy: p.accountId })
   assert.deepEqual(await p.ids(), [`working:${again.id}`])
   await p.report(await p.claim(), FAILS)
   assert.deepEqual(await p.ids(), [`failed:${again.id}`])
@@ -315,6 +371,44 @@ test('Office needs match a full issue read across local midnight, including runs
     assert.deepEqual(rows, await rowsOf(everyIssue, zone))
     assert.deepEqual(rows.map(row => row.title).toSorted(), zone ? ['Later', 'Undated'] : ['Later', 'Local day', 'Undated'])
   }
+})
+
+test('closed issues are read only for their chats, and the needs match a full issue read', async () => {
+  const p = await person()
+  const past = '2020-01-05'
+  for (const status of ['done', 'canceled', 'duplicate']) await p.write('issues', `CLO-${status}`, { title: status, status, dueDate: past })
+  await p.write('issues', 'CLO-chat', { title: 'Closed with a chat', status: 'todo', dueDate: past })
+  await p.write('issues', 'CLO-work', { title: 'Closed while a chat works', status: 'todo', dueDate: past })
+  await p.write('issues', 'CLO-bare', { title: 'Without a status', dueDate: past })
+  await p.write('issues', 'CLO-null', { title: 'With an empty status', status: null, dueDate: past })
+  await p.write('issues', 'CLO-again', { title: 'Opened again', status: 'done', dueDate: past })
+  await p.write('issues', 'CLO-undated', { title: 'No date', status: 'todo' })
+  await p.write('issues', 'CLO-deleted', { title: 'Deleted', status: 'todo', dueDate: past })
+  await p.ends('ses-deleted', ASKS, { issueId: 'CLO-deleted' })
+  await p.write('issues', 'CLO-deleted', {}, 'delete')
+  const other = await person()
+  await other.write('issues', 'CLO-done', { title: 'Their issue', status: 'todo', dueDate: past })
+  const theirs = await other.start('ses-theirs', { issueId: 'CLO-done' })
+  await other.claim()
+  await other.write('issues', 'CLO-done', { status: 'done' }, 'patch')
+  await p.ends('ses-closed-chat', ASKS, { issueId: 'CLO-chat' })
+  const working = await p.start('ses-closed-work', { issueId: 'CLO-work' })
+  await p.claim()
+  for (const id of ['CLO-chat', 'CLO-work']) await p.write('issues', id, { status: 'done' }, 'patch')
+  const known = (accountId = p.accountId, records = h.records) => readKnown(records, h.runs, platform.clock, accountId, null)
+  const everyIssue: WorkspaceHandle = { ...h.records, issueCandidates: (id, { fields }) => h.records.list(id, 'issues', { fields }) }
+  const matches = async (accountId = p.accountId) => {
+    const rows = officeNeeds(await known(accountId))
+    assert.deepEqual(rows, officeNeeds(await known(accountId, everyIssue)))
+    return rows.map(row => row.id).toSorted()
+  }
+  assert.deepEqual(await matches(other.accountId), [`working:${theirs.id}`])
+  const open = [`due:CLO-bare:${past}`, `due:CLO-null:${past}`, `working:${working.id}`]
+  assert.deepEqual(await matches(), open)
+  assert.deepEqual((await known()).issues.map(issue => issue.id).toSorted(), ['CLO-bare', 'CLO-chat', 'CLO-null', 'CLO-work'])
+  await p.write('issues', 'CLO-again', { status: 'todo' }, 'patch')
+  assert.deepEqual(await matches(), [`due:CLO-again:${past}`, ...open])
+  assert.deepEqual(await p.ids(), [`due:CLO-again:${past}`, ...open])
 })
 
 test('Factory chats, deleted chats and other people’s work give no Office row', async () => {

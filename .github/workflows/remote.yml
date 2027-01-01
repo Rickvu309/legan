@@ -47,10 +47,44 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-app
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        run: &fetch |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
       - env:
           REMOTE_TASK: ${{ inputs.task }}
           REMOTE_OPTIONS: ${{ inputs.options }}
@@ -58,12 +92,9 @@ jobs:
           REMOTE_COPY: '1'
           REMOTE_COPIES: ${{ inputs.copies }}
         run: node ci/remote.mjs plan
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: ./.github/actions/setup-app
         with:
-          path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
-          restore-keys: |
-            ${{ runner.os }}-storybook-
+          setup-node: 'false'
       - run: exec node ci/run.mjs storybook
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -96,10 +127,28 @@ jobs:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/remote-out/failures
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: &remote-fetch-depth ${{ contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task) && 1 || 0 }}
+          persist-credentials: false
+      - *clean-checkout
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
         with:
           fetch-depth: ${{ contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task) && 1 || 0 }}
           persist-credentials: false
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          DEPTH: *remote-fetch-depth
+        run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -115,18 +164,12 @@ jobs:
           browser: ${{ steps.plan.outputs.browser }}
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: ${{ steps.plan.outputs.scope }}
+          setup-node: 'false'
       - if: needs.storybook.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: storybook-${{ github.sha }}
           path: app/storybook-static
-      - if: needs.storybook.result == 'skipped' && contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task)
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
-          restore-keys: |
-            ${{ runner.os }}-storybook-
       - if: steps.plan.outputs.install != ''
         env:
           INSTALL: ${{ steps.plan.outputs.install }}
@@ -137,6 +180,7 @@ jobs:
       - env:
           REMOTE_STORYBOOK: ${{ needs.storybook.result }}
           PROOF_BASE_STORYBOOK: ${{ steps.base.outputs.storybook }}
+          LEGAN_CHECK_SUDO: ${{ contains(fromJSON('["journey","journeys","drive"]'), inputs.task) && '1' || '' }}
         run: node ci/remote.mjs run
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -3,7 +3,7 @@ title: Update the runner
 description: See when a computer has an older runner and update it now instead of waiting.
 ---
 
-The runner is the small program that lets Legan work on your computer. It updates itself when it is not working. You can also update it right away.
+The runner is the small program that lets Legan work on your computer. It updates itself when it is not working, unless an update needs a command. You can also update it right away.
 
 You need: a connected computer, and access to its Terminal or PowerShell.
 
@@ -11,17 +11,17 @@ You need: a connected computer, and access to its Terminal or PowerShell.
 <Step title="Open Router">
 Press <Kbd>G</Kbd> then <Kbd>S</Kbd> to open Settings, then select **Router**.
 </Step>
-<Step title="Look for Update available">
-Select the computer. One with an older runner shows **Update available** and its runner version. If you wait, it updates by itself as soon as no work is running.
+<Step title="Look for the update">
+Select the computer. One with an older runner shows **Update available** and its runner version. If you wait, it updates by itself as soon as it is online and no work is running. If that notice stays although no work is running, use the command below. If the page says **This update needs a command**, waiting doesn't help. Run the command on that computer. If the page says **Back on an earlier version** or **The new version didn’t start**, you don't need to do anything. The computer takes the next version by itself.
 </Step>
 <Step title="Get the command">
-To update now, go back to **Router**, select **Add computer** and choose **macOS / Linux** or **Windows**. Copy the command.
+To update now, copy the command under **Update available** or **This update needs a command**. It fits the system of that computer and keeps its settings.
 </Step>
 <Step title="Run it on that computer">
-On the computer that needs the update, paste the command into Terminal or PowerShell and press <Kbd>Enter</Kbd>. The command installs the newest runner.
+Wait until no Legan work runs on the computer, because the update stops it. Then paste the command into Terminal or PowerShell there, in the user account that Legan was installed in, and press <Kbd>Enter</Kbd>. The command installs the newest runner.
 </Step>
 <Step title="Check the computer">
-Open the computer's page again. It says **Online**, and the **Update available** notice is gone.
+Open the computer's page again. It says **Online**, and the notice about the update is gone.
 </Step>
 </Steps>
 

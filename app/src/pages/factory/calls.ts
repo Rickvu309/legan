@@ -1,5 +1,5 @@
 import type {
-  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -11,6 +11,12 @@ type WithRequestId = { requestId: string; [field: string]: unknown }
 export type FeedbackWork = WithRequestId & { project: string; from: { kind: 'feedback' | 'theme'; id: string }; make: 'requirement' | 'workOrder'; title: string }
 
 type ReadOptions = { signal?: AbortSignal | undefined }
+
+export type RestorePlace = { version: number; versionMark: string } | { revision: number }
+
+export type RestoreInput = { requestId: string; mark: string } & RestorePlace
+
+export const VERSION_CHANGED = 'This version changed since you opened it. Read it again, then restore.'
 
 export type ReviewRequest = WithRequestId & {
   after: string | null
@@ -45,6 +51,10 @@ export const createCalls = (request: Request) => ({
   createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: kept(input) })).blueprint,
   approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${at(id)}/approve`, { json: kept(input) })).blueprint,
   revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${at(id)}/${at(n)}`, options)).revision,
+  versions: (id: string, { before, signal }: ReadOptions & { before?: number | undefined } = {}) =>
+    request<SpecVersionPage>('GET', `/factory/versions/${at(id)}${before === undefined ? '' : `?before=${at(before)}`}`, { signal }),
+  version: async (id: string, n: number, options?: ReadOptions) => (await request<{ version: SpecVersionContent }>('GET', `/factory/versions/${at(id)}/${at(n)}`, options)).version,
+  restoreSpec: async (id: string, input: RestoreInput) => (await request<{ restored: SpecRestored }>('POST', `/factory/specs/${at(id)}/restore`, { json: kept(input) })).restored,
   createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })).workOrder,
   changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/${change}`, { json: kept(input) })).workOrder,
   moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, blueprint?: string, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/pins`, { json: kept(input) })).workOrder,
@@ -66,10 +76,13 @@ export const createCalls = (request: Request) => ({
   decideSuggestions: async (input: { requestId: string; decision: 'accept' | 'reject'; items: DecideAsk[] }) => (await request<{ results: DecideResult[] }>('POST', '/factory/suggestions/decide', { json: kept(input) })).results,
   undoSuggestions: async (input: { requestId: string; decision: string }): Promise<void> => { await request('POST', '/factory/suggestions/undo', { json: kept(input) }) },
   decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
-  startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true, from?: 'unfinished' | 'default_branch' }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  moveAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, withoutCode?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move`, { json: kept(input) })).attempt,
+  moveFresh: async (id: string, input: WithRequestId) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move/fresh`, { json: kept(input) })).attempt,
   press: async (input: WithRequestId & PressAsk) => (await request<{ press: Pressed }>('POST', '/factory/presses', { json: kept(input) })).press,
   stopAll: (project: string, input: WithRequestId) => request<StoppedAll>('POST', `/factory/projects/${at(project)}/stop-all`, { json: kept(input) }),
   leaveLine: async (id: string, input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/leave-line`, { json: kept(input) })).workOrder,
+  goOn: async (hold: string, input: WithRequestId) => { await request('POST', `/factory/holds/${at(hold)}/go-on`, { json: kept(input) }) },
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
   pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt?: string | null } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
   deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
@@ -77,7 +90,7 @@ export const createCalls = (request: Request) => ({
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
     const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })
     const at = chosen ?? refused
-    return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
+    return at && { machine: at.machine, account: refused?.reason === 'agent_not_chosen' ? null : at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
   },
   tryChecks: async (input: WithRequestId & { machine: string; repository: string }) => (await request<{ tried: CheckTry }>('POST', '/factory/checks', { json: kept(input) })).tried,
   checkAttempt: async (id: string, input: WithRequestId & { install: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/checks`, { json: kept(input) })).attempt,

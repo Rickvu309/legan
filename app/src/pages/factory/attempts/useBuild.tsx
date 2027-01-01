@@ -6,16 +6,22 @@ import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
-import { useMayBuild } from '../target/mayBuild.ts'
+import { AccessUnknown } from '../target/AccessUnknown.tsx'
+import { useBuildAccess } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
+import { sentPick } from '../target/clicks.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
-import { CHECKING, useHold } from './hold.ts'
+import { HELD, holdOf } from './held.ts'
+import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
+import { choiceNote, goesOnFrom, isStuck } from './unfinished.ts'
+import { isOnTheMove, moveNote } from './move.ts'
+import { MoveActs, MoveBuild } from './MoveBuild.tsx'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
 import { nowMs } from '../kit/clock.ts'
@@ -34,6 +40,8 @@ const useShut = ({ key, project, archivedAt }: WorkOrder): string | null => {
   return deleted ? 'This project was deleted, so nothing can be built in it.' : null
 }
 
+const NO_COMPUTERS: readonly { id: string }[] = []
+
 const step = (note: ReactNode, primary: ReactNode): Step => ({ note, primary })
 
 export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>, before: Before = go => go(), picks = true): Step | null {
@@ -42,71 +50,92 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const review = useReviewOf(latest)
   const runs = useRuns(latest)
   const target = useTarget(order, picks)
-  const mayBuild = useMayBuild()
+  const access = useBuildAccess()
+  const gate = buildGate(access, target)
+  const { closed } = gate
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, mayWait, state: { blocked, price, sends, warning, computer, account: shown } } = target
+  const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
   const shut = useShut(order)
+  const unfinished = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
+  const fresh = isStuck(latest) ? 'default_branch' as const : null
+  const from = useRef<'unfinished' | 'default_branch' | null>(null)
 
   const refuse = (text: string) => void toast(text, { tone: 'error' })
 
   const start = () => {
     if (shut) return void toast(shut, { tone: 'error' })
-    if (!mayBuild) return void toast(NOT_OPEN, { tone: 'error' })
-    if (blocked && blocked.reason !== 'no_repository') {
-      const { action } = blocked.fix
-      return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
-    }
+    if (closed) return void toast(closed, { tone: 'error' })
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
-    const build = (anyway?: true): void => send(`build:${order.id}:${n}`, async requestId => {
+    const chosen = from.current === 'unfinished' && !unfinished ? null : from.current
+    const build = (anyway?: true): void => send(`build:${order.id}:${n}${chosen ? `:${chosen}` : ''}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }), ...(answer && { answer }), ...(anyway && { anyway }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
       toast(refusalOf(error), { tone: 'error' })
+      if (error instanceof ApiError && error.code === 'agent_not_chosen') target.act('choose_account')
     })
     before(build)
   }
-  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), target.checking, () => {
-    if (blocked && mayBuild && !shut) refuse(blocked.says)
+  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), gate, () => {
+    if (blocked && !closed && !shut) refuse(blocked.says)
     else start()
   }, refuse)
   const waiting = busy || held
-  const press = () => {
+  const press = (chosen: typeof from.current = null) => {
     if (waiting) return
-    if (mayWait && mayBuild && !shut) wait()
+    from.current = chosen
+    if (gate.waits && !shut) wait()
     else start()
   }
   const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
-  const build = (label: string): Step => {
+  const reason = shut ?? gate.reason
+  const accessNote = access.mayBuild === false ? NOT_OPEN : <AccessUnknown access={access} />
+  const build = (label: string, choices = false, also: ReactNode = null): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
-    const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={waiting} reason={!mayBuild ? NOT_OPEN : target.ready || mayWait ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={press}>{label}</ReasonButton>
-    const note = (
+    const kind = access.mayBuild === false ? 'secondary' : 'primary'
+    const on = choices ? unfinished : null
+    const first = on ? 'unfinished' as const : null
+    const choice = choices ? choiceNote(latest, on) : null
+    const button = (
       <>
-        {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+        <ReasonButton kind={kind} loading={waiting && (!choice || from.current === first)} reason={reason} onClick={() => press(first)}>{on ? 'Go on from the unfinished code' : label}</ReasonButton>
+        {choice && <ReasonButton loading={waiting && from.current !== first} reason={reason} onClick={() => press(fresh)}>Start fresh</ReasonButton>}
+      </>
+    )
+    const note = access.mayBuild === false ? accessNote : (
+      <>
+        {accessNote}
+        {!blocked && <span className="fac-at-starts">{choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
-    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
+    return step(note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} />{also}</>)
   }
-  const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
+  const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' && !isOnTheMove(latest) ? 'Stopping' : 'Stop'}</Button>
+  const live = latest && <>{stopButton}{isOnTheMove(latest) ? <MoveActs attempt={latest} /> : <MoveBuild order={order} attempt={latest} />}</>
   const name = latest?.target.machineName ?? 'your computer'
 
   switch (stage) {
     case 'ready': return build('Build')
     case 'closed':
-    case 'failed': return build('Build again')
+    case 'failed': return build('Build again', true, latest?.state === 'lost' && <MoveBuild order={order} attempt={latest} />)
     case 'changes_requested': return build(`Build attempt ${n}`)
-    case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
-    case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
+    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, live)
+    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, live)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
-    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: { press, busy: waiting } }
+    case 'delivery_failed': return {
+      primary: null,
+      note: null,
+      buildAgain: { press: () => press(), busy: waiting, reason, note: shut ?? (closed ? accessNote : targetNote) },
+    }
     default: return null
   }
 }

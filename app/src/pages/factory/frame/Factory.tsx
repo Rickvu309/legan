@@ -12,6 +12,7 @@ import { LoneWorkOrder } from '../work-orders/LoneWorkOrder.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
 import { Notice } from './Notice.tsx'
+import { useOffered } from './offered.ts'
 import { OffPage } from './OffPage.tsx'
 import { openedProject, visited } from './recent.ts'
 
@@ -40,7 +41,7 @@ export function Factory(props: RouteProps) {
   const project = useStore(s => s.projects.find(one => one.id === projectId))
   const on = useStore(factoryOn)
   const id = kind ? KINDS[kind].module : params['module'] ?? 'home'
-  const module = MODULES.find(one => one.id === id)
+  const module = useOffered(MODULES).find(one => one.id === id)
   const recordId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.id : undefined)
   useEffect(() => { if (kind && recordId && projectId) visited(projectId, { kind, id: recordId }) }, [kind, recordId, projectId])
   const section = params['section'] ?? null
@@ -52,14 +53,14 @@ export function Factory(props: RouteProps) {
   if (!on && !kind) return <OffPage />
   const Alone = route?.Page ?? route?.WithoutProject
   if (!project && Alone) return <Alone {...props} />
-  if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to the Factory" to={FACTORY_START} />
+  if (!project) return <Notice title="Project not found" action="Back to Factory" to={FACTORY_START} />
   if (params['module'] === 'search' && !section && actions.ProjectResults) return (
     <FactoryFrame project={project} module="search" current={null}>
       <actions.ProjectResults key={project.id} project={project.id} query={props.query} />
     </FactoryFrame>
   )
   const item = params['item'] ?? null
-  if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
+  if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
     <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : id === 'settings' ? section ?? 'general' : null)}>
       {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} item={item} kind={kind} record={key} />}

@@ -1,5 +1,6 @@
 import type { TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, CodeBlock, Dialog, Icon, openDialog, toast } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { factoryApi } from '../api.ts'
 import { useSend } from '../attempts/useSend.ts'
@@ -11,16 +12,17 @@ import { refusalOf } from '../kit/refusal.ts'
 import { cantRun, isActive, recordedBy, stateText, type Ask } from './agentRun.ts'
 import type { Results } from './model.ts'
 
-function useAgentRun({ id, agentRun }: Pick<TestRun, 'id' | 'agentRun'>, act: 'start' | 'stop') {
-  const { busy, send } = useSend(`${agentRun?.run}:${agentRun?.state}`)
+function useAgentRun({ id, agentRun }: Pick<TestRun, 'id' | 'agentRun'>, act: 'start' | 'stop', removed?: (message: string | null) => void) {
+  const { busy, send } = useSend(`${agentRun?.run}:${agentRun?.state}`, removed)
   const press = () => send(`${id}:${act}:${agentRun?.run ?? ''}`, requestId => factoryApi().agentRun(id, { requestId, act }), error => toast(refusalOf(error), { tone: 'error' }))
   return { busy, press }
 }
 
-export function RunWithAgent({ run, attempt, order, ask: { count, total, reason } }: { run: TestRun; attempt: WorkAttempt; order: WorkOrder; ask: Ask }) {
+export function RunWithAgent({ run, attempt, order, removed, ask: { count, total, reason } }: { run: TestRun; attempt: WorkAttempt; order: WorkOrder; removed: (message: string | null) => void; ask: Ask }) {
   const facts = useTargetFacts(attempt.repository)
-  const { busy, press } = useAgentRun(run, 'start')
-  return <ReasonButton icon="agent" loading={busy} reason={reason ?? cantRun(facts, attempt, order)} onClick={press}>Run with agent <span className="tst-of">{count} of {total}</span></ReasonButton>
+  const setForBuilds = useStore(s => s.computer?.routes?.build?.agent ?? null)
+  const { busy, press } = useAgentRun(run, 'start', removed)
+  return <ReasonButton icon="agent" loading={busy} reason={reason ?? cantRun(facts, attempt, order, setForBuilds)} onClick={press}>Run with agent <span className="tst-of">{count} of {total}</span></ReasonButton>
 }
 
 type AgentStateProps = { run: TestRun; agentRun: TestAgentRun; cases: ReadonlyMap<string, TestCase>; results: Results }

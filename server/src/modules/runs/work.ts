@@ -52,6 +52,14 @@ const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), 
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
 
+const leftCount = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined)
+
+const some = <T extends Record<string, number | undefined>>(counts: T) => Object.fromEntries(Object.entries(counts).filter(([, n]) => n !== undefined)) as { [K in keyof T]?: number }
+
+const leftOut = z.object({ files: leftCount, unseen: leftCount, touched: leftCount, packages: leftCount }).transform(some)
+
+const unreadTests = z.object({ files: z.array(line(4096)).min(1).max(50), more: leftCount }).transform(({ files, more }) => ({ files, ...(more && { more }) }))
+
 const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit })
 
 const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
@@ -108,6 +116,8 @@ function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compa
   return answers.length === asked.length ? answers : null
 }
 
+const since = z.object({ patch: uploaded, files: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), cut: z.literal(true).optional() })
+
 const evidence = z.object({
   repository: line(300),
   base: commit,
@@ -123,12 +133,37 @@ const evidence = z.object({
   without: without.optional().catch(undefined),
   fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, fits: trial, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }) }))
+  patchWhole: z.literal(true).optional().catch(undefined),
+  since: since.optional().catch(undefined),
+  left: leftOut.optional().catch(undefined),
+  unread: unreadTests.optional().catch(undefined),
+}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, since: newer, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(newer && { since: newer }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
 
-const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
+const shownBranch = line(300).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
+
+const checked = z.object({ commit, branch: shownBranch.optional().catch(undefined), install: check.nullable(), checks: z.array(check).max(50) })
+  .transform(({ branch, ...rest }): CheckedCommit => ({ ...rest, ...(branch && { branch }) }))
+
+const https = z.url({ protocol: /^https$/ }).max(500)
+
+const byName = (a: { name: string; url?: string }, b: { name: string; url?: string }): number => a.name < b.name ? -1 : a.name > b.name ? 1 : (a.url ?? '') < (b.url ?? '') ? -1 : (a.url ?? '') > (b.url ?? '') ? 1 : 0
+
+const failingName = z.object({ name: line(200), url: https.optional().catch(undefined) }).transform(({ name, url }) => ({ name, ...(url && { url }) }))
+
+const countedChecks = z.object({
+  state: z.enum(['passed', 'failed', 'waiting']),
+  passed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  failed: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  waiting: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  failing: z.array(z.unknown()).max(100).optional().catch(undefined),
+}).transform(({ failing, ...rest }) => ({ ...rest, failing: (failing ?? []).flatMap(item => { const found = failingName.safeParse(item); return found.success ? [found.data] : [] }).toSorted(byName).slice(0, 10) }))
+
+const quietChecks = z.object({ state: z.enum(['none', 'unreadable']) }).transform(({ state }) => ({ state }))
+
+const pullChecks = z.union([quietChecks, countedChecks])
 
 const pullRequest = z.object({
-  url: z.url({ protocol: /^https$/ }).max(500),
+  url: https,
   number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   title: z.string().max(1000),
   branch: line(300),
@@ -136,7 +171,12 @@ const pullRequest = z.object({
   state: z.enum(['open', 'merged', 'closed']),
   seenAt: z.iso.datetime(),
   lost: z.literal(true).optional(),
-}).transform(({ lost, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }) }))
+  draft: z.literal(true).optional().catch(undefined),
+  merge: z.enum(['clean', 'conflicts', 'unknown']).optional().catch(undefined),
+  review: z.enum(['approved', 'changes_requested', 'required', 'none']).optional().catch(undefined),
+  checks: pullChecks.optional().catch(undefined),
+  pushed: commit.optional(),
+}).transform(({ lost, draft, merge, review, checks, pushed, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }) }))
 
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
@@ -158,7 +198,7 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
-  const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
+  const files = [found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
   const { unchanged, fits: trial, ...rest } = found.data
   const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }
@@ -183,12 +223,15 @@ const saidCriterion = z.object({ n: z.number().int().min(1), claim: z.enum(['don
 
 const saidDecision = z.object({ chose: saidLine, instead: saidText.catch(''), why: saidText.catch(''), path: place.nullable().catch(null) })
 
+const shortSaid = z.object({ texts: leftCount, places: leftCount }).transform(some)
+
 const saidList = z.object({
   criteria: kept(saidCriterion, 100)
     .transform(items => items.filter((one, i) => items.findIndex(({ n }) => n === one.n) === i)),
   decisions: kept(saidDecision, 6),
   differs: kept(saidLine, 20), notRun: kept(saidLine, 20), missing: kept(saidLine, 20), alsoFound: kept(saidLine, 20),
-})
+  short: shortSaid.optional().catch(undefined),
+}).transform(({ short, ...rest }) => ({ ...rest, ...(short && Object.keys(short).length && { short }) }))
 
 const MAX_SAID = 64 * 1024
 

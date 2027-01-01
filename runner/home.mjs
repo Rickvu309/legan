@@ -8,6 +8,7 @@ import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
 import { useSecrets } from './hub-join.mjs'
 import { hubSecrets } from './hub-store.mjs'
+import { landing } from './reach.mjs'
 import { hiding } from './redact.mjs'
 import { secretsOf, signInValues } from './source.mjs'
 
@@ -33,7 +34,8 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   return {
     home,
     tasks: path('tasks'),
-    work: path('work'),
+    grok: path('grok'),
+    work: landing(path('work'), 0),
     ends: path('ends'),
     log: path('runner.log'),
     disconnected: path('disconnected'),
@@ -85,11 +87,15 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       writePrivate(path('sources/list.json'), sources)
     },
     lock() {
+      return this.takeLock()?.pid ?? null
+    },
+    takeLock() {
       ensure()
       const file = path('runner.lock')
       const started = path('runner.lock.started')
-      const holder = Number(existsSync(file) && readFileSync(file, 'utf8'))
-      if (holder && holder !== process.pid && alive(holder) && !tookNumber(holder, started)) return holder
+      const pid = Number(existsSync(file) && readFileSync(file, 'utf8'))
+      const another = pid && pid !== process.pid && alive(pid) ? tookNumber(pid, started) : true
+      if (!another) return { pid, unknown: another === null }
       const start = WINDOWS ? String(Math.floor(performance.timeOrigin)) : startOf(process.pid)
       if (start) writeFileSync(started, `${process.pid} ${start}`, { mode: 0o600 })
       writeFileSync(file, String(process.pid), { mode: 0o600 })
@@ -132,7 +138,11 @@ function createdAt(pid) {
 function tookNumber(pid, file) {
   const saved = existsSync(file) ? readFileSync(file, 'utf8') : ''
   if (!saved.startsWith(`${pid} `)) return false
-  if (WINDOWS) return createdAt(pid) > Number(saved.slice(`${pid} `.length))
+  if (WINDOWS) {
+    const start = saved.slice(`${pid} `.length)
+    const created = /^\d+$/.test(start) ? createdAt(pid) : 0
+    return created === null ? null : created > Number(start)
+  }
   const start = startOf(pid)
   return !!start && saved !== `${pid} ${start}`
 }
@@ -152,7 +162,7 @@ function readJson(file, fix) {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return null
-    throw new Error(`${file} is not readable JSON. ${fix}`)
+    throw new Error(`${file} is not readable JSON. ${fix}`, { cause: error })
   }
 }
 

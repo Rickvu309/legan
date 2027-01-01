@@ -1,11 +1,14 @@
+import { listed } from '../../platform/agents/agentList.ts'
 import { isBehind } from './install.ts'
-import type { ComputerAgent } from './store.ts'
+import type { ComputerAgent } from './mirror.ts'
 
-const OLDEST: Partial<Record<string, string>> = { claude: '2.1.319', codex: '0.139.0' }
-const OLDEST_ON_MAC: typeof OLDEST = { ...OLDEST, codex: '0.156.0' }
+export const numbersOf = (version: string | null): string | null => version?.split(/[-+]/)[0] ?? null
 
 export function withMinimum(agent: ComputerAgent, os: string): ComputerAgent {
-  const oldest = (os.startsWith('macOS') ? OLDEST_ON_MAC : OLDEST)[agent.id]
-  const tooOld = !agent.problem && oldest !== undefined && /^\d+\.\d+\.\d+$/.test(agent.version) && isBehind(agent.version, oldest)
+  if (agent.problem) return agent
+  const known = listed(agent.id)
+  const oldest = known && (os.startsWith('macOS') ? known.oldestOnMac : known.oldest)
+  const version = numbersOf(agent.version)
+  const tooOld = oldest === null || (version !== null && /^\d+\.\d+\.\d+$/.test(version) && isBehind(version, oldest))
   return tooOld ? { ...agent, problem: 'outdated' } : agent
 }

@@ -1,4 +1,5 @@
 import { watchSections } from '../../../app/src/design-system/components/navigation/PageOutline/outline/watchSections.ts'
+import { anchorId } from '../client/anchor.ts'
 
 const KEY = 'legan-docs-theme'
 type Choice = 'light' | 'dark' | 'system'
@@ -98,7 +99,7 @@ function setupSidebar() {
 
 function setupOutline() {
   const links = [...document.querySelectorAll<HTMLAnchorElement>('.docs-outline .outline-link')]
-  const idOf = (link: HTMLAnchorElement) => decodeURIComponent(link.hash.slice(1))
+  const idOf = (link: HTMLAnchorElement) => anchorId(link.hash)
   watchSections(links.map(idOf), id => {
     for (const link of links) {
       const on = idOf(link) === id

@@ -30,7 +30,7 @@ type Outcome = Pick<WorkDelivery, 'state' | 'pullRequest' | 'error' | 'reason'>
 
 const failed = (reason: WorkFailure | 'stopped' | 'delivery_failed', error: string): Outcome => ({ state: 'failed', pullRequest: null, error, reason })
 
-export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
+export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'claimedAt' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
   switch (run.state) {
     case 'done':
       if (!run.pullRequest || !belongs(run.pullRequest, delivery)) return failed('pull_request_refused', `The computer reported a pull request that isn’t for ${delivery.repository}, so this doesn’t count as delivered.`)
@@ -39,7 +39,7 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
     case 'failed':
       return { ...failed('delivery_failed', run.error ?? 'The delivery didn’t finish.'), ...(run.reason && { reason: run.reason }) }
     case 'stopped':
-      return { ...failed('stopped', run.error ?? 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.'), ...(run.reason && { reason: run.reason }) }
+      return { ...failed('stopped', run.error ?? (run.claimedAt ? 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.' : 'The delivery was stopped before it started. Deliver again when you’re ready.')), ...(run.reason && { reason: run.reason }) }
     case 'lost':
       return LIVE.has(delivery.state) ? failed('machine_offline', 'Legan lost contact with the computer during the delivery. Deliver again, and Legan picks up what is already on GitHub.') : null
     default:
@@ -55,7 +55,7 @@ const openedLate = (outcome: Outcome): Outcome =>
     : outcome
 
 export function createDeliveries(factory: Factory): Lane {
-  const { requireAccount, platform, records, store, revisions, runs, orders, attempts } = factory
+  const { requireAccount, requireReader, platform, records, store, revisions, runs, orders, attempts } = factory
   const { db, clock } = platform
 
   const fact = async <C extends keyof FactOf>(accountId: AccountId, collection: C, id: string | null | undefined, tx?: Tx): Promise<FactOf[C] | null> => {
@@ -86,23 +86,25 @@ export function createDeliveries(factory: Factory): Lane {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
-        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
+        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }
   }
 
-  const startRun = (tx: Tx, accountId: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false) =>
-    runs.start(accountId, {
-      sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
-      agent: attempt.target.agent, kind: 'delivery', machineId: attempt.target.machine as NonNullable<RunView['machineId']>,
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false) => {
+    const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
+    return runs.start(accountId, {
+      startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
+      agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
         base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null, ...(quiet && { quiet }),
       },
     }, { tx })
+  }
 
-  const deliver = async (accountId: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
+  const deliver = async (accountId: AccountId, person: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
     const ready = await prepare(accountId, attemptId)
     if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     return store.once(accountId, `delivery:${attemptId}:${request}`, async tx => {
@@ -118,28 +120,29 @@ export function createDeliveries(factory: Factory): Lane {
         id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
         branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, startedAt: now.toISOString(), endedAt: null,
       }
-      const run = await startRun(tx, accountId, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
+      const run = await startRun(tx, accountId, person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
       const queued = { ...delivery, run: run.id }
       await orders.record(tx, accountId, { delivery: queued })
       return queued
     })
   }
 
-  const check = async (tx: Tx, accountId: AccountId, deliveryId: string, request: string, quiet = false): Promise<RunView> => {
+  const check = async (tx: Tx, accountId: AccountId, person: AccountId, deliveryId: string, request: string, quiet = false): Promise<RunView> => {
     const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx)
     if (!delivery) throw notFound()
     const order = await orders.lock(tx, accountId, delivery.order)
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
-    await orders.record(tx, accountId, { delivery })
     const { number, title } = delivery.pullRequest
-    return startRun(tx, accountId, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    await orders.record(tx, accountId, { delivery })
+    return run
   }
 
-  const refresh = async (accountId: AccountId, deliveryId: string, request: string): Promise<{ run: string }> =>
-    store.once(accountId, `delivery-refresh:${deliveryId}:${request}`, async tx => ({ run: (await check(tx, accountId, deliveryId, `refresh:${deliveryId}:${request}`)).id }))
+  const refresh = async (accountId: AccountId, person: AccountId, deliveryId: string, request: string): Promise<{ run: string }> =>
+    store.once(accountId, `delivery-refresh:${deliveryId}:${request}`, async tx => ({ run: (await check(tx, accountId, person, deliveryId, `refresh:${deliveryId}:${request}`)).id }))
 
-  const pulls = createFreshPulls(factory, (tx, accountId, deliveryId, request) => check(tx, accountId, deliveryId, request, true))
+  const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, accountId, person, deliveryId, request, true))
 
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run
@@ -184,14 +187,16 @@ export function createDeliveries(factory: Factory): Lane {
         return c.json({ pullRequest: { title, body, branch, head, redacted, checkedAt } })
       })
       app.post('/factory/attempts/:id/deliver', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json({ delivery: await deliver(accountId, idIn(c), request) })
+        return c.json({ delivery: await deliver(accountId, reader.person, idIn(c), records.replayKey(reader, request)) })
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json(await refresh(accountId, idIn(c), request))
+        return c.json(await refresh(accountId, reader.person, idIn(c), records.replayKey(reader, request)))
       })
     },
   }

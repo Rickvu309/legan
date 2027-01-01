@@ -65,18 +65,29 @@ type Products = NonNullable<Parameters<typeof loadConfig>[1]>
 const isTask = (product: Products['products'][number]) => product.key === 'task'
 
 test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is not open is refused', () => {
-  const today = loadConfig(base)
+  const two = { ...list, products: list.products.filter(product => product.key === 'task' || product.key === 'factory') }
+  const today = loadConfig(base, two)
   assert.deepEqual([today.siteOrigin, today.taskOrigin], ['https://legan.app', 'https://office.legan.app'])
   assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
   assert.deepEqual(today.apps, { office: 'https://office.legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app' })
   const crm = { key: 'crm', address: 'https://crm.legan.app', open: true, pages: ['customers'], oldAddresses: [] }
-  const more = loadConfig(base, { ...list, products: [...list.products, crm] })
+  const more = loadConfig(base, { ...two, products: [...two.products, crm] })
   assert.equal(more.apps['crm'], 'https://crm.legan.app')
   assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
   for (const env of [base, { ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://factory.legan.app' }]) assert.equal(loadConfig(env).taskOrigin, 'https://office.legan.app')
-  const before = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://task.legan.app', nextAddress: 'https://office.legan.app', oldAddresses: [] } : product)) }
+  const before = { ...two, products: two.products.map(product => (isTask(product) ? { ...product, address: 'https://task.legan.app', nextAddress: 'https://office.legan.app', oldAddresses: [] } : product)) }
   assert.equal(loadConfig(base, before).taskOrigin, 'https://task.legan.app')
   assert.deepEqual([...loadConfig(base, before).ownOrigins].toSorted(), [...today.ownOrigins].toSorted())
+})
+
+test('a ready address is accepted before it opens and in the same way after it, never as the main one, and a closed one that is not ready is refused', () => {
+  const crm = { key: 'crm', address: 'https://crm.legan.app', pages: ['customers'], oldAddresses: [] }
+  const at = (state: { open: boolean; ready?: boolean }) => loadConfig(base, { ...list, products: [...list.products, { ...crm, ...state }] })
+  const [closed, ready, open] = [at({ open: false }), at({ open: false, ready: true }), at({ open: true })]
+  assert.equal(closed.ownOrigins.includes(crm.address), false)
+  assert.deepEqual([ready.apps, ready.ownOrigins, ready.taskOrigin], [open.apps, open.ownOrigins, 'https://office.legan.app'])
+  assert.equal(ready.apps['crm'], crm.address)
+  for (const { address } of list.products) assert.ok(loadConfig(base).ownOrigins.includes(address), address)
 })
 
 test('an address without http or https is refused, because its origin reads as null and would let any sandboxed page in', () => {
@@ -90,6 +101,11 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
+test('messages into work that goes on are off until MESSAGES_NOW says on, and a misspelt value is refused', () => {
+  assert.deepEqual([{}, { MESSAGES_NOW: 'off' }, { MESSAGES_NOW: 'on' }].map(env => loadConfig({ ...base, ...env }).messagesNow), [false, false, true])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => loadConfig({ ...base, MESSAGES_NOW: wrong }), /MESSAGES_NOW/)
+})
+
 const ownSources = (env: Record<string, string>) => loadConfig({ ...base, ...env }).ownSourcesFor
 
 test('nobody uses an AI address with a key until OWN_SOURCES says so, its list holds workspace ids, and a misspelt value is refused', () => {
@@ -97,6 +113,16 @@ test('nobody uses an AI address with a key until OWN_SOURCES says so, its list h
   assert.deepEqual([ownSources({}), ownSources({ OWN_SOURCES: 'on' })], [{ mode: 'off', accounts: new Set() }, { mode: 'on', accounts: new Set() }])
   assert.deepEqual(ownSources({ OWN_SOURCES: 'list', OWN_SOURCES_ACCOUNTS: ` ${workspace}, ` }), { mode: 'list', accounts: new Set([workspace]) })
   for (const wrong of ['yes', 'On', '']) assert.throws(() => ownSources({ OWN_SOURCES: wrong }), /OWN_SOURCES/)
+})
+
+test('nobody gives Codex a text from someone else until CODEX_OUTSIDE_TEXT says so, for the workspaces on its list or for all, and Claude Code always gets it', () => {
+  const [mine, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const open = (env: Record<string, string>) => [mine, other].map(workspace => ['claude', 'codex'].filter(loadConfig({ ...base, ...env }).outsideTextFor(workspace)))
+  assert.deepEqual(open({}), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'list', CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude', 'codex'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'on' }), [['claude', 'codex'], ['claude', 'codex']])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => open({ CODEX_OUTSIDE_TEXT: wrong }), /CODEX_OUTSIDE_TEXT/)
 })
 
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
@@ -113,9 +139,9 @@ test('up to two deck calls run at once, and the memory all deck processes share 
   assert.throws(() => loadConfig({ ...base, DECK_MEMORY_MB: '900', DECKS_TOGETHER_MB: '899' }), /DECKS_TOGETHER_MB/)
 })
 
-test('the workspaces that may build, those that may try Windows, those that may have a hub and those that may use an address of their own are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
+test('the workspaces that may build, those whose builds wait at a plan limit, those that may try Windows, those that may have a hub and those that may use an address of their own are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
-  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts], ['OWN_SOURCES_ACCOUNTS', (config: Config) => config.ownSourcesFor.accounts]] as const) {
+  for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['FACTORY_LIMIT_HOLD', (config: Config) => config.factoryLimitHold], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts], ['OWN_SOURCES_ACCOUNTS', (config: Config) => config.ownSourcesFor.accounts]] as const) {
     for (const none of [undefined, '', ' ', ',']) assert.deepEqual([...read(loadConfig({ ...base, [name]: none }))], [])
     assert.deepEqual([...read(loadConfig({ ...base, [name]: ` ${one}, ${two},${one}` }))], [one, two])
     for (const wrong of ['owner@example.com', '*', `${one} ${two}`, `${one};${two}`]) {
@@ -154,4 +180,87 @@ test('nobody has a hub until the setting says so, and a misspelt value is refuse
   assert.deepEqual(hub({ HUB: 'on' }), ['on'])
   assert.deepEqual(hub({ HUB: 'list', HUB_ACCOUNTS: ` ${workspace}, ` }), ['list', workspace])
   assert.throws(() => loadConfig({ ...base, HUB: 'yes' }), /HUB/)
+})
+
+const mcp = (env: Record<string, string>) => loadConfig({ ...base, SITE_ORIGIN: 'https://legan.app', BACKEND_ORIGIN: 'https://api-one.up.railway.app', ...env }).mcp
+
+test('no outside agent connects until MCP says so, and a misspelt value is refused', () => {
+  assert.deepEqual([mcp({}), mcp({ MCP: 'on' })], [{ mode: 'off', accounts: new Set(), host: null }, { mode: 'on', accounts: new Set(), host: null }])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => mcp({ MCP: wrong }), /MCP: /)
+})
+
+test('MCP=list needs workspaces in MCP_ACCOUNTS, and the server says so when there is none', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  assert.deepEqual(mcp({ MCP: 'list', MCP_ACCOUNTS: ` ${workspace}, ` }), { mode: 'list', accounts: new Set([workspace]), host: null })
+  assert.throws(() => mcp({ MCP: 'list' }), /MCP_ACCOUNTS: required when MCP is list/)
+  for (const none of ['', ' , ']) assert.throws(() => mcp({ MCP: 'list', MCP_ACCOUNTS: none }), /MCP_ACCOUNTS: required when MCP is list/)
+  assert.deepEqual([mcp({ MCP: 'off', MCP_ACCOUNTS: '' }).mode, mcp({ MCP: 'on', MCP_ACCOUNTS: '' }).mode], ['off', 'on'])
+})
+
+test('MCP_HOST is a bare name, and empty is the same as not set', () => {
+  assert.equal(mcp({ MCP_HOST: 'mcp.legan.app' }).host, 'mcp.legan.app')
+  assert.equal(mcp({ MCP_HOST: ' ' }).host, null)
+  for (const wrong of ['https://mcp.legan.app', 'mcp.legan.app:443', 'mcp.legan.app.', 'Mcp.legan.app', 'mcp']) assert.throws(() => mcp({ MCP_HOST: wrong }), /MCP_HOST: must be a lowercase name like mcp\.legan\.app/, wrong)
+})
+
+test('MCP_HOST lies under SITE_ORIGIN', () => {
+  for (const name of ['mcp.example.com', 'mcp-legan.app', 'mcp.legan.app.example.com']) assert.throws(() => mcp({ MCP_HOST: name }), /MCP_HOST: must be a name under the address in SITE_ORIGIN/, name)
+})
+
+test('MCP_HOST begins with mcp', () => {
+  for (const name of ['agents.legan.app', 'my-mcp.legan.app']) assert.throws(() => mcp({ MCP_HOST: name }), /MCP_HOST: must begin with mcp/, name)
+})
+
+test('MCP_HOST and RUNNER_HOST are never the same name', () => {
+  const both = { MCP_HOST: 'mcp.legan.app', RUNNER_HOST: 'runner.legan.app' }
+  assert.equal(mcp(both).host, 'mcp.legan.app')
+  for (const name of Object.values(both)) assert.throws(() => mcp({ MCP_HOST: name, RUNNER_HOST: name }), /_HOST: must begin with/, name)
+})
+
+test('MCP_HOST is not the host of BACKEND_ORIGIN, which has to be set', () => {
+  assert.throws(() => mcp({ MCP_HOST: 'mcp.legan.app', BACKEND_ORIGIN: 'https://mcp.legan.app' }), /MCP_HOST: must not be the host of BACKEND_ORIGIN/)
+  assert.throws(() => mcp({ MCP_HOST: 'mcp.legan.app', BACKEND_ORIGIN: '' }), /MCP_HOST: needs BACKEND_ORIGIN/)
+})
+
+test('MCP_HOST is no address people open, old and coming ones included', () => {
+  const product = { key: 'mcp', address: 'https://mcp.legan.app', nextAddress: 'https://mcp-next.legan.app', open: false, pages: '*', oldAddresses: ['https://mcp-old.legan.app'] }
+  const load = (name: string) => loadConfig({ ...base, SITE_ORIGIN: 'https://legan.app', BACKEND_ORIGIN: 'https://api-one.up.railway.app', MCP_HOST: name }, { site: 'https://legan.app', products: [product] })
+  for (const name of ['mcp.legan.app', 'mcp-next.legan.app', 'mcp-old.legan.app']) assert.throws(() => load(name), /MCP_HOST: must not be an address people open/, name)
+  assert.equal(load('mcp-agents.legan.app').mcp.host, 'mcp-agents.legan.app')
+  assert.throws(() => mcp({ TASK_ORIGIN: 'https://mcp.legan.app', MCP_HOST: 'mcp.legan.app' }), /MCP_HOST: must not be an address people open/)
+})
+
+const subagents = (env: Record<string, string>) => loadConfig({ ...base, ...env }).subagents
+
+test('no agent works with other chats until SUBAGENTS says so, and a misspelt value is refused', () => {
+  assert.deepEqual([subagents({}).mode, subagents({ SUBAGENTS: 'on' }).mode], ['off', 'on'])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => subagents({ SUBAGENTS: wrong }), /SUBAGENTS: /)
+})
+
+test('SUBAGENTS=list needs workspaces in SUBAGENTS_ACCOUNTS, and the server says so when there is none', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  const listed = subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: ` ${workspace}, ` })
+  assert.deepEqual([listed.mode, listed.accounts], ['list', new Set([workspace])])
+  assert.throws(() => subagents({ SUBAGENTS: 'list' }), /SUBAGENTS_ACCOUNTS: required when SUBAGENTS is list/)
+  for (const none of ['', ' , ']) assert.throws(() => subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: none }), /SUBAGENTS_ACCOUNTS: required when SUBAGENTS is list/)
+  assert.throws(() => subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: 'somebody' }), /SUBAGENTS_ACCOUNTS: must be workspace ids/)
+})
+
+test('SUBAGENTS is on for nobody, for the named workspaces only, or for everybody', () => {
+  const [named, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const on = (SUBAGENTS: string) => [named, other].map(subagents({ SUBAGENTS, SUBAGENTS_ACCOUNTS: named }).on)
+  assert.deepEqual([on('off'), on('list'), on('on')], [[false, false], [true, false], [true, true]])
+})
+
+const invitationsFor = (value?: string) => loadConfig({ ...base, INVITES_OPEN_FOR: value }).invitesOpenFor
+
+test('invitations open for listed workspaces or all and stay closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(invitationsFor(empty), new Set())
+  assert.deepEqual(invitationsFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(invitationsFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => invitationsFor(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
+  }
 })

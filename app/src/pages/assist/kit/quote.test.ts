@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { askedText, promptTitle, splitQuote, titledBy, withQuote } from './quote.ts'
+import { askedText, promptTitle, splitQuote, withQuote } from './quote.ts'
+import { titledBy } from './titledBy.ts'
 
 const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nReturns fell.' }
 
@@ -75,4 +77,9 @@ test('a title is cut between characters, never inside an emoji', () => {
 test('every line of a quote gets its mark, whichever way the lines end', () => {
   const block = '> **Sales**\n> Revenue grew.\n>\n> **Costs** fell.\n\nShorter'
   for (const end of ['\n', '\r\n', '\r']) assert.equal(withQuote({ label: 'Sales', text: ['Revenue grew.', '', '**Costs** fell.'].join(end) }, 'Shorter'), block)
+})
+
+test('every line of a quote is marked, whatever ends it', () => {
+  const ends = JSON.parse(readFileSync(new URL('../../../../../server/src/modules/runs/lineEnds.json', import.meta.url), 'utf8')) as string[]
+  for (const end of ends) assert.equal(withQuote({ label: 'Mail', text: `one${end}two` }, 'Go'), '> **Mail**\n> one\n> two\n\nGo', JSON.stringify(end))
 })

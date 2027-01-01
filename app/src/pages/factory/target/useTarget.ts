@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { AiSource, WorkOrder } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { remote } from '../../../lib/remote/index.ts'
+import type { Clicked } from '../../../lib/order/order.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
@@ -12,6 +13,7 @@ import { useFleet } from '../kit/fleet.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
+import { clickOn, heardPick, sourceOf } from './clicks.ts'
 import { standIn } from './standIn.ts'
 import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
@@ -82,6 +84,7 @@ export type Target = {
   repository: string | null
   choice: Choice
   touched: boolean
+  clicked: Clicked | null
   state: TargetState
   ready: boolean
   about: string | null
@@ -112,6 +115,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
 
   const pick = (next: Partial<Choice>) => {
     const full = picked(facts, order.repository, choice, next)
+    if (next.account) heardPick(order.id, sourceOf(readTarget(facts, order.repository, full), full))
     const { machine, account, model } = full
     if (!machine || !account) return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
@@ -125,11 +129,12 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
     const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
+    if (at === 'default-agent') return navigate(computersPath(order.project, '', at))
     if (at === 'both') return navigate(computersPath(order.project, '', both.join(' ') || 'computer'))
     navigate(machine ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
   const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
-  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
+  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: clickOn(order.id), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }

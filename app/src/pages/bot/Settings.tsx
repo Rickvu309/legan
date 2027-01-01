@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { BotNoticeKind, BotNoticeMode, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, Toggle, toast } from '../../design-system/index.ts'
+import { useStore } from '../../lib/store.ts'
+import { mayConnect } from './welcome.ts'
 import { Facts } from './Facts.tsx'
 import { mayDo, useControls } from './controls.ts'
 import type { Source } from './conversation.ts'
-import { channelName, pausedUntil, placeOf } from './words.ts'
+import { channelName, pausedUntil, placeOf, settingNotSaved } from './words.ts'
 
 const KINDS: { kind: BotNoticeKind; label: string; description: string }[] = [
   { kind: 'needs_you', label: 'Needs you', description: 'I have a question for you.' },
@@ -30,7 +32,7 @@ const CONNECTIONS = [{ id: 'email', icon: 'mail' }, { id: 'telegram', icon: 'tel
 const MOST = 100
 const FIRST_NOTE = '08:00'
 
-const couldNotSave = () => { toast('Couldn’t save this setting', { tone: 'error' }) }
+const couldNotSave = (error: unknown) => { toast(settingNotSaved(error), { tone: 'error' }) }
 
 type Shown = { now: BotNotices; change: (wanted: BotNoticesChange) => void }
 
@@ -98,9 +100,9 @@ function Zone({ now: { zone }, change }: Shown) {
 }
 
 export function Settings({ source, said, on, back, clear }: { source: Source; said: string; on: boolean; back: () => void; clear: (() => void) | null }) {
-  const { status, now, change: save, retry } = useControls(source, said, couldNotSave)
+  const { status, now, why, change: save, retry } = useControls(source, said, couldNotSave)
   if (!now) return status === 'failed'
-    ? <Stack className="bot-settings" padding={4}><Callout role="alert" tone="error" title="Couldn’t load Bot settings"><Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void retry()}>Try again</Button></Stack></Callout></Stack>
+    ? <Stack className="bot-settings" padding={4}><Callout role="alert" tone="error" title="Couldn’t load Bot settings"><Stack align="start">{why}<Button size="sm" onClick={() => void retry()}>Try again</Button></Stack></Callout></Stack>
     : <Stack padding={8} align="center"><Spinner label="Loading Bot settings" /></Stack>
   const change = (wanted: BotNoticesChange) => void save(wanted)
   const access = mayDo(on, now)
@@ -158,20 +160,27 @@ export function Settings({ source, said, on, back, clear }: { source: Source; sa
         </div>
       </SettingsSection>
       <Facts source={source} said={said} on={on} />
-      <SettingsSection title="Connections">
-        <SettingsCard flush>
-          {CONNECTIONS.map(({ id, icon }) => (
-            <SettingsRow key={id} label={channelName(id)} icon={icon} to={`/bot/${id}`}>
-              <Text tone="muted">{now.connected[id] ? 'Connected' : 'Not connected'}</Text><Icon name="caretRight" />
-            </SettingsRow>
-          ))}
-        </SettingsCard>
-      </SettingsSection>
+      <Connections connected={now.connected} />
       {clear && <SettingsSection title="Conversation">
         <SettingsCard>
           <SettingsRow label="Delete conversation" description="Your issues stay, with the text you sent."><Button size="sm" onClick={clear}>Delete…</Button></SettingsRow>
         </SettingsCard>
       </SettingsSection>}
     </Stack>
+  )
+}
+
+function Connections({ connected }: Pick<BotNotices, 'connected'>) {
+  if (!useStore(mayConnect)) return null
+  return (
+    <SettingsSection title="Connections">
+      <SettingsCard flush>
+        {CONNECTIONS.map(({ id, icon }) => (
+          <SettingsRow key={id} label={channelName(id)} icon={icon} to={`/bot/${id}`}>
+            <Text tone="muted">{connected[id] ? 'Connected' : 'Not connected'}</Text><Icon name="caretRight" />
+          </SettingsRow>
+        ))}
+      </SettingsCard>
+    </SettingsSection>
   )
 }

@@ -3,9 +3,11 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import { serve } from '@hono/node-server'
-import { createApp, migrate, type Module } from '../../platform/index.ts'
+import { createApp, migrate, Secret, type AccountId, type Module } from '../../platform/index.ts'
 import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { changeStream } from './stream.ts'
 import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 async function boot(database?: string) {
@@ -81,7 +83,7 @@ function reader(body: ReadableStream<Uint8Array>) {
 
 const json = (headers: Record<string, string>, body: unknown) => ({ method: 'POST', headers, body: JSON.stringify(body) })
 let n = 0
-const put = (collection: string, id: string, data: Record<string, unknown>) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'put', data })
+const put = (collection: string, id: string, data: Record<string, unknown>) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'put' as const, data })
 
 async function send(headers: Record<string, string>, mutations: unknown[]): Promise<MutationResult[]> {
   const res = await app.request('/api/sync/mutations', json(headers, { mutations }))
@@ -103,7 +105,7 @@ test('every sync route needs a session', async () => {
 
 test('mutations from the browser apply as origin browser, and the snapshot returns them', async () => {
   const a = await testSignIn(app, platform)
-  main.ws.policy('httpDocs', { owner: 'documents', serverOwnedFields: ['state'] })
+  main.ws.policy('httpDocs', { owner: 'documents', reads: 'owner', serverOwnedFields: ['state'] })
   const results = await send(a.headers, [put('projects', 'p-1', { name: 'Alpha' }), put('httpDocs', 'd', { state: 'x' })])
   assert.deepEqual(results.map(r => r.status), ['applied', 'refused'])
   const snap = await app.request('/api/sync/snapshot', { headers: a.headers })
@@ -160,6 +162,27 @@ test('the stream replays from the cursor, then follows, with the right headers a
   assert.deepEqual(s.changes().map(c => c.id), ['i-2', 'i-3', 'i-4'])
   for (const e of s.events.filter(x => x.event === 'change')) assert.equal(e.id, String((JSON.parse(e.data ?? '') as Change).seq))
   await s.cancel()
+})
+
+test('a stream asks for the reader’s newest number until it is ready', async () => {
+  const a = await testSignIn(app, platform)
+  const reads: boolean[] = []
+  const stream = reader(changeStream(main.ws.subscribe, a.accountId, 0, { shutdown: platform.shutdown }, platform.log, async (cursor, visibleSeq) => {
+    assert.ok(typeof cursor === 'number')
+    const page = await main.ws.changesSince(a.accountId, cursor, { person: a.accountId, visibleSeq })
+    assert.equal(page.resync, false)
+    reads.push(page.visibleSeq !== undefined)
+    return page
+  }))
+  try {
+    await stream.until(() => stream.events.some(e => e.event === 'ready'))
+    assert.deepEqual(reads, [true])
+    await send(a.headers, [put('projects', 'later', { name: 'Later' })])
+    await stream.until(() => stream.changes().length === 1)
+    assert.ok(reads.length >= 2 && reads.slice(1).every(asked => !asked))
+  } finally {
+    await stream.cancel()
+  }
 })
 
 test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats nor skips', async () => {
@@ -306,7 +329,9 @@ test('a change made through one server process reaches a stream held by another 
   await waitFor(() => other.ws.listenerCount() === 0)
 })
 
-test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= cursor', async () => {
+test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= cursor', async t => {
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
   const a = await testSignIn(app, platform)
   await send(a.headers, [put('projects', 'etag-1', { name: 'First' })])
   const snap = await app.request('/api/sync/snapshot', { headers: a.headers })
@@ -314,7 +339,7 @@ test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= c
   assert.equal(snap.headers.get('cache-control'), 'no-store')
   const body = (await snap.json()) as { seq: number; records: unknown[] }
   const etag = snap.headers.get('etag')
-  assert.equal(etag, `W/"${body.seq}"`)
+  assert.ok(etag && etag !== `W/"${body.seq}"`)
 
   const notModified = await app.request('/api/sync/snapshot', { headers: { ...a.headers, 'if-none-match': etag ?? '' } })
   assert.equal(notModified.status, 304)
@@ -330,7 +355,7 @@ test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= c
   assert.equal(refreshed.status, 200)
   const nextBody = (await refreshed.json()) as { seq: number; records: unknown[] }
   assert.ok(nextBody.seq > body.seq)
-  assert.equal(refreshed.headers.get('etag'), `W/"${nextBody.seq}"`)
+  assert.notEqual(refreshed.headers.get('etag'), etag)
   assert.equal(nextBody.records.length, 2)
 
   const refreshedAfter = await app.request(`/api/sync/snapshot?after=${body.seq}`, { headers: a.headers })
@@ -526,4 +551,162 @@ test('ending another session ends its live connection at an app too, and leaves 
   await beat()
   assert.equal(stays.ended(), false)
   await stays.cancel()
+})
+
+test('a server without a signing key answers every snapshot request with a new snapshot', async () => {
+  const a = await testSignIn(app, platform)
+  const response = await app.request('/api/sync/snapshot?after=0', { headers: { ...a.headers, 'if-none-match': '*' } })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('etag'), null)
+})
+
+type SignedIn = Awaited<ReturnType<typeof testSignIn>>
+let several = false
+
+async function together(a: SignedIn, b: SignedIn) {
+  const people = membersFor(platform.db, a.accountId)
+  if (!several) await people.allowSeveral()
+  several = true
+  assert.equal((await app.request('/api/auth/workspace', json(a.headers, { name: 'Studio ' + ++n }))).status, 201)
+  await people.join(b.accountId, 'Member')
+  Object.assign(b.headers, { 'x-legan-workspace': a.accountId })
+  return people
+}
+
+async function sharedPage(who: SignedIn, server = main, tag = '*') {
+  const response = await server.app.request('/api/sync/snapshot', { headers: { ...who.headers, 'if-none-match': tag } })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('etag'), null)
+  const body = await response.json() as { seq: string; records: { id: string }[] }
+  assert.equal(typeof body.seq, 'string')
+  return body
+}
+
+async function replay(who: SignedIn, position: string, server = main) {
+  const response = await server.app.request('/api/sync/stream?after=' + position, { headers: who.headers })
+  assert.equal(response.status, 200)
+  const stream = reader(response.body!)
+  try {
+    await stream.until(() => stream.events.some(e => e.event === 'ready' || e.event === 'resync'))
+    return stream.events.filter(e => !e.comment && e.event !== 'message')
+  } finally {
+    await stream.cancel()
+  }
+}
+
+for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']) {
+  test(`each person sees their own changes to ${collection} through deletion`, async t => {
+    const a = await testSignIn(app, platform)
+    const b = await testSignIn(app, platform)
+    await together(a, b)
+    platform.config.edgeSecret = new Secret('test-key')
+    const cursors = [await sharedPage(a), await sharedPage(b)]
+    t.after(() => { platform.config.edgeSecret = null })
+    main.ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    const write = async (id: string, person: AccountId, op: 'put' | 'delete' = 'put') => {
+      const [result] = await main.ws.mutate(a.accountId, 'server:machines', [{ mutationId: `machines:${id}:${op}`, collection, id, ...(op === 'put' ? { op, person, data: { person: 'label' } } : { op }) }])
+      assert.ok(result?.status === 'applied')
+      return result.seq
+    }
+    await write('first', a.accountId)
+    const tag = await sharedPage(a)
+    assert.deepEqual(tag.records.map(r => r.id), ['first'])
+    await write('second', b.accountId)
+    assert.deepEqual((await sharedPage(b, main, tag.seq)).records.map(r => r.id), ['second'])
+    assert.deepEqual((await sharedPage(a)).records.map(r => r.id), ['first'])
+    await write('first', a.accountId, 'delete')
+    assert.deepEqual((await sharedPage(a)).records, [])
+    assert.deepEqual((await sharedPage(b)).records.map(r => r.id), ['second'])
+    await write('second', b.accountId, 'delete')
+    for (const [who, id, cursor] of [[a, 'first', cursors[0]!], [b, 'second', cursors[1]!]] as const) {
+      const events = await replay(who, cursor.seq)
+      assert.deepEqual(events.map(e => e.event), ['change', 'change', 'ready'])
+      const changes = events.slice(0, 2).map(e => JSON.parse(e.data!))
+      assert.deepEqual(changes.map(c => [c.id, c.deleted]), [[id, false], [id, true]])
+      for (const event of events) {
+        const { seq } = JSON.parse(event.data!)
+        assert.equal(typeof seq, 'string')
+        if (event.event === 'change') assert.equal(event.id, seq)
+      }
+    }
+  })
+}
+
+test('a computer record belongs to the workspace owner by default', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  await together(a, b)
+  await platform.db.query("insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'computers', 'old', '{}', 1)", [a.accountId])
+  await platform.db.query("insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, 'computers', 'old', 'put', '{}', 1, 'server:machines', 'machines:old', now())", [a.accountId])
+  for (const who of [a, b]) {
+    const response = await app.request('/api/sync/snapshot', { headers: who.headers })
+    const snapshot = await response.json() as { records: unknown[]; seq: number }
+    assert.equal(snapshot.records.length, who === a ? 1 : 0)
+    assert.equal(typeof snapshot.seq, 'string')
+  }
+})
+
+test('a shared cursor works on another server and after a restart with the same secret', async t => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  await together(a, b)
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  const { seq } = await sharedPage(b)
+  await send(a.headers, [put('issues', 'shared', { title: 'Shared', team: null })])
+  for (const key of ['test-key', 'test-key', 'changed-key']) {
+    const other = await boot(platform.database)
+    try {
+      other.platform.config.edgeSecret = new Secret(key)
+      const events = await replay(b, seq, other)
+      assert.deepEqual(events.map(event => event.event), key === 'test-key' ? ['change', 'ready'] : ['resync'])
+      if (key === 'test-key') {
+        assert.equal(JSON.parse(events[0]!.data!).id, 'shared')
+        assert.deepEqual((await replay(b, events[0]!.id!)).map(event => event.event), ['ready'])
+      }
+    } finally {
+      await other.platform.close()
+    }
+  }
+})
+
+const resync = async (who: SignedIn, cursor: string) => assert.deepEqual((await replay(who, cursor)).map(event => event.event), ['resync'])
+
+test('a cursor belongs to one reader, role, revision and membership', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const alone = await (await app.request('/api/sync/snapshot', { headers: a.headers })).json() as { seq: number }
+  assert.equal(typeof alone.seq, 'number')
+  const people = await together(a, b)
+  await resync(a, String(alone.seq))
+  const { seq } = await sharedPage(b)
+  await resync(a, seq)
+  for (const value of ['0', 'NaN', 'fresh', (seq[0] === 'A' ? 'B' : 'A') + seq.slice(1)]) await resync(b, value)
+  await people.setRole(b.accountId, 'Admin')
+  await resync(b, seq)
+  const admin = await sharedPage(b)
+  await main.ws.mutate(a.accountId, 'browser', [put('teams', 'north', { access: 'open', members: [] })])
+  await main.ws.mutate(a.accountId, 'browser', [put('teams', 'north', { access: 'invite', members: [] })])
+  await resync(b, admin.seq)
+  await people.leave(b.accountId)
+  await sharedPage(a)
+  assert.equal((await app.request('/api/sync/stream?after=' + admin.seq, { headers: b.headers })).status, 404)
+  assert.equal((await app.request('/api/sync/snapshot', { headers: b.headers })).status, 404)
+})
+
+for (const name of ['runs', 'channels', 'factory', 'machines', 'workspace', 'documents']) test(`a change from a page leaves server ids to ${name}`, async () => {
+  const a = await testSignIn(app, platform)
+  const mutations = [put('projects', 'one', {}), { ...put('projects', 'two', {}), mutationId: name + ':one' }]
+  const before = await main.ws.snapshot(a.accountId)
+  const res = await app.request('/api/sync/mutations', json(a.headers, { mutations }))
+  assert.equal(res.status, 400)
+  assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'invalid_request')
+  assert.deepEqual(await main.ws.snapshot(a.accountId), before)
+})
+
+test('a saved change can be sent again by a page opened earlier', async () => {
+  const a = await testSignIn(app, platform)
+  const changes = ['m-a', 'm-b.2', 'm-c.ask', 'm-d:entry'].map(mutationId => ({ ...put('projects', mutationId, {}), mutationId }))
+  assert.ok((await send(a.headers, changes)).every(r => r.status === 'applied'))
+  assert.ok((await send(a.headers, changes)).every(r => r.status === 'duplicate'))
 })

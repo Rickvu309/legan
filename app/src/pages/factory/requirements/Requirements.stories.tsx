@@ -149,6 +149,16 @@ export const FactoryRequirementSmallest: Story = { ...framed('pages--factory-req
 
 export const FactoryRequirementNew: Story = { ...page('/requirement/REQ-3', { now }), name: 'Requirement, only a title' }
 
+export const FactoryRequirementDraftHistory: Story = {
+  ...page('/requirement/REQ-3', { now }),
+  play: async ({ canvasElement }) => {
+    await expect(getState().requirements!.find(r => r.key === 'REQ-3')?.revision).toBeNull()
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Requirement options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'See history' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'History for REQ-3' })).toBeVisible())
+  },
+}
+
 export const FactoryRequirementLong: Story = {
   ...page('/requirement/REQ-1', { now, setup: () => change('REQ-1', { title: LONG, criteria: [{ id: 'a', text: 'x'.repeat(400) }, { id: 'b', text: LONG }] }) }),
   name: 'Requirement, long unbroken text',
@@ -254,6 +264,27 @@ export const FactoryRequirementNotFound: Story = {
   },
 }
 
+export const FactoryRequirementLeftText: Story = {
+  ...page('/requirement/REQ-99', {
+    now,
+    setup: () => {
+      const before = [{ id: 'b1', type: 'p', text: 'A line somebody else wrote.' }]
+      const mine = { title: 'Remind clients twice', body: [...before, { id: 'b2', type: 'p', text: 'The second reminder goes out a week later.' }] }
+      update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:edit:requirements:gone': JSON.stringify({ mine, base: { title: 'Remind clients', body: before }, key: 'REQ-99' }) } }))
+    },
+  }),
+  name: 'Requirement, it can’t be opened and your text is still here',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The second reminder goes out a week later.')).toBeVisible()
+    await expect(canvas.queryByText('A line somebody else wrote.')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete text' }))
+    await expect(await canvas.findByText('Requirement not found')).toBeVisible()
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
+    await expect(await canvas.findByText('Remind clients twice')).toBeVisible()
+  },
+}
+
 export const FactoryRequirementHistory: Story = {
   ...page('/requirement/REQ-1', { now }),
   name: 'Requirement, its history says what each revision changed',
@@ -265,7 +296,7 @@ export const FactoryRequirementHistory: Story = {
     await waitFor(() => expect(pane.getByText('1 criterion added')).toBeVisible())
     await expect((await titleOf(canvasElement)).getBoundingClientRect().left, 'the text stays where it was').toBe(before)
     await userEvent.click(pane.getByRole('button', { name: /^Revision 1/ }))
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'History for REQ-1' })).toBeVisible())
   },
 }
 

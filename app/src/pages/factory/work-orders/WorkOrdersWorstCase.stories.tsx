@@ -41,6 +41,17 @@ const isWhole = (node: Element) => {
   return width > 1 && range.getBoundingClientRect().width <= width + 1
 }
 
+export const FiltersAfterRowNavigation: Story = {
+  ...showing({ show: 'table' }),
+  play: async ({ canvasElement }) => {
+    const table = await within(canvasElement).findByRole('table', { name: 'Work orders' })
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(table.querySelector('[data-row]:focus')).toBeTruthy())
+    await userEvent.keyboard('g{ArrowDown}f')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Display and filters' })).toBeVisible())
+  },
+}
+
 export const FullCard: Story = {
   ...showing({ show: 'board' }, fullCard),
   name: 'A card with every fact still says its stage',
@@ -154,5 +165,99 @@ export const RightToLeft: Story = {
     first.setStart(text, 0)
     first.setEnd(text, 1)
     await expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(name.getBoundingClientRect().right + 1)
+  },
+}
+
+const CHILD = 'Đăng nhập khách hàng bằng liên kết dùng một lần trong email nhắc thanh toán'
+const CHILDREN = [`${CHILD}, phần gửi liên kết`, `${CHILD}, phần hết hạn sau một ngày`]
+const VIEW = 'Việc của nhóm thanh toán trong quý này, xếp theo ngày'
+
+const order = (setup: () => void) => page('/work-order/WO-9', { setup: () => { update(demoOrders()); setup() } })
+
+export const LongChildren: Story = {
+  ...order(() => {
+    patch('workOrders', 'wor-10', { title: CHILDREN[0]! })
+    patch('workOrders', 'wor-11', { title: CHILDREN[1]! })
+  }),
+  name: 'Two long child work orders, the page of the next story',
+}
+
+export const LongChildrenNarrow: Story = {
+  ...inFrame('pages-work-orders-worst-case--long-children', 360, 'Work order at 360 px'),
+  name: 'Child work orders with the same start can be told apart at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-orders-worst-case--long-children', found => found.querySelector('.wo-children'))
+    const names = [...doc.querySelectorAll('.wo-children .wo-link-name')]
+    await expect(names.map(one => one.textContent)).toEqual(expect.arrayContaining(CHILDREN))
+    await waitFor(() => expect(names.filter(one => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map(one => one.textContent), 'every name is whole').toEqual([]))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(360)
+  },
+}
+
+export const NoTitle: Story = {
+  ...order(() => patch('workOrders', 'wor-11', { title: '' })),
+  name: 'A child work order without a title is called Untitled',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.wo-children a[href*="WO-11"] .wo-link-name')).toHaveTextContent('Untitled'))
+  },
+}
+
+const MANY = 30
+
+export const ManyLinks: Story = {
+  ...order(() => update(s => {
+    const from = s.workOrders!.find(one => one.id === 'wor-11')!
+    const more = (kind: string, first: number, links: Partial<typeof from>) => Array.from({ length: MANY }, (_, i) => ({ ...from, id: `${kind}-${i}`, key: `WO-${first + i}`, title: `Work ${first + i}`, ...links }))
+    const testCase = s.testCases!.find(one => one.id === 'tcs-1')!
+    return {
+      workOrders: [...s.workOrders!, ...more('child', 100, { parent: 'wor-9', blockedBy: [] }), ...more('after', 200, { parent: null, blockedBy: ['wor-9'] })],
+      testCases: [...s.testCases!, ...Array.from({ length: MANY }, (_, i) => ({ ...testCase, id: `many-${i}`, key: `TC-${100 + i}`, title: `Case ${i + 1}` }))],
+    }
+  })),
+  name: 'Many test cases, children and dependencies start as short lists that open whole',
+  play: async ({ canvasElement }) => {
+    const count = (selector: string) => canvasElement.querySelectorAll(selector).length
+    await waitFor(() => expect(count('.wo-children > li')).toBeGreaterThan(0))
+    const cases = '.wo-links a[href*="/test-case/"]'
+    const blocking = within(canvasElement).getByRole('group', { name: 'Blocking' })
+    await expect(count(cases), 'test cases').toBeLessThanOrEqual(8)
+    await expect(count('.wo-children > li'), 'children').toBeLessThanOrEqual(8)
+    await expect(within(blocking).getAllByRole('listitem').length, 'work orders that wait for this one').toBeLessThanOrEqual(8)
+    const all = within(blocking).getByRole('button', { name: /^Show all \d+$/ })
+    all.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(within(blocking).getAllByRole('listitem').length).toBeGreaterThanOrEqual(MANY)
+    await expect(all, 'the button keeps the focus').toHaveFocus()
+    await expect(all).toHaveTextContent('Show fewer')
+  },
+}
+
+export const LongViewName: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => update({
+    ...demoOrders(), factoryViews: { workOrders: { invoices: { using: 'worst-view', saved: [{ id: 'worst-view', name: VIEW, view: DEFAULT_VIEW }] } } },
+  }) }),
+  name: 'A tooltip gives the whole name of a saved view that is cut',
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(await within(canvasElement).findByText(VIEW))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(VIEW))
+  },
+}
+
+export const TenthChild: Story = {
+  ...order(() => update(s => {
+    const from = s.workOrders!.find(one => one.id === 'wor-11')!
+    const extra = Array.from({ length: 8 }, (_, i) => ({
+      ...from, id: `child-${i}`, key: `WO-${100 + i}`, title: `Work ${100 + i}`, parent: i === 7 ? null : 'wor-9', blockedBy: [],
+    }))
+    return { workOrders: [...s.workOrders!, ...extra] }
+  })),
+  name: 'A tenth child stays visible after linking',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const link = await canvas.findByRole('button', { name: 'Link existing' })
+    await expect(canvasElement.querySelectorAll('.wo-children > li')).toHaveLength(9)
+    await userEvent.click(link)
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Work 107/ }))
+    await waitFor(() => expect(canvasElement.querySelector('.wo-children a[href*="WO-107"]')).toBeVisible())
   },
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, Slide } from '../../../../shared/index.ts'
-import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
+import { coverOf, editedFrom, explains, kindOf, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
 
 const said = { changes: null, restorer: null }
 const doc = { id: 'doc-a', title: 'Q1 review', kind: 'document' as const }
@@ -26,6 +26,11 @@ test('words the line with the kind, the outcome and the version', () => {
   assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, why: 'Edited meanwhile.' }, said), ['Document', 'Kept as version 2'])
   assert.deepEqual(resultLine({ ...doc, n: 2, applied: true, restored: { from: 1, by: 'p1' } }, { ...said, restorer: 'You' }), ['Document', 'Replaced', 'You restored version 1'])
   assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: 'p1' } }, { ...said, restorer: 'Ana' }), ['Document', 'Applied', 'Ana used version 2'])
+})
+
+test('a version put back by somebody the page doesn’t know names nobody', () => {
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: true, restored: { from: 1, by: null } }, said), ['Document', 'Replaced', 'Version 1 was restored'])
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: null } }, said), ['Document', 'Applied', 'Version 2 was used'])
 })
 
 test('says when the check of a report did not finish, whatever became of the version', () => {
@@ -85,11 +90,35 @@ test('a person’s own edits lead back to the version Legan made', () => {
   assert.equal(editedFrom([v(1, 'saved')], 'deck-a'), null)
 })
 
-test('an edited deck names the version it shows', () => {
-  assert.deepEqual(resultLine({ ...doc, kind: 'deck', n: 1, created: true, applied: true }, { ...said, edited: 2 }), ['Deck', 'Created', 'Version 1', 'Edited to version 2'])
+test('an edited result names the version it shows in place of the version Legan made', () => {
+  const deck = { ...doc, kind: 'deck' as const, n: 1, created: true, applied: true }
+  const updated = { ...doc, n: 11, applied: true }
+  assert.deepEqual(resultLine(deck, { ...said, edited: 2 }), ['Deck', 'Edited to version 2'])
+  assert.deepEqual(resultLine({ ...deck, unchecked: true }, { ...said, edited: 2 }), ['Deck', 'Edited to version 2', 'Check not finished'])
+  assert.deepEqual(resultLine(updated, { ...said, edited: 12 }), ['Document', 'Edited to version 12'])
+  assert.deepEqual(resultLine(updated, { ...said, changes: 2, edited: 12 }), ['Document', 'Edited to version 12'])
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: 'p1' } }, { ...said, restorer: 'Ana', edited: 4 }), ['Document', 'Edited to version 4'])
 })
 
 test('a point to check names its place in the file and its source, whichever are known', () => {
   assert.equal(placeOf({ says: 'x', where: 'Costs', source: 'Page 3', quote: '' }), 'Costs: Page 3')
   assert.equal(placeOf({ says: 'x', where: '', source: 'Page 3', quote: '' }), 'Page 3')
+})
+
+test('a saved document follows only a known chain of edits to the run', () => {
+  const v = (n: number, reason = 'agent', applied = true, by = reason === 'saved' ? 'me' : 'legan') => ({ document: doc.id, n, reason, applied, by })
+  const saved = v(3, 'saved')
+  assert.equal(editedFrom([saved, v(1)], doc.id), null)
+  assert.equal(editedFrom([saved, v(2, 'agent_not_applied', false), v(1)], doc.id), 1)
+  assert.equal(editedFrom([saved, v(2), v(1)], doc.id), 2)
+  assert.equal(editedFrom([v(4, 'saved'), v(2, 'agent_not_applied', false), v(1)], doc.id), null)
+  assert.equal(editedFrom([v(4, 'saved'), v(3, 'conflict', false), v(1)], doc.id), null)
+  assert.equal(editedFrom([v(4, 'saved'), { ...v(3, 'restore'), restoredFrom: 1 }, v(2), v(1)], doc.id), 1)
+  assert.equal(editedFrom([v(6, 'saved'), v(5)], doc.id), 5)
+  assert.equal(editedFrom([v(3, 'saved', true, 'another-person'), v(2, 'saved'), v(1)], doc.id), 1)
+})
+
+test('a result of a kind this page does not know reads as a document', () => {
+  assert.deepEqual(kindOf('sheet'), { label: 'Document', icon: 'docRow' })
+  assert.deepEqual(resultLine({ ...doc, kind: 'sheet' as never, n: 1, created: true, applied: true }, said), ['Document', 'Created', 'Version 1'])
 })

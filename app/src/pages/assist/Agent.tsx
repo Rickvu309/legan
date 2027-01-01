@@ -9,9 +9,11 @@ import { available } from '../../lib/available.ts'
 import { AGENT_IDS, computersOf } from '../../lib/agent/computer.ts'
 import { readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.tsx'
-import { workList } from './workList.ts'
+import { useTitledText } from './kit/RecordText.tsx'
+import { ownSessions, workList } from './workList.ts'
 import { COMPUTER_LINK } from './sessions.ts'
 
 type ComputerRows = { computers: ReturnType<typeof useComputers>; empty?: string }
@@ -46,13 +48,14 @@ function useRecent() {
   const chats = useStore(s => s.runs) ?? NONE
   const issues = useStore(s => s.issues) ?? NONE
   const agentRuns = useStore(s => s.agentRuns) ?? NONE
+  const subagentsHere = useSubagentsHere()
   return useMemo(() => {
-    const list = workList({ sessions, chats, issues, agentRuns, grouping: 'none' })
+    const list = workList({ sessions: ownSessions(sessions), chats, issues, agentRuns, grouping: 'none' })
     const flat: WorkItem[] = []
     const walk = (items: WorkItem[]) => items.forEach(i => { flat.push(i); walk(i.children) })
     walk([...list.groups.flatMap(g => g.items), ...list.loose, ...list.running, ...list.done])
     return flat.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, RECENT)
-  }, [sessions, chats, issues, agentRuns])
+  }, [sessions, chats, issues, agentRuns, subagentsHere]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function Agent() {
@@ -68,7 +71,7 @@ export function Agent() {
       text: !linked ? 'Includes files from selected teams.' : 'When you assign work, Legan reads the items you link.', value: settings.enabled ? 'Allowed' : 'Paused' },
     mail && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
       value: draftsOnly ? 'Drafts only' : 'Approval required' },
-    mail && { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },
+    mail && { icon: 'shield', title: 'Delete messages', text: 'Legan can’t delete mail.', value: 'Blocked' },
   ].filter((p): p is Permission => Boolean(p))
   const connection = useStore(s => s.connections?.find(c => c.id === 'gmail'))
   const gmail = connection?.status
@@ -76,6 +79,7 @@ export function Agent() {
   const computers = useComputers()
   const noSignIn = readyWithoutSignIn(useAccounts()).length > 0
   const recent = useRecent()
+  const titled = useTitledText()
   const addComputer = () => actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const more = usePopover<HTMLButtonElement>()
   const star = () => { update({ agentStarred: !starred }); toast(starred ? 'Removed from favorites' : 'Added to favorites') }
@@ -90,7 +94,7 @@ export function Agent() {
       {more.open && (
         <Menu anchor={more.anchor} onClose={more.close} align="end" width={220}
           items={[
-            { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/workbench') },
+            { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/work') },
             available('agentAccess') && { id: 'perm', label: 'Manage permissions', icon: 'shield', onSelect: () => navigate('/settings/agents/legan') },
             { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
           ].filter((item): item is Exclude<typeof item, false> => Boolean(item))} />
@@ -99,12 +103,12 @@ export function Agent() {
         <div className="as-profile-head"><span className="as-profile-mark"><LeganLogo size={48} /></span><h1>Legan</h1></div>
         <p className="as-profile-desc">{!settings.enabled ? 'Legan is paused.' : mail ? 'Prepares emails, summaries and project updates from files you choose.' : 'Answers questions and writes documents from the work you link.'}</p>
         <div className="as-profile-actions">
-          <Button kind="primary" onClick={() => navigate('/workbench')}>Open Work</Button>
+          <Button kind="primary" onClick={() => navigate('/work')}>Open Work</Button>
           {available('agentAccess') && <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>}
         </div>
-        <SettingsSection className="as-section" title="Computers" description="Legan does your work on these computers."
+        <SettingsSection className="as-section" title="Computers"
           actions={<Button size="sm" icon="plus" onClick={addComputer}>Add computer</Button>}>
-          <ComputerList computers={computers} empty="No computer yet" />
+          <ComputerList computers={computers} empty="No computers yet" />
         </SettingsSection>
         <SettingsSection className="as-section" title="Ready to work" description={noSignIn ? 'Each computer needs one of these, signed in or with a hub or an AI address.' : 'Each computer needs one of these, signed in.'}>
           <AgentList computers={computers} />
@@ -120,14 +124,14 @@ export function Agent() {
         <SettingsSection className="as-section" title="Recent work">
           <SettingsCard flush>
             {recent.length ? recent.map(item => (
-              <SettingsRow key={item.id} compact label={item.title} description={item.subtitle} href={hrefTo('/workbench/' + item.id)}>
+              <SettingsRow key={item.id} size="sm" label={item.title} description={titled(item.subtitle)} href={hrefTo('/work/' + item.id)}>
                 {stateWord(item)}
               </SettingsRow>
-            )) : <SettingsRow compact label="Nothing yet" description="Chats and work you start with Legan show here." />}
+            )) : <SettingsRow size="sm" label="No recent work yet" />}
           </SettingsCard>
         </SettingsSection>
         {available('integrations') && <div className="as-gmail">
-          <span>Gmail, {gmail === 'connected' ? `connected as ${email}` : gmail === 'needs-signin' ? `sign in again as ${email}` : 'Not connected'}</span>
+          <span>Gmail, {gmail === 'connected' ? `connected as ${email}` : gmail === 'needs-signin' ? `sign in again as ${email}` : 'not connected'}</span>
           <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
         </div>}
       </div>

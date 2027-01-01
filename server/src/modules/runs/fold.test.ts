@@ -41,6 +41,13 @@ test('a file being written shows its line count growing, and the finished step k
   assert.ok(!JSON.stringify(foldRun(RUN, 'running', null, done)).includes('Two'), 'the written text is not copied into the session')
 })
 
+test('a step that is told again shows its newest detail while it goes on, and stays as it ended after that', () => {
+  const step = { type: 'step', id: 'legan-code', tool: 'Legan', label: 'Getting the code of attempt 1' }
+  const going = [{ type: 'started' }, { ...step, detail: '' }, { ...step, detail: '3.0 MB so far' }, { ...step, detail: '9.0 MB so far' }]
+  assert.deepEqual(view(stored(...going)), [[`${RUN}:legan-code`, 'action', '9.0 MB so far', 'active']])
+  assert.deepEqual(view(stored(...going, { ...step, type: 'stepDone', ok: true, detail: '' }, { ...step, detail: 'late' })), [[`${RUN}:legan-code`, 'action', '9.0 MB so far', 'done']])
+})
+
 test('written text with no step, and a step cut off before its result, end honestly', () => {
   const events = stored({ type: 'started' }, { type: 'writeDelta', id: 'toolu_9', text: 'orphan' }, { type: 'step', id: 'toolu_2', tool: 'Write', label: 'Writing half.md', detail: '' }, { type: 'stepDone', id: 'toolu_2', ok: false }, { type: 'done', text: 'Done.' })
   assert.deepEqual(view(events, 'done'), [[`${RUN}:toolu_2`, 'action', '', 'failed'], [`${RUN}-end`, 'response', 'Done.', undefined]])
@@ -117,4 +124,17 @@ test('what is said about a run’s result stays after its answer each time the r
   const once = withRunActivities([other, ask, why], 'r1', [answer])
   assert.deepEqual(once, [other, ask, answer, why])
   assert.deepEqual(withRunActivities(once, 'r1', [answer]), once)
+})
+
+const at = (second: number) => `2026-12-26T03:00:0${second}.000Z`
+
+test('messages from inside a run stand before the first step after them, each time the run’s activities are built again', () => {
+  const ask: Activity = { id: 'r1-ask', runId: 'r1', at: at(0), type: 'prompt', body: 'Change it' }
+  const step = (second: number): Activity => ({ id: `r1-${second}`, runId: 'r1', at: at(second), type: 'thought', body: 'Working' })
+  const inside = (id: string, second: number): Activity => ({ id, runId: 'r1', at: at(second), type: 'prompt', body: 'And this', inside: true })
+  const [early, one, two, late] = [inside('a', 1), inside('b', 3), inside('c', 3), inside('d', 6)]
+  const built = [ask, early, step(2), step(3), one, two, step(5), late]
+  const once = withRunActivities([ask], 'r1', [step(2), step(3), step(5)], [early, one, two, late])
+  assert.deepEqual(once, built)
+  assert.deepEqual(withRunActivities(once, 'r1', [step(2), step(3), step(5)], [early, one, two, late]), built)
 })

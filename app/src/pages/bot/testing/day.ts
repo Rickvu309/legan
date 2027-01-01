@@ -114,7 +114,7 @@ export const issueOf = ({ id, title, state }: Made): Issue => ({ id, team: 'evt'
 
 export const notices = (more: Partial<BotNotices> = {}): BotNotices => ({
   kinds: { needs_you: 'at_once', finished: 'at_once', failed: 'at_once', due: 'morning' },
-  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, note: null, noteTakesOver: false, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
+  quiet: { from: '21:00', to: '07:00' }, dailyLimit: 6, hubOff: true, note: null, noteTakesOver: false, pause: null, destination: 'telegram', connected: { email: true, telegram: true }, carries: { email: false, telegram: true },
   zone: { own: null, workspace: 'Europe/London', used: 'Europe/London' }, ...more,
 })
 
@@ -140,7 +140,7 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     },
     newer: after => Promise.resolve(place(Number(after) - size, Number(after))),
     search: (words, before) => {
-      const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
       const from = Number(before ?? 0)
       const found = newest.filter(({ text }) => text && plain(text).includes(plain(words)))
       const hits = found.slice(from, from + size).map(({ id, at, kind, subkind, author, origin, channel, itemId, text }) => ({ id, at, kind, subkind, author, origin, channel, itemId, text: text ?? '' }))

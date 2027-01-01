@@ -7,7 +7,7 @@ note walk step 5, the second way: needs a stack started with --on hub
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 go /router
 drawn
@@ -18,7 +18,7 @@ shot no-hub-yet
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-second-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {local} second-computer hub-on
 {local} go /router
@@ -36,12 +36,12 @@ shot no-hub-yet
 {local} click menuitemradio ~through the hub on Second computer
 {local} find button ~Issues, chats and tools: Claude Code, through the hub on Second computer
 {local} shot what-goes-where
-{local} go /workbench
+{local} go /work
 {local} drawn
 {local} click textbox Message Legan
 {local} type {stand-in:report} Write a short note on stock counts
 {local} press Enter
-{local} url /workbench/
+{local} url /work/
 {local} wait run settled done
 {local} hub-asked 1
 {local} hub-key-hidden
@@ -73,12 +73,12 @@ shot no-hub-yet
 {local} shot tokens-by-computer
 {local} note walk step 5, the second way: with the hub off, the next document waits and says why. It never starts on one of the two accounts that are still connected
 {local} second-computer hub-off
-{local} go /workbench
+{local} go /work
 {local} drawn
 {local} click textbox Message Legan
 {local} type {stand-in:report} Write a short note on delivery dates
 {local} press Enter
-{local} url /workbench/
+{local} url /work/
 {local} see Waiting for the hub
 {local} shot waiting-for-the-hub
 {local} go /router

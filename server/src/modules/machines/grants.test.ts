@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { newId, type AccountId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -22,7 +23,7 @@ type Answer = { status: number; body: { error?: { code: string; message: string 
 
 const signedIn = (over: object = {}) => [{ agent: 'claude', method: 'claude.ai', fingerprint: A, expiresAt: null, ...over }]
 
-async function setup(t: TestContext, options: TestPlatformOptions = {}) {
+async function setup(t: TestContext, options: TestPlatformOptions = {}, { readsRuns = true } = {}) {
   let handle: MachinesHandle | undefined
   let records: WorkspaceHandle | undefined
   const gate: { refusal: { reason: WorkFailure; error: string } | null } = { refusal: null }
@@ -34,6 +35,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
       records = use(workspace)
       handle.workSwitch(async () => null)
       handle.buildGate(async () => gate.refusal)
+      if (readsRuns) handle.grants.readSource(async () => null)
       return {}
     },
   }
@@ -290,6 +292,25 @@ for (const [name, version] of [['knows the two reasons', install.SAYS_UNSURE_FRO
   })
 }
 
+test('a lent build starts when its computer also names an agent the server doesn’t know, and that agent is never counted', async t => {
+  const { granted, open, redeem } = await setup(t)
+  const later = { agent: 'later-agent', method: 'claude.ai', fingerprint: A, expiresAt: null }
+  const opened = async () => {
+    const { grant } = await granted()
+    assert.equal((await open(grant)).status, 200)
+    return grant
+  }
+  const grant = await opened()
+  denied(await redeem(grant, { signedIn: [later] }), 'account_signed_out', /signed out/)
+  denied(await redeem(grant, { signedIn: [later], unasked: [later.agent] }), 'account_signed_out', /signed out/)
+  denied(await redeem(grant, { signedIn: [later, ...signedIn({ fingerprint: B })] }), 'account_changed', /Someone else/)
+  for (const wrong of [{ signedIn: [...signedIn({ method: 7 })] }, { signedIn: 'claude' }, { signedIn: [{ method: 'claude.ai' }] }]) assert.equal((await redeem(grant, wrong)).status, 400)
+  for (const passes of [{ signedIn: [later, ...signedIn()] }, { unasked: [later.agent] }]) {
+    const { status, body } = await redeem(await opened(), passes)
+    assert.deepEqual([status, body.agent], [200, 'claude'])
+  }
+})
+
 for (const [agent, name, method] of [['claude', 'Claude Code', 'claude.ai'], ['codex', 'Codex', 'chatgpt']] as const) {
   test(`a ${name} account Legan has not read yet is lent while its sign-in is there and has not expired`, async t => {
     const { platform, owner, pair, poll, connect, granted, open, redeem } = await setup(t)
@@ -354,6 +375,13 @@ test('a live run ends when the account is disconnected, swapped, or either compu
   denied(await beat(orphan.session), 'machine_revoked', /Laptop was removed/)
   await computers.revoke(owner.accountId, mac.machineId)
   assert.equal((await beat(orphan.session)).status, 401)
+})
+
+test('a grant opens only once the machines module knows how to read a run', async t => {
+  const { granted, open } = await setup(t, {}, { readsRuns: false })
+  const { status, body: { error } } = await open((await granted()).grant)
+  assert.equal(status, 403)
+  assert.equal(error?.code === 'grant_refused' && /no permission for this run/.test(error.message), true)
 })
 
 test('a run that settles or starts again leaves no earlier grant alive', async t => {
@@ -448,7 +476,7 @@ test('asking about a grant before the sign-in is read uses nothing up', async t 
 test('the Legan that lends its Codex is looked at when a grant is given, opened and redeemed, and a run that has started goes on', async t => {
   const { poll, mac, build, connect, awake, issue, granted, open, redeem, beat, live } = await setup(t)
   const codex: DetectedAccount = { ...claude(), agent: 'codex', method: 'chatgpt', plan: 'plus' }
-  const lending = (version?: string) => poll(mac, { version, accounts: [claude(), codex], proxy: { address: HOLDER, name: null } })
+  const lending = (version?: string, notTaken?: object) => poll(mac, { version, ...(notTaken && { notTaken }), accounts: [claude(), codex], proxy: { address: HOLDER, name: null } })
   await lending(LENDS_CODEX_FROM)
   const account = await connect(mac, codex)
   const signedInThere = { signedIn: [{ agent: 'codex', method: 'chatgpt', fingerprint: A, expiresAt: null }] }
@@ -466,12 +494,34 @@ test('the Legan that lends its Codex is looked at when a grant is given, opened 
     assert.equal((await beat(session)).status, 200)
     await live()
   }
+  const command = 'The computer’s page in Legan shows the command for the update. Run it on that computer, then run the work order again.'
+  for (const [reason, says] of [['needs_command', command], ['went_back', 'Update it there, or wait until it has updated itself, then run the work order again.']]) {
+    await lending(oneBefore(LENDS_CODEX_FROM), { version: install.LATEST_RUNNER_VERSION, why: reason })
+    failed(await issue({ account }), 'runner_outdated', new RegExp(`^Legan on Mac mini is too old to lend its Codex account to a build\\. ${says}$`))
+  }
   await lending(LENDS_CODEX_FROM)
   assert.equal((await open(unopened.grant)).status, 200)
   assert.equal((await redeem(opened.grant, signedInThere)).status, 200)
   await awake()
   await poll(build, { version: oneBefore(LENDS_CODEX_FROM), accounts: [codex] })
   assert.equal((await granted({ account: await connect(build, codex) })).address, null)
+})
+
+test('no grant is given, opened or redeemed for an account that Legan never lends, and its own computer still uses it', async t => {
+  const { poll, mac, build, connect, awake, issue, granted, open, redeem, beat, live } = await setup(t)
+  const { session } = await live()
+  const [unopened, opened] = [await granted(), await granted()]
+  assert.equal((await open(opened.grant)).status, 200)
+  t.mock.property(AGENTS.claude.can, 'lending', false)
+  const why = /^Legan can’t lend a Claude Code account yet\. Choose another account, then run the work order again\.$/
+  failed(await issue(), 'account_not_lent', why)
+  denied(await open(unopened.grant), 'account_not_lent', why)
+  denied(await redeem(opened.grant), 'account_not_lent', why)
+  assert.equal((await beat(session)).status, 200)
+  assert.equal((await granted({ caller: mac.machineId })).address, null)
+  await awake()
+  await poll(build, { accounts: [claude()] })
+  assert.equal((await granted({ account: await connect(build, claude()) })).address, null)
 })
 
 test('every version from which a runner can do something is one that exists', () => {

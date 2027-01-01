@@ -22,7 +22,7 @@ type Story = StoryObj
 function chatWith(messages: Fixture[]) {
   const id = newRun({ prompt: messages[0]!.text })
   patchRun(id!, { messages: messages as ChatMessage[] })
-  return '/workbench/' + id
+  return '/work/' + id
 }
 
 const settle = async (check: () => unknown, timeout = 8000) => {
@@ -50,13 +50,13 @@ const body = (canvasElement: HTMLElement) => within(canvasElement.ownerDocument.
 const threadReady = (canvasElement: HTMLElement) => settle(() => canvasElement.ownerDocument.querySelectorAll('.as-sess-scroll .as-msg').length >= 2)
 
 export const AnswerAtRest: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'State: an answer at rest',
   play: async ({ canvasElement }) => { await threadReady(canvasElement) },
 }
 
 export const ToolsOpen: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'State: 200 tool steps open, scrolled to the end',
   play: async ({ canvasElement }) => {
     await threadReady(canvasElement)
@@ -68,7 +68,7 @@ export const ToolsOpen: Story = {
 }
 
 export const WorkedForOpensSteps: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'Worked for opens straight to its steps, failed first',
   play: async ({ canvasElement }) => {
     const c = body(canvasElement)
@@ -105,7 +105,7 @@ function OpenWorkedFor({ children }: { children: ReactNode }) {
 }
 
 export const WorkedForOpenStill: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'Worked for open, failed step first, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
   play: async ({ canvasElement }) => {
@@ -118,7 +118,7 @@ export const WorkedForOpenStill: Story = {
 }
 
 export const CopyPressed: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'State: Copy message pressed, held',
   play: async ({ canvasElement }) => {
     await threadReady(canvasElement)
@@ -129,7 +129,7 @@ export const CopyPressed: Story = {
 }
 
 export const DemoSendSettled: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'State: a demo send after it settles',
   play: async ({ canvasElement }) => {
     await threadReady(canvasElement)

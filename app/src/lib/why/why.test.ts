@@ -90,3 +90,35 @@ test('a job that took a hub nobody named says why, also when nothing else is kno
   assert.equal(why({ reason: null, computer: null }), 'Laptop had no connected Claude Code account, so the hub was used.')
   assert.equal(why({ reason: 'default_agent', computer: 'your_default', hubBecause: 'no_sign_in' }), 'None of your computers had a connected Claude Code account, so the hub was used. The computer was your default.')
 })
+
+test('an agent without a name reads right at the start and in the middle of a sentence', () => {
+  const quill = 'quill' as AgentId
+  assert.match(whyOf({ agent: quill, choice: choice() }, DESK).what, /^Another agent, .+ on Desk\.$/)
+  assert.equal(why({ reason: 'picked', computer: 'your_default' }, quill), 'You chose another agent. The computer was your default.')
+  assert.equal(why({ reason: 'picked', computer: 'picked' }, quill), 'You chose another agent and the computer.')
+  assert.equal(why({ reason: 'default_agent', computer: null }, quill), 'No account was set for documents and decks, so Legan chose another agent.')
+  assert.equal(why({ reason: 'continues', computer: null }, quill), 'It continued earlier work, so it kept another agent.')
+})
+
+test('a reason this page does not know is left out, and the rest is still said', () => {
+  assert.equal(why({ reason: 'newer_reason' as SourceReason }), 'The computer was your default.')
+  assert.equal(why({ computer: 'newer_reason' as ComputerReason }), 'You set this account for documents and decks.')
+  assert.equal(why({ reason: 'newer_reason' as SourceReason, computer: 'newer_reason' as ComputerReason }), '')
+})
+
+const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString()
+const names = new Map([['claude/mark/one', 'Claude'], ['claude/hub/desk qwen', 'Qwen']])
+const ruled = (order: NonNullable<RunChoice['order']>, more: Partial<RunChoice> = {}, now = new Date(2026, 11, 18, 13)) =>
+  whyOf({ agent: 'claude', choice: choice({ label: 'DeepSeek', computer: null, reason: 'default_agent', order, ...more }) }, DESK, names, now).why
+
+test('work that the order of accounts sent on says which account rests and until when, in place of who chose the program', () => {
+  const skipped = [{ source: 'claude/mark/one', until: at(18, 16) }]
+  assert.equal(ruled({ skipped }), 'Claude rests until 4:00 PM, and DeepSeek is next in your order.')
+  assert.equal(ruled({ skipped }, {}, new Date(2026, 11, 18, 17)), 'Claude had reached its limit until 4:00 PM, and DeepSeek was next in your order.')
+  assert.equal(ruled({ skipped: [...skipped, { source: 'claude/hub/desk', account: 'qwen', until: at(18, 18) }] }), 'Claude rests until 4:00 PM and Qwen until 6:00 PM, and DeepSeek is next in your order.')
+  assert.equal(ruled({ skipped }, { reason: 'picked', computer: 'picked' }), 'Claude rests until 4:00 PM, and DeepSeek is next in your order. You chose the computer.')
+})
+
+test('work at the first account of the order keeps its usual reason', () => {
+  assert.equal(ruled({ skipped: [] }), why({ reason: 'default_agent', computer: null }))
+})

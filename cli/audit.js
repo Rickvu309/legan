@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -96,7 +96,7 @@ function walkFiles(dir) {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist' || entry.name === 'storybook-static') return []
-    const full = join(dir, entry.name)
+    const full = realpathSync(join(dir, entry.name))
     return entry.isDirectory() ? walkFiles(full) : [full]
   })
 }
@@ -125,8 +125,12 @@ function stripJsComments(src) {
   return start ? out + src.slice(start) : src
 }
 
-function cssRules(src) {
-  const text = stripCssComments(src)
+function cssRules(text) {
+  let cursor = 0, line = 1
+  const nextLine = offset => {
+    for (; cursor < offset; cursor++) if (text.charCodeAt(cursor) === 10) line++
+    return line
+  }
   const rules = []
   const stack = []
   let start = 0
@@ -138,14 +142,8 @@ function cssRules(src) {
       if (prelude.startsWith('@')) { stack.push(prelude); start = i + 1; continue }
       let depth = 1, j = i + 1
       for (; j < text.length && depth; j++) { if (text[j] === '{') depth++; else if (text[j] === '}') depth-- }
-      const bodyStart = open + 1
-      rules.push({
-        selector: prelude,
-        body: text.slice(bodyStart, j - 1),
-        bodyStart,
-        line: lineAt(text, start + (text.slice(start, i).length - text.slice(start, i).trimStart().length)),
-        at: [...stack],
-      })
+      const body = text.slice(open + 1, j - 1)
+      rules.push({ selector: prelude, body, declarations: declarationsWithLines(body, open + 1, nextLine), at: [...stack] })
       i = j - 1
       start = j
     } else if (c === '}') { stack.pop(); start = i + 1 } else if (c === ';' && !stack.length) start = i + 1
@@ -153,10 +151,9 @@ function cssRules(src) {
   return rules
 }
 
-function declarationsWithLines(text, rule) {
+function declarationsWithLines(body, offset, nextLine) {
   const result = []
-  let offset = rule.bodyStart
-  for (const segment of rule.body.split(';')) {
+  for (const segment of body.split(';')) {
     const trimmed = segment.trim()
     if (trimmed) {
       const colon = trimmed.indexOf(':')
@@ -165,7 +162,7 @@ function declarationsWithLines(text, rule) {
         result.push({
           prop: trimmed.slice(0, colon).trim().toLowerCase(),
           value: trimmed.slice(colon + 1).trim(),
-          line: lineAt(text, offset + Math.max(0, lead)),
+          line: nextLine(offset + Math.max(0, lead)),
         })
       }
     }
@@ -193,11 +190,12 @@ function resolveTargets(app, targets, changed) {
 
   const addPath = full => {
     if (!existsSync(full)) return false
-    const st = statSync(full)
+    const path = realpathSync(full)
+    const st = statSync(path)
     if (st.isDirectory()) {
-      for (const f of walkFiles(full)) if (isAuditable(f)) files.add(f)
-    } else if (isAuditable(full)) {
-      files.add(full)
+      for (const f of walkFiles(path)) if (isAuditable(f)) files.add(f)
+    } else if (isAuditable(path)) {
+      files.add(path)
     }
     return true
   }
@@ -316,7 +314,7 @@ function propKeyName(raw) {
 export async function audit(app, targets = [], options = {}) {
   const started = Date.now()
   const repoRoot = dirname(app)
-  const srcDir = join(app, 'src')
+  const srcDir = realpathSync(join(app, 'src'))
   const dsDir = join(srcDir, 'design-system')
   const pagesDir = join(srcDir, 'pages')
   const tokensFile = join(dsDir, 'tokens/tokens.css')
@@ -428,12 +426,12 @@ export async function audit(app, targets = [], options = {}) {
         add(file, lineAt(withoutUrls, m.index), 'error', 'ds/no-raw-hex-in-css', `Literal color ${m[0]} in CSS.`, 'Replace with a semantic color token from tokens.css (run legan-ds tokens).')
       }
 
-      const rules = cssRules(source)
+      const rules = cssRules(uncommented)
       const motionChecked = under(file, srcDir) && !motionShowcase.some(d => file === d || under(file, d))
       const hoverable = new Set(rules.flatMap(r => splitTop(r.selector)).map(sel => /^(.*?):(?:hover|active)$/.exec(sel)?.[1]).filter(Boolean))
       for (const rule of rules) {
         const inKeyframes = rule.at.some(a => a.startsWith('@keyframes'))
-        const decls = declarationsWithLines(uncommented, rule)
+        const decls = rule.declarations
         if (motionChecked) {
           const keyframes = rule.at.find(a => a.startsWith('@keyframes'))?.replace(/^@(?:-webkit-)?keyframes\s+/, '').trim()
           const inReduce = rule.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
@@ -621,7 +619,7 @@ export async function audit(app, targets = [], options = {}) {
                 && attrValue(attrs, 'form') === undefined && attrValue(attrs, 'type') !== 'submit'
             })
             if (!fields && buttons.length === 2 && buttons.some(isCancel) && confirms) {
-              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
+              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', "Use confirmDialog({ title, body, confirm, tone: 'danger', onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.")
             }
           }
         }

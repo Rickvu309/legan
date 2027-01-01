@@ -1,13 +1,13 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
-import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, NewActivityItem, NewActivityReply, NewIssueInput, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
   Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
-  Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
+  Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, sendsMessage, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut, breakable,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog, isViaTouch,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -19,15 +19,15 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
-import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
+import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pendingStarts, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
-import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
 import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
-import { api } from '../../lib/remote/index.ts'
+import { api, remote } from '../../lib/remote/index.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -35,13 +35,18 @@ import { OfficeInputs, toolItems, useOffice } from './OfficeInputs.tsx'
 import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
+import { whenAttached } from './attached.ts'
 import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
-import { dueFields, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { showsActivity } from './feed.ts'
+import { commentPrompt, threadSessions, type Thread } from './threadSessions.ts'
+import { commentPath, commentSeeker } from './commentPlace.ts'
+import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
+import { followed, may } from '../../lib/rights/rights.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -49,46 +54,48 @@ type OpenMenu = { kind: string; el: HTMLElement | null }
 
 type RunTarget = ReturnType<typeof useRunTarget>
 
-type Thread = { id: string | undefined; time: string | undefined; at: string | undefined }
-
 type ChipFile = string | { name?: string; path?: string; fileId?: string; key?: string; state?: string; progress?: number; error?: string }
 
 type Toasted = ReturnType<typeof toast>
 
-type IssuePageProps = { params: { id: string | null }; actions?: ReactNode; as?: ElementType }
+type IssuePageProps = Seek & { params: { id: string | null }; actions?: ReactNode; as?: ElementType }
 
-type IssueViewProps = { issue: Issue; headerActions?: ReactNode; as?: ElementType }
+type IssueViewProps = Seek & { issue: Issue; headerActions?: ReactNode; as?: ElementType }
 
 type BuildModelProps = { runTarget: RunTarget; agent: AgentId; value: string | null; onPick: (agent: AgentId, model: string) => void; iconOnly?: boolean }
 
-type ActivityProps = { issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
+type Seek = { comment?: string | undefined; stepping?: boolean | undefined }
 
-type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined }
+type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub?: () => void }
+
+type CommentProps = { c: FeedItem; issueId: string; team: Issue['team']; isPrivate: boolean; fromOutside: boolean; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
-const FOLLOW = available('members')
+const FOLLOW = available('following')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
   : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
 
-export function IssuePage({ params, actions: headerActions, as }: IssuePageProps) {
+export { commentPath }
+
+export function IssuePage({ params, actions: headerActions, as, comment, stepping }: IssuePageProps) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   const wait = useWait(params.id, !!issue, as)
   if (!issue) return wait ?? <IssueNotFound id={params.id as string} as={as} />
-  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
+  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} comment={comment} stepping={stepping} />
 }
 
 function IssueNotFound({ id, as }: { id: string; as?: ElementType | undefined }) {
   return (
     <Panel as={as}>
-      <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${id} was moved, deleted or never existed.`}>
+      <EmptyState variant="compact" illustration="issues" title="Issue not found">
         <Button kind="primary" onClick={() => navigate('/search?q=' + encodeURIComponent(id))}>Search issues</Button>
       </EmptyState>
     </Panel>
   )
 }
 
-function IssueView({ issue, headerActions, as }: IssueViewProps) {
+function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewProps) {
   const id = issue.id
   const time = useTime()
   const canUseAgent = useStore(s => canAssign(s, issue.team))
@@ -100,14 +107,15 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const feed = useStore(s => s.activity[id])
   const favorites = useStore(s => s.favorites)
   const documents = useStore(s => s.documents)
-  const meId = useStore(s => s.session.me)
+  const reader = useStore(s => s.session)
+  const meId = reader.me
   const team = teams.find(t => t.id === issue.team)
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
   const parent = issues.find(i => i.id === issue.parent)
   const starred = favorites.some(f => f.kind === 'issue' && f.id === id)
   const done = issue.status === 'done'
-  const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1] ?? '') - parseInt(b.id.split('-')[1] ?? '')), [issues, id])
+  const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1] ?? '', 10) - parseInt(b.id.split('-')[1] ?? '', 10)), [issues, id])
   const doneCount = children.filter(c => c.status === 'done').length
   const siblings = parent ? issues.filter(i => i.parent === parent.id) : []
   const [subOpen, setSubOpen] = useState(true)
@@ -124,7 +132,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   useHotkey('shift+d', () => openMenu('due'))
   useHotkey('shift+p', () => openMenu('project'))
   useHotkey('alt+f', () => toggleStar())
-  useHotkey('shift+s', () => toggleSub())
+  const follows = useStore(s => may('subscriptions', 'change', s))
+  useHotkey('shift+s', () => toggleSub(), { enabled: follows })
 
   const route = useRoute()
   const list = route.path === '/issue/' + id ? listOf(id) : null
@@ -135,6 +144,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   useHotkey('escape', () => navigate(list!.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
+  const titleCanceled = useRef(false)
   const titleProblem = titleTooLong(title, issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
@@ -147,28 +157,34 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
-  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, meId) }))
+  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, reader) }))
   const brief = links.find(l => l.doc)?.doc
 
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const inputs = useMemo(() => buildInputs(getState(), id), [issue, id])
+  const members = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const inputs = useMemo(() => buildInputs({
+    issues: [issue], documents, projects, teams, session: reader, people: members, settings,
+  }, issue.id), [issue, documents, projects, teams, reader, members, settings])
   const runTarget = useRunTarget({ ...inputs, sessionId: session?.id, issueId: id, projectId: issue.project, pick: pickFor({ issue, issueSession: session }) })
   const lastRun = session && latestRun(session)?.id
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
   const { agent: buildAgent, model: buildModel } = buildChoice
-  const pickBuild = (agent: AgentId, model: string) => {
+  const pickBuild = (agent: AgentId, model: string) => beforeBuild(id, agent, () => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
-  }
+  })
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const waiting = useWaiting(session)
   const making = tooled && work.busy
-  const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const { office, tried, formOpen, startTool: submitTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const refused = tried ? work.refused : null
+  const { outside } = useOutsideChoice(refused === null ? null : work.code)
+  const startTool = () => outside ? outside.choose(submitTool) : submitTool()
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -210,7 +226,12 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
     patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated, ...(f.damaged && { damaged: f.damaged }) }] }))
-    logActivity(id, `attached ${f.name}`)
+    const client = remote()
+    if (!client) return logActivity(id, `attached ${f.name}`)
+    void whenAttached(client, id, f.fileId).then(end => {
+      if (end === 'taken') logActivity(id, `attached ${f.name}`)
+      if (end === 'refused') toast(`${f.name} wasn’t added to this issue.`, { tone: 'error' })
+    })
   } })
   const removeFile = (file: IssueFile) => {
     const at = (issue.files || []).findIndex(f => f.fileId === file.fileId)
@@ -251,8 +272,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
     const { due, ...copied } = copyOf(issue)
-    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] }, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
+    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, ...followed(), links: [] } satisfies NewIssueInput, true)
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), issue: nid, kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -265,7 +286,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       if (getState().agentPanel) actions.askLegan?.()
       return askAgent()
     }
-    if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
+    if (kind === 'work') return navigate(session ? '/work/' + session.id : '/work?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
       if (!startWork({ issue: id, agent: buildAgent, model: buildModel, touched: touched(buildChoice), ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
@@ -314,7 +335,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
         {assignee?.name}
       </PropertyRow>
       <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
-        {time((issue.dueFull || issue.due) as string)}
+        {time(dueFields(issue).dueFull as string)}
       </PropertyRow>
     </PropertySection>
   )
@@ -365,8 +386,18 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
         <div className="iss-main">
           <Field {...(titleProblem && { error: titleProblem })}><Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
-            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t }) }} /></Field>
+            onKeyDown={e => {
+              if (e.key !== 'Enter' && e.key !== 'Escape') return
+              e.preventDefault()
+              titleCanceled.current = e.key === 'Escape'
+              e.currentTarget.blur()
+            }}
+            onBlur={() => {
+              const t = titleCanceled.current ? '' : title.trim()
+              titleCanceled.current = false
+              if (!t) setTitle(issue.title)
+              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+            }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
           {actions.IssueResults && <actions.IssueResults issueId={id} />}
@@ -389,10 +420,12 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             }}>
               <Text as="h2" variant="section" tone="heading">{office.tool!.name}</Text>
               {refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {refused}</Text>}
+              {outside?.help && <Text as="p">{outside.help} <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></Text>}
               <OfficeInputs office={office} />
-              <Inline justify="end" gap={2}>
+              <Inline justify="end" gap={2} wrap>
                 <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
-                <Button ref={start} kind="primary" onClick={startTool}>{refused === null ? 'Start' : 'Try again'}</Button>
+                {outside && <OutsidePlace place={outside.place} />}
+                {!outside?.help && <Button ref={start} kind="primary" onClick={startTool}>{outside?.label ?? (refused === null ? 'Start' : 'Try again')}</Button>}
               </Inline>
             </Stack>
           ) : <>
@@ -408,12 +441,12 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           )}
           {(issue.files || []).length > 0 && (
             <div className="iss-files" role="list" aria-label="Files">
-              {issue.files!.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" /></div>)}
+              {issue.files!.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from issue" /></div>)}
             </div>
           )}
           {making && (
             <Inline className="iss-working" role="status" gap={2} wrap={!waiting}>
-              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working on this issue.'}</Text>
+              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working'}</Text>
               <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
             </Inline>
           )}
@@ -445,19 +478,19 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <a href={hrefTo('/issue/' + c.id)} className="iss-sub-title">{c.title}</a>
-                      {c.assignee && <Avatar id={c.assignee} size={18} />}
+                      <SubIssueTitle id={c.id} title={c.title} />
+                      {c.assignee && <SubIssueAssignee id={c.assignee} />}
                     </div>
                   ))}
                 </div>
               )}
             </>
           ) : (
-            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issues</button>
+            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issue</button>
           )}
           <div className="iss-rule" />
 
-          <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
+          <Activity issue={issue} feed={feed || []} subscribed={subscribed} {...(follows && { onSub: toggleSub })} page={bodyRef} comment={comment ?? (route.path === '/issue/' + id ? route.query['comment'] : undefined)} stepping={stepping} />
         </div>
 
         {(!inline || drafts.length > 0 || reviewers.length > 0) && <aside className="iss-side">
@@ -500,7 +533,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={237} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
-          ...(brief ? [{ id: 'brief', label: 'Open brief', icon: 'agentPanel', onSelect: () => navigate('/document/' + brief.id) }] : []),
+          ...(brief ? [{ id: 'brief', label: 'Open brief', icon: 'detailsTop', onSelect: () => navigate('/document/' + brief.id) }] : []),
           { separator: true },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
@@ -551,12 +584,12 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
     office.close()
     toast('Inputs discarded', { action: 'Undo', onAction: () => save(typed) })
   }
-  const startTool = (): void | Toasted => {
+  const startTool = (pick = touched(choice)): void | Toasted => {
     if (!office.check()) return
     if (office.uploads.uploading) return toast('Wait for the files to finish uploading.')
     if (!canStartWork()) return
     follows.current = true
-    if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
+    if (!startWork({ issue: issue.id, agent: pick?.agent ?? choice.agent, model: pick ? pick.model : choice.model, touched: pick, ...office.start() })) toast('Legan doesn’t have access here')
   }
   return { office, tried: !!draft?.tried, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }
@@ -597,7 +630,7 @@ const pickNames = (e: ChangeEvent<HTMLInputElement>, set: Dispatch<SetStateActio
 }
 
 const withCreated = (issue: Issue, feed: FeedItem[]): FeedItem[] => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text ?? '')) ? feed
-  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', at: issue.createdAt, time: issue.created }, ...feed]
 
 function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
   const known = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
@@ -608,28 +641,26 @@ function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
 
 function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: BuildModelProps) {
   const menu = usePopover()
-  const ready = runTarget.agentIds.includes(agent)
-  const model = runTarget.models(agent).find(m => m.value === value) ?? runTarget.model(agent)
-  const offered = ready && runTarget.models(agent).some(m => m.value === model.value)
-  const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const { shown, model, offered, rows, needsSetup } = runTarget.buildMenu(agent, value)
+  const ready = shown.includes(agent)
+  const unready = runTarget.away === agent ? `${AGENTS[agent].label} not ready` : null
+  const name = !ready ? 'No agent ready' : unready ?? (offered || !knowsAgent(agent) ? model.label : `${AGENTS[agent].label} default`)
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
-  const items: MenuItem[] = runTarget.agentIds.length ? [...usesHeader(runTarget.uses), ...runTarget.agentIds.flatMap(id => [
-    { header: AGENTS[id].label },
-    ...runTarget.models(id).map(m => ({
-      id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: offered && agent === id && model.value === m.value,
+  const setup: MenuItem = { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) }
+  const items: MenuItem[] = shown.length ? [...usesHeader(runTarget.uses), ...shown.flatMap(id => [
+    { header: id === runTarget.away ? `${AGENTS[id].label}, not ready` : AGENTS[id].label },
+    ...rows(id).map(m => ({
+      id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
-  ])] : [
-    { header: 'No agent ready on a computer' },
-    { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) },
-  ]
+  ]), ...(needsSetup ? [setup] : [])] : [{ header: 'No agent ready on a computer' }, setup]
   return (
     <>
       <Tooltip label={iconOnly ? `Build model: ${name}` : ''}>
         <Button ref={menu.ref} kind="ghost" size="sm" icon={ready ? undefined : 'asModel'} className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={`Build model: ${name}`} onClick={menu.toggle}>
           {ready && <ModelLogo model={offered ? model.value : undefined} agent={agent} />}
-          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>}
+          {!iconOnly && <span className="iss-model-name">{!ready || unready ? name : offered ? modelShortName(model.value, agent) ?? model.label : AGENTS[agent].label}</span>}
           {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
         </Button>
       </Tooltip>
@@ -642,9 +673,21 @@ const TOOL_FOLDS = 3
 
 const NO_SESSIONS: AgentSession[] = []
 
-function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
+function useCommentShown(page: RefObject<HTMLElement | null>, feed: FeedItem[], comment: string | undefined, focus: boolean) {
+  const [seeker] = useState(commentSeeker)
+  const answered = useStore(s => !s.remote || s.remote.status === 'live')
+  useEffect(() => {
+    if (seeker.look(page.current, comment, { focus, answered }) === 'settled') return
+    const begun = ['pointerdown', 'keydown', 'wheel'] as const
+    for (const type of begun) addEventListener(type, seeker.giveUp)
+    return () => { for (const type of begun) removeEventListener(type, seeker.giveUp) }
+  }, [seeker, page, feed, comment, focus, answered])
+}
+
+function Activity({ issue, feed: saved, subscribed, onSub, page, comment, stepping = false }: ActivityProps) {
   const id = issue.id
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
+  const starts = useStore(pendingStarts)
   useEffect(() => { for (const one of allSessions) if (one.issue === id && isUnread(one)) markSeen(one.id) }, [allSessions, id])
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
@@ -655,59 +698,57 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
     if (!t && !files.value.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value }])
+    saveFeed(id, f => [...f, { id: uid('act'), issue: id, kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
-    if (!/@legan\b/i.test(t)) return
-    const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
+    const ask = commentPrompt(t)
+    if (!ask) return
     const session = sessionOfIssue(getState(), id)
     if (session && isBusy(session)) return toast('Legan is still working. Ask again when it finishes, or stop it.')
     if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
-  const threads = threadSessions(feed)
-  const reply = (cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a))
-  const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
+  const threads = useMemo(() => threadSessions(feed, allSessions, starts), [feed, allSessions, starts])
+  const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
+  useCommentShown(page, feed, comment, !stepping)
+  const day = new Date().toDateString()
+  const watchers = available('following') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
 
   return (
     <ActivityTimeline className="iss-activity"
       actions={<>
-        <Tooltip label={subscribed ? 'Stop notifications for this issue' : 'Get notified about this issue'} keys="⇧ S">
+        {onSub && <Tooltip label={subscribed ? 'Stop notifications for this issue' : 'Get notified about this issue'} keys="⇧ S">
           <button className="iss-unsub" onClick={onSub}>{subscribed ? FOLLOW.off : FOLLOW.on}</button>
-        </Tooltip>
+        </Tooltip>}
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>
-        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment" allowEmpty={files.value.length > 0}
           leading={<Avatar id={meId} size={18} />}
           footerLeft={files.chips}
           footerRight={files.button} />
         {files.input}
       </>}>
-      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
+      {feed.filter(a => showsActivity(a, sessions, threads.started)).map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} team={issue.team} isPrivate={!canAgentRead(issue)} fromOutside={isOutside(issue)} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
-          : <Event key={a.id} a={a} />)}
+          : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
 }
 
-function threadSessions(feed: FeedItem[]) {
-  const of: Record<string, Thread> = {}, started = new Set<string | undefined>()
-  let asking: FeedItem | null = null
-  for (const a of feed) {
-    if (a.kind === 'comment') asking = a.who !== 'legan' && /@legan\b/i.test(a.text ?? '') ? a : null
-    else if (a.kind === 'session' && asking && !started.has(a.session)) {
-      of[asking.id] = { id: a.session, time: a.time, at: a.at }
-      started.add(a.session)
-      asking = null
-    }
-  }
-  return { of, started }
+function SubIssueTitle({ id, title }: { id: string; title: string }) {
+  const [ref, cut] = useCut<HTMLAnchorElement>()
+  return <Tooltip label={cut ? title : ''}><a ref={ref} href={hrefTo('/issue/' + id)} className="iss-sub-title">{title}</a></Tooltip>
+}
+
+function SubIssueAssignee({ id }: { id: string }) {
+  const nameOf = usePersonName()
+  return <span role="img" aria-label={'Assignee: ' + nameOf(id)} style={{ display: 'inline-flex' }}><Avatar id={id} size={18} /></span>
 }
 
 function SessionEntry({ a }: { a: FeedItem }) {
   const time = useTime()
-  const session = useStore(s => sessionById(s, a.session as string))
+  const session = useSessionOrPending(a.session)
   return session ? <SessionCard session={session} time={time(feedTime(a))} /> : null
 }
 
@@ -717,14 +758,16 @@ const toggleReaction = (reactions: Record<string, string[]> = {}, emoji: string,
   return { ...reactions, [emoji]: list.includes(who) ? list.filter(x => x !== who) : [...list, who] }
 }
 
+const onceByEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }
+
 function ReactionButton({ onPick, size }: { onPick: (emoji: string) => void; size?: ComponentProps<typeof IconButton>['size'] }) {
   const pop = usePopover<HTMLButtonElement>()
   return (
     <>
-      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} pressed={pop.open} onClick={pop.toggle} />
+      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} aria-haspopup="dialog" aria-expanded={pop.open} onKeyDown={onceByEnter} onClick={pop.toggle} />
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} label="Add reaction" className="iss-emoji">
-          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
+          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onKeyDown={onceByEnter} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
         </Popover>
       )}
     </>
@@ -793,19 +836,20 @@ const statusOfEvent = (text: string) => {
   return label && STATUSES.find(s => s.label === label)?.id
 }
 
-function Event({ a }: { a: FeedItem }) {
+const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   const time = useTime()
+  const nameOf = usePersonName()
   const gmail = a.who === 'gmail'
   const sent = sentBy(a)
   const status = statusOfEvent(a.text ?? '')
   const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
       action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
-}
+})
 
 const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : d.outcome === 'part' ? 'info' : 'help'
 
@@ -820,13 +864,18 @@ function sentBy(c: FeedItem) {
   return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
-function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
+function DeletedToo({ issueId, comment }: { issueId: string; comment: string }) {
+  const replies = useStore(s => s.activity[issueId]?.find(a => a.id === comment)?.replies?.length ?? 0)
+  return <>{replies > 0 && `Its ${replies === 1 ? 'reply is' : 'replies are'} deleted too. `}This can’t be undone.</>
+}
+
+const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside, onReply, session: thread }: CommentProps) {
   const time = useTime()
+  const nameOf = usePersonName()
   const meId = useStore(s => s.session.me)
-  const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
-  const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
-  const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
-  const session = useStore(s => thread && sessionById(s, thread.id as string))
+  const outside = isSaidByOther(c, fromOutside, meId)
+  const session = useSessionOrPending(thread?.id)
+  const replied = useStore(s => !!thread?.id && !!pendingOf(s, thread.id)?.tried?.some(attempt => attempt.added))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
   const replies = c.replies || []
   const [editing, setEditing] = useState<string | null>(null)
@@ -834,8 +883,16 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const change = (fn: (a: FeedItem) => FeedItem) => saveFeed(issueId, f => f.map(a => a.id === c.id ? fn(a) : a))
   const react = (e: string) => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
   const saveEdit = () => { const t = editing!.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
+  const focusOptions = () => requestAnimationFrame(() => options.ref.current?.focus())
   const mine = c.who === meId
   const sent = sentBy(c)
+  const remove = () => {
+    const next = options.ref.current?.closest('.iss-activity')?.querySelector<HTMLElement>('.actfeed-foot textarea')
+    void confirmDialog({
+      title: 'Delete this comment?', body: <DeletedToo issueId={issueId} comment={c.id} />, confirm: 'Delete comment', tone: 'danger',
+      onConfirm: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)),
+    }).then(deleted => { if (deleted && !isViaTouch()) next?.focus({ preventScroll: true }) })
+  }
   const tools = (
     <span className="cm-tools">
       <ReactionButton size="sm" onPick={react} />
@@ -843,9 +900,10 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={([
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
         { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }), ...(isPrivate && { importedPrivate: true }) }) },
-        { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
+        !!c.text && { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
+        { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
-        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
+        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: remove },
       ] satisfies (MenuItem | false)[]).filter(item => !!item)} />}
     </span>
   )
@@ -859,7 +917,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   }
   const reply = (
     <>
-      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply" allowEmpty={files.value.length > 0}
         leading={<Avatar id={meId} size={18} />}
         footerLeft={files.chips}
         footerRight={files.button} />
@@ -867,13 +925,13 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
     </>
   )
   return (
-    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : personName(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
+    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : nameOf(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
-        : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text as string} breaks /></div> : <div className="cm-body">{c.text}</div>}
+            onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit(); focusOptions() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusOptions() } }} onBlur={saveEdit} />
+        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}</div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
         <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">
@@ -884,9 +942,9 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
-            <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={personName(r.who)} /><span>{time(feedTime(r))}</span></div>
-              <div className="cm-body">{r.text}</div>
+            <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + nameOf(r.who)}>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id={r.who} size={18} /></span><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
+              <div className="cm-body" data-comment={r.id}>{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
@@ -898,13 +956,13 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id="legan" size={18} /></span><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
-              <SessionBody session={session} skipFirstPrompt />
+              <SessionBody session={session} skipFirstPrompt={!replied && !!thread?.skipFirstPrompt} />
             </div>
           )}
         </div>
       )}
     </ActivityItem>
   )
-}
+})

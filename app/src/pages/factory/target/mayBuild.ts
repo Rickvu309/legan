@@ -1,39 +1,94 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { remote } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 import type { Access } from '../calls.ts'
 
 type Answer = Pick<Access, 'mayBuild' | 'mayTest'>
 
-let asked: Promise<Answer> | null = null
-let known: Answer | null = null
+type Asked = { failed: boolean; asking: boolean }
 
-function ask(): Promise<Answer> {
-  if (remote() && asked) return asked
-  const answer = factoryApi().access().catch((): Answer => {
-    asked = null
-    return {}
-  }).then(may => {
-    known = may
-    return may
-  })
-  asked = answer
-  return answer
+export type BuildAccess = Asked & { mayBuild: boolean | null; retry: () => void }
+
+const waits = [5000, 15_000, 45_000]
+
+export function createAccess(send: () => Promise<Answer>, connection: EventTarget = globalThis) {
+  const readers = new Set<() => void>()
+  let known: Answer | null = null
+  const watchers = new Set<() => void>()
+  let state: Asked = { failed: false, asking: false }
+  let retry = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const put = (next: Asked) => {
+    state = next
+    for (const tell of watchers) tell()
+  }
+
+  const ask = () => {
+    if (known || state.asking) return
+    put({ ...state, asking: true })
+    send().then(answer => {
+      known = answer
+      put({ failed: false, asking: false })
+      for (const tell of readers) tell()
+    }, () => {
+      put({ failed: true, asking: false })
+      const delay = waits[retry]
+      if (readers.size && delay !== undefined) {
+        retry++
+        timer = setTimeout(ask, delay)
+      }
+    })
+  }
+
+  const restart = () => {
+    clearTimeout(timer)
+    retry = 0
+    ask()
+  }
+
+  return {
+    read: () => known,
+    state: () => state,
+    retry: restart,
+    watch(tell: () => void) {
+      watchers.add(tell)
+      return () => { watchers.delete(tell) }
+    },
+    subscribe(tell: () => void) {
+      readers.add(tell)
+      if (readers.size === 1) connection.addEventListener('online', restart)
+      restart()
+      return () => {
+        readers.delete(tell)
+        if (!readers.size) {
+          clearTimeout(timer)
+          connection.removeEventListener('online', restart)
+        }
+      }
+    },
+  }
 }
+
+const request = () => factoryApi().access()
+const shared = createAccess(request)
+
+const useShared = () => useState(() => remote() ? shared : createAccess(request))[0]
 
 function useAnswer(): Answer | null {
-  const [may, setMay] = useState(() => (remote() ? known : null))
-  useEffect(() => {
-    let here = true
-    void ask().then(answer => { if (here) setMay(answer) })
-    return () => { here = false }
-  }, [])
-  return may
+  const access = useShared()
+  return useSyncExternalStore(access.subscribe, access.read)
 }
 
-export function useBuildAnswer(): boolean | null {
-  const answer = useAnswer()
-  return answer && (answer.mayBuild ?? true)
+export const buildAnswer = (answer: Answer | null): boolean | null => answer && (answer.mayBuild ?? true)
+
+export const useBuildAnswer = (): boolean | null => buildAnswer(useAnswer())
+
+export function useBuildAccess(): BuildAccess {
+  const access = useShared()
+  const mayBuild = buildAnswer(useSyncExternalStore(access.subscribe, access.read))
+  const asked = useSyncExternalStore(access.watch, access.state)
+  return useMemo(() => ({ mayBuild, ...asked, retry: access.retry }), [mayBuild, asked, access])
 }
 
 export const useMayBuild = (): boolean => useBuildAnswer() ?? true

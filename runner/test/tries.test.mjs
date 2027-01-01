@@ -110,13 +110,20 @@ test('a try whose note can not be saved keeps its results, and sends no path of 
   assert.ok(!JSON.stringify(b.backend.events(task.id)).includes(b.home.work))
 })
 
-test('a build whose packages are gone does not compare itself with a try that had them', UNIX, async t => {
-  const b = await trying(t, { install: 'mkdir deps && echo installed > deps/tool', checks: ['cat deps/tool'] })
-  const first = (await b.last(b.order("fs.writeFileSync('more.js', 'x\\n'); done('More.')"))).evidence
+test('a check that runs again without the packages is not compared with a try that had them, and the next build has them again', UNIX, async t => {
+  const b = await trying(t, { install: 'mkdir deps && echo installed > deps/tool' })
+  const command = 'cat deps/tool'
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: [{ name: command, command, online: true }] })))
+  const { evidence } = await b.last(b.order("fs.writeFileSync('more.js', 'x\\n'); done('More.')"))
   assert.equal((await b.last(b.ask())).checked.checks[0].status, 'passed')
+  const again = async () => (await b.last(b.order('', { action: 'checks', commit: evidence.head, install: false, online: true, shown: { checks: [{ command, online: true }], install: null } }))).checked.checks[0]
+  assert.equal((await again()).status, 'passed')
   for (const name of readdirSync(b.home.work).filter(name => name.startsWith('kept-'))) await removeTree(join(b.home.work, name))
-  const { evidence } = await b.last(b.order("fs.writeFileSync('again.js', 'x\\n'); done('Again.')", { attempt: 2, from: first.head }))
-  assert.deepEqual([evidence.checks[0].status, evidence.checks[0].before], ['failed', 'failed'])
+  const { status, before, reason } = await again()
+  assert.deepEqual([status, before], ['failed', undefined])
+  assert.match(reason, /ran without them\. The next build installs them again\.$/)
+  await b.last(b.order("fs.writeFileSync('again.js', 'x\\n'); done('Again.')", { attempt: 2, from: evidence.head }))
+  assert.equal((await again()).status, 'passed')
 })
 
 test('only a check that really ran is in the note', UNIX, async t => {

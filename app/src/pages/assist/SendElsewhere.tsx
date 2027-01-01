@@ -1,37 +1,62 @@
 import type { SourcePick } from '../../../../shared/index.ts'
 import { Button, Menu, usePopover } from '../../design-system/index.ts'
-import { choicesFor, useAccounts } from '../../lib/accounts/accounts.ts'
+import { choicesFor } from '../../lib/accounts/accounts.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { useStore } from '../../lib/store.ts'
+import { otherComputers } from './elsewhere.ts'
 import { pendingOf, runAgain } from './sessions.ts'
+import { useOutsideChoice } from './outsideChoice.tsx'
+import { asksAgent } from './work/sendReason.ts'
 import { useWorkTarget } from './workTarget.ts'
 
-export function useElsewhere(session: string, run: string): ReturnType<typeof choicesFor> {
-  const { chooses } = useWorkTarget({ kind: 'chat', sessionId: session })
+export function useElsewhere(session: string, run: string, reason?: string | null) {
+  const pending = useStore(s => !!pendingOf(s, session))
+  const pick = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick ?? null)
+  const { chooses, refused, answered, next } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
-  const unsent = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick?.source)
-  const chosen = record?.choice?.source ?? unsent
-  const accounts = useAccounts()
-  if (!chooses || record?.work) return []
-  const others = choicesFor(record?.choice?.kind ?? 'chat', accounts).filter(({ value }) => value !== chosen)
-  return others.some(({ disabled }) => !disabled) ? others : []
+  const last = useStore(s => s.refusedRuns?.[session])
+  const kind = record?.choice?.kind ?? 'chat'
+  const previous = record?.choice?.source ?? pick?.source
+  const { listed, outside } = useOutsideChoice(last?.run === run && last.code === 'not_held' ? last.code : reason ?? refused?.reason, kind, previous)
+  const another = !!outside || !asksAgent(refused?.reason)
+  const chosen = another ? previous : null
+  const accounts = outside?.accounts ?? listed
+  const computers = useStore(s => s.computers)
+  const agentAccounts = useStore(s => s.agentAccounts)
+  const none = (!chooses && !outside) || !!record?.work
+  const others = none ? [] : choicesFor(kind, accounts).filter(({ value }) => value !== chosen)
+  const own = none || pending ? undefined : accounts.find(one => one.source === chosen && one.offered)
+  const there = own ? otherComputers(record, own.source, { computers, agentAccounts, answered }).map(({ id, name }) => ({ value: own.source, label: `${own.name} on ${name}`, description: own.cost ?? undefined, disabled: false, machine: id })) : []
+  const usable = others.some(({ disabled }) => !disabled) ? others : []
+  return { session, next, another, accounts, outside, others: [...there, ...usable], onlyComputers: there.length > 0 && !usable.length }
 }
 
-export function SendElsewhere({ session, run, onSent }: { session: string; run: string; onSent: (button: HTMLElement) => void }) {
-  const others = useElsewhere(session, run)
-  const accounts = useAccounts()
+type Place = ReturnType<typeof choicesFor>[number] & { machine?: string }
+
+type OnSent = (button: HTMLElement) => void
+
+export function SendElsewhere({ session, run, onSent }: { session: string; run: string; onSent: OnSent }) {
+  const places = useElsewhere(session, run)
+  return <ElsewhereMenu places={places} onSent={onSent} />
+}
+
+export function ElsewhereMenu({ places, onSent }: { places: ReturnType<typeof useElsewhere>; onSent: OnSent }) {
+  const { session, another, others, accounts, onlyComputers } = places
   const menu = usePopover<HTMLButtonElement>()
   if (!others.length) return null
-  const send = (source: string) => beforePick(accounts.find(one => one.source === source)?.hub, () => {
-    if (menu.ref.current) onSent(menu.ref.current)
-    void runAgain(session, source)
-  })
+  const send = (source: string, machine?: string) => {
+    const to = accounts.find(one => one.source === source)
+    beforePick(to?.hub, () => {
+      if (menu.ref.current) onSent(menu.ref.current)
+      void runAgain(session, source, machine)
+    }, to)
+  }
   return (
     <>
-      <Button ref={menu.ref} size="sm" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>Send to another account</Button>
+      <Button ref={menu.ref} size="sm" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{onlyComputers ? 'Send to another computer' : another ? 'Send to another account' : 'Choose an agent'}</Button>
       {menu.open && (
         <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={340}
-          items={others.map(({ value, label, description, disabled }) => ({ id: value, label, trail: description, disabled, onSelect: () => send(value) }))} />
+          items={others.map(({ value, label, description, disabled, machine }: Place) => ({ id: machine ? `${value} ${machine}` : value, label, trail: description, disabled, onSelect: () => send(value, machine) }))} />
       )}
     </>
   )

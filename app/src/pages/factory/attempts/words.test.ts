@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { saveDraft } from '../../../lib/drafts.ts'
+import { getState, reset, update } from '../../../lib/store.ts'
+import { answerKey, dropAnswer } from './answers.ts'
 import type { WorkAttempt, WorkCheck, WorkOrder } from '../../../../../shared/index.ts'
 import { changedSince } from './changed.ts'
 import { createRequests } from './requests.ts'
@@ -18,6 +21,8 @@ test('a folded attempt says its result in one line', () => {
   const check = (name: string, status: WorkCheck['status']) => ({ name, command: name, status, exitCode: status === 'passed' ? 0 : 1 })
   const done = (checks: unknown[]) => ({ state: 'done', target: {}, checks: [], evidence: { files: Array.from({ length: 5 }, () => ({ added: 1, removed: 0 })), checks } }) as unknown as WorkAttempt
   assert.equal(gist(done([check('Types', 'passed'), check('Lint', 'failed')])), '5 files changed, Lint failed.')
+  assert.equal(gist(done([check('Types', 'passed'), check('Lint', 'newer_state' as never)])), '5 files changed, Lint has an unknown state.')
+  assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'newer_state' as never), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
   assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'not_run'), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
   assert.equal(gist({ state: 'stopped', evidence: null } as WorkAttempt), '')
   assert.equal(gist({ state: 'lost' } as WorkAttempt), '')
@@ -34,6 +39,14 @@ test('the line under Build says what the next attempt starts from', () => {
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('Fix it', 1)), 'The agent gets your note and the criterion you marked not met.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review(' ', 3)), 'The agent gets the 3 criteria you marked not met.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('', 0)), 'Starts attempt 2. Attempt 1 stays here.')
+})
+
+test('the line under Build names the criteria marked unclear, which the agent gets too', () => {
+  const line = (...marks: ('met' | 'unmet' | 'unclear')[]) => buildNote(2, { n: 1 }, 'Studio Mac', { note: '', criteria: marks.map((verdict, i) => ({ id: `c${i}`, verdict })) })
+  assert.equal(line('met', 'unclear'), 'The agent gets the criterion you marked unclear.')
+  assert.equal(line('unclear', 'unclear'), 'The agent gets the 2 criteria you marked unclear.')
+  assert.equal(line('unclear', 'met', 'unmet'), 'The agent gets the 2 criteria you marked not met or unclear.')
+  assert.equal(line('met', 'met'), 'Starts attempt 2. Attempt 1 stays here.')
 })
 
 test('one press is one request, and a retry after a lost connection is the same one', async () => {
@@ -61,4 +74,44 @@ test('an attempt was built from an earlier text once the title, scope, criteria 
   assert.equal(changedSince({ ...order, criteria: [{ id: 'c1', text: 'Two' }] }, attempt, null), true)
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, { body }), true)
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, null), false)
+})
+
+test('a state or a decision this page does not know says so, and never reads as accepted or ready', () => {
+  const unknown = { words: 'Unknown state', stage: 'draft' }
+  assert.deepEqual(stateOf({ state: 'paused_there' as never }, null), unknown)
+  assert.deepEqual(stateOf({ state: 'done' }, { decision: 'half_accepted' as never }), unknown)
+})
+
+test('Undo restores the exact answer to the same build once', () => {
+  reset()
+  const key = answerKey('first')
+  saveDraft(key, '  Skip them\n')
+  const undo = dropAnswer('first', 'Skip them', 'discard')
+  assert.equal(getState().composerDrafts[key], undefined)
+  undo!()
+  assert.equal(getState().composerDrafts[key], '  Skip them\n')
+  dropAnswer('first', 'Skip them', 'discard')
+  undo!()
+  assert.equal(getState().composerDrafts[key], undefined)
+})
+
+test('Undo leaves a sent answer, a newer draft and another account alone', () => {
+  reset()
+  const key = answerKey('first')
+  const discard = () => {
+    saveDraft(key, 'Skip them')
+    return dropAnswer('first', 'Skip them', 'discard')!
+  }
+  const sent = discard()
+  dropAnswer('first', 'Skip them')
+  sent()
+  assert.equal(getState().composerDrafts[key], undefined)
+  const edited = discard()
+  saveDraft(key, 'Keep them')
+  edited()
+  assert.equal(getState().composerDrafts[key], 'Keep them')
+  const changed = discard()
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  changed()
+  assert.equal(getState().composerDrafts[key], undefined)
 })

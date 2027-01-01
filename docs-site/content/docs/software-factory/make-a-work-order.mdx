@@ -19,7 +19,7 @@ Write what the agent should build. The blueprint's title is filled in. Change it
 The criteria of the blueprint's requirements are filled in, each marked with its requirement. Remove the ones this work order won't cover, and add your own. The blueprint's page lists the criteria that [no work order has yet](/software-factory/write-a-blueprint#cut-it-into-work-orders).
 </Step>
 <Step title="Set the rest">
-Below the text you choose the phase, the priority, the assignee and the repository. Legan fills in the current phase and you as the assignee. **More fields** has labels, the type, a parent and what it waits for.
+Below the text you choose the phase, the priority, the assignee and the repository. Legan fills in the current phase, you as the assignee, and the repository if there is only one. **More fields** has labels, the type, a parent and what it waits for. If one of your computers can build it, you can also choose the computer now or later.
 </Step>
 <Step title="Create it">
 Select **Create work order**. It gets a key, such as `WO-1`.
@@ -55,7 +55,7 @@ If you clear the title, the text or the last criterion of a ready work order tha
 | View | Use it to |
 | --- | --- |
 | **Table** | Compare many, change a value in its row, or tick several to change or build them together. <Kbd>X</Kbd> ticks the row you are on |
-| **Board** | Drag a card to another phase, or to another person or priority when you group by those |
+| **Board** | Drag a card to another phase, or to another priority, person, blueprint or label when you group by those. The blueprint can change until the first build |
 | **Roadmap** | See the phases on a calendar. Work orders without a dated phase wait under **Not on the timeline** |
 
 **Display and filters** (<Kbd>F</Kbd>) sets the grouping, the order, the columns and the filters. <Kbd>/</Kbd> goes to the search. To keep a set of them, select **Saved views**, then **Save view…**.
@@ -80,11 +80,11 @@ Under **Child work orders**, **Create** makes a smaller one inside this one, and
 
 ## When the blueprint gets a new revision
 
-A work order stays on the revision it was made from. When you approve a newer one, the work order says so. Select **See changes** to read what is different, then **Use revision 2** to move to it. You choose which changed criteria to take over. A build that is running keeps what it started with.
+A work order stays on the revision it was made from, even if you [restore earlier text](/software-factory/write-a-requirement#put-earlier-text-back) in its blueprint or requirements. When you approve a newer revision, the work order says so. Select **See changes** to read what is different, then **Use revision 2** to move to it. You choose which changed criteria to take over. While a build runs, you can read the changes. Wait for it to end before you move to the new revision.
 
 ## Cancel it
 
-Open the **⋯** menu and select **Cancel work order…**. It stays in the list with its attempts and reviews, and Legan tells a build that is running to stop. **Reopen work order** brings it back. A delivered work order can't be canceled.
+Open the **⋯** menu and select **Cancel work order…**. It stays in the list with its attempts and reviews, and Legan tells a build that is running to stop. **Reopen work order** brings it back. You can't cancel a work order that is being delivered or is already delivered.
 
 ## See also
 

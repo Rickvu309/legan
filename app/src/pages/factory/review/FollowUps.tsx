@@ -11,6 +11,8 @@ import { useSpecs } from './useReview.ts'
 
 const NONE: never[] = []
 
+const UNREACHABLE = 'Legan can’t be reached, so this may not have been saved. Check your connection, then try again.'
+
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
 
 const MOVES = { added: 'Adds', changed: 'Changes', removed: 'Drops' } as const
@@ -22,20 +24,26 @@ const CriteriaMoves = ({ move }: { move: CriteriaMove }) => move.changes.length 
 function Proposal({ proposal, order }: { proposal: SpecProposal; order: WorkOrder }) {
   const { requirements, blueprints } = useSpecs()
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const { busy, problem, press } = usePress()
+  const { busy, problem, press } = usePress(UNREACHABLE)
   const spec = (proposal.kind === 'requirement' ? requirements : blueprints).find(item => item.id === proposal.of)
   const blueprint = blueprints.find(item => item.id === order.pins?.blueprint.id)
   const next = nextStepOf(proposal, order, blueprint, revisions)
   const key = spec?.key ?? (proposal.kind === 'requirement' ? 'The requirement' : 'The blueprint')
   const compare = () => spec && openDialog(() => <ProposalDialog proposal={proposal} name={spec.key} at={revisions.find(item => item.of === spec.id && item.n === proposal.from)?.at ?? proposal.at} onClose={closeDialog} />)
-  const dismiss = () => press(requestId => factoryApi().decideProposal(proposal.id, 'dismiss', { requestId }), () => toast(`Change to ${key} dismissed`))
-  const accept = () => spec && press(requestId => factoryApi().decideProposal(proposal.id, 'accept', { requestId, mark: markOf(spec) }), result => toast(`${key} revision ${result.revision} saved`))
+  const dismiss = () => press('dismiss', requestId => factoryApi().decideProposal(proposal.id, 'dismiss', { requestId }), () => toast(`Change to ${key} dismissed`))
+  const accept = () => {
+    if (!spec) return
+    const mark = markOf(spec)
+    void press(['accept', mark], requestId => factoryApi().decideProposal(proposal.id, 'accept', { requestId, mark }), result => toast(`${key} revision ${result.revision} saved`))
+  }
   const linked = (blueprint?.requirements ?? []).flatMap(id => requirements.find(item => item.id === id) ?? [])
-  const approve = () => blueprint && press(
-    requestId => factoryApi().approveBlueprint(blueprint.id, { requestId, marks: Object.fromEntries([blueprint, ...linked].map(item => [item.id, markOf(item)])) }),
-    result => toast(`${result.key} approved, revision ${result.approved?.revision}`),
-  )
+  const approve = () => {
+    if (!blueprint) return
+    const marks = Object.fromEntries([blueprint, ...linked].map(item => [item.id, markOf(item)]))
+    void press(['approve', blueprint.id, marks], requestId => factoryApi().approveBlueprint(blueprint.id, { requestId, marks }), result => toast(`${result.key} approved, revision ${result.approved?.revision}`))
+  }
   const use = () => next.step === 'use' && press(
+    ['use', next.revision, next.move.criteria],
     requestId => factoryApi().moveWorkOrder(order.id, { requestId, revision: next.revision, criteria: next.move.criteria }),
     () => toast(`${order.key} builds from ${next.blueprint.key} revision ${next.revision}`),
   )
@@ -68,14 +76,14 @@ function Proposal({ proposal, order }: { proposal: SpecProposal; order: WorkOrde
 
 const LESSON: Record<GuidanceNote['state'], string> = { proposed: 'Keep this lesson?', kept: 'Lesson kept', dismissed: 'Lesson dismissed' }
 const LESSON_HINT: Record<GuidanceNote['state'], string> = {
-  proposed: 'Kept notes go to the agent with every later work order in this project.',
-  kept: 'Kept notes go to the agent with every later work order in this project.',
+  proposed: 'Kept lessons go to the agent with every later work order in this project.',
+  kept: 'Kept lessons go to the agent with every later work order in this project.',
   dismissed: 'No build gets it.',
 }
 
 function Lesson({ note, n }: { note: GuidanceNote; n: number | undefined }) {
-  const { busy, problem, press } = usePress()
-  const decide = (decision: 'keep' | 'dismiss') => press(requestId => factoryApi().decideGuidance(note.id, decision, { requestId }), () => toast(decision === 'keep' ? 'Lesson kept' : 'Lesson dismissed'))
+  const { busy, problem, press } = usePress(UNREACHABLE)
+  const decide = (decision: 'keep' | 'dismiss') => press(decision, requestId => factoryApi().decideGuidance(note.id, decision, { requestId }), () => toast(decision === 'keep' ? 'Lesson kept' : 'Lesson dismissed'))
   return (
     <li className="fac-rv-follow">
       <p className="fac-rv-follow-head"><Icon name="book" /><b>{LESSON[note.state]}</b></p>

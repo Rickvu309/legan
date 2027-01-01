@@ -1,3 +1,5 @@
+import { AGENTS, listed } from '../../platform/agents/agentList.ts'
+import type { Writer } from './carried.ts'
 import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
 
 export const LIVE: readonly string[] = ['queued', 'running', 'stopping']
@@ -13,6 +15,7 @@ export type Activity = {
   body?: string
   quoted?: Array<[from: number, to: number]>
   answer?: [from: number, to: number]
+  by?: Writer
   action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed'; folded?: { tools: Record<string, number>; failed: number } }
   signal?: 'stop' | 'lost'
   title?: string
@@ -20,6 +23,8 @@ export type Activity = {
   reason?: string
   files?: string[]
   about?: 'result'
+  inside?: true
+  wroteAt?: string
   attach?: Array<{ fileId: string; name: string }>
   choices?: string[]
 }
@@ -55,15 +60,18 @@ const OLD_RESTARTED = 'The runner on this computer restarted while this run was 
 export const restartedBody = (computer: string | null): string =>
   `${computer ? `“${computer}”` : 'The computer'} restarted while Legan was working, so this did not finish.`
 
-export const UPDATE_COMMANDS = { claude: 'npm install -g @anthropic-ai/claude-code@latest', codex: 'npm install -g @openai/codex@latest' }
+export function updateStep(agent: string): string {
+  const command = listed(agent)?.updateCommand
+  return command ? `Run ${command} there` : 'Update it there'
+}
 
 function refusedModel(error: unknown, computer: string | null): string | null {
   if (typeof error !== 'string') return null
   const there = computer ? ` on “${computer}”` : ''
   const refused = /'([^']{1,64})' model is not supported when using Codex with a ChatGPT account/.exec(error)?.[1]
-  if (refused) return `The ChatGPT account Codex uses${there} can’t run ${refused}. Pick another Codex model, or update Codex there with ${UPDATE_COMMANDS.codex}.`
+  if (refused) return `The ChatGPT account Codex uses${there} can’t run ${refused}. Pick another Codex model, or update Codex there with ${AGENTS.codex.updateCommand}.`
   const newer = /'([^']{1,64})' model requires a newer version of Codex/.exec(error)?.[1]
-  return newer ? `Codex${there} is too old to run ${newer}. Update it there with ${UPDATE_COMMANDS.codex}, then try again.` : null
+  return newer ? `Codex${there} is too old to run ${newer}. Update it there with ${AGENTS.codex.updateCommand}, then try again.` : null
 }
 
 export function inLeganWords<T extends { type: string } & Record<string, unknown>>(event: T, computer: string | null): T {
@@ -126,9 +134,9 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
     fold.at = at
     if (event.type === 'step') {
       const id = `${runId}:${str(data['id'])}`
-      if (!indexById.has(id)) {
-        push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
-      }
+      const shown = activities[indexById.get(id) ?? -1]
+      if (!indexById.has(id)) push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
+      else if (shown?.action?.state === 'active' && str(data['detail'])) shown.action = { ...shown.action, detail: str(data['detail']) }
     } else if (event.type === 'stepDone') {
       const id = `${runId}:${str(data['id'])}`
       const idx = indexById.get(id)
@@ -210,6 +218,15 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
   return shownFold(fold, state, endedAt, lost)
 }
 
-export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[]): Activity[] {
-  return [...current.filter(a => a.runId !== runId || a.type === 'prompt'), ...folded, ...current.filter(a => a.runId === runId && a.about === 'result')]
+function between(steps: readonly Activity[], later: readonly Activity[]): Activity[] {
+  const placed = [...steps]
+  for (const message of later) {
+    const next = placed.findIndex(step => !step.inside && step.at > message.at)
+    placed.splice(next < 0 ? placed.length : next, 0, message)
+  }
+  return placed
+}
+
+export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[], later: readonly Activity[] = []): Activity[] {
+  return [...current.filter(a => a.runId !== runId || (a.type === 'prompt' && !a.inside)), ...between(folded, later), ...current.filter(a => a.runId === runId && a.about === 'result')]
 }

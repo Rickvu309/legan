@@ -12,7 +12,7 @@ You do these tests, or let an agent run the ones that a command can prove. A pas
 
 <Steps>
 <Step title="Start from a criterion">
-Open a requirement and select **Add test** beside a criterion. The test case is linked to it. You can also open **Tests** and select **New test case**, or press <Kbd>N</Kbd> then <Kbd>T</Kbd>.
+Open a requirement and select **Add test** beside a criterion. The test case is linked to it. If the criterion has tests already, select their number, then **New test case…**. You can also open **Tests** and select **New test case**, or press <Kbd>N</Kbd> then <Kbd>T</Kbd>.
 </Step>
 <Step title="Write the steps">
 Write what to do, press <Kbd>Enter</Kbd>, then write what should happen. <Kbd>Enter</Kbd> again starts the next step. You can paste a list of steps.
@@ -25,7 +25,7 @@ Select **Create test case**. It gets a key, such as `TC-1`.
 </Step>
 </Steps>
 
-**Proof** says what shows the result: a command, a picture or a person. A test case can also check a second criterion, to see that two things work together. Open the test case and choose it beside **Together with**. A pass counts for that criterion only while its words stay the same.
+**Proof** says what shows the result: a command, a picture or a person. A test case can also check a second criterion, to see that two things work together. Open the test case, choose its first criterion, then select **Together with another criterion**. A pass counts for that criterion only while its words stay the same.
 
 Legan can write test cases for you. Open an approved blueprint, select **Agent**, then **Suggest test cases**. You accept or reject each one. See [Work with the agent](/software-factory/work-with-the-agent#what-it-can-suggest).
 
@@ -56,9 +56,9 @@ Select a result, or press its number. **Passed** is saved at once and the next t
 | **Blocked** | <Kbd>3</Kbd> | Something stopped you from testing |
 | **Skipped** | <Kbd>4</Kbd> | You left it out on purpose |
 
-Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps every result with its reason and the names of its files, also after **Undo**. They can't be removed later.
+Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps a line for every result, also after **Undo**. Legan also keeps the reason and the names of the files, and they can't be removed later.
 
-When you are done, select **End run**. Results can't change after that, but you can reopen the run from its **⋯** menu. The same menu has **Export as CSV**. **Test the rest again** starts a new run with the test cases that didn't pass.
+When nothing is left to test or confirm, select **End run**. To end sooner, open the run's **⋯** menu and select **End run…**. Results can't change after that, but **Reopen run** in the same menu opens it again. The menu also has **Export as CSV**. On a run that has ended, **Test the rest again** starts a new one with the test cases that didn't pass.
 
 Without a connection you can still record results. The run says how many aren't sent yet, and Legan sends them when it can be reached. Files can't be added until then, and the run can't be ended. If somebody else ended the run in the meantime, the test case says **Not recorded** and keeps what you wrote. Select **Reopen run** to record it, or **Discard**.
 
@@ -86,6 +86,8 @@ Open a test case marked **To confirm**, read what the command printed and select
 </Step>
 </Steps>
 
+Legan sends what each test command printed, a very long output without its middle part, and keeps no log file of it on your computer. If sending stops, the results Legan already has stay.
+
 A failed command is recorded as **Failed**. A command that couldn't start or took too long is **Blocked**, with the reason. The commands run without the internet. When Legan can tell that a test failed because of that, it is **Blocked** too. Otherwise it is **Failed**, so read what it printed.
 
 The agent takes at most 20 test cases at a time. One that has to wait keeps the result it has, or is **Blocked** if it has none. When you run the agent again, it starts with the test cases it hasn't taken yet, then the ones it took longest ago. So it reaches all of them if you run it often enough.
@@ -108,13 +110,17 @@ The fix is built from the blueprint of the requirement that the test case checks
 | More than one | The work order offers those. Select **Pick an approved blueprint** |
 | None | The work order says **Approve a blueprint for REQ-1** and links to the requirement |
 
-If the test case has no requirement, pick the blueprint yourself. From there, the fix is an ordinary work order. You mark it ready, build, review and deliver it like any other.
+If the test case has no requirement, pick the blueprint yourself.
 
-If the fix is canceled, or its pull request is closed without a merge, the failed test needs you again. Select **Create a new fix** to draft another one.
+If other work for that requirement is still in an open pull request, the fix waits for it. The work order names it under **Blocked by**.
+
+From there, the fix is an ordinary work order. You mark it ready, build, review and deliver it like any other.
+
+If the fix is canceled or archived before it's delivered, or its pull request is closed without a merge, the failed test needs you again. Select **Create a new fix** to draft another one.
 
 ## Test it again
 
-When the pull request of the fix is merged and Legan has seen it, the test case shows **Ready to test again**, and **Tests** in the sidebar counts it. The result stays failed until someone tests it. Open the run and select **Test again**.
+When the pull request of the fix is merged and Legan has seen it, the test case shows **Ready to test again**, and **Tests** in the sidebar counts it. The result stays failed until someone tests it. Open the test case and select **Test again**, or **Start a test run** if none is open.
 
 <Callout tone="pending" title="Delivered isn't merged">
 While the pull request is open, the test case shows **Fix in #12**, with its number. After you merge it, select **Check GitHub** on the work order if Legan still shows it as open. Update the place where you test before you test again, or the same failure comes back.

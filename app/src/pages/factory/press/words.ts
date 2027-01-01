@@ -1,5 +1,5 @@
 import type { LineReason, WorkOrder } from '../../../../../shared/index.ts'
-import { stageIs } from '../kit/stages.ts'
+import { knownStage, stageIs, unknownStage } from '../kit/stages.ts'
 import { missingOf } from '../work-orders/missing.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 
@@ -21,12 +21,14 @@ function endedWords(order: ReturnType<Known['get']>): string {
   return order.archivedAt ? `${order.key} was archived without a merge` : `The pull request of ${order.key} was closed without a merge`
 }
 
+const LEFT = 'Not started, because the person who put it in line left the workspace.'
+
 export function lineWords(why: LineReason, orders: Known): string {
   switch (why.kind) {
     case 'merge': return `Waiting for ${listed(why.orders.map(id => orders.get(id)?.key ?? 'a deleted work order'))} to be merged`
     case 'not_merged': return endedWords(orders.get(why.order))
-    case 'reviews': return why.count ? `${why.count === 1 ? '1 result waits' : `${why.count} results wait`} for your review` : 'Starts when a running build is reviewed'
-    case 'refused': return why.text
+    case 'reviews': return why.count ? `${why.count === 1 ? '1 result waits' : `${why.count} results wait`} for your review` : 'Starts when a build of this project is reviewed'
+    case 'refused': return why.reason === 'starter_left' ? LEFT : why.text
   }
 }
 
@@ -53,7 +55,9 @@ const STAGES: Partial<Record<WorkOrder['stage'], Say>> = {
 const building: Say = (keys, one) => `${keys} ${one ? 'is' : 'are'} already being built.`
 
 function refusal({ stage, order }: OrderRow, lacks: (repository: string) => string | null): [id: string, say: Say] | null {
-  if (!stageIs(stage, 'starts')) return [stageIs(stage, 'beingBuilt') ? 'beingBuilt' : stage, STAGES[stage] ?? building]
+  if (!knownStage(stage)) return ['unknown', unknownStage]
+  if (stageIs(stage, 'beingBuilt')) return ['beingBuilt', building]
+  if (!stageIs(stage, 'starts')) return [stage, STAGES[stage] ?? unknownStage]
   const missing = order.title.trim() ? missingOf(order) : 'Give it a title first.'
   const problem = missing ?? (order.repository && lacks(order.repository))
   return problem ? [problem, keys => `${keys}: ${sentence(problem)}`] : null

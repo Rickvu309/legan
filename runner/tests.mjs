@@ -1,4 +1,3 @@
-import { basename, join } from 'node:path'
 import { AGENTS } from './agents.mjs'
 import { builtHere } from './git.mjs'
 import { claimFolder, removeTree } from './place.mjs'
@@ -75,7 +74,7 @@ async function startedItself(command, place, context) {
   const [word] = command.replace(SET_FIRST, '').split(' ')
   if (!PLAIN_WORDS.test(command) || /["']/.test(word)) return false
   const found = word.includes('/') ? `test -f ${word} && test -x ${word}` : `command -v ${word}`
-  const { status } = await commandRun(found, join(place.dir, 'out/found.log'), place, false, context, context.checkMs)
+  const { status } = await commandRun(found, null, place, false, context, context.checkMs)
   return status === 'passed'
 }
 
@@ -93,27 +92,27 @@ async function ranOne({ command }, n, commit, place, packages, context, deadline
   const { signal, checkMs, send, secrets } = context
   const nothing = blocked => ({ exitCode: null, durationMs: null, log: null, blocked: shortened(blocked, secrets) })
   if (place.gone) return nothing(place.gone)
-  if (Date.now() >= deadline) return nothing('The time for one job was over before this command could start. Run the agent again.')
+  if (performance.now() >= deadline) return nothing('The time for one job was over before this command could start. Run the agent again.')
   try {
     await freshCopy(commit, place, packages)
   } catch (error) {
     signal.throwIfAborted()
     return nothing(`Legan couldn’t prepare a fresh copy for this command. ${error.message}`)
   }
-  const timeout = Math.min(checkMs, Math.max(1000, deadline - Date.now()))
-  const log = join(place.dir, `out/test-${n}.log`)
-  const ran = await commandRun(command, log, place, false, context, timeout)
+  const timeout = Math.min(checkMs, Math.max(1000, Math.ceil(deadline - performance.now())))
+  let output
+  const ran = await commandRun(command, text => { output = new Blob([text]) }, place, false, context, timeout)
   signal.throwIfAborted()
   const blocked = await whyBlocked(ran, { command, timeout }, place, context)
   signal.throwIfAborted()
-  const kept = ran.unsaved ? null : (await send(basename(log), log)).fileId
+  const kept = ran.unsaved ? null : (await send(`test-${n}.log`, output)).fileId
   const why = blocked ?? (ran.unsaved ? notSaved(ran.unsaved) : null)
   return { exitCode: ran.exitCode, durationMs: ran.durationMs, log: kept, blocked: why && shortened(why, secrets) }
 }
 
 export async function testAttempt(job, context) {
   const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onSpent, saved, onAgent, onDone, log, limitMs, contained, secrets = [] } = context
-  const deadline = Date.now() + limitMs
+  const deadline = performance.now() + limitMs
   await mayBuild(job, context)
   if (blocked) throw new WorkError('sandbox_unavailable', `This computer can’t run commands safely, so the agent can’t test here. ${blocked}`)
   if (!await builtHere(repo.path, job.commit)) throw new WorkError('commit_missing', `The commit of attempt ${job.attempt} is no longer in ${repo.key} on this computer, so it can’t be tested.`)
@@ -129,7 +128,7 @@ export async function testAttempt(job, context) {
     const packages = await packagesFor({ from: null }, base, place, kept, context)
     await freshCopy(job.commit, place, packages)
     onAgent()
-    const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, deadline - Date.now()), log })
+    const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, Math.ceil(deadline - performance.now())), log })
     const plan = readPlan(outcome.text, job.cases, { online: new Set(repo.checks.filter(check => check.online).map(check => check.command.trim())), secrets })
     onDone()
     await saved({ type: 'testPlan', plan: plan.map(({ item }) => item) })

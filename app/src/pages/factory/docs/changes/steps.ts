@@ -1,4 +1,5 @@
 import type { Block, DecideAsk, DecideResult, FactorySuggestion, SuggestedChange } from '../../../../../../shared/index.ts'
+import { cutText } from '../../../../lib/cutText.ts'
 
 export type Decision = 'accept' | 'reject'
 
@@ -25,7 +26,7 @@ export function asksFor(changes: readonly Offered[]): DecideAsk[] {
 }
 
 const BLOCKS: Record<Block['type'], string> = {
-  p: 'paragraph', h: 'heading', li: 'list item', ol: 'list item', check: 'to-do', quote: 'quote', callout: 'callout', code: 'code block', table: 'table', issue: 'issue link', doc: 'document link',
+  p: 'paragraph', h: 'heading', li: 'list item', ol: 'list item', check: 'to-do', quote: 'quote', callout: 'callout', code: 'code block', table: 'table', picture: 'picture', issue: 'issue link', doc: 'document link',
 }
 
 function nounOf(change: SuggestedChange): string {
@@ -41,7 +42,7 @@ export function wordsFor(change: SuggestedChange): Record<Decision, string> {
   return change.after ? { accept: `Accept: adds this ${noun}`, reject: `Reject: leaves this ${noun} out` } : { accept: `Accept: removes this ${noun}`, reject: `Reject: keeps this ${noun}` }
 }
 
-const blockWords = (block: Block): string => block.type === 'table' ? block.rows.map(row => row.join(', ')).join('; ') : 'text' in block ? block.text ?? '' : 'ref' in block ? block.ref : ''
+const blockWords = (block: Block): string => block.type === 'table' ? block.rows.map(row => row.join(', ')).join('; ') : block.type === 'picture' ? block.alt || 'no description yet' : 'text' in block ? block.text ?? '' : 'ref' in block ? block.ref : ''
 
 export function textOf(change: SuggestedChange): string {
   if (change.part === 'title') return change.after
@@ -51,7 +52,7 @@ export function textOf(change: SuggestedChange): string {
 }
 
 const CUT = 80
-const short = (text: string): string => text.length > CUT ? `${text.slice(0, CUT).trimEnd()}…` : text
+const short = (text: string): string => cutText(text, CUT + 1)
 
 export function readOut(change: SuggestedChange, at: number, total: number): string {
   const verb = change.part === 'title' || (change.before && change.after) ? 'Replaces' : change.after ? 'Adds' : 'Removes'

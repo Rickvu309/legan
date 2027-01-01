@@ -2,7 +2,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import type { Issue, IssueFilter, IssueListPrefs } from '../../../../shared/index.ts'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate } from '../../design-system/index.ts'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate, isViaKey } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { useStore, update, getState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
@@ -10,23 +10,25 @@ import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { stamped } from '../../lib/when.ts'
+import { nextPick } from '../../lib/triage.ts'
 import './icons.ts'
 import './issues-list.css'
 import {
   useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues,
-  lastActivity, activityGroups, filterSentences, type prefsOf,
+  lastActivity, activityGroups, filterSentences, shownTabs, type prefsOf,
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
-import { copyOf } from '../issue/lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
-import { openFromList } from '../issue/issueNav.ts'
+import { openFromList, takeReturnedIssue } from '../issue/issueNav.ts'
 import { DisplayMenu } from './DisplayMenu.tsx'
 import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.tsx'
 import { openViewDialog } from './ViewDialog.tsx'
 import { Insights, Details } from './SidePanels.tsx'
 import { Board, columnShown, inHiddenColumns } from './Board.tsx'
-import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.tsx'
+import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex, copyIssueIds, copyIssueLinks } from './Parts.tsx'
+import { menuAnchor } from './menuAnchor.ts'
+import { extendRange, type RangeStep } from './rangeSelection.ts'
 
 type Prefs = ReturnType<typeof prefsOf>
 type PrefsChange = Parameters<typeof setPrefs>[1]
@@ -71,19 +73,20 @@ type IssuesPageProps = {
 
 const EMPTY: never[] = []
 const rowKey = (row: TreeRow) => row.issue.id
-export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
+export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('following') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const FIRST_ISSUE: [string, string] = ['Create your first issue', 'Work you or Legan track shows up here.']
-const EMPTY_COPY: Record<string, [string, string]> = {
-  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here.'],
-  created: ['You haven’t created any issues', 'Issues you create show up here.'],
-  subscribed: ['No subscribed issues', 'Issues you subscribe to show up here.'],
-  activity: ['No activity yet', 'Changes to your issues show up here.'],
-  active: ['No active issues', 'Issues in progress or up next show up here.'],
-  backlog: ['No backlog issues', 'Issues not planned yet show up here.'],
-  all: ['No issues in this team yet', 'Work this team tracks shows up here.'],
+const FIRST_ISSUE = 'Create your first issue'
+const EMPTY_COPY: Record<string, string> = {
+  assigned: 'Nothing assigned to you',
+  created: 'You haven’t created any issues',
+  subscribed: available('following') ? 'No subscribed issues' : 'No followed issues',
+  activity: 'No activity yet',
+  active: 'No active issues',
+  backlog: 'No backlog issues',
+  all: 'No issues in this team yet',
   newTeam: FIRST_ISSUE,
 }
+const NO_CREATE_CTA = new Set(['subscribed', 'activity'])
 
 function GroupGlyph({ g }: { g: Glyph }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -110,7 +113,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
+  const tabIds = (mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS).map(t => t.id)
   const requestedTab = savedView ? savedView.tab : query.tab
   const tab = tabIds.includes(requestedTab!) ? requestedTab! : mode === 'my' ? 'assigned' : 'all'
   const activityTab = tab === 'activity'
@@ -154,6 +157,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const [sel, setSel] = useState(() => new Set<string>())
   const [focusId, setFocusId] = useState<string | null>(null)
   const anchorRef = useRef<string | null>(null)
+  const placeRef = useRef<{ id: string; ids: readonly string[] } | null>(null)
   const hoverRef = useRef<string | null>(null)
   const rowEls = useRef<Record<string, HTMLElement>>({})
   const viewKey = JSON.stringify([scope, tab, view])
@@ -163,6 +167,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     setSel(new Set())
     setFocusId(null)
     anchorRef.current = null
+    placeRef.current = null
   }
 
   const model = useMemo(() => {
@@ -188,6 +193,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }, [board, groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
+  useLayoutEffect(() => {
+    const id = takeReturnedIssue()
+    if (id && isViaKey() && flatIds.includes(id)) setFocusId(id)
+  }, [flatIds])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
 
@@ -231,11 +240,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: () => setSel(new Set()) })
-  const copyIssue = (id: string) => {
-    const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ ...copyOf(i), status: i.status })
-  }
+  const endSelection = () => setSel(new Set())
+  const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: endSelection })
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
   const showOptions = () => setPop('display')
@@ -284,7 +290,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const newIssue = (extra?: Parameters<NonNullable<typeof actions.newIssue>>[0]) => actions.newIssue?.(extra)
   const addInGroup = (g: Group) => newIssue(groupDefaults(grouping, g))
   const collapse = (key: string) => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
-  const moveTo = (id: string, g: Group) => moveToGroup(id, grouping, g.key)
+  const moveTo = (id: string, g: Group) => moveToGroup(targetsFor(id), grouping, g.key)
   const open = (id: string) => openFromList(id, {
     ids: flatIds, to: getRoute().raw,
     crumbs: savedView ? [{ label: 'Views', to: '/views' }, { label: savedView.name }] : mode === 'my' ? [{ label: 'Issues' }] : [{ label: team!.name, icon: team!.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Issues' }],
@@ -296,40 +302,26 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const onCardClick = (id: string, e?: MouseEvent) => e ? onRowClick(e, { id }) : open(id)
 
   const move = (dir: number) => {
-    if (!flatIds.length) return
-    const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = flatIds[Math.min(flatIds.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flatIds.length - 1) : at + dir))]!
+    const next = nextPick(placeRef.current?.ids ?? [], flatIds, focusId ?? placeRef.current?.id ?? hoverRef.current, dir)
+    if (!next) return
     setFocusId(next)
     if (board) rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
-  const extend = (dir: number) => {
-    const at = flatIds.indexOf(targetId() ?? '')
-    if (at < 0) return move(dir)
-    const cur = flatIds[at]!
-    if (!sel.has(cur) || !flatIds.includes(anchorRef.current!)) {
-      anchorRef.current = cur
-      setFocusId(cur)
-      setSel(s => new Set([...s, cur]))
-      return
-    }
-    const to = Math.min(flatIds.length - 1, Math.max(0, at + dir))
-    const from = flatIds.indexOf(anchorRef.current!)
-    const span = (x: number, y: number) => flatIds.slice(Math.min(x, y), Math.max(x, y) + 1)
-    setSel(s => {
-      const next = new Set(s)
-      for (const id of span(from, at)) next.delete(id)
-      for (const id of span(from, to)) next.add(id)
-      return next
-    })
-    setFocusId(flatIds[to]!)
-    if (board) rowEls.current[flatIds[to]!]?.scrollIntoView({ block: 'nearest' })
+  const extend = (step: RangeStep) => {
+    const current = targetId()
+    if (!current || !flatIds.includes(current)) return move(step === -1 || step === 'first' ? -1 : 1)
+    const next = extendRange({ ids: flatIds, selected: sel, anchor: anchorRef.current, current }, step)
+    anchorRef.current = next.anchor
+    setSel(next.selected)
+    setFocusId(next.focus)
+    if (board) rowEls.current[next.focus]?.scrollIntoView({ block: 'nearest' })
   }
   const keyMenu = (kind: string) => () => {
     const ids = selIds.length ? selIds : targetId() ? [targetId()!] : []
     if (!ids.length) return
-    const el = rowEls.current[ids[0]!]
-    if (el) setMenu({ kind, anchor: el.querySelector<HTMLElement>('.title') || el, ids })
+    const anchor = menuAnchor(rowEls.current, ids, actionsBtn.current)
+    if (anchor) setMenu({ kind, anchor, ids })
   }
   const actionsBtn = useRef<HTMLButtonElement>(null)
   const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
@@ -337,8 +329,11 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('k|arrowup', () => move(-1))
   useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: !!focusId })
   useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else { setFocusId(null); placeRef.current = null } })
   useHotkey('mod+a', () => setSel(new Set(flatIds)))
+  const copied = selIds.length ? selIds : focusId ? [focusId] : EMPTY
+  useHotkey('mod+.', () => copyIssueIds(copied), { enabled: copied.length > 0 })
+  useHotkey('mod+shift+,|mod+<', () => copyIssueLinks(copied), { enabled: copied.length > 0 })
   useHotkey('s', keyMenu('status'))
   useHotkey('a', keyMenu('assignee'))
   useHotkey('l', keyMenu('labels'))
@@ -351,12 +346,16 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
   useHotkey('shift+j|shift+arrowdown', () => extend(1))
   useHotkey('shift+k|shift+arrowup', () => extend(-1))
+  useHotkey('shift+home', () => extend('first'), { enabled: !!focusId })
+  useHotkey('shift+end', () => extend('last'), { enabled: !!focusId })
   useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) removeIssues(selIds.length ? selIds : [id!]) })
   useEffect(() => {
-    if (focusId && !flatIds.includes(focusId)) setFocusId(null)
+    if (!focusId) return
+    if (flatIds.includes(focusId)) placeRef.current = { id: focusId, ids: flatIds }
+    else setFocusId(null)
   }, [flatIds, focusId])
 
-  const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
+  const tabs = savedView ? undefined : mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
@@ -428,41 +427,45 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     )
   }
 
+  const onPointer = (e: MouseEvent) => { if (!focusId && hoverRef.current && (e.movementX || e.movementY)) placeRef.current = null }
   const body = (() => {
     if (shown.length === 0) return noMatch ? noMatchEmpty() : emptyState()
     if (board) {
       return (
-        <Board groups={groups} grouping={grouping} props={prefs.props}
-          cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
-          focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
-          cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+        <div style={{ display: 'contents' }} onMouseMove={onPointer}>
+          <Board groups={groups} grouping={grouping} props={prefs.props}
+            cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
+            onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+            focusId={focusId} keep={keepRows} sel={sel} onHover={id => { hoverRef.current = id }}
+            cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+        </div>
       )
     }
     return (
-      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn}>
+      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn} onMouseMove={onPointer}>
         {model.sections.map(renderSection)}
       </div>
     )
   })()
   function emptyState() {
-    const [title, text] = issues.length ? EMPTY_COPY[emptyKey]! : FIRST_ISSUE
+    const title = issues.length ? EMPTY_COPY[emptyKey]! : FIRST_ISSUE
+    const showCreate = !issues.length || !NO_CREATE_CTA.has(emptyKey)
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text}
-        action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>}
+      <EmptyState illustration="issues" variant="feature" title={title}
+        action={showCreate ? <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button> : undefined}
         after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
   function noMatchEmpty() {
     return (
-      <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
+      <EmptyState variant="compact" illustration="filter" title="No matching issues"
         after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
 
   const wait = useWait(teamId, mode !== 'team' || !!team)
   if (mode === 'team' && !team) {
-    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" action={<Button kind="primary" onClick={() => navigate('/teams')}>Back to teams</Button>} /></Panel>
   }
 
   const tools = (
@@ -478,7 +481,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
   const title = savedView ? <Crumbs items={[{ label: 'Views', to: '/views' }, { label: savedView.name }]} after={viewActions} /> : mode === 'my' ? 'Issues' : (
     <Crumbs items={[{ label: <span className="il-crumb"><Icon name={team!.icon || 'teamClient'} size={16} style={{ color: team!.color }} /><span>{team!.name}</span></span>, to: '/team/' + teamId }, { label: 'Issues' }]}
-      after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove favorite' : 'Add favorite'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
+      after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
   )
 
   const filterStrip = (filters.length > 0 || edited) && (
@@ -525,7 +528,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} side={menu.side} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
-            onCopyIssue={copyIssue} onDelete={removeIssues}
+            onDeleted={endSelection}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind as keyof typeof PROP_MENUS]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
     </Collection>

@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { HISTORY } from '../../site/scripts/carry.mjs'
 import { BEFORE_FORM, FORM } from './release/unsent.mjs'
-import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+import { collect, fakeTools, makeRepo, sharingQuestion, startPlatform } from './release/harness.mjs'
+import { RAILWAY } from './release/platform.mjs'
+import { checkSharing, keepsOneMember } from './release/sharing.mjs'
 import { ROUTING_SAYS, run } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 const MUTATING = c =>
-  (c.name === 'railway' && !['whoami', 'deployment', 'api'].includes(c.args[0])) ||
+  (c.name === 'railway' && !['whoami', 'deployment', 'api'].includes(c.args[0]) && !sharingQuestion(c.args)) ||
   (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback')) ||
   (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' ||
-  (c.name === 'npx' && c.args.at(-1) !== 'whoami')
+  (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('auth'))
 const BACKUP = 'legan-20261218T110000Z.dump'
 
 async function setup(t, { tools = {}, message = 'the bad release', change = { 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n' } } = {}) {
@@ -36,6 +39,364 @@ async function setup(t, { tools = {}, message = 'the bad release', change = { 'a
   const worktrees = () => repo.git('worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).length
   return { platform, repo, fakes, good, bad, rollback, call, worktrees }
 }
+
+const migrations = 'server/src/modules/identity/migrations'
+const one = { [`${migrations}/013_members.sql`]: 'create table identity_members (account_id text, constraint identity_members_one_per_workspace unique (account_id));' }
+const later = `${migrations}/014_members.sql`
+const drop = { [later]: 'ALTER TABLE identity_members DROP CONSTRAINT IF EXISTS\n  "identity_members_one_per_workspace";' }
+const sharingAsked = fakes => fakes.calls().filter(c => c.name === 'railway' && c.args[0] === 'ssh').length
+
+describe('rollback keeps to builds that know shared workspaces', () => {
+  const accept = '--i-accept-unverified-workspace-sharing'
+
+  test('the one-member shortcut accepts known statements and asks about other membership changes', () => {
+    const original = one[`${migrations}/013_members.sql`]
+    const quoted = 'create table identity_members (account_id text, "ACCOUNT_ID" text, constraint identity_members_one_per_workspace unique ("ACCOUNT_ID"));'
+    assert.equal(keepsOneMember(() => quoted, 'HEAD'), false)
+    const quiet = sql => keepsOneMember(() => original + '\n' + sql, 'HEAD')
+    assert.equal(quiet('create index by_person on identity_members (account_id);'), true)
+    for (const sql of [
+      'alter table identity_members rename constraint identity_members_one_per_workspace to single_member; alter table identity_members drop constraint single_member;',
+      'alter table identity_members rename to previous_members; create table identity_members (account_id text);',
+      'drop table identity_members; create table identity_members (account_id text);',
+      "do $$ begin execute 'alter table identity_members ' || 'drop constraint identity_members_one_per_workspace'; end $$;",
+      'alter table identity_members drop constraint /* rule */ identity_members_one_per_workspace;',
+      "insert into identity_members (account_id) values ('a')\nalter table identity_members drop constraint identity_members_one_per_workspace",
+      'create index by_person on identity_members (account_id)\ndrop index identity_members_one_per_workspace',
+    ]) assert.equal(quiet(sql), false, sql)
+  })
+
+  test('identity migrations and the checked build agree with the sharing check', () => {
+    const root = join(import.meta.dirname, '../..')
+    const folder = join(root, migrations)
+    const files = readdirSync(folder).filter(name => name.endsWith('.sql')).sort()
+    const sql = files.map(name => readFileSync(join(folder, name), 'utf8'))
+    if (!keepsOneMember(() => sql.join('\n'), 'HEAD')) {
+      assert.ok(sql.some(text => /alter table identity_workspaces[^;]*add (column )?(if not exists )?shared_at\b/i.test(text.replace(/\s+/g, ' '))), 'Add shared_at to identity_workspaces before the sharing check needs it')
+    }
+    if (files.some((name, i) => name !== '013_members.sql' && /\bidentity_members_one_per_workspace\b/i.test(sql[i]))) {
+      assert.ok(lstatSync(join(root, 'server/shared-workspaces-v1'), { throwIfNoEntry: false })?.isFile(), 'Use a build with server/shared-workspaces-v1 before changing the one-member rule')
+    }
+  })
+
+  test('the read-only question counts current members with or without sharing history', async t => {
+    const { rollback, fakes } = await setup(t)
+    await rollback('--previous', '--dry-run')
+    const questions = fakes.calls().filter(c => c.name === 'railway' && sharingQuestion(c.args))
+    assert.equal(questions.length, 1)
+    const script = Buffer.from(questions[0].args.at(-1).split(' ')[1], 'base64').toString()
+    assert.match(script, /ON_ERROR_STOP=1/)
+    const [withHistory, withoutHistory] = script.split('\\if :has_column')[1].split('\\endif')[0].split('\\else')
+    for (const branch of [withHistory, withoutHistory]) {
+      assert.match(branch, /exists \(select 1 from identity_members group by account_id having count\(\*\) > 1\) then 'shared' else 'never' end;/i)
+    }
+    assert.match(withHistory, /shared_at is not null\) or exists/i)
+    assert.doesNotMatch(withoutHistory, /shared_at/i)
+  })
+
+  test('both trees keeping one member means no database question', async t => {
+    const { rollback, fakes, repo } = await setup(t, { change: one, tools: { sharingFails: true } })
+    repo.commit({ [later]: 'select 1;' })
+    const plan = await rollback('--previous', '--site', '--dry-run')
+    assert.equal(plan.code, 0, plan.text)
+    assert.doesNotMatch(plan.text, /workspace/i)
+    assert.equal(fakes.calls().some(c => c.args[0] === 'ssh'), false)
+  })
+
+  test('either tree allowing more members, or an unknown live commit, calls for an answer', async t => {
+    const { rollback, repo, platform, bad } = await setup(t, { change: one, tools: { sharing: 'shared' } })
+    const allows = repo.commit(drop)
+    const check = async backend => {
+      platform.state.backend = backend
+      const plan = await rollback('--previous', '--site', '--dry-run')
+      assert.equal(plan.code, 1, plan.text)
+      assert.match(plan.text, /was not checked for shared workspaces/)
+    }
+    await check(bad)
+    repo.commit({ [later]: 'select 1;' })
+    await check(allows)
+    await check('d'.repeat(40))
+  })
+
+  test('a live version that is not a commit never reaches Git as an option', async t => {
+    const { rollback, call, repo, platform, good, fakes } = await setup(t, { change: { ...one, 'app/src/App.jsx': 'export const a = 2\n' }, tools: { sharing: 'shared' } })
+    const ran = join(repo.dir, 'ran')
+    platform.state.backend = `--open-files-in-pager=touch ${ran} #`
+    for (const [site, plan] of [[repo.git('rev-parse', 'HEAD'), () => rollback('--to', good, '--site', '--dry-run')], [good, () => call(deployRun, '--site', '--dry-run')]]) {
+      platform.state.site = { commit: site, dirty: false }
+      const { code, text } = await plan()
+      assert.equal(existsSync(ran), false, text)
+      assert.equal(code, 1, text)
+      assert.match(text, /^refuse  the site at \w{7} was not checked for shared workspaces/m)
+    }
+    assert.equal(sharingAsked(fakes), 2)
+  })
+
+  test('while Postgres and the health answer are down, the last commit Railway served decides', async t => {
+    const { rollback, platform, repo, good, bad, fakes } = await setup(t, { change: { ...one, 'app/src/App.jsx': 'export const a = 2\n' }, tools: { sharingFails: true } })
+    platform.state.backend = null
+    for (const flags of [[], ['--site'], ['--backend']]) {
+      const plan = await rollback('--previous', '--dry-run', '--backup-taken', BACKUP, ...flags)
+      assert.equal(plan.code, 0, plan.text)
+      assert.doesNotMatch(plan.text, /shared/)
+    }
+    assert.equal(sharingAsked(fakes), 0)
+    platform.seed([good, bad, repo.commit(drop)])
+    repo.commit({ [later]: 'select 1;' })
+    platform.state.backend = null
+    const allows = await rollback('--previous', '--site', '--dry-run')
+    assert.equal(allows.code, 1, allows.text)
+    assert.match(allows.text, /^refuse  could not tell whether a workspace was ever shared because the database query failed/m)
+  })
+
+  test('a database check that hangs or cannot start is no answer', async t => {
+    const hangs = mkdtempSync(join(tmpdir(), 'legan-ops-hangs-'))
+    writeFileSync(join(hangs, 'railway'), `#!${process.execPath}\nprocess.stdout.write('never')\nsetInterval(() => {}, 1000)\n`)
+    chmodSync(join(hangs, 'railway'), 0o755)
+    const empty = mkdtempSync(join(tmpdir(), 'legan-ops-empty-'))
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    for (const [PATH, why] of [[hangs, 'the database check timed out'], [empty, 'the database check could not start']]) {
+      for (const accepted of [false, true]) {
+        const refusals = []
+        const notes = []
+        const checked = checkSharing({
+          targets: [{ name: 'backend', target: 'a'.repeat(40) }], option: '--to', io: { env: { PATH }, out: line => notes.push(line) },
+          git: () => assert.fail('an unknown answer needs no tree'), values: { [accept.slice(2)]: accepted }, refusals,
+        })
+        t.mock.timers.tick(120_000)
+        await checked
+        const [said, silent] = accepted ? [notes, refusals] : [refusals, notes]
+        assert.equal(said.length, 1, why)
+        assert.ok(said[0].includes(`could not tell whether a workspace was ever shared because ${why}`), said[0])
+        assert.deepEqual(silent, [])
+      }
+    }
+  })
+
+  test('only a regular file marks a build as checked', async t => {
+    const { rollback, repo, platform, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    const marker = 'server/shared-workspaces-v1'
+    const folder = repo.commit({ [`${marker}/notes.md`]: 'notes' })
+    repo.git('rm', '--quiet', '-r', marker)
+    symlinkSync('main.ts', join(repo.work, marker))
+    const link = repo.commit({})
+    repo.git('rm', '--quiet', marker)
+    const live = repo.commit({ 'docs/notes.md': 'later' })
+    platform.state.site = { commit: live, dirty: false }
+    for (const target of [folder, link]) {
+      const { code, text } = await rollback('--to', target, '--site', '--dry-run')
+      assert.equal(code, 1, text)
+      assert.ok(text.includes(`refuse  the site at ${target.slice(0, 7)} was not checked for shared workspaces`), text)
+    }
+    assert.equal(sharingAsked(fakes), 2)
+  })
+
+  test('the release operator can accept an unknown answer only', async t => {
+    const { rollback, fakes } = await setup(t)
+    for (const tools of [{ sharingFails: true }, { sharingFails: false, sharing: 'unclear' }]) {
+      fakes.set(tools)
+      const refused = await rollback('--previous', '--dry-run')
+      assert.equal(refused.code, 1, refused.text)
+      assert.ok(refused.text.includes(accept), refused.text)
+      const accepted = await rollback('--previous', '--dry-run', accept)
+      assert.equal(accepted.code, 0, accepted.text)
+      assert.match(accepted.text, /^note    could not tell whether a workspace was ever shared/m)
+    }
+    fakes.set({ sharing: 'shared' })
+    const shared = await rollback('--previous', accept)
+    assert.equal(shared.code, 1, shared.text)
+    assert.match(shared.text, /was not checked for shared workspaces/)
+    assert.doesNotMatch(shared.text, new RegExp(accept))
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+
+  test('a shared workspace requires the marker for the site and the backend, including a dry run', async t => {
+    const { rollback, good, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    for (const [part, ...flags] of [['site', '--dry-run'], ['backend', '--backup-taken', BACKUP]]) {
+      const { code, text } = await rollback('--to', good, '--' + part, ...flags)
+      assert.equal(code, 1, text)
+      assert.ok(text.includes(`refuse  the ${part} at ${good.slice(0, 7)} was not checked for shared workspaces`), text)
+    }
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+
+  test('--previous checks each part at its own commit before either goes live', async t => {
+    const { rollback, repo, platform, good, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    const marked = repo.commit({ 'server/shared-workspaces-v1': '' }, 'checked for shared workspaces')
+    const live = repo.commit({ 'docs/notes.md': 'later' }, 'later')
+    for (const [site, backend, refused] of [[marked, good, 'backend'], [good, marked, 'site']]) {
+      platform.seed([backend, live])
+      platform.state.site = { commit: live, dirty: false }
+      platform.state.siteHistory = [{ commit: site, replaced: '2026-12-18T09:00:00.000Z' }]
+      const { code, text } = await rollback('--previous')
+      assert.equal(code, 1, text)
+      assert.ok(text.includes(`refuse  the ${refused} at ${good.slice(0, 7)} was not checked for shared workspaces`), text)
+      assert.match(text, /Not rolled back: 1 check refused/)
+    }
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    const plan = await rollback('--to', marked, '--dry-run')
+    assert.equal(plan.code, 0, plan.text)
+  })
+
+  test('only a shared workspace calls for a tree check', async t => {
+    const { rollback, fakes } = await setup(t)
+    const plan = await rollback('--previous', '--dry-run')
+    assert.equal(plan.code, 0, plan.text)
+    assert.doesNotMatch(plan.text, /shared workspace/)
+    const questions = fakes.calls().filter(c => c.name === 'railway' && c.args[0] === 'ssh')
+    assert.equal(questions.length, 1)
+    assert.deepEqual(questions[0].args.slice(0, 8), ['ssh', '--project', RAILWAY.project, '--environment', RAILWAY.environment, '--service', 'postgres', '--'])
+  })
+
+  test('the plan needs a clear database answer before checking the target tree', async t => {
+    for (const tools of [{ sharingFails: true }, { sharing: '' }, { sharing: 'shared\nnever' }]) {
+      const { rollback, fakes } = await setup(t, { tools })
+      const { code, text } = await rollback('--previous', '--dry-run')
+      assert.equal(code, 1, text)
+      assert.match(text, /^refuse  could not tell whether a workspace was ever shared/m)
+      assert.ok(text.includes(tools.sharingFails ? 'query failed' : 'answer was unclear'), text)
+      assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    }
+  })
+
+  test('an unreadable target tree has its own refusal', async t => {
+    const { rollback, good, repo } = await setup(t, { tools: { sharing: 'shared' } })
+    const tree = repo.git('rev-parse', `${good}:server`)
+    const object = repo.git('rev-parse', '--git-path', `objects/${tree.slice(0, 2)}/${tree.slice(2)}`)
+    renameSync(join(repo.work, object), join(repo.dir, 'offline'))
+    const { code, text } = await rollback('--previous', '--site', '--dry-run')
+    assert.equal(code, 1, text)
+    assert.match(text, /^refuse  Git could not read the tree of the site at \w{7}/m)
+    assert.doesNotMatch(text, /was not checked for shared workspaces/)
+  })
+})
+
+describe('deploy checks shared workspaces when the release order is uncertain', () => {
+  const accept = '--i-accept-unverified-workspace-sharing'
+  const questions = fakes => fakes.calls().filter(c => c.name === 'railway' && c.args[0] === 'ssh')
+  const plan = (call, ...args) => call(deployRun, '--dry-run', '--backup-taken', BACKUP, ...args)
+
+  test('a forward release asks nothing about sharing', async t => {
+    const { platform, good, call, fakes } = await setup(t, { tools: { sharingFails: true } })
+    platform.seed([good])
+    platform.state.site = { commit: good, dirty: false }
+    for (const flags of [[], ['--site'], ['--backend']]) {
+      const result = await plan(call, ...flags)
+      assert.equal(result.code, 0, result.text)
+      assert.doesNotMatch(result.text, /workspace/i)
+    }
+    assert.deepEqual(questions(fakes), [])
+  })
+
+  test('either missing live commit calls for the check, including a single part', async t => {
+    const { platform, good, bad, call, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    for (const part of ['site', 'backend']) {
+      platform.state.backend = part === 'site' ? null : good
+      platform.state.site = part === 'backend' ? null : { commit: good, dirty: false }
+      const result = await plan(call, '--commit', bad, '--' + part)
+      assert.equal(result.code, 1, result.text)
+      assert.ok(result.text.includes(`the ${part} at ${bad.slice(0, 7)} was not checked for shared workspaces`), result.text)
+      assert.match(result.text, /using --commit/)
+    }
+    assert.equal(questions(fakes).length, 2)
+  })
+
+  test('an unknown live commit takes the database answer and checks the selected build', async t => {
+    const { platform, call, repo, bad, fakes } = await setup(t)
+    const marked = repo.commit({ 'server/shared-workspaces-v1': '' })
+    platform.state.backend = 'd'.repeat(40)
+    repo.git('switch', '--quiet', '--detach', bad)
+    const never = await plan(call, '--commit', bad, '--backend')
+    assert.equal(never.code, 0, never.text)
+    assert.equal(questions(fakes).length, 1)
+    fakes.set({ sharing: 'shared' })
+    const refused = await call(deployRun, '--commit', bad, '--backend', '--backup-taken', BACKUP, accept)
+    assert.equal(refused.code, 1, refused.text)
+    assert.match(refused.text, /was not checked for shared workspaces/)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    repo.git('switch', '--quiet', '--detach', marked)
+    const checked = await plan(call, '--commit', marked, '--backend')
+    assert.equal(checked.code, 0, checked.text)
+    assert.equal(questions(fakes).length, 3)
+  })
+
+  test('a live site outside main calls for the same check and the same release decision', async t => {
+    const { platform, repo, good, bad, call, fakes } = await setup(t, { tools: { sharing: 'unclear' } })
+    const side = repo.git('commit-tree', repo.git('rev-parse', `${good}^{tree}`), '-p', good, '-m', 'side release')
+    platform.state.site = { commit: side, dirty: false }
+    const args = ['--site', '--commit', bad]
+    const unclear = await plan(call, ...args)
+    assert.equal(unclear.code, 1, unclear.text)
+    assert.ok(unclear.text.includes(accept + ' only when the person responsible for the release has agreed'), unclear.text)
+    const accepted = await plan(call, ...args, accept)
+    assert.equal(accepted.code, 0, accepted.text)
+    assert.match(accepted.text, /^note    could not tell whether a workspace was ever shared/m)
+    fakes.set({ sharing: 'shared' })
+    const shared = await plan(call, ...args, accept)
+    assert.equal(shared.code, 1, shared.text)
+    assert.match(shared.text, /was not checked for shared workspaces/)
+  })
+
+  test('a target between the live site and the live backend calls for the check', async t => {
+    const { platform, good, repo, call, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    platform.state.site = { commit: good, dirty: false }
+    const between = repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' }, 'between')
+    platform.state.backend = repo.commit({ 'server/src/main.ts': 'export const s = 3\n' }, 'the live backend')
+    repo.git('switch', '--quiet', '--detach', between)
+    const result = await plan(call, '--site', '--commit', between)
+    assert.equal(result.code, 1, result.text)
+    assert.ok(result.text.includes(`the site at ${between.slice(0, 7)} was not checked for shared workspaces`), result.text)
+    assert.equal(questions(fakes).length, 1)
+    fakes.set({ sharing: 'never' })
+    const never = await plan(call, '--site', '--commit', between)
+    assert.equal(never.code, 0, never.text)
+  })
+
+  test('while Postgres is down, a live backend and main that keep one member need no answer', async t => {
+    const { platform, good, bad, call, fakes } = await setup(t, { change: { ...one, 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n' }, tools: { sharingFails: true } })
+    platform.state.site = { commit: good, dirty: false }
+    platform.state.backend = null
+    const healthDown = await plan(call, '--site')
+    assert.equal(healthDown.code, 0, healthDown.text)
+    platform.state.site = null
+    for (const flags of [['--site'], ['--backend'], []]) {
+      const bothDown = await plan(call, ...flags)
+      assert.doesNotMatch(bothDown.text, /shared/, flags.join())
+    }
+    platform.state.backend = bad
+    const stampDown = await plan(call, '--site')
+    assert.equal(stampDown.code, 0, stampDown.text)
+    assert.equal(questions(fakes).length, 0)
+  })
+
+  test('a live part that was rolled back calls for the check', async t => {
+    const { platform, repo, good, bad, call, fakes } = await setup(t, { tools: { sharing: 'shared' } })
+    const marked = repo.commit({ ...drop, 'server/shared-workspaces-v1': '', 'app/src/App.jsx': 'export const a = 3\n' }, 'checked for shared workspaces')
+    repo.git('switch', '--quiet', '--detach', bad)
+    const history = (...commits) => commits.map(commit => ({ commit, replaced: '2026-12-18T09:00:00.000Z' }))
+    for (const [part, deployments, siteHistory] of [['backend', [good, marked, good], []], ['site', [good], history(marked, good)]]) {
+      platform.seed(deployments)
+      platform.state.site = { commit: good, dirty: false }
+      platform.state.siteHistory = siteHistory
+      const refused = await plan(call, '--commit', bad, '--' + part)
+      assert.equal(refused.code, 1, refused.text)
+      assert.ok(refused.text.includes(`the ${part} at ${bad.slice(0, 7)} was not checked for shared workspaces`), refused.text)
+    }
+    assert.equal(questions(fakes).length, 2)
+    repo.git('switch', '--quiet', '--detach', marked)
+    const checked = await plan(call, '--commit', marked, '--site')
+    assert.equal(checked.code, 0, checked.text)
+  })
+
+  test('a newer live part keeps its own refusal even with the sharing flag', async t => {
+    const { good, repo, call, fakes } = await setup(t, { tools: { sharingFails: true } })
+    repo.git('switch', '--quiet', '--detach', good)
+    const result = await plan(call, '--backend', '--commit', good, accept)
+    assert.equal(result.code, 1, result.text)
+    assert.match(result.text, /deploy never rolls back/)
+    assert.equal(questions(fakes).length, 1)
+  })
+})
 
 describe('ops rollback', { concurrency: 4 }, () => {
   test('when Railway puts the variables back, the plan names every one that main leaves to people, also one that is new there, and goes on without the list', async t => {

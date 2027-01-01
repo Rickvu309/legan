@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -11,13 +12,13 @@ import { newKey } from '../hub-callers.mjs'
 import { hubCommand } from '../hub-command.mjs'
 import { newInvitation, readCode } from '../hub-invite.mjs'
 import { createHubJoin } from '../hub-join.mjs'
-import { readLimit, windowOf } from '../hub-limits.mjs'
+import { moment, readLimit, windowOf } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals, usedOf } from '../hub-usage.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
 const [HUB, AN, BO, OWN, AN_2] = ['127.0.0.1', '127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']
@@ -46,6 +47,7 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   const [an, bo, own, tool] = [newKey(), newKey(), newKey(), newKey()]
   const person = (id, name, key, device, user) => ({ id, name, computer: device.toLowerCase(), hash: key.hash, device: { id: device, user }, invite: `invite_${id}`, addedAt: WEDNESDAY.toISOString() })
   store.saveGuests([person('guest_an', 'An', an, 'nAN', '8'), person('guest_bo', 'Bo', bo, 'nBO', '9')])
+  store.saveHeard(moment())
   store.saveCallers([{ id: 'c1', name: 'nown', hash: own.hash, device: { id: 'nOWN', user: '7' } }])
   store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', also: ['chat', 'responses'], address: provider.address, key: 'made-up-provider-key', models: null, on: true }])
   const folder = join(store.folder, 'usage', 'records')
@@ -60,15 +62,10 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   let port
   async function start() {
     hub = createHub({ home, network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 0 }, now: () => clock.now })
-    for (let tries = 0; tries < 50 && !hub.address(); tries++) {
-      if (tries % 10 === 0) {
-        port = 24_000 + Math.floor(Math.random() * 8000)
-        store.saveSettings({ on: true, port, owner: 'Mira' })
-      }
-      if (!tries) await hub.start()
-      else await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
+    await startOnFreePort(hub, free => {
+      port = free
+      store.saveSettings({ on: true, port, owner: 'Mira' })
+    })
   }
   const stop = () => hub.close({ waitMs: 0 })
   await start()
@@ -95,7 +92,8 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   }
   async function enter(name, from) {
     const { code, invitation } = newInvitation({ name, address: `${HUB}:${port}` })
-    store.saveInvitations([invitation])
+    store.addInvitation(invitation)
+    store.saveHeard(moment())
     const key = newKey()
     const answer = await call(null, from, { path: '/hub/join', body: JSON.stringify({ secret: readCode(code).secret, hash: key.hash }) })
     assert.equal(answer.status, 200, answer.text)
@@ -375,7 +373,7 @@ test('a hub still says that it is there, and which model it has, to somebody at 
   const w = await world(t, { limits: { guest_an: { tokens: { max: 1, per: 'day' }, requests: 1 } } })
   assert.deepEqual(await statuses(w.an, w.an), [200, 429])
   const asked = await w.an({ method: 'GET', path: '/legan/model' })
-  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null }])
+  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null, responses: null }])
 })
 
 test('a limit and what was used of it are the same after a restart, and after off and on', LINUX, async t => {
@@ -415,6 +413,105 @@ test('forget ends the limit, also of a person who had left', LINUX, async t => {
   assert.deepEqual(w.store.limits(), [])
   const again = await w.join('An', AN)
   assert.deepEqual(await statuses(again.ask, again.ask), [200, 200])
+})
+
+test('a person who joins again is told to Legan with their last five marks, and with none that was ended', LINUX, async t => {
+  const w = await world(t)
+  const { joins, guest } = await telling(t, w)
+  const marks = ['guest_an']
+  for (let time = 0; time < 7; time++) {
+    const { mark } = await w.join('An again', AN)
+    await eventually(() => guest(mark), 'the new mark')
+    assert.deepEqual(guest(mark).before, marks.toReversed().slice(0, 5))
+    assert.equal(marks.some(old => guest(old)), false)
+    marks.push(mark)
+  }
+  assert.equal('before' in guest('guest_bo'), false)
+  assert.equal((await w.run('forget', 'An again')).code, 0)
+  const { mark } = await w.join('An', AN)
+  await eventually(() => guest(mark), 'the person as a new one')
+  assert.equal('before' in guest(mark), false)
+  assert.equal(joins.facts().state.guests.length, 2)
+})
+
+for (const way of ['forget', 'removal in Legan']) test(`a fresh invitation starts a new list after ${way}`, LINUX, async t => {
+  const w = await world(t)
+  const first = await w.join('An', AN)
+  const second = await w.join('An', AN)
+  const entry = mark => w.store.guests().find(one => one.id === mark)
+  assert.equal(entry(second.mark).before[0], first.mark)
+  if (way === 'forget') assert.equal((await w.run('forget', 'An')).code, 0)
+  else {
+    const api = { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null, removed: [second.mark] }) } }
+    const joins = createHubJoin({ home: w.home, api, network: w.network, log() {} })
+    t.after(() => joins.close())
+    joins.heard('r1')
+    await eventually(() => w.store.forgotten().includes(second.mark))
+  }
+  const next = await w.join('An', AN)
+  assert.ok(entry(first.mark).left)
+  assert.equal(entry(next.mark).before, undefined)
+})
+
+test('a teammate on two devices keeps the other device’s limit and each hub keeps its own list', LINUX, async t => {
+  const w = await world(t)
+  const other = hubStore(legan(join(w.home.home, 'other')))
+  other.saveGuests(w.store.guests())
+  const desk = await w.join('Desk', AN_2)
+  w.store.saveLimit(desk.mark, perDay(TOKENS))
+  assert.equal((await desk.ask()).status, 200)
+  const old = await w.join('Bo', BO)
+  const current = await w.join('Bo', BO)
+  assert.equal((await w.run('forget', 'An')).code, 0)
+  assert.equal((await current.ask()).status, 200)
+  assert.equal((await desk.ask()).status, 429)
+  assert.equal(w.store.forgotten().includes(old.mark), false)
+  assert.equal(w.store.forgotten().includes(desk.mark), false)
+  assert.equal(other.forgotten().includes('guest_an'), false)
+  assert.deepEqual(other.guests().map(one => one.id), ['guest_an', 'guest_bo'])
+})
+
+test('the end of a person’s access covers the entries they had left, and another tagged device keeps its own', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-entries-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = hubStore(legan(dir))
+  const entry = (id, device) => ({ id, device, name: 'An', invite: `invite_${id}`, hash: newKey().hash })
+  const left = (id, device) => ({ ...entry(id, device), left: WEDNESDAY.toISOString() })
+  store.saveGuests([
+    left('guest_phone', { id: 'phone', user: '8' }),
+    left('guest_tagged', { id: 'shared', user: '8', tag: true }),
+    left('guest_previous', { id: 'old', user: '8', tag: true }),
+    left('guest_desk', { id: 'desk', user: '8', tag: true }),
+    { ...entry('guest_latest', { id: 'desk', user: '8' }), before: ['guest_previous'] },
+  ])
+  store.mark(['guest_latest'])
+  assert.deepEqual(store.forgotten().sort(), ['guest_desk', 'guest_latest', 'guest_phone', 'guest_previous'])
+})
+
+test('a command entry and a later invitation each have their own start', LINUX, async t => {
+  const w = await world(t)
+  const first = await w.join('An', AN)
+  assert.equal((await first.ask({ method: 'DELETE', path: '/hub/me' })).status, 200)
+  const command = (name, id) => ({ id: randomUUID(), name, computer: id.toLowerCase(), by: 'command', hash: newKey().hash, device: { id, user: '8' }, addedAt: new Date().toISOString() })
+  const desk = command('Desk', 'nAN')
+  const laptop = command('Laptop', 'nAN2')
+  w.store.changeGuests(entries => [...entries, desk, laptop])
+  assert.equal((await w.run('forget', 'Desk')).code, 0)
+  assert.equal(w.store.forgotten().includes(desk.id), true)
+  assert.equal(w.store.forgotten().includes(laptop.id), false)
+  const next = await w.join('An', AN)
+  assert.ok(w.store.guests().find(one => one.id === first.mark).left)
+  assert.equal(w.store.guests().find(one => one.id === next.mark).before, undefined)
+})
+
+test('the end of an access is recorded also while the guest list can’t be read', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-marks-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = hubStore(legan(dir))
+  store.saveGuests([])
+  writeFileSync(join(store.folder, 'guests.json'), '{')
+  store.mark(['guest_an'])
+  assert.deepEqual(store.forgotten(), ['guest_an'])
 })
 
 test('a removal in Legan ends the limit with the access', LINUX, async t => {
@@ -598,7 +695,9 @@ test('the hub tells its owner’s account each limit and what is used of it', LI
   await w.run('allow', 'nan2', '--for', 'Dora')
   await eventually(() => joins.facts().state.guests.length === 3, 'the computer that was let in with a command')
   assert.deepEqual(joins.facts().state.guests.map(({ name, by }) => [name, by]).sort(), [['An', 'code'], ['Bo', 'code'], ['Dora', 'command']])
-  assert.equal(JSON.stringify(joins.facts()).includes('nown'), false)
+  assert.deepEqual(joins.facts().state.allowed, [{ id: 'c1', name: 'nown' }])
+  const told = JSON.stringify(joins.facts())
+  for (const kept of ['nOWN', w.store.callers()[0].hash]) assert.equal(told.includes(kept), false)
 
   w.write('2026-12-23', [record('guest_an', 300)])
   await sleep(150)
@@ -674,6 +773,25 @@ function another(t, w, script, ...args) {
   t.after(() => child.kill('SIGKILL'))
   return { child, ended: new Promise(ok => child.once('exit', ok)) }
 }
+
+for (const [platform, answer, times] of [['win32', '', []], ['darwin', '', [0, 60_000, 120_000]], ['darwin', 'made-up-start', [0]]]) test(`on ${platform} ${answer ? 'a start that is known is asked for once' : times.length ? 'a start that can’t be read is asked for once a minute at most' : 'no program is started to learn when the computer started'}`, () => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', `import programs from 'node:child_process'
+    import os from 'node:os'
+    import { syncBuiltinESMExports } from 'node:module'
+    let now = 0
+    const asked = []
+    Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} })
+    performance.now = () => now
+    programs.spawnSync = () => { asked.push(now); return { stdout: ${JSON.stringify(answer)} } }
+    os.uptime = () => { throw new Error('not allowed') }
+    syncBuiltinESMExports()
+    const { isHeard, isMoment, moment } = await import(${JSON.stringify(new URL('../hub-limits.mjs', import.meta.url).href)})
+    let at
+    for (now of [0, 1, 59_999, 60_000, 60_001, 119_999, 120_000]) at = moment()
+    console.log(JSON.stringify({ asked, up: at.up, boot: at.boot, heard: [isMoment(at), isHeard(at), isHeard({ ...at, up: 0, boot: 'made-up-start' })] }))`], { encoding: 'utf8' })
+  assert.equal(status, 0, stderr)
+  assert.deepEqual(JSON.parse(stdout), { asked: times, up: null, boot: answer || null, heard: [false, false, false] })
+})
 
 test('limits that several processes save at the same moment are all kept', LINUX, async t => {
   const w = await world(t)

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, AiSource, Computer, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AgentRun, AgentSession, AiSource, Computer, SourceRoutes } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
@@ -56,7 +56,7 @@ async function withApi(stubs: { machines?: Partial<ReturnType<typeof api>['machi
 }
 
 const FLEET: Shown = {
-  computers: [LAPTOP, DESKTOP, STUDIO],
+  computers: [{ ...LAPTOP, lastSeenAt: ago(5) }, DESKTOP, STUDIO],
   accounts: [signIn('laptop'), signIn('desktop'), codex('desktop')],
   jobs: [[runOn('laptop', 'run-catalogue'), 'Spring catalogue']],
 }
@@ -67,7 +67,7 @@ export const Several: Story = {
     await expect(await heading(canvasElement, 'One job is running')).toBeVisible()
     await expect(within(canvasElement).getByText('2 of 3 computers are online. Claude Code and Codex are ready.')).toBeVisible()
     await expect(await rows(canvasElement, 'My computers')).toBe([
-      'LaptopLast seen just now.Online', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopLast seen just now.Online', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
+      'LaptopOnline', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopOnline', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
     ].join('\n'))
     await expect(await rows(canvasElement, 'My AI')).toBe([
       'Claude Codet•••@k•••.com on Laptop and Desktop. Only you. Included in your Max plan.Connected',
@@ -146,6 +146,53 @@ export const WithoutSignIn: Story = {
   },
 }
 
+const DESK: Computer = { ...DESKTOP, id: 'desk', name: 'Desk', repos: [], agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'unchecked' }] }
+const GROK_SIGNED_OUT = signIn('desk', { id: 'desk-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', source: 'grok/mark/one', state: 'signed_out' })
+
+export const UncheckedAgent: Story = {
+  ...shows({ computers: [DESK], accounts: [GROK_SIGNED_OUT] }),
+  name: 'The only agent couldn’t be checked, and its sign-in had ended before',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    const row = await rows(canvasElement, 'My AI')
+    await expect(row).toContain('Not checked yet')
+    await expect(row).not.toMatch(/Signed out|Sign in|Open Terminal/)
+  },
+}
+
+export const UncheckedAgentFirst: Story = {
+  ...shows({ computers: [DESK] }),
+  name: 'The only agent couldn’t be checked, and no account is known yet',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Account not known yet')).toBeVisible()
+    await expect(ai.queryByText('No account found')).toBeNull()
+    await expect(ai.getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.queryByText(/account login/)).toBeNull()
+  },
+}
+
+export const UncheckedAgentMixed: Story = {
+  ...shows({ computers: [{ ...DESK, agents: [{ ...LAPTOP.agents[0]!, problem: 'signed_out' }, { id: 'codex', name: 'Codex', version: '', model: null, problem: 'missing' }, ...DESK.agents] }], accounts: [signIn('desk', { state: 'signed_out' }), GROK_SIGNED_OUT] }),
+  name: 'One agent is signed out, and another that was signed out before isn’t checked yet',
+  play: async ({ canvasElement }) => {
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('~/.legan/bin/legan account login claude')).toBeVisible()
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(2)
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
+  },
+}
+
 export const SignInCommands: Story = {
   ...shows({ computers: [LAPTOP, { ...DESKTOP, os: 'Windows 11', agents: [DESKTOP.agents[0]!] }], accounts: [signIn('laptop')] }),
   play: async ({ canvasElement }) => {
@@ -165,7 +212,7 @@ export const WindowsOnly: Story = {
   name: 'A Windows computer is not counted as able to work',
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Legan doesn’t start work on Windows yet')).toBeVisible()
-    await expect(await rows(canvasElement, 'My computers')).toContain('Last seen just now. Legan doesn’t start work on Windows yet.')
+    await expect(await rows(canvasElement, 'My computers')).toContain('Office PCLegan doesn’t start work on Windows yet.Online')
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
   },
 }
@@ -239,7 +286,7 @@ export const AddressOnOne: Story = {
   name: 'An address used on one computer is named with its computer',
   play: async ({ canvasElement }) => {
     const ai = await part(canvasElement, 'My AI')
-    await expect(ai.getByText(/^On Desktop, this sign-in goes through an address you set\./)).toBeVisible()
+    await expect(ai.getByText(/^On Desktop, this sign-in goes through an address that you or your company set\./)).toBeVisible()
   },
 }
 
@@ -251,6 +298,17 @@ export const OutOfDate: Story = {
     const ai = await part(canvasElement, 'My AI')
     await expect(ai.getByText(/^Legan on Laptop is out of date\. It updates by itself/)).toBeVisible()
     await expect(ai.queryByText(/account login/)).toBeNull()
+  },
+}
+
+export const OutOfDateWithACommand: Story = {
+  ...shows({ computers: [{ ...LAPTOP, updateAvailable: true, runnerVersion: '0.2.1', notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }] }),
+  name: 'A computer whose Legan is out of date and needs a command says where it is',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Legan on Laptop is out of date')).toBeVisible()
+    await expect(within(canvasElement).getByText('The computer’s page shows the command for the update. Run it on that computer, then your accounts show here.')).toBeVisible()
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Legan on Laptop is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.')).toBeVisible()
   },
 }
 
@@ -286,6 +344,28 @@ export const DisconnectOnOne: Story = {
   },
 }
 
+export const JobLinkFocus: Story = {
+  ...shows({ ...FLEET, jobs: [
+    [runOn('laptop', 'catalogue'), 'Spring catalogue'],
+    [runOn('laptop', 'leaflet'), 'Summer leaflet'],
+    [runOn('laptop', 'checklist'), 'Opening checklist'],
+  ] }),
+  name: 'Focus follows the running jobs as they finish',
+  play: async ({ canvasElement }) => {
+    const computers = await part(canvasElement, 'My computers')
+    const link = (name: string) => computers.getByRole('link', { name })
+    const finish = (id: string) => update(s => ({ agentRuns: s.agentRuns!.map(run => run.id === id ? { ...run, state: 'done' as const, endedAt: ago(0) } : run) }))
+    link('Summer leaflet').focus()
+    await expect(link('Summer leaflet')).toHaveFocus()
+    finish('leaflet')
+    await waitFor(() => expect(link('Opening checklist')).toHaveFocus())
+    finish('checklist')
+    await waitFor(() => expect(link('Spring catalogue')).toHaveFocus())
+    finish('catalogue')
+    await waitFor(() => expect(computers.getByRole('heading', { name: 'My computers' })).toHaveFocus())
+  },
+}
+
 export const StopJob: Story = {
   ...shows(FLEET),
   name: 'Stopping a job says when it could not',
@@ -293,9 +373,10 @@ export const StopJob: Story = {
     const computers = await part(canvasElement, 'My computers')
     await userEvent.click(computers.getByRole('button', { name: 'Stop Spring catalogue' }))
     const box = within(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' }))
+    await waitFor(() => expect(box.getByText('Work that isn’t finished, such as an answer, a document or a deck, may not be saved.')).toBeVisible())
     await withApi({ runs: { stop: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } } }, async () => {
       await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
-      await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('Legan can’t be reached right now, so this job still runs. Try again.'))
+      await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('Legan couldn’t confirm the stop. Check the job and try again.'))
     })
     const asked: string[] = []
     const stop = async (run: string) => {
@@ -308,6 +389,7 @@ export const StopJob: Story = {
       await expect(await computers.findByText('Stopping…')).toBeVisible()
       await expect(asked).toEqual(['run-catalogue'])
       await expect(computers.queryByRole('button', { name: 'Stop Spring catalogue' })).toBeNull()
+      await waitFor(() => expect(computers.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
     })
   },
 }
@@ -334,7 +416,7 @@ export const WhatGoesWhere: Story = {
   play: async ({ canvasElement }) => {
     await expect(await rows(canvasElement, 'What goes where')).toBe([
       'Issues, chats and toolsDefault (Claude Code)', 'Documents and decksDefault (Claude Code)', 'Mail and TelegramDefault (Claude Code)', 'Factory draftingDefault (Claude Code)', 'BuildsDefault (Claude Code)',
-      'Default computerNew work runs here when the account is on this computer. A build runs where its repository is.Laptop',
+      'Default computerNew work runs here when the account is on this computer. A build runs where its repository is.Choose a computer',
     ].join('\n'))
     await userEvent.click((await goes(canvasElement)).getByRole('button', { name: 'Factory drafting: Default (Claude Code)' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, t•••@k•••.com'])
@@ -349,6 +431,30 @@ export const WhatGoesWhereConversation: Story = {
     await expect((await rows(canvasElement, 'What goes where')).split('\n').slice(2, 5)).toEqual(['Mail and TelegramDefault (Claude Code)', 'The conversation with LeganDefault (Claude Code)', 'Factory draftingDefault (Claude Code)'])
     await pick(canvasElement, 'The conversation with Legan', 'Claude Code, t•••@k•••.com')
     await expect(getState().computer.routes).toEqual({ thread: CLAUDE_ROUTE })
+  },
+}
+
+export const WhatGoesWhereOnOneComputer: Story = {
+  ...routed(FLEET, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer',
+  play: async ({ canvasElement }) => {
+    const c = await goes(canvasElement)
+    await expect(c.getByText('Set to run on Desktop.')).toBeVisible()
+    await pick(canvasElement, 'Model for Documents and decks', 'Claude Sonnet')
+    await expect(getState().computer.routes).toEqual({ document: { ...CLAUDE_ROUTE, model: 'sonnet', machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Codex, d•••@s•••.com')
+    await expect(getState().computer.routes).toEqual({ document: { ...CODEX_ROUTE, machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Default (Claude Code)')
+    await expect(getState().computer.routes).toEqual({})
+    await expect(c.queryByText('Set to run on Desktop.')).toBeNull()
+  },
+}
+
+export const WhatGoesWhereOnAComputerThatIsOff: Story = {
+  ...routed({ ...FLEET, computers: FLEET.computers.map(one => (one.id === 'desktop' ? { ...one, status: 'offline' as const } : one)) }, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer that is off',
+  play: async ({ canvasElement }) => {
+    await expect((await goes(canvasElement)).getByText('Set to run on Desktop when it’s on.')).toBeVisible()
   },
 }
 
@@ -373,13 +479,14 @@ export const WhatGoesWhereSet: Story = {
 }
 
 export const WhatGoesWhereStuck: Story = {
-  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: CLAUDE_ROUTE, build: CODEX_ROUTE }),
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: { ...CLAUDE_ROUTE, machine: 'laptop' }, build: CODEX_ROUTE }),
   name: 'What goes where, an account signed out and an account gone',
   play: async ({ canvasElement }) => {
     const section = await goes(canvasElement)
     await expect(section.getByText('Signed out. New work waits for this account.')).toBeVisible()
     await expect(section.getByText('Signed out. Builds can’t start with this account.')).toBeVisible()
     await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+    await expect(section.getByText('Set to run on Laptop.')).toBeVisible()
     await userEvent.click(section.getByRole('button', { name: 'Documents and decks: Account not found' }))
     await expect(await screen.findByRole('menuitemradio', { name: /^Claude Code, a•••@b•••\.com.*Disconnected/ })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.keyboard('{Escape}')
@@ -473,7 +580,7 @@ const PAST: Shown = {
   jobs: [
     [runOn('laptop', 'run-catalogue', { ...chosen(), createdAt: ago(3) }), 'Spring catalogue'],
     [past('line', 5, { state: 'queued', queuedReason: 'Waiting for Studio to come online.', ...chosen({ kind: 'chat' }) }), 'Reply to the printer'],
-    [past('build-waits', 6, { state: 'queued', queuedReason: '“Studio” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.', work: { action: 'build', order: 'p', key: 'WO-4', attempt: 1 }, ...chosen({ kind: 'build', reason: 'picked', computer: 'picked' }) }), 'WO-4 Print the shelf labels'],
+    [past('build-waits', 6, { state: 'queued', queuedReason: '“Studio” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.', work: { action: 'build', order: 'p', key: 'WO-4', attempt: 1 }, ...chosen({ kind: 'build', reason: 'picked', computer: 'picked' }) }), 'WO-4 Print the shelf labels'],
     [past('turn-old', 90, chosen({ kind: 'thread', reason: 'default_agent' })), 'Old turn'],
     [past('turn', 8, chosen({ kind: 'thread', reason: 'default_agent' })), 'New turn'],
     [past('mail', 20, { state: 'failed', ...chosen({ kind: 'message', reason: 'default_agent', computer: 'same_source' }) }, 'desktop'), 'Price list for March'],
@@ -485,15 +592,40 @@ const PAST: Shown = {
   ],
 }
 
+export const StopFromHistory: Story = {
+  ...shows(PAST),
+  name: 'Stop a job from What happened',
+  play: async ({ canvasElement }) => {
+    const past = await part(canvasElement, 'What happened')
+    const asked: string[] = []
+    const stop = async (run: string) => {
+      asked.push(run)
+      update(s => ({ agentRuns: s.agentRuns!.map(one => one.id === run ? { ...one, state: 'stopped' as const } : one) }))
+      return {} as Awaited<ReturnType<ReturnType<typeof api>['runs']['stop']>>
+    }
+    await withApi({ runs: { stop } }, async () => {
+      await expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-run-catalogue$/))
+      await userEvent.click(past.getByRole('button', { name: 'Stop Spring catalogue' }))
+      const box = within(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' }))
+      await waitFor(() => expect(box.getByText('Work that isn’t finished, such as an answer, a document or a deck, may not be saved.')).toBeVisible())
+      await expect(asked).toEqual([])
+      await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
+      await expect(await past.findByText('Stopped')).toBeVisible()
+      await waitFor(() => expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
+      await expect(asked).toEqual(['run-catalogue'])
+    })
+  },
+}
+
 export const WhatHappened: Story = {
   ...shows(PAST),
   name: 'What happened, each kind of job',
   play: async ({ canvasElement }) => {
     const past = await part(canvasElement, 'What happened')
     await expect(await rows(canvasElement, 'What happened')).toBe([
-      'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.Running',
-      'Reply to the printer5 minutes ago. Waiting for Studio to come online.Waiting',
-      'WO-4 Print the shelf labels6 minutes ago. “Studio” is offline. Wake it up, or run the command from Router on it again, and the work begins.Waiting',
+      'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.RunningStop',
+      'Reply to the printer5 minutes ago. Waiting for Studio to come online.WaitingStop',
+      'WO-4 Print the shelf labels6 minutes ago. “Studio” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.Waiting',
       'Conversation with Legan8 minutes ago. Claude Code, t•••@k•••.com on Laptop. This work needs Claude Code. The computer was your default.Done',
       'Price list for March20 minutes ago. Claude Code, t•••@k•••.com on Desktop. No account was set for mail and Telegram, so Legan chose Claude Code. The computer had this account ready.Failed',
       'WO-3 Count the units per shelf30 minutes ago. Pull request. Desktop built it. No AI account was used.Done',
@@ -503,7 +635,7 @@ export const WhatHappened: Story = {
       'A job from before1 hour ago. Claude Code on Laptop.Done',
     ].join('\n'))
     await expect(past.getAllByRole('link', { name: /^WO-3/ })[0]).toHaveAttribute('href', expect.stringMatching(/\/work-order\/WO-3$/))
-    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/workbench\/ses-mail$/))
+    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-mail$/))
     await expect(past.queryByRole('link', { name: /^(Tried|Conversation)/ })).toBeNull()
     canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
   },
@@ -561,6 +693,29 @@ export const OneComputersPage: Story = {
   },
 }
 
+const lost = (id: string, minutes: number, stopRequested: boolean) => past(id, minutes, { state: 'lost', endedAt: null, lostAt: ago(minutes - 1), stopRequested, lostWhile: stopRequested ? 'stopping' : 'running', ...chosen() }, 'studio')
+const LOST: Shown = { ...FLEET, jobs: [[lost('leaflet', 65, false), 'Summer leaflet'], [lost('stopped', 70, true), 'Opening checklist']] }
+
+export const LostJobs: Story = {
+  ...shows(LOST, '/router/computer/studio'),
+  name: 'Jobs on a computer that lost contact, one of them stopped',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Waiting for this computer')).toBe('Summer leafletWaiting for Studio to come back.Stop\nOpening checklistIt stops when Studio is back.')
+  },
+}
+
+export const WhatHappenedStopped: Story = {
+  ...shows(LOST),
+  name: 'What happened, a job stopped after contact was lost',
+  play: async ({ canvasElement }) => {
+    await part(canvasElement, 'What happened')
+    const [open, stopped] = (await rows(canvasElement, 'What happened')).split('\n')
+    await expect(open).toMatch(/^Summer leaflet1 hour ago\. Claude Code, .+Lost contact$/)
+    await expect(stopped).toMatch(/^Opening checklist1 hour ago\. It stops when Studio is back\. Claude Code, .+Lost contact$/)
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
 export const Models: Story = {
   ...shows(FLEET),
   name: 'Models and permissions',
@@ -582,6 +737,46 @@ export const ModelsPage: Story = {
     await expect(within(canvasElement).getByRole('region', { name: 'Models' })).toBeVisible()
   },
 }
+
+const UNKNOWN = 'quill' as AgentId
+const WITH_UNKNOWN: Computer = { ...LAPTOP, agents: [...LAPTOP.agents, { id: 'quill', name: 'Quill', version: '1.0.0', model: null }] }
+const unknownAgent = (path: string) => page(path, {
+  setup: () => update(s => ({
+    computers: [WITH_UNKNOWN], agentAccounts: [signIn('laptop'), signIn('laptop', { id: 'laptop-quill', agent: UNKNOWN, method: 'quill_sign_in', plan: null, source: 'quill/mark/one' })],
+    agentRuns: [runOn('laptop', 'run-catalogue', { agent: UNKNOWN })], agentSessions: [...s.agentSessions, { ...SESSION, id: 'ses-run-catalogue', title: 'Spring catalogue', agent: UNKNOWN }],
+    computer: { ...s.computer, agent: UNKNOWN, models: { claude: 'opus' }, routes: { chat: { agent: UNKNOWN, source: 'quill/mark/one', model: 'quill-large' } } },
+  })),
+})
+const DARK = { globals: { theme: 'dark' } }
+
+export const UnknownAgent: Story = {
+  ...unknownAgent('/router'),
+  name: 'An agent this page doesn’t know, with a job, an account and a saved choice',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'One job is running')).toBeVisible()
+    await expect(within(canvasElement).getByText('Laptop is online. Claude Code is ready.')).toBeVisible()
+    await expect(await rows(canvasElement, 'My computers')).toContain('Spring catalogueRunning with Quill.')
+    await expect(await rows(canvasElement, 'My AI')).toContain('Quill')
+    const section = await goes(canvasElement)
+    await expect(section.getByRole('button', { name: 'Issues, chats and tools: Quill, Another sign-in method' })).toBeVisible()
+    await expect(section.getByRole('button', { name: 'Model for Issues, chats and tools: quill-large' })).toBeVisible()
+    await pick(canvasElement, 'Mail and Telegram', 'Claude Code, t•••@k•••.com')
+    await expect(getState().computer.routes).toEqual({ chat: { agent: UNKNOWN, source: 'quill/mark/one', model: 'quill-large' }, message: CLAUDE_ROUTE })
+    await expect(getState().computer.agent).toBe(UNKNOWN)
+  },
+}
+export const UnknownAgentDark: Story = { ...UnknownAgent, ...DARK, name: 'An agent this page doesn’t know, dark' }
+
+export const UnknownDefaultAgent: Story = {
+  ...unknownAgent('/router/models'),
+  name: 'The saved default is an agent this page doesn’t know',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Default agent: Quill' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Quill' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
+  },
+}
+export const UnknownDefaultAgentDark: Story = { ...UnknownDefaultAgent, ...DARK, name: 'The saved default is an agent this page doesn’t know, dark' }
 
 export const OldAddresses: Story = {
   ...shows(FLEET, '/settings/agents/computer'),

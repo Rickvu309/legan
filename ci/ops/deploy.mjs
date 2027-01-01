@@ -1,8 +1,10 @@
+import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
+import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STORE_HELP, keepBuild, sizeOf, storeOf } from '../../site/scripts/carry.mjs'
-import { NEXT, addressesAt, asSwitched, backendLists, hostOf, isNeeded, nextLine, placesOf, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
+import { NEXT, addressesAt, answerOf, asSwitched, backendLists, hostOf, isNeeded, isOpenAt, isSplit, nextLine, pageProblem, placesOf, readSaves, readyBefore, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
 import { DailyLimit, leaveOut, logPastBudget, tooLittleLeft, usedLine, usedToday, withinBudget } from './release/budget.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
@@ -12,7 +14,7 @@ import { SETTLE, settleSite } from './release/settle.mjs'
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put origin/main live: the site, the backend or both, in the safe order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>] [--past-budget]\n' + STORE_HELP
+const USAGE = `Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>] [--past-budget] [--${ACCEPT_SHARING}]\n` + STORE_HELP
 const SHOWN = 8
 function judgedLines(judged) {
   if (!judged) return []
@@ -31,7 +33,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     ({ values } = parseArgs({
       args: argv,
       options: {
-        commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'past-budget': { type: 'boolean' },
+        commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'past-budget': { type: 'boolean' }, [ACCEPT_SHARING]: { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
         'settle-answers': { type: 'string', default: String(SETTLE.answers) }, 'settle-gap': { type: 'string', default: String(SETTLE.gapSeconds) }, 'settle-files': { type: 'string', default: String(SETTLE.files) },
       },
@@ -93,13 +95,19 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
   const rollbacks = values.site || values.backend ? asked.filter(part => state[part].newer) : []
-  for (const part of rollbacks) io.out(`refuse  the ${part} already runs ${state[part].commit.slice(0, 7)}, newer than ${sha.slice(0, 7)}: deploy never rolls back. Roll back with node ci/ops.mjs rollback --to ${sha} --${part}`)
-  if (rollbacks.length) {
-    io.out(`Not deployed: ${rollbacks.length} check${rollbacks.length === 1 ? '' : 's'} refused.`)
-    return 1
-  }
   const forced = part => values[part] === true && state[part].commit !== sha && !state[part].newer
   const parts = asked.filter(part => state[part].needs || forced(part))
+  const refusals = rollbacks.map(part => `the ${part} already runs ${state[part].commit.slice(0, 7)}, newer than ${sha.slice(0, 7)}: deploy never rolls back. Roll back with node ci/ops.mjs rollback --to ${sha} --${part}`)
+  const selected = [...parts, ...rollbacks]
+  const isUncertain = [state.site, state.backend].some(part => part.behind === null || part.rolledBackFrom)
+  if (selected.length && isUncertain && !stillOneMember(root, git, state.live)) {
+    await checkSharing({ targets: selected.map(name => ({ name, target: sha })), option: '--commit', io, git, values, refusals })
+  }
+  if (refusals.length) {
+    for (const line of refusals) io.out(`refuse  ${line}`)
+    io.out(`Not deployed: ${refusals.length} check${refusals.length === 1 ? '' : 's'} refused.`)
+    return 1
+  }
   for (const part of parts.filter(part => !state[part].needs)) io.out(`note    --${part} deploys the ${part} although nothing it runs changed`)
   if (!parts.length) {
     const behind = asked.filter(part => state[part].behind)
@@ -119,12 +127,12 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     const past = from === sha ? ', the commit it was rolled back from' : contains(sha, from) ? ', which includes that commit again' : ', which does not include that commit yet'
     io.out(`note    the ${part} was rolled back from ${from.slice(0, 7)}; this deploy moves it forward to ${sha.slice(0, 7)}${past}`)
   }
-  const refusals = []
   const setup = []
   if (git('status', '--porcelain')) refusals.push('the checkout has uncommitted or untracked files')
   if (git('rev-parse', 'HEAD') !== sha) refusals.push(values.commit ? `HEAD is not ${sha.slice(0, 7)}: run git switch --detach ${sha}` : `HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
   if (state.ci.setup) setup.push(`ci state of ${label} is ${state.ci.text}`)
   else if (!state.ci.green) refusals.push(`ci is not green for ${sha.slice(0, 7)}: ${state.ci.text}.${state.green && state.green !== sha ? ` Newest green is ${state.green.slice(0, 7)}: ${deployLine(state.green)}` : ''}`)
+  if (parts.includes('site') && !refusals.length && !setup.length) await checkRunner(root, sha, env, dryRun, refusals, io.out)
   const [main] = addressesAt(root, sha)
   const readable = part => state[part].known && addressesAt(root, state[part].commit)[0]
   const was = readable('site') || readable('backend')
@@ -167,6 +175,20 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
   }
   if (order[0] === 'site' && mayLead) {
     refusals.push(`${state.site.known ? `the live site ${state.site.commit.slice(0, 7)} follows ${NEXT}` : `the live site's commit cannot be read`}, and ${stored ? `${NEXT} is stored` : `Cloudflare did not say whether ${NEXT} is stored`}, so this site may send people to ${hostOf(main.next)}, and ${forgets} that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
+  }
+  const isOpenLive = address => state.site.known && isOpenAt(addressesAt(root, state.site.commit), address)
+  const opening = parts.includes('site') && isSplit(state.move.state) ? addressesAt(root, sha).filter(app => !app.main && !isOpenLive(app.address)) : []
+  for (const app of opening) {
+    const host = hostOf(app.address)
+    const leads = state.apps[0] ? await pageProblem(app.address, app, { sendsTo: state.apps[0].address }) : null
+    const isUp = !leads || (!state.site.known && !(await pageProblem(app.address, app)))
+    const isKnown = order[0] === 'backend' || (state.backend.known ? backendLists(root, state.backend.commit, app.address) : (await readSaves(app.address)).saves === 'accepted')
+    if (isUp && isKnown) continue
+    const why = isUp
+      ? `${state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know that address` : `the live backend's commit cannot be read, and it did not accept a change from that address`}: nobody could sign in or save there`
+      : `${host}/ answered ${answerOf(leads.res)} and does not lead to ${hostOf(state.apps[0].address)} yet, so its domain or its certificate may not be there`
+    const ready = readyBefore(root, state.site.known ? state.site.commit : sha, sha, app.address)
+    refusals.push(`the product list at ${sha.slice(0, 7)} opens ${host} for ${app.name}, and ${why}. Put a commit live first, the site and the backend, whose list says "ready": true for it: node ci/ops.mjs deploy --commit ${ready ?? '<that commit>'}`)
   }
   const storesBack = bringsSwitch && state.site.known && stored === true
   if (bringsSwitch && state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)

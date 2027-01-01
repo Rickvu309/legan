@@ -16,9 +16,10 @@ import { secretFiles } from '../reach.mjs'
 import { splitAddress } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { eventually, setup as runnerSetup, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const WINDOWS = { skip: process.platform !== 'win32' && 'only on Windows' }
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
 const LAPTOP_AT = '127.0.0.1'
 const DESK_AT = '127.0.0.2'
@@ -84,10 +85,9 @@ async function world(t, { answer, ...options } = {}) {
   }
   const laptop = await computer('Laptop', LAPTOP_AT)
   const desk = await computer('Desktop', DESK_AT)
-  desk.store.saveSettings({ on: true, port: 24_000 + Math.floor(Math.random() * 8000) })
   desk.store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }])
   const door = createHub({ home: desk.home, network: desk.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 1 } })
-  const opened = await door.start()
+  const address = await startOnFreePort(door, port => desk.store.saveSettings({ on: true, port }))
   t.after(async () => {
     for (const one of open) one.stop()
     await door.close({ waitMs: 0 })
@@ -109,7 +109,7 @@ async function world(t, { answer, ...options } = {}) {
     await state(row, 'joined')
     return row
   }
-  return { dir, backend, provider, net, lines, laptop, desk, computer, door, address: opened.address, press, state, steps, both, joined }
+  return { dir, backend, provider, net, lines, laptop, desk, computer, door, address, press, state, steps, both, joined }
 }
 
 const begin = (w, key) => new Promise((ok, no) => {
@@ -410,6 +410,19 @@ test('a computer that slept is not one whose Tailscale is silent', LINUX, async 
   await w.state(row, 'joined')
 })
 
+test('Legan learns the name of each device that a command let in, and nothing else about it, until it is forgotten', LINUX, async t => {
+  const w = await world(t)
+  await w.both()
+  assert.deepEqual(w.desk.joins.facts().state.allowed, [])
+  const entry = (id, name) => ({ id, name, hash: 'b'.repeat(64), device: { id: `n${id}`, user: '7' }, addedAt: '2026-12-24T00:00:00.000Z' })
+  w.desk.store.saveCallers([entry('c1', 'studio'), entry('c2', `mini\u0007${'x'.repeat(200)}`)])
+  await eventually(() => w.desk.machine.hub.state.allowed.length === 2, 'the names to be reported')
+  assert.deepEqual(w.desk.machine.hub.state.allowed, [{ id: 'c1', name: 'studio' }, { id: 'c2', name: `mini ${'x'.repeat(75)}` }])
+  assert.equal(await w.desk.command(['forget', 'studio']), 0)
+  await eventually(() => w.desk.machine.hub.state.allowed.length === 1, 'the forgotten one to go')
+  assert.deepEqual(w.desk.machine.hub.state.allowed.map(({ id }) => id), ['c2'])
+})
+
 test('an unchanged state sends no second request, and use within 15 minutes changes no fact', LINUX, async t => {
   const w = await world(t)
   const row = await w.joined()
@@ -424,7 +437,7 @@ test('an unchanged state sends no second request, and use within 15 minutes chan
   assert.equal(w.desk.changes, changes)
   const { state } = w.desk.joins.facts()
   assert.equal(Date.parse(state.callers[0].lastUsedAt) % (15 * 60_000), 0)
-  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], guests: [] })
+  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], allowed: [], guests: [] })
 })
 
 test('forgetting a joined computer on the hub ends its key at once, and Legan hears it when it can', LINUX, async t => {
@@ -558,12 +571,34 @@ test('a process number that another program has now is not a hub that listens, n
   await eventually(() => starting.facts().state?.address === `${DESK_AT}:1`, 'the hub to be reported once it listens')
 })
 
+test('a computer says whether its hub is set to be on, also while no hub runs, and says it again when that changes', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-join-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(dir)
+  const store = hubStore(home)
+  let changes = 0
+  const joins = createHubJoin({ home, api: {}, network: tailnet().as(DESK_AT), log: () => {}, lookMs: 10, onChange: () => changes++ })
+  t.after(() => joins.close())
+  assert.deepEqual(joins.facts(), { rev: null, on: null, turn: null, state: null })
+  await joins.start()
+  assert.deepEqual(joins.facts(), { rev: null, on: false, turn: 0, state: null })
+  store.saveSettings({ on: true, port: 4100 })
+  const before = changes
+  await eventually(() => joins.facts().on === true, 'the hub to be set to on')
+  await sleep(50)
+  assert.deepEqual([joins.facts(), changes], [{ rev: null, on: true, turn: 0, state: null }, before + 1])
+  store.saveSettings({ on: false, port: 4100 })
+  await eventually(() => joins.facts().on === false, 'the hub to be set to off')
+  writeFileSync(join(store.folder, 'hub.json'), '{')
+  await eventually(() => joins.facts().on === null, 'a setting that cannot be read')
+})
+
 test('the runner sends the field with every poll, asks once for what is new, and an old server hears nothing else', async t => {
   const { backend, start } = await runnerSetup(t)
   const { ended } = start()
   const [machine] = backend.machines.values()
   await eventually(() => machine.hub?.rev && machine.polls >= 4, 'the state to be applied', 10_000)
-  assert.equal(machine.hub.state, null)
+  assert.deepEqual([machine.hub.state, machine.hub.on], [null, false])
   assert.equal(backend.hub.asked.length, 1)
   backend.revoke()
   assert.equal(await ended, 'revoked')
@@ -572,8 +607,67 @@ test('the runner sends the field with every poll, asks once for what is new, and
   old.start()
   const [before] = old.backend.machines.values()
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
-  assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
+  assert.deepEqual(before.hub, { rev: null, on: false, turn: 0, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
+})
+
+async function runnerWithTeammates(t) {
+  const one = await runnerSetup(t)
+  const store = hubStore(one.home)
+  store.mark([])
+  const file = join(store.folder, 'forgotten.json')
+  const saved = () => JSON.parse(readFileSync(file, 'utf8'))
+  return { ...one, store, saved, forget: () => writeFileSync(file, JSON.stringify({ joins: saved().joins })) }
+}
+
+async function heardOften({ backend, start }) {
+  start()
+  const [machine] = backend.machines.values()
+  await eventually(() => machine.hub?.rev && machine.polls >= 4, 'the state to be applied', 10_000)
+  return async () => {
+    const { polls } = machine
+    await eventually(() => machine.polls >= polls + 3, 'later answers that bring nothing new', 10_000)
+  }
+}
+
+test('the runner saves the time when Legan was heard, also with later answers that bring nothing new', POSIX, async t => {
+  const one = await runnerWithTeammates(t)
+  const more = await heardOften(one)
+  await eventually(() => one.store.heard(), 'the time when Legan was heard')
+  const from = Date.now()
+  await more()
+  one.forget()
+  await eventually(() => one.saved().heard?.wall >= from, 'the time of a later answer')
+  assert.equal(one.backend.hub.asked.length, 1)
+})
+
+test('on Windows, where no hub runs, the runner saves no time when Legan was heard', WINDOWS, async t => {
+  const one = await runnerWithTeammates(t)
+  const more = await heardOften(one)
+  await more()
+  assert.deepEqual([one.store.heard(), one.saved().heard, one.backend.hub.asked.length], [false, undefined, 1])
+})
+
+test('Legan’s refusal of a removed computer does not count as heard', POSIX, async t => {
+  const { backend, config, start, store, saved, forget } = await runnerWithTeammates(t)
+  const api = createApi(config)
+  const asked = []
+  let removed = false
+  const poll = async (...given) => {
+    asked.push(Date.now())
+    if (removed) {
+      forget()
+      backend.revoke()
+    }
+    await sleep(5)
+    return api.poll(...given)
+  }
+  const { ended } = start({ api: { ...api, poll } })
+  await eventually(() => store.heard(), 'the time when Legan was heard')
+  removed = true
+  assert.equal(await ended, 'revoked')
+  const { heard } = saved()
+  assert.ok(!heard || heard.wall <= asked.at(-2), 'the time is that of an earlier answer')
 })
 
 test('the names two computers keep of each other are hidden', LINUX, async t => {

@@ -24,6 +24,12 @@ function earlierSteps(runId: string, steps: readonly Activity[]): Activity {
   return { id: `${runId}:earlier`, runId, at: steps[0]?.at ?? '', type: 'action', action: { tool: '', label, detail: '', state: 'done', folded: { tools: folded, failed } } }
 }
 
+export function sessionForWrite(activities: readonly Activity[]) {
+  const stored = JSON.stringify(activities)
+  const fits = stored.length <= SESSION_BYTES && Buffer.byteLength(stored) <= SESSION_BYTES
+  return { stored, shown: fits ? [...activities] : fitSession(activities) }
+}
+
 export function fitSession(activities: readonly Activity[], maxBytes: number = SESSION_BYTES): Activity[] {
   const list: Array<Activity | null> = [...activities]
   const sizes = activities.map(bytesOf)

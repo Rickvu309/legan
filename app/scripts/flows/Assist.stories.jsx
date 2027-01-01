@@ -9,7 +9,7 @@ export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Show unreads only' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Unread only' }))
     const list = within(c.getByRole('listbox', { name: 'Notifications' }))
     await userEvent.click(list.getByRole('option', { name: /FIN-32/ }))
     await waitFor(() => expect(list.getByRole('option', { name: /FIN-32/ })).toHaveAttribute('aria-selected', 'true'))
@@ -47,7 +47,7 @@ export const SearchRunsOnEnter = {
   },
 }
 
-const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + actions.startWork({ issue }) })
+const issueSession = issue => page('/work', { setup: () => '/work/' + actions.startWork({ issue }) })
 
 export const WorkSessionShowsIssueAnswer = {
   ...issueSession('ADV-84'),
@@ -58,7 +58,7 @@ export const WorkSessionShowsIssueAnswer = {
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
     await waitFor(() => expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible())
     const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
-    await userEvent.click(details.getByRole('link', { name: /^Work item: ADV-84/ }))
+    await userEvent.click(details.getByRole('link', { name: /^Issue: ADV-84/ }))
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(card.getByText(answer)).toBeVisible()
     await expect(card.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
@@ -66,7 +66,7 @@ export const WorkSessionShowsIssueAnswer = {
 }
 
 export const WorkStaysUntilMarkedDone = {
-  ...page('/workbench'),
+  ...page('/work'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const open = within(await c.findByRole('navigation', { name: 'Chats' }))
@@ -115,7 +115,7 @@ export const WorkedForOpensTools = {
 }
 
 export const SessionHeaderMenu = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Chat options' }))
@@ -139,7 +139,7 @@ export const SessionHeaderMenu = {
 }
 
 export const ReplyCardKeys = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const reply = await c.findByRole('textbox', { name: 'Reply' })
@@ -154,13 +154,13 @@ export const ReplyCardKeys = {
 }
 
 export const WorkCStartsNewChat = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('textbox', { name: 'Reply' })
     canvasElement.ownerDocument.activeElement?.blur()
     await userEvent.keyboard('c')
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/work'))
     await expect(screen.queryByRole('dialog')).toBeNull()
   },
 }

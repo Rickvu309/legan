@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { withTestClipboard } from '../../../docs/withTestClipboard.ts'
 import { CodeBlock, InlineCode } from './CodeBlock.tsx'
 
@@ -60,5 +60,24 @@ export const CommandToCopy: Story = {
   play: async ({ canvasElement }) => {
     const copy = within(canvasElement).getByRole('button', { name: 'Copy code' })
     await expect(getComputedStyle(copy).opacity).toBe('1')
+  },
+}
+
+export const WideLines: Story = {
+  name: 'Lines wider than the block',
+  args: { filename: undefined, language: undefined, code: 'legan start --folder /home/office/ho-so/2026/12/phu-luc-bien-ban-ban-giao --agent claude --model sonnet --quiet' },
+  render: args => <div data-testid="box" style={{ width: 280 }}><CodeBlock {...args} /></div>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const lines = canvasElement.querySelector<HTMLElement>('.cblock-pre')!
+    await waitFor(() => expect(c.getByRole('group', { name: 'Code' })).toBe(lines))
+    lines.focus()
+    await expect(lines).toHaveFocus()
+    const box = c.getByTestId('box')
+    box.style.width = '1200px'
+    await waitFor(() => expect(lines).not.toHaveAttribute('tabindex'))
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    box.style.width = '280px'
+    await waitFor(() => expect(lines).toHaveAttribute('tabindex', '0'))
   },
 }

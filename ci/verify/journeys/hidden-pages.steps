@@ -32,9 +32,10 @@ find menuitem Docs
 see-no Contact us
 press Escape
 find link Members
-see-no Time zone
+find button ~Time zone
+see-no First month of the fiscal year
 go /settings/notifications
-find switch Agent needs input
+find switch Agent needs you
 see-no Digest
 go /settings/project-updates
 url /workspace
@@ -83,10 +84,11 @@ find menuitemradio Agents
 see-no Pending invites
 press Escape
 find-no button ~change role for
+find-no button Invite
 click cell ~@verify-legan.test
 url /person/
 drawn
-find heading ~Owner-
+find heading ~Owner
 find-no button Admin
 go /issues
 press ?
@@ -105,7 +107,8 @@ see-no sends mail
 shot shortcuts
 press Escape
 go /search
-see Find issues, projects, initiatives, documents, and chats
+find tab Issues
+see-no Reviews
 go /agent
 see Answers questions and writes documents from the work you link.
 see-no Delete messages
@@ -149,7 +152,7 @@ press Escape
 press g
 press t
 url /triage
-see Email requests land here to accept or decline.
+see No requests yet
 find button Email settings
 click button Team menu
 find menuitem Hide from sidebar

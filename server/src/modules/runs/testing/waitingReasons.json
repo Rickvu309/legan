@@ -1,8 +1,8 @@
 {
   "factoryAndTask": [
     [
-      "“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.",
-      "“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins."
+      "“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.",
+      "“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins."
     ],
     [
       "“Desk” is paused. Resume it in Settings, Computers, and the work begins.",
@@ -25,8 +25,8 @@
       "Legan on “Desk” is too old. It updates itself when it is idle, and the work begins."
     ],
     [
-      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.",
-      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins."
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins."
     ],
     [
       "Codex is signed out on “Desk”. Run ~/.legan/bin/legan account login codex there, and the work begins.",
@@ -81,8 +81,8 @@
       "No computer is connected yet. Connect one in Router, and the work begins."
     ],
     [
-      "None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.",
-      "None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins."
+      "None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.",
+      "None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins."
     ],
     [
       "Your online computers are paused. Resume one in Settings, Computers, and the work begins.",
@@ -101,8 +101,8 @@
       "The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again."
     ],
     [
-      "Codex can’t use a hub yet. Choose another account for it, then send this again.",
-      "Codex can’t use a hub yet. Choose another account for it, then send this again."
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again.",
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again."
     ],
     [
       "Company settings on “Desk” decide which AI Codex uses there, so “My gateway” can’t be used. Send this again with another account.",
@@ -113,8 +113,32 @@
       "No Codex account is ready on your computers. “My gateway” costs money per use, so Legan uses it only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”."
     ],
     [
+      "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Answer the question about that in Settings, Computers, or connect your own Codex account there, and the work begins. You can also send this again with “the hub on Studio”.",
+      "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Answer the question about that in Router, or connect your own Codex account there, and the work begins. You can also send this again with “the hub on Studio”."
+    ],
+    [
+      "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Answer the question about that in Settings, Computers, or connect your own Codex account there, and the work begins. You can also send this again with “the hub on Studio”. That hub doesn’t answer now, so with it the work also waits until its computer is awake and the hub is on.",
+      "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Answer the question about that in Router, or connect your own Codex account there, and the work begins. You can also send this again with “the hub on Studio”. That hub doesn’t answer now, so with it the work also waits until its computer is awake and the hub is on."
+    ],
+    [
       "“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account.",
       "“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send."
     ],
     [
       "“My gateway” was removed from “Desk”. Add it there again, and the work begins.",
@@ -135,6 +159,30 @@
     [
       "No Codex account is ready on your computers. “My gateway” is used only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”.",
       "No Codex account is ready on your computers. “My gateway” is used only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”."
+    ],
+    [
+      "Every account in your order for Codex has reached its limit. The work begins when the first one is back.",
+      "Every account in your order for Codex has reached its limit. The work begins when the first one is back."
+    ],
+    [
+      "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose.",
+      "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose."
+    ],
+    [
+      "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins.",
+      "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins."
+    ],
+    [
+      "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or send this to an account that you choose.",
+      "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or send this to an account that you choose."
+    ],
+    [
+      "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose.",
+      "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose."
+    ],
+    [
+      "Your order of accounts for Codex decides which accounts of “the hub on Studio” may cost money. This work names none of them. To start it, send this to an account that you choose.",
+      "Your order of accounts for Codex decides which accounts of “the hub on Studio” may cost money. This work names none of them. To start it, send this to an account that you choose."
     ],
     [
       "No online computer has Codex ready. Install it on one, or run this with another agent.",
@@ -158,8 +206,19 @@
     ]
   ],
   "builds": [
+    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then build again.",
     "You have more than one Codex account. Choose the one for this build on the work order, then build again.",
     "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Settings, Computers, or choose another account, then build again.",
-    "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again."
+    "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Choose “the hub on Studio” or another account, then build again.",
+    "No Codex account is ready on your computers, and “the hub on Studio” can cost money for each use. Choose “the hub on Studio” or another account, then build again. That hub doesn’t answer now, so check that its computer is awake and the hub is on.",
+    "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again.",
+    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again.",
+    "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or stop this build, then build again.",
+    "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or choose an account, then build again.",
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or choose an account, then build again.",
+    "Your order of accounts for Codex decides which accounts of “the hub on Studio” may cost money. This work names none of them. To start it, choose an account, then build again.",
+    "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there or choose an account, then build again.",
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order or choose an account, then build again.",
+    "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order or choose an account, then build again."
   ]
 }

@@ -1,7 +1,10 @@
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
+import { checkLook } from '../review/words.ts'
 import { checkRows, filesOf } from './checks.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
+import { sentBack } from '../review/words.ts'
 import { reasonOf } from './failures.ts'
+import { moveWords } from './move.ts'
 
 type State = { words: string; stage: WorkOrderStage }
 
@@ -20,12 +23,14 @@ const REVIEWED: Record<WorkReview['decision'], State> = {
   accepted: { words: 'Accepted', stage: 'accepted' },
 }
 
-export function stateOf({ state }: Pick<WorkAttempt, 'state'>, review: Pick<WorkReview, 'decision'> | null): State {
-  if (state !== 'done') return STATES[state]
-  return review ? REVIEWED[review.decision] : { words: 'Ready for review', stage: 'review' }
-}
+const UNKNOWN: State = { words: 'Unknown state', stage: 'draft' }
 
-const NOT_PASSED = { failed: 'failed', timed_out: 'timed out', not_run: 'not run' }
+export function stateOf({ state, moving }: Pick<WorkAttempt, 'state' | 'moving'>, review: Pick<WorkReview, 'decision'> | null): State {
+  const moves = state === 'stopping' && moveWords({ moving })
+  if (moves) return { ...STATES.stopping, words: moves }
+  if (state !== 'done') return STATES[state] ?? UNKNOWN
+  return review ? REVIEWED[review.decision] ?? UNKNOWN : { words: 'Ready for review', stage: 'review' }
+}
 
 export function gist(attempt: WorkAttempt): string {
   if (attempt.state === 'lost') return ''
@@ -37,7 +42,7 @@ export function gist(attempt: WorkAttempt): string {
   if (attempt.state === 'stopped' && attempt.reason === 'build_not_open') return NOT_OPEN
   if (!attempt.evidence) return ''
   const checks = checkRows(attempt)
-  const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${NOT_PASSED[status]}`])
+  const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${checkLook(status).counted}`])
   const shown = open.length > 2 ? [`${open.length} of ${checks.length} checks didn’t pass`] : open
   const said = [filesOf(attempt.evidence)?.words ?? 'No files changed', ...shown].join(', ')
   return `${said}.`
@@ -47,7 +52,7 @@ type Verdicts = Pick<WorkReview, 'note' | 'criteria'>
 
 export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
   if (!latest) return `Starts attempt ${n} on ${computer}.`
-  const unmet = review?.criteria.filter(one => one.verdict === 'unmet').length ?? 0
-  const gets = [...(review?.note.trim() ? ['your note'] : []), ...(unmet ? [unmet === 1 ? 'the criterion you marked not met' : `the ${unmet} criteria you marked not met`] : [])]
+  const open = review && sentBack(review.criteria)
+  const gets = [...(review?.note.trim() ? ['your note'] : []), ...(open ? [open] : [])]
   return gets.length ? `The agent gets ${gets.join(' and ')}.` : `Starts attempt ${n}. Attempt ${latest.n} stays here.`
 }

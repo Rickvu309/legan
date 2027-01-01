@@ -1,3 +1,5 @@
+import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
+import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { STORE_HELP, carry, lastKept, storeOf } from '../../site/scripts/carry.mjs'
 import { FILES, handSet, switches } from '../checks/config.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits, withDeployed } from './release/history.mjs'
-import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
+import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, readyBefore, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine, wasOpen } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem, schemaSince } from './release/schema.mjs'
 import { AGREE } from './release/settle.mjs'
@@ -16,7 +18,7 @@ import { DailyLimit, countRequests, leaveOut, limitReached, withinBudget } from 
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
+const USAGE = `Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--${ACCEPT_SHARING}] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n` + STORE_HELP
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
@@ -91,7 +93,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     ({ values } = parseArgs({
       args: argv,
       options: {
-        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' },
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' }, [ACCEPT_SHARING]: { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -148,7 +150,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   const setup = []
   for (const name of asked) if (plans[name].skip) io.out(`skip    ${plans[name].skip}`)
   const parts = asked.filter(name => plans[name].target)
-  if (!parts.length) {
+  const beforeSharing = refusals.length
+  if (parts.length && !stillOneMember(root, git, live)) {
+    await checkSharing({ targets: parts.map(name => plans[name]), option: '--to', io, git, values, refusals })
+  }
+  if (!parts.length || refusals.length > beforeSharing) {
     for (const line of refusals) io.out(`refuse  ${line}`)
     if (refusals.length) {
       io.out(`Not rolled back: ${refusals.length} check${refusals.length === 1 ? '' : 's'} refused.`)
@@ -224,14 +230,21 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     }
   }
   const isNextAddress = (address, commit) => address === next.next || (next.state === 'none' && address === next.main && apps[0].old.includes(addressesAt(root, commit)[0]?.address))
-  for (const { address, app } of lost) {
+  const goFirst = (address, target) => {
+    const ready = knowsCommit(root, live.site.commit) ? readyBefore(root, target, live.site.commit, address) : null
+    return ready ? `Go back first to ${short(ready)}, where ${hostOf(address)} leads to ${hostOf(apps[0].address)} and text typed there comes along: node ci/ops.mjs rollback --to ${ready}, then this again` : 'Run node ci/ops.mjs move on first, then this again'
+  }
+  for (const { address, app, isReady } of lost) {
     const loss = `the product list and site/wrangler.jsonc at ${short(plans.site.target)} lack ${hostOf(address)}, and a deploy replaces the Worker's whole list of addresses, so ${hostOf(address)} would disappear`
     if (isNextAddress(address, plans.site.target)) {
       await nextLost(loss)
       continue
     }
-    if (!app.main && split && move.state === 'unknown') orAccept(loss)
-    else if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. Run node ci/ops.mjs move on first, then this again`)
+    if (isReady) {
+      if (wasOpen(root, plans.site.target, newest, address) && !lose) refusals.push(`${loss}. It was open in a commit after that one, so people may have unsent text there. ${accept}`)
+      else io.out(`note    ${loss}. It is not open, and nobody is sent there`)
+    } else if (!app.main && split && move.state === 'unknown') orAccept(loss)
+    else if (!app.main && split) refusals.push(`${loss} while ${app.name} is served there. ${goFirst(address, plans.site.target)}`)
     else if (!app.main) io.out(`note    ${loss}. Nobody is sent there now, but people who used it lose the sign-in and unsent text they have there`)
     else if (['on', 'split', 'changing'].includes(move.state)) refusals.push(`${loss} while people are sent there. Run node ci/ops.mjs move off first, then this again`)
     else if (used && !lose) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
@@ -252,14 +265,15 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     if (apps.length && split && part?.target && !knows(root, part.target) && mayKnow(knows, part.live)) refusals.push(`the ${name} at ${short(part.target)} does not know whose browser it is in the split, which must hold at every address. Run node ci/ops.mjs move on first, then this again`)
   }
   const kept = plans.backend?.target ? places.map(place => ({ ...place, ...backendReads(root, plans.backend.target, place), ...(isNextAddress(place.address, plans.backend.target) ? { knows: backendLists(root, plans.backend.target, place.address) } : {}) })) : []
-  for (const { address, app, setting } of kept.filter(place => !place.knows)) {
+  for (const { address, app, setting, isReady } of kept.filter(place => !place.knows)) {
     const loss = `the backend at ${short(plans.backend.target)} does not know ${setting ?? address}, so nobody could save at ${hostOf(address)}`
     if (isNextAddress(address, plans.backend.target)) await nextLost(loss)
+    else if (isReady) io.out(`note    ${loss}. It is not open, and nobody is sent there`)
     else if (app.main) {
       if (used && !lose) refusals.push(`${loss}. ${accept}`)
       else io.out(`note    ${loss}`)
     } else if (split && move.state === 'unknown') orAccept(loss)
-    else if (split) refusals.push(`${loss}. Run node ci/ops.mjs move on first, then this again`)
+    else if (split) refusals.push(`${loss}. ${goFirst(address, plans.backend.target)}`)
     else io.out(`note    ${loss}. Nobody is sent there before the split`)
   }
 
@@ -284,7 +298,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
 
   const reader = plans.backend?.target ?? server
   const newPlaces = plans.site?.target ? placesAfter.filter(place => !places.some(one => one.address === place.address)) : []
-  const sentTo = newPlaces.filter(({ app, isNext }) => !isNext && (app.main ? used : split))
+  const sentTo = newPlaces.filter(({ app, isNext, isReady }) => !isNext && !isReady && (app.main ? used : split))
   if (plans.site?.target && !plans.backend?.target && !live.backend.commit && isServerKnown) {
     const checked = [...new Set([...(opens && (await isStored()) !== false ? [opens] : []), ...sentTo.map(({ address }) => address)])]
     if (checked.length) io.out(`note    the live backend did not say its commit, so whether it knows ${checked.map(hostOf).join(' and ')} was checked with ${short(server)}, which Railway deployed last`)
@@ -293,10 +307,10 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     const unread = sentTo
     if (unread.length) io.out(`note    not checked: whether the live backend knows ${unread.map(({ address }) => hostOf(address)).join(' and ')}, because its commit ${reader ? `${reader.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. The site at ${short(plans.site.target)} sends people there: if that backend does not know the address, nobody could sign in or save there`)
   } else {
-    for (const { address, app, isNext } of newPlaces.filter(place => !backendReads(root, reader, place).knows)) {
+    for (const { address, app, isNext, isReady } of newPlaces.filter(place => !backendReads(root, reader, place).knows)) {
       const loss = `the site at ${short(plans.site.target)} opens ${hostOf(address)}, which the backend at ${short(reader)} does not know, so nobody could save there`
       if (isNext && mayLead) continue
-      if (isNext || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)
+      if (isNext || isReady || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)
       else if (lose) io.out(`note    ${loss}`)
       else refusals.push(`${loss}. ${plans.backend?.target ? 'Choose a commit whose parts know the same addresses' : 'Roll the backend back to the same commit too'}, or pass --lose-new-address if you accept that`)
     }
@@ -316,6 +330,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     else if (!ci.green) refusals.push(`ci is not green for ${short(sha)}: ${ci.text}`)
   }
 
+  if (plans.site?.target) await checkRunner(root, plans.site.target, env, dryRun, refusals, io.out)
   const backend = plans.backend?.target ? plans.backend : null
   let mechanism = null
   const settings = used && !lose ? kept.filter(place => place.knows && place.setting && isNeeded(place, move.state)) : []

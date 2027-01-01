@@ -27,7 +27,7 @@ function demoFleet({ name, os, worker, status, agents }: AppState['computer']): 
       id: 'this', name, os: os ?? '', status: 'online', lastSeenAt: null, runnerVersion: worker, updateAvailable: false, agents: ready.map(({ id, version, models }) => ({ id, name: AGENTS[id].label, version: version ?? '', model: null, ...(models && { models }) })),
       repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks: CHECKS }],
     }],
-    accounts: ready.map(({ id }) => ({ id: `this-${id}`, machine: 'this', agent: id, method: 'subscription', plan: null, label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null })),
+    accounts: ready.map(({ id }) => ({ id: `this-${id}`, machine: 'this', agent: id, method: AGENTS[id].planSignIn?.method ?? 'oauth_token', plan: null, label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null })),
   }
 }
 

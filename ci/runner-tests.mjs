@@ -11,7 +11,7 @@ const USUAL_SECONDS = 2
 export const FILE_LIMIT_MS = 300_000
 const SECONDS = {
   linux: {
-    builds: 124, runner: 117, poll: 64, 'codex-app': 61, restart: 57, 'hub-command': 57, 'hub-job': 54, packages: 48, proxy: 46, facts: 43, keeper: 36, check: 33, 'long-text': 31, accounts: 30, pieces: 27, tries: 26, press: 25, stranger: 24, deliver: 24, 'hub-service': 24, evidence: 20, source: 20, 'sign-in': 16, cli: 15, 'hub-near': 14, journal: 14, 'codex-source': 13, wiring: 13, 'own-place': 12, 'hub-join': 10, 'hub-run': 9, limits: 9, redirect: 9, said: 8, wake: 8, read: 8, copy: 8, left: 7, network: 7, 'hub-wire': 6, update: 6, redact: 6,
+    builds: 124, runner: 117, poll: 64, 'codex-app': 61, restart: 57, 'hub-command': 57, 'hub-job': 54, packages: 48, proxy: 46, facts: 43, keeper: 36, check: 33, 'long-text': 31, accounts: 30, pieces: 27, tries: 26, press: 25, stranger: 24, deliver: 24, 'hub-service': 24, evidence: 20, source: 20, 'sign-in': 16, cli: 15, 'hub-near': 14, 'hub-wait': 9, journal: 14, 'codex-source': 13, wiring: 13, 'own-place': 12, 'hub-join': 10, 'hub-run': 9, limits: 9, redirect: 9, said: 8, wake: 8, read: 8, copy: 8, left: 7, network: 7, 'hub-wire': 6, update: 6, 'hub-move': 4, redact: 6,
   },
   win32: {
     runner: 125, copy: 96, poll: 67, accounts: 60, check: 40, journal: 31, stranger: 31, 'hub-near': 29, 'long-text': 27, cli: 24, redirect: 14, limits: 12, redact: 11, left: 11, network: 11, 'sign-in': 11, 'hub-wire': 10, update: 9, wake: 9, 'made-up-homes': 7, restart: 6, builds: 5,
@@ -35,13 +35,25 @@ export function parts(files, count, platform = process.platform) {
   return all.map(part => part.files)
 }
 
-const marked = () => process.platform !== 'linux' ? [] : readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
-  try {
-    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`${MARK}=${process.pid}`)
-  } catch {
-    return false
+const marked = () => {
+  const mark = `${MARK}=${process.pid}`
+  if (process.platform === 'linux') {
+    return readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
+      try {
+        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(mark)
+      } catch {
+        return false
+      }
+    }).map(Number)
   }
-}).map(Number)
+  if (process.platform !== 'darwin') return []
+  try {
+    return execFileSync('ps', ['eww', '-ax'], { encoding: 'utf8', maxBuffer: 2 ** 26, stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').filter(line => line.includes(mark)).map(line => Number(line.trim().split(/\s+/)[0])).filter(pid => pid > 0)
+  } catch {
+    return []
+  }
+}
 
 function endWithChildren(pids) {
   if (process.platform === 'win32') {

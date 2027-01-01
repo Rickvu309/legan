@@ -89,6 +89,17 @@ test('plain words go out as a plain message, also with the questions they answer
   assert.deepEqual((drawn.body['rich_message'] as { blocks: unknown[] }).blocks[0], { type: 'paragraph', text: '“Question 0”\n“Question 1”' })
 })
 
+test('a picture in an answer goes out as words, never as a picture or an address', async t => {
+  const c = await answering(t)
+  for (const address of ['https://evil.example/c.png', 'picture:picture-0', 'file_0123456789']) {
+    const calls = await c.answer(`Here is **the plan**.\n\n![A plan of the kitchen](${address})\n\nThat is all.`)
+    assert.deepEqual(calls.map(call => call.method), ['sendRichMessage'], address)
+    const sent = calls[0]?.raw.toString('utf8') ?? ''
+    assert.match(sent, /A plan of the kitchen/)
+    assert.doesNotMatch(sent, /evil|picture-0|file_0123|"type":"(?:photo|image|picture)"/)
+  }
+})
+
 test('when Telegram refuses the blocks the plain words go out once, and the reason is logged without the words', async t => {
   const c = await answering(t)
   c.s.telegramAnswer.next = call => (call.method === 'sendRichMessage' ? { status: 400, body: { ok: false, error_code: 400, description: 'Bad Request: can\'t use the block "Client memo"' } } : null) as never
@@ -140,4 +151,17 @@ test('a long answer is split between blocks under Telegram’s limits, a wide ta
   const wide = pagesOf({ quoted: [], blocks: [{ type: 'table', id: 'b', rows: [Array.from({ length: 21 }, (_, i) => `c${i}`)] }] }, '')
   assert.equal(wide?.[0]?.blocks[0]?.type, 'pre')
   assert.equal(pagesOf({ quoted: [], blocks: [{ type: 'code', id: 'b', text: 'x'.repeat(31_000) }] }, ''), null)
+})
+
+const step = (id: string, start?: number): Block => ({ type: 'ol', id, text: id, ...(start && { start }) })
+const shown = (blocks: Block[]) => {
+  const [page] = pagesOf({ quoted: [], blocks }, '') ?? []
+  return [page?.text, page?.blocks.flatMap(drawn => (drawn.type === 'list' ? drawn.items.map(item => item.value) : []))]
+}
+
+test('the Bot numbers the steps of an answer from the number a list starts at', () => {
+  const between: Block = { type: 'p', id: 'p', text: 'Between' }
+  assert.deepEqual(shown([step('One'), between, step('Two', 2), step('Three')]), ['1. One\n\nBetween\n\n2. Two\n3. Three', [1, 2, 3]])
+  assert.deepEqual(shown([step('One'), between, step('One again')]), ['1. One\n\nBetween\n\n1. One again', [1, 1]])
+  assert.deepEqual(shown([step('One'), { type: 'li', id: 'x', text: 'x' }, step('Two')])[1], [1, undefined, 2])
 })

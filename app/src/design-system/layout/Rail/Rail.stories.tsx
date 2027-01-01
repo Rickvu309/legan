@@ -18,7 +18,7 @@ const meta = {
     items: [
       { id: 'home', label: 'Home', icon: 'railHome' },
       { id: 'inbox', label: 'Inbox', icon: 'railInbox', unread: true },
-      { id: 'work', label: 'Work', icon: 'railWorkbench' },
+      { id: 'work', label: 'Work', icon: 'railWork' },
       { id: 'reviews', label: 'Reviews', icon: 'railReviews' },
     ],
     footer: [{ id: 'help', label: 'Help and changelog', icon: 'help' }],

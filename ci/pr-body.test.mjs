@@ -34,6 +34,11 @@ test('the untouched template fails on every sentence it holds', () => {
   assert.ok(found.some(fault => /has no screenshots/.test(fault)))
 })
 
+test('an HTML comment around the body does not hide the Now and Proof lead', () => {
+  const wrapped = `<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\n${body('No visible change: the server answers the same, only faster.')}\n<!-- CURSOR_AGENT_PR_BODY_END -->\n`
+  assert.deepEqual(faults({ body: wrapped, paths: ['server/src/app.ts'], repository, template }), [])
+})
+
 test('a body in the old Why / What changed form fails on its lead and its missing Before / after', () => {
   const found = faults({ body: '## Why\n\nLabels sat left.\n\n## What changed\n\nCentered.\n\n## Verification\n\nPassed.\n', paths: page, repository, template })
   assert.equal(found.length, 2)
@@ -123,6 +128,24 @@ test('images count from the proof release, its rollovers and GitHub uploads', ()
   assert.equal(images(`| ${released} | ${released} |\n${dropped}`, repository), 3)
 })
 
+test('a picture kept under proof/ at one commit counts, and one on a moving branch or outside proof/ does not', () => {
+  const root = `https://github.com/${repository}/blob/${'a'.repeat(40)}`
+  const kept = name => `![Board](${root}/proof/leg-9/${name}?raw=true)`
+  const before = kept('board-before-0123456789.png')
+  const after = kept('board-after-abcdef0123.png')
+  const marked = kept('board-after-marked-9876543210.png')
+  assert.equal(images(before, repository), 1)
+  assert.equal(images(before.replace('a'.repeat(40), 'main'), repository), 0)
+  assert.equal(images(before.replace('/proof/', '/app/'), repository), 0)
+  assert.equal(images(before.replace(repository, 'someone/else'), repository), 0)
+  assert.equal(images(kept('board.png'), repository), 0)
+  assert.equal(images(before.replace('?raw=true', ''), repository), 0)
+  const pair = `| Before | After |\n| --- | --- |\n| ${before} | ${after} |`
+  assert.deepEqual(faults({ body: body(`${marked}\n\n${pair}`), paths: page, repository, template }), [])
+  assert.match(faults({ body: body(pair), paths: page, repository, template }).join('\n'), /with no annotated picture of what changed/)
+  assert.deepEqual(proofLinks(before, repository), [`${root}/proof/leg-9/board-before-0123456789.png?raw=true`])
+})
+
 test('a picture address with a space, or a proof name proof never gives, fails', () => {
   const root = `https://github.com/${repository}/releases/download/proof-3`
   const spaced = `![The pilot table](${root}/pr-9-The pilot table in Present, 1440 px-9ac346961e.png)`
@@ -196,7 +219,7 @@ test('a body that credits an AI tool fails, unless the line sits in a code block
 })
 
 test('commits that credit an AI tool fail once, with each commit and the way to fold them', () => {
-  const log = 'aaaaaaaa11111111\x00feat(app): one\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\x01\nbbbbbbbb22222222\x00fix(app): two\n\x01\n'
+  const log = 'aaaaaaaa11111111\x00Ada\x00Ada\x00feat(app): one\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\x01\nbbbbbbbb22222222\x00Ada\x00GitHub\x00fix(app): two\n\x01\n'
   const commits = parseLog(log)
   assert.deepEqual(commits.map(commit => commit.oid), ['aaaaaaaa11111111', 'bbbbbbbb22222222'])
   const found = commitFaults(commits)
@@ -204,4 +227,19 @@ test('commits that credit an AI tool fail once, with each commit and the way to 
   assert.match(found[0], /^1 commit on this branch credits an AI tool: aaaaaaaa \("Co-Authored-By: Claude Code/)
   assert.match(found[0], /git reset --soft \$\(git merge-base origin\/main HEAD\)/)
   assert.deepEqual(commitFaults([commits[1]]), [])
+})
+
+test('a commit with a clean message fails when an AI tool is its author or its committer', () => {
+  const log = [
+    'aaaaaaaa11111111\x00Claude\x00Claude\x00feat(app): one\n',
+    'bbbbbbbb22222222\x00Ada\x00Cursor Agent\x00fix(app): two\n',
+    'cccccccc33333333\x00Ada Lovelace\x00GitHub\x00fix(app): three\n',
+  ].join('\x01\n')
+  const commits = parseLog(log)
+  assert.deepEqual(commits[2], { oid: 'cccccccc33333333', author: 'Ada Lovelace', committer: 'GitHub', message: 'fix(app): three\n' })
+  const [fault, ...others] = commitFaults(commits)
+  assert.deepEqual(others, [])
+  assert.match(fault, /^2 commits on this branch credit an AI tool: aaaaaaaa \("Author: Claude"\), bbbbbbbb \("Committer: Cursor Agent"\)\./)
+  assert.match(fault, /under a person’s name/)
+  assert.deepEqual(commitFaults([commits[2]]), [])
 })

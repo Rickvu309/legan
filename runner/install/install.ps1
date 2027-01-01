@@ -254,12 +254,29 @@ function Invoke-LeganSetup {
     $null = [System.Diagnostics.Process]::Start($info)
   }
 
+  function EntryPoint {
+    $starter = Join-Path $LeganHome 'bin\start.mjs'
+    if (Test-Path -LiteralPath $starter -PathType Leaf) { return $starter }
+    Join-Path $LeganHome 'runner\current\cli.mjs'
+  }
+
+  function TaskUses([string]$Cli, [string]$Definition) {
+    $suffix = if ($Cli.EndsWith('\bin\start.mjs')) { '\bin\start.mjs' } else { '\runner\current\cli.mjs' }
+    $Definition -match ('<Arguments>[^<]*' + [regex]::Escape($suffix) + '(?:"|&quot;)? background</Arguments>')
+  }
+
   function StartService {
     $node = Join-Path $LeganHome 'node\node.exe'
-    $cli = Join-Path $LeganHome 'runner\current\cli.mjs'
-    if ($State.Kind -eq 'task' -or (HasTask)) {
-      if ((Exec (System32 'schtasks.exe') @('/Run', '/TN', $TaskName) -Quiet) -eq 0) { return }
+    $cli = EntryPoint
+    if ($State.Kind -eq 'task') {
+      $registered = (Exec (System32 'schtasks.exe') @('/Query', '/TN', $TaskName, '/XML') -Quiet) -eq 0
+      if ($registered -and (TaskUses $cli $State.Output)) {
+        if ((Exec (System32 'schtasks.exe') @('/Run', '/TN', $TaskName) -Quiet) -eq 0) { return }
+      } elseif ($registered) {
+        $State.Output = 'the task still uses an earlier command'
+      }
     }
+    $State.Kind = 'background'
     StartBackground $node $cli
   }
 
@@ -326,6 +343,49 @@ function Invoke-LeganSetup {
     $bin = Join-Path $LeganHome 'bin'
     $null = New-Item -ItemType Directory -Force -Path $bin
     $utf8 = New-Object System.Text.UTF8Encoding $false
+    $starter = @'
+import { lstatSync, readFileSync, readlinkSync, realpathSync, symlinkSync } from 'node:fs'
+import { runMain } from 'node:module'
+import { basename, dirname, join, relative, resolve, toNamespacedPath } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../runner')
+const current = join(root, 'current')
+const last = join(root, 'last')
+
+function versionFolder(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error()
+  const folder = join(root, version)
+  if (!lstatSync(folder).isDirectory() || !lstatSync(join(folder, 'cli.mjs')).isFile()) throw new Error()
+  return folder
+}
+
+try {
+  if (!lstatSync(root).isDirectory()) throw new Error()
+  if (!lstatSync(current, { throwIfNoEntry: false })) {
+    const marker = lstatSync(last)
+    if (!marker.isFile() || marker.size > 128) throw new Error()
+    const folder = versionFolder(readFileSync(last, 'utf8'))
+    try {
+      symlinkSync(folder, current, 'junction')
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
+  const target = resolve(root, readlinkSync(current))
+  const version = basename(target)
+  const canonical = path => toNamespacedPath(realpathSync.native(path))
+  if (!lstatSync(dirname(target)).isDirectory() || !lstatSync(target).isDirectory()) throw new Error()
+  if (relative(canonical(root), canonical(target)) !== version) throw new Error()
+  versionFolder(version)
+} catch {
+  console.error("Legan couldn't start on this computer. Copy the install command from Legan (Router) and run it again.")
+  process.exit(1)
+}
+
+process.argv[1] = join(current, 'cli.mjs')
+runMain(process.argv[1])
+'@
+    [System.IO.File]::WriteAllText((Join-Path $Tmp 'start.mjs'), $starter, $utf8)
     $setup = "function Invoke-LeganSetup {`n" + ${function:Invoke-LeganSetup}.ToString() + "`n}`n" + '$result = Invoke-LeganSetup @args' + "`n" + 'exit [int]($result | Select-Object -Last 1)' + "`n"
     [System.IO.File]::WriteAllText((Join-Path $Tmp 'legan-setup.ps1'), $setup, $utf8)
     $escaped = $LeganHome.Replace('%', '%%')
@@ -336,16 +396,20 @@ function Invoke-LeganSetup {
       "set `"LEGAN_HOME=$escaped`"",
       'if /i "%~1"=="uninstall" goto setup',
       'if /i "%~1"=="restart" goto setup',
-      '"%LEGAN_HOME%\node\node.exe" "%LEGAN_HOME%\runner\current\cli.mjs" %*',
+      '"%LEGAN_HOME%\node\node.exe" "%LEGAN_HOME%\bin\start.mjs" %*',
       'exit /b',
       ':setup',
       "`"$powershell`" -NoProfile -NonInteractive -Command `"& ([scriptblock]::Create([IO.File]::ReadAllText(`$env:LEGAN_HOME + '\bin\legan-setup.ps1'))) '--%~1'`" & exit /b"
     ) -join "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $Tmp 'legan.cmd'), $launcher + "`r`n", $utf8)
-    foreach ($name in @('legan-setup.ps1', 'legan.cmd')) {
+    foreach ($name in @('start.mjs', 'legan-setup.ps1', 'legan.cmd')) {
       $target = Join-Path $bin $name
-      if (Test-Path -LiteralPath $target) { [System.IO.File]::Delete($target) }
-      [System.IO.File]::Move((Join-Path $Tmp $name), $target)
+      $source = Join-Path $Tmp $name
+      if (Test-Path -LiteralPath $target) {
+        [System.IO.File]::Replace($source, $target, (Join-Path $Tmp "$name.old"))
+      } else {
+        [System.IO.File]::Move($source, $target)
+      }
     }
   }
 
@@ -358,32 +422,53 @@ function Invoke-LeganSetup {
     }
   }
 
+  function Remaining($Name, $Title, $Contents) {
+    $folder = Get-Item -LiteralPath (Join-Path $LeganHome $Name) -Force -ErrorAction SilentlyContinue
+    if (!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $size = ''
+    try {
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      $pending = New-Object System.Collections.Stack
+      $pending.Push($folder)
+      $bytes = 0L
+      $empty = $true
+      while ($pending.Count) {
+        foreach ($item in $pending.Pop().EnumerateFileSystemInfos()) {
+          $empty = $false
+          if ($timer.ElapsedMilliseconds -ge 2000) { throw 'Time limit' }
+          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+          if ($item -is [IO.DirectoryInfo]) { $pending.Push($item) } else { $bytes += $item.Length }
+        }
+      }
+      if ($empty) {
+        if ($Name -ne 'work') { [IO.Directory]::Delete($folder.FullName) }
+        return
+      }
+      $unit = 0
+      while ($bytes -ge 1024 -and $unit -lt 4) { $bytes /= 1024; $unit++ }
+      $label = @('bytes','KB','MB','GB','TB')[$unit]
+      if ($timer.ElapsedMilliseconds -lt 2000) { $size = ' (about {0:0.#} {1})' -f $bytes, $label }
+    } catch {}
+    Say "$Title are still in $($folder.FullName)$size.$Contents Delete that folder yourself when you no longer need them."
+  }
+
   function Uninstall {
     StopService
     if (HasTask) { $null = Exec (System32 'schtasks.exe') @('/Delete', '/TN', $TaskName, '/F') -Quiet }
     $node = Join-Path $LeganHome 'node\node.exe'
-    $cli = Join-Path $LeganHome 'runner\current\cli.mjs'
+    $cli = EntryPoint
     if ((Test-Path -LiteralPath $node) -and (Test-Path -LiteralPath $cli) -and (Test-Path -LiteralPath (Join-Path $LeganHome 'runner.json'))) {
       $null = Exec $node @($cli, 'forget') -Environment @{ LEGAN_HOME = $LeganHome }
     }
     foreach ($name in @('node', 'runner\current')) { RemovePath (Join-Path $LeganHome $name) }
-    foreach ($name in @('runtime', 'runner', 'runner-runs', 'sources', 'runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 'accounts.key', 'accounts.shared-key', 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'hub', 'hub.log', 'hub.log.1', 'hub.log.lock', 'hub.log.next', 'hub.log.1.next', 'hub-use.json', 'hub-sessions', 'proxy.json', 'proxy-live.json', 'proxy-check', 'proxy-sessions')) {
+    foreach ($name in @('runtime', 'runner', 'runner-runs', 'runner-left', 'sources', 'runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 'accounts.key', 'accounts.shared-key', 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'hub', 'hub.log', 'hub.log.1', 'hub.log.lock', 'hub.log.next', 'hub.log.1.next', 'hub-use.json', 'hub-sessions', 'proxy.json', 'proxy-live.json', 'proxy-check', 'proxy-sessions')) {
       RemovePath (Join-Path $LeganHome $name)
     }
     Get-ChildItem -LiteralPath $LeganHome -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.setup.*' -or $_.Name -like 'runner*.tmp' -or $_.Name -cmatch '^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$' } | ForEach-Object { RemovePath $_.FullName }
     Say 'Legan is removed from this computer. Its background task, the runner and the key that linked this computer are gone.'
-    $unsent = Join-Path $LeganHome 'unsent'
-    if ((Test-Path -LiteralPath $unsent) -and @(Get-ChildItem -LiteralPath $unsent -Force).Count -gt 0) {
-      Say "Answers that Legan couldn$([char]0x2019)t store are still in $unsent. Delete that folder yourself when you no longer need them."
-    } else {
-      RemovePath $unsent
-    }
-    $tasks = Join-Path $LeganHome 'tasks'
-    if ((Test-Path -LiteralPath $tasks) -and @(Get-ChildItem -LiteralPath $tasks -Force).Count -gt 0) {
-      Say "Your task folders are still in $tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
-    } else {
-      RemovePath $tasks
-    }
+    Remaining 'work' "Build folders" ' They hold copies of your code and installed packages. Legan no longer cleans them up. Finished builds also have a branch in your repository.'
+    Remaining 'tasks' "Your task folders" " They hold the files from your Legan work. Legan doesn$([char]0x2019)t delete them."
+    Remaining 'unsent' "Answers that Legan couldn$([char]0x2019)t store" ' Legan no longer cleans them up.'
     $bin = Join-Path $LeganHome 'bin'
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = System32 'cmd.exe'
@@ -435,7 +520,12 @@ function Invoke-LeganSetup {
     }
     if ($mode -eq 'restart') {
       StopService
+      if (Test-Path -LiteralPath (Join-Path $LeganHome 'disconnected')) {
+        Fail 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Router) and run it.'
+      }
+      $cold = -not (Test-Path -LiteralPath (Join-Path $LeganHome 'runner\current\cli.mjs'))
       StartService
+      if ($cold -and -not (WaitRunning)) { Fail "Legan couldn't start on this computer. Copy the install command from Legan (Router) and run it again." }
       Say 'Legan is starting again in the background.'
       $Step = 'done'
       return 0
@@ -465,17 +555,19 @@ function Invoke-LeganSetup {
     $Step = 'stopping the running copy'
     StopService
 
+    $didPair = '0'
     if ($code) {
       $Step = 'connecting this computer'
       $paired = Exec $node @($cli, 'pair', '--server', $Server) -Environment @{ LEGAN_CODE = $code; LEGAN_HOME = $LeganHome }
       $code = $null
       if ($paired -ne 0) {
-        if ((Test-Path -LiteralPath (Join-Path $LeganHome 'runner.json')) -and (Test-Path -LiteralPath (Join-Path $LeganHome 'node\node.exe')) -and (Test-Path -LiteralPath (Join-Path $LeganHome 'runner\current\cli.mjs'))) {
+        if ((Test-Path -LiteralPath (Join-Path $LeganHome 'runner.json')) -and (Test-Path -LiteralPath (Join-Path $LeganHome 'node\node.exe')) -and (Test-Path -LiteralPath (EntryPoint))) {
           try { StartService } catch {}
         }
         $Step = 'done'
         return 1
       }
+      $didPair = '1'
     }
 
     $Step = 'setting up the background task'
@@ -483,7 +575,7 @@ function Invoke-LeganSetup {
     Junction (Join-Path $LeganHome 'runner\current') (Join-Path $LeganHome "runner\$RunnerVersion")
     [System.IO.File]::WriteAllText((Join-Path $LeganHome 'downloads'), "$Downloads`n")
     WriteLauncher
-    if (-not (RegisterTask (Join-Path $LeganHome 'node\node.exe') (Join-Path $LeganHome 'runner\current\cli.mjs'))) {
+    if (-not (RegisterTask (Join-Path $LeganHome 'node\node.exe') (EntryPoint))) {
       $State.Kind = 'background'
     }
     StartService
@@ -494,21 +586,25 @@ function Invoke-LeganSetup {
     $launcher = Join-Path $LeganHome 'bin\legan.cmd'
     $run = if ($launcher -match '\s') { "& `"$launcher`"" } else { $launcher }
 
+    $status = Exec $node @($cli, 'status') -Environment @{ LEGAN_HOME = $LeganHome; LEGAN_PAIRED = $didPair }
     Say ''
+    Say '  Runner'
     if ($running) {
       if ($State.Kind -eq 'task') {
-        Say "Legan runner $RunnerVersion is running in the background. It starts by itself when you log in, and again if it ever stops by accident."
+        Say "    Service   Running in background (v$RunnerVersion, starts at login)"
       } else {
-        Say "Legan runner $RunnerVersion is running in the background. This Windows didn't let Legan add a task that starts it when you log in ($($State.Output.Trim())), so after a restart, start it again with: $run restart"
+        Say "    Service   Running in background (v$RunnerVersion, after restart run: $run restart)"
       }
     } elseif (Test-Path -LiteralPath (Join-Path $LeganHome 'disconnected')) {
-      Say "Legan runner $RunnerVersion is installed, but this computer was disconnected in Legan, so it stays off."
+      Say "    Service   Stopped (v$RunnerVersion, disconnected in Legan)"
     } else {
-      Say "Legan runner $RunnerVersion is installed, but it did not start. What went wrong is in $LeganHome\runner.log."
+      Say "    Service   Did not start (v$RunnerVersion, check $LeganHome\runner.log)"
     }
-    Say "Its log is $LeganHome\runner.log. To remove Legan from this computer, run: $run uninstall"
+    Say "    Logs      $LeganHome\runner.log"
     Say ''
-    $status = Exec $node @($cli, 'status') -Environment @{ LEGAN_HOME = $LeganHome }
+    Say '  Commands'
+    Say "    $run status      Check connection and agents"
+    Say "    $run uninstall   Remove Legan from this computer"
     $Step = 'done'
     if (-not $running -or $status -eq 2) { return 1 }
     return 0

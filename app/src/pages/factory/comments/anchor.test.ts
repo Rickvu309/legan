@@ -70,3 +70,11 @@ test('places sort by block, then by offset, then the criteria', () => {
   const at = [[{ block: 'c1', start: 0, end: 1 }], [{ block: 'b', start: 0, end: 1 }], [{ block: 'a', start: 4, end: 7 }], [], [{ block: 'a', start: 0, end: 3 }]]
   assert.deepEqual(at.toSorted((a, b) => orderOf(a, content) - orderOf(b, content)).map(spans => spans[0]?.block ?? null), [null, 'a', 'a', 'b', 'c1'])
 })
+
+test('a comment on a picture stays on it when its words are written, changed or missing', () => {
+  const picture = (alt: string): Block => ({ id: 'pic', type: 'picture', file: 'file_1', alt, width: 4, height: 3 })
+  const quote = quoteOf([{ block: 'pic', start: 0, end: 7 }], doc([picture('')]))
+  assert.deepEqual(quote, { block: 'pic', text: 'Picture', start: 0 })
+  assert.deepEqual(place(quote!, doc([p('a', 'Above'), picture('The hall')])), [{ block: 'pic', start: 0, end: 8 }])
+  assert.equal(place(quote!, doc([p('a', 'Above')])), null)
+})

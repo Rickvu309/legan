@@ -56,16 +56,23 @@ test('the sparse jobs are read with the scripts they run', () => {
   const jobs = Object.fromEntries(partialJobs(join(import.meta.dirname, '../..')).map(({ job, scripts }) => [job, scripts]))
   for (const name of ['settle', 'report', 'culprit']) assert.deepEqual(jobs[`red-main.yml ${name}`], ['ci/culprit.mjs'])
   assert.deepEqual(jobs['red-main.yml rerun'], ['ci/not-yours.mjs'])
+  for (const lane of ['stories', 'parity']) assert.deepEqual(jobs['ci.yml ' + lane], ['ci/halt.mjs', 'ci/run.mjs'])
   assert.deepEqual(jobs['ci.yml title'], ['ci/title.mjs'])
   assert.deepEqual(jobs['ci.yml pr-body'], ['ci/pr-body.mjs'])
+  assert.deepEqual(jobs['ci.yml ci'], ['ci/verdict.mjs'])
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])
+  assert.deepEqual(jobs['metrics.yml report'], ['ci/metrics.mjs'])
+  assert.deepEqual(jobs['shaky.yml list'], ['ci/shaky.mjs'])
 })
 
-test('the PR body check uses the main commit in the tested merge even when main advanced after the event', t => {
+test('change selection and the PR body check use the tested main even when main advanced after the event', t => {
   const yaml = createRequire(new URL('../../app/package.json', import.meta.url))('yaml')
   const { jobs } = yaml.parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
-  const steps = jobs['pr-body'].steps
+  const steps = jobs.changes.steps
+  assert.equal(steps[0].with['fetch-depth'], "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}")
   const step = steps.find(s => s.run?.includes('git update-ref'))
+  assert.deepEqual(step, jobs['pr-body'].steps.find(s => s.run?.includes('git update-ref')))
+  assert.equal(step.if, "github.event_name == 'pull_request' && github.base_ref == 'main'")
   assert.equal(step.env.PR_HEAD, '${{ github.event.pull_request.head.sha }}')
   const r = repo({ 'initial.txt': 'base' })
   t.after(r.cleanup)

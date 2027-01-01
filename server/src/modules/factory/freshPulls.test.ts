@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId, RunId } from '../../platform/index.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { DUE } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
+import { orderIn, setupPresses } from './testing/presses.ts'
+import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 
@@ -33,9 +36,9 @@ async function pulls({ delivered = true } = {}) {
     assert.ok(run)
     assert.equal(await t.desk.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: clock.now().toISOString(), ...extra }) }]), 200)
   }
-  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string) => {
+  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string, error = `It said ${reason}.`) => {
     assert.ok(run)
-    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error: `It said ${reason}.`, reason }]), 200)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error, reason }]), 200)
   }
   const waiting = async (requestId = 'waits', blockedBy = [t.id]) => {
     const made = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'Next', body: BODY, criteria: CRITERIA, repository: REPO, blockedBy })
@@ -273,12 +276,46 @@ test('a computer signed out of GitHub is said once on the work order, with no no
   assert.deepEqual(await notices(), before)
 })
 
+for (const same of [true, false]) {
+  test(same ? 'a scheduled refresh follows the computer of the person who started the build' : 'a scheduled refresh stops when the new entry belongs to someone else', async () => {
+    const t = await pulls()
+    const next = await t.computer(t.person, 'New desk', t.desk.token)
+    const starter = somebodyElse()
+    await setStarter(t.db, t.accountId, starter, { build: true })
+    await giveDeskTo(t, starter)
+    if (same) await giveDeskTo(t, starter, next.machineId)
+    const before = (await jobsOf(t, 'deliver')).length
+    t.clock.advance(30 * MINUTE)
+    assert.deepEqual(await next.claim(), [])
+    await t.round()
+    const delivery = await t.delivery()
+    if (!same) {
+      assert.deepEqual([delivery?.unseen?.reason, await t.minutesLeft(), await t.quiet()], ['machine_revoked', null, []])
+      t.clock.advance(30 * MINUTE)
+      await t.round()
+      assert.deepEqual(await t.delivery(), delivery)
+      assert.equal((await jobsOf(t, 'deliver')).length, before)
+      assert.deepEqual(await next.claim(), [])
+      return
+    }
+    assert.equal(delivery?.unseen, undefined)
+    const [job, ...more] = (await jobsOf(t, 'deliver')).slice(before)
+    assert.deepEqual([job?.person, more], [starter, []])
+    const [run] = await next.claim()
+    assert.ok(run?.work?.action === 'deliver')
+    assert.deepEqual([run.id, run.work.quiet, run.work.pullRequest], [job?.id, true, 7])
+    assert.equal(await next.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: t.clock.now().toISOString(), state: 'merged' }) }]), 200)
+    assert.deepEqual([(await t.delivery())?.pullRequest?.state, await t.minutesLeft()], ['merged', null])
+  })
+}
+
 test('when the computer was removed, the work order says so once and the asking ends', async () => {
   const t = await pulls()
   await t.machines.revoke(t.accountId, t.desk.machineId)
   t.clock.advance(30 * MINUTE)
   await t.round()
   assert.deepEqual([(await t.delivery())?.unseen?.reason, await t.minutesLeft(), await t.quiet()], ['machine_revoked', null, []])
+  assert.equal((await t.refresh((await t.delivery())!.id, 'after-removal')).status, 409)
 })
 
 test('one round asks at most three for an account, the oldest first, and a sleeping computer holds back no other', async t => {
@@ -426,4 +463,133 @@ test('odd text in a computer’s answer is stored whole, also when the answer co
   assert.deepEqual([unseen?.reason, unseen?.error], ['delivery_failed', `It said ${kept}.`])
   await t.answer(await t.next(), { state: 'merged', title })
   assert.deepEqual([(await t.delivery())?.pullRequest?.state, (await t.delivery())?.unseen], ['merged', undefined])
+})
+
+test('after 14 days Check GitHub starts the next work order when the pull request is merged', async () => {
+  const s = await setupPresses()
+  const delivery = await s.open()
+  const next = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([next])).body.press.waiting, [next])
+  s.platform.clock.advance(14 * 24 * 60 * MINUTE)
+  await s.desk.claim()
+  await s.askGitHub()
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal(await s.stage(next), 'ready')
+  await s.see(delivery, 'merged')
+  assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
+})
+
+const LIMITED = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+const LIMIT_SAVED = 'GitHub’s hourly limit was used up at the last check.'
+const CANT_SEE = "The account signed in to gh on this computer can't see kestrel/client-portal. Sign in with one that can, then try again."
+
+test('a saved check names the hourly limit without a wait that can expire', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', LIMITED)
+  assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
+})
+
+for (const [name, first, last, saved] of [
+  ['another refusal replaces a saved hourly limit', LIMITED, CANT_SEE, CANT_SEE],
+  ['the hourly limit replaces another saved refusal', CANT_SEE, LIMITED, LIMIT_SAVED],
+] as const) {
+  test(name, async () => {
+    const t = await counted()
+    for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', first)
+    const before = (await t.delivery())?.unseen
+    await t.fail(await t.next(), 'pull_request_refused', last)
+    const after = (await t.delivery())?.unseen
+    assert.deepEqual([after?.reason, after?.error], ['pull_request_refused', saved])
+    assert.ok(before && after && after.at > before.at)
+  })
+}
+
+test('the same kind of refusal at the next check writes nothing again', async () => {
+  for (const [first, last] of [[LIMITED, LIMITED.replace('23 minutes', 'an hour')], [CANT_SEE, 'GitHub refused the pull request.']] as const) {
+    const t = await counted()
+    for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', first)
+    const [before, written] = [(await t.delivery())?.unseen, await t.writes()]
+    assert.ok(before)
+    await t.fail(await t.next(), 'pull_request_refused', last)
+    assert.deepEqual([(await t.delivery())?.unseen, await t.writes()], [before, written])
+  }
+})
+
+test('waiting checks are read every 5 minutes during the first day, and any other state keeps the 30 minute rhythm', async () => {
+  const t = await pulls()
+  const waiting = { state: 'waiting' as const, passed: 1, failed: 0, waiting: 2, failing: [] }
+  const failed = { state: 'failed' as const, passed: 12, failed: 2, waiting: 0, failing: [{ name: 'Lint' }] }
+  await t.answer((await t.after(30))[0], { checks: failed })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: { state: 'unreadable' } })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 30)
+  await t.answer((await t.after(30))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(5))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(24 * 60))[0], { checks: waiting })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
+test('a pull request that opens before GitHub lists its checks is read again after 5 minutes, once', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { seenAt: t.clock.now().toISOString(), checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(5))[0], { checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
+test('a good pull request state is kept, a bad field is dropped, and the same answer writes nothing', async () => {
+  const t = await counted()
+  const before = await t.writes()
+  const failing = [
+    ...Array.from({ length: 12 }, (_, i) => ({ name: `n${String(i).padStart(2, '0')}`, url: i === 3 ? 'http://nope.example' : `https://github.com/acme/app/runs/${i}` })),
+    { name: '', url: 'https://github.com/acme/app/runs/empty' },
+    { name: 'ok', url: 'javascript:alert(1)' },
+  ]
+  const checks = { state: 'failed' as const, passed: 3, failed: 12, waiting: 0, failing }
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', draft: false as unknown as true, checks: { state: 'passed' } as unknown as PullRequest['checks'] })
+  const dropped = (await t.delivery())?.pullRequest
+  assert.equal(dropped?.merge, 'conflicts')
+  assert.equal(dropped?.review, 'changes_requested')
+  assert.equal(dropped?.draft, undefined)
+  assert.equal(dropped?.checks, undefined)
+  assert.equal((await t.delivery())?.unseen, undefined)
+  assert.equal(await t.writes(), before + 1)
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  const kept = (await t.delivery())?.pullRequest?.checks
+  assert.equal(kept?.state, 'failed')
+  assert.deepEqual(kept && 'failing' in kept ? kept.failing.map(one => one.name) : [], ['n00', 'n01', 'n02', 'n03', 'n04', 'n05', 'n06', 'n07', 'n08', 'n09'])
+  assert.equal(kept && 'failing' in kept ? kept.failing[3]?.url : 'kept', undefined)
+  assert.equal(kept && 'failing' in kept ? kept.failing[0]?.url : '', 'https://github.com/acme/app/runs/0')
+  const written = await t.writes()
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested' })
+  assert.equal((await t.delivery())?.pullRequest?.checks, undefined)
+  assert.equal(await t.writes(), written + 1)
+})
+
+test('a look that could not read the checks keeps what is known of the same commit, and forgets it for a new one', async () => {
+  const t = await counted()
+  const checks = { state: 'failed' as const, passed: 3, failed: 1, waiting: 0, failing: [{ name: 'Lint' }] }
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  const written = await t.writes()
+  await t.answer(await t.next())
+  const kept = (await t.delivery())?.pullRequest
+  assert.deepEqual([kept?.merge, kept?.review, kept?.checks], ['conflicts', 'changes_requested', checks])
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { head: 'c'.repeat(40) })
+  const newer = (await t.delivery())?.pullRequest
+  assert.deepEqual([newer?.merge, newer?.review, newer?.checks], [undefined, undefined, undefined])
+})
+
+test('the hourly limit in GitHub’s own words is named, and gives way, like the computer’s sentence for it', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 1.")
+  assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
+  await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
+  assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
 })

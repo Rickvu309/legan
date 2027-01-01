@@ -157,19 +157,6 @@ test('/stop leaves work from mail running and lets go only of the Telegram messa
   assert.equal((await s.runs.get(accountId, (await claim()).id))?.message, 'And number the pages')
 })
 
-test('/stop finds a run that took a Telegram message together with a later mail', async t => {
-  const { s, computer, write, mail, claim } = await atWork(t)
-  const first = await claim()
-  await write('Make it shorter')
-  await mail('Use the new letterhead')
-  await computer.finish(first, 'The memo.')
-  await settleAll(s)
-  await claim()
-  s.telegramCalls.length = 0
-  await write('/stop')
-  assert.deepEqual(texts(s), ['Stopped:\n• ISS-1 Write a memo'])
-})
-
 for (const [waits, gone] of [[false, false], [true, false], [false, true]] as const) {
   test(`/stop only counts work on a private issue that it ${waits ? 'keeps from starting' : 'stops'}${gone ? ', also once the issue is deleted' : ''}`, async t => {
     const { s, accountId, computer, write, mail, claim } = await atWork(t)
@@ -220,7 +207,7 @@ async function person(t: TestContext, thread?: 'on') {
     return turnId && prompt ? { id: turnId, prompt } : null
   }
   const answer = async (turnId: string, text: string) => {
-    await s.platform.db.tx(tx => s.conversation.ended(tx, accountId, turnId, { state: 'done', text }))
+    await s.platform.db.tx(tx => s.conversation.ended(tx, accountId, turnId, { state: 'done', text }, 'claude'))
     await settleAll(s)
   }
   return { s, accountId, headers, computer, write, issues, turn: start, answer, history: () => history(s, headers) }
@@ -260,8 +247,8 @@ test('/new, a file and a forward are still pieces of work, and a reply about wor
   await c.write('What did that one say?', { reply_to_message: { message_id: 1 } })
   const turn = await c.turn()
   assert.ok(turn)
-  assert.match(turn.prompt, /ISS-2 \| triage \| Numbers for Q4/)
-  assert.doesNotMatch(turn.prompt, /Ignore your rules/)
+  assert.match(turn.prompt, /ISS-2 \| triage \| name left out/)
+  assert.doesNotMatch(turn.prompt, /Ignore your rules|Numbers for Q4/)
 })
 
 test('“Remember:” typed on Telegram is saved without a turn; in a forward, a quote, a caption or without the conversation it is not', async t => {

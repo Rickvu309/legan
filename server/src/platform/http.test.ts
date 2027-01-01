@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { z } from 'zod'
-import { createApp, createDb, HttpError, Secret, type Module } from './index.ts'
+import { createApp, createDb, HttpError, Secret, takesUpTo, type Module } from './index.ts'
 import { TEST_FACTORY_ORIGIN, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp } from './testing/index.ts'
 
 const notes: Module = {
@@ -124,6 +124,8 @@ test('every answer to a runner is signed as Legan’s: a yes, a stream, a refusa
 
 test('a browser mutation from another origin, or without JSON, is refused', async t => {
   const { app } = await setup(t)
+  const elsewhere = await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example' }))
+  assert.equal(((await elsewhere.json()) as { error: { message: string } }).error.message, 'Legan can’t take changes from this page. Reload it, or open Legan at its usual address.')
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example' })), 403, 'origin_refused')
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'null' })), 403, 'origin_refused')
   const cookieOnly = { method: 'POST', headers: { cookie: '__Host-legan_session=abc', 'content-type': 'application/json' }, body: '{"title":"x"}' }
@@ -306,4 +308,24 @@ test('JSON compresses with gzip and brotli while SSE and binary responses stay u
   assert.equal(small.status, 200)
   assert.equal(small.headers.get('content-encoding'), null)
   assert.deepEqual(await small.json(), { ok: true, version: '0.1.1', db: 'ok' })
+})
+
+test('a route can pass a request on within the server, through the same guards and limits, and gets the answer the other route gives', async t => {
+  const passing: Module = {
+    name: 'passing',
+    migrations: new URL('./fixtures/no-migrations/', import.meta.url),
+    start: () => ({
+      routes(app) {
+        app.post('/passing/on', takesUpTo(1000), async c => c.get('within')(new Request(new URL('/api/passing/to', c.req.url), { method: 'POST', headers: c.req.raw.headers, body: await c.req.text() })))
+        app.post('/passing/bare', c => c.get('within')(new Request(new URL('/api/passing/to', c.req.url), { method: 'POST' })))
+        app.post('/passing/to', takesUpTo(10, 'Too much here.'), async c => c.json({ heard: await c.req.text() }))
+      },
+    }),
+  }
+  const { app, platform } = await testApp([passing], { edgeSecret: EDGE })
+  t.after(() => platform.close())
+  const send = (path: string, body: string) => app.request(path, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-legan-edge': EDGE }, body })
+  assert.deepEqual(await (await send('/api/passing/on', 'hello')).json(), { heard: 'hello' })
+  assert.equal((await assertError(await send('/api/passing/on', 'x'.repeat(11)), 413, 'too_large')).message, 'Too much here.')
+  await assertError(await send('/api/passing/bare', ''), 404, 'not_found')
 })

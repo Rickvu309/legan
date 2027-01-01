@@ -23,12 +23,12 @@ export function stillOpen(needs: readonly Need[], sessions: readonly Opened[]): 
 
 type Marks = ReadonlyMap<string, { was: string; set: string }>
 
-export function markChecked(sessions: AgentSession[], rows: readonly Need[]): { sessions: AgentSession[]; before: Marks } {
+export function markChecked(sessions: AgentSession[], rows: readonly Need[], mine: (session: AgentSession) => boolean = () => true): { sessions: AgentSession[]; before: Marks } {
   const since = new Map(rows.flatMap(one => one.session ? [[one.session, one.since] as const] : []))
   const before = new Map<string, { was: string; set: string }>()
   const marked = sessions.map(one => {
     const end = since.get(one.id)
-    if (end === undefined) return one
+    if (end === undefined || !mine(one)) return one
     const set = [end, one.activities.at(-1)?.at ?? ''].toSorted().at(-1)!
     before.set(one.id, { was: one.seenAt ?? '', set })
     return { ...one, seenAt: set }
@@ -41,7 +41,10 @@ export const putBack = (sessions: AgentSession[], before: Marks): AgentSession[]
   return mark && one.seenAt === mark.set ? { ...one, seenAt: mark.was } : one
 })
 
-export function todayGroups(needs: readonly Need[], issues: readonly Dated[]): TodayGroup[] {
+const KNOWN: ReadonlySet<NeedReason> = new Set([...GROUPS.map(one => one.reason), 'working'])
+
+export function todayGroups(all: readonly Need[], issues: readonly Dated[]): TodayGroup[] {
+  const needs = all.map((one): Need => KNOWN.has(one.reason) ? one : { ...one, reason: 'waiting' })
   const days = new Map(issues.map(one => [one.id, one.dueDate]))
   const due = new Map(needs.flatMap(one => one.reason === 'due' && one.issue ? [[one.issue, days.get(one.issue) ?? one.since.slice(0, 10)] as const] : []))
   const told = new Set(needs.flatMap(one => one.reason !== 'due' && one.reason !== 'working' && one.issue ? [one.issue] : []))
@@ -60,4 +63,47 @@ export const shownNext = (shown: number, total: number): number => Math.min(tota
 export const moreLabel = (shown: number, total: number): string => {
   const next = shownNext(shown, total) - shown, left = total - shown
   return next < left ? `Show ${next} more of ${left.toLocaleString('en-US')}` : `Show ${next} more`
+}
+
+type ChatFact = Pick<AgentSession, 'id' | 'title' | 'project' | 'seenAt' | 'doneAt' | 'archivedAt' | 'runs'>
+type IssueFact = Pick<Issue, 'id' | 'title' | 'project' | 'status' | 'dueDate' | 'draft' | 'declined'>
+
+export function chatsDiffer(before: readonly ChatFact[], now: readonly ChatFact[]): boolean {
+  if (before === now) return false
+  if (before.length !== now.length) return true
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i]!, b = now[i]!
+    if (a === b) continue
+    const aRun = a.runs.at(-1), bRun = b.runs.at(-1)
+    if (
+      (a.id ?? null) !== (b.id ?? null)
+      || (a.title ?? null) !== (b.title ?? null)
+      || (a.project ?? null) !== (b.project ?? null)
+      || (a.seenAt ?? null) !== (b.seenAt ?? null)
+      || (a.doneAt ?? null) !== (b.doneAt ?? null)
+      || (a.archivedAt ?? null) !== (b.archivedAt ?? null)
+      || (aRun?.id ?? null) !== (bRun?.id ?? null)
+      || (aRun?.state ?? null) !== (bRun?.state ?? null)
+    ) return true
+  }
+  return false
+}
+
+export function issuesDiffer(before: readonly IssueFact[], now: readonly IssueFact[]): boolean {
+  if (before === now) return false
+  if (before.length !== now.length) return true
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i]!, b = now[i]!
+    if (a === b) continue
+    if (
+      (a.id ?? null) !== (b.id ?? null)
+      || (a.title ?? null) !== (b.title ?? null)
+      || (a.project ?? null) !== (b.project ?? null)
+      || (a.status ?? null) !== (b.status ?? null)
+      || (a.dueDate ?? null) !== (b.dueDate ?? null)
+      || (a.draft ?? null) !== (b.draft ?? null)
+      || !!a.declined !== !!b.declined
+    ) return true
+  }
+  return false
 }

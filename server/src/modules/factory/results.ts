@@ -34,9 +34,9 @@ export type AgentRan = { id: string; run: string; case: string; tested: TestedTe
 
 export type Results = {
   textOf(tx: Tx, accountId: AccountId, testCase: TestCase): Promise<TestedText>
-  latestIn(tx: Tx, accountId: AccountId, run: string): Promise<ReadonlyMap<string, TestResult>>
-  addFromAgent(tx: Tx, accountId: AccountId, ran: AgentRan): Promise<TestResult | null>
-  add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
+  latestIn(tx: Tx, accountId: AccountId, run: string, testCases?: readonly string[]): Promise<ReadonlyMap<string, TestResult>>
+  addFromAgent(tx: Tx, accountId: AccountId, items: readonly AgentRan[]): Promise<Array<TestResult | null>>
+  add(tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
   take(tx: Tx, accountId: AccountId, mutation: Mutation): Promise<Taken>
 }
@@ -48,6 +48,8 @@ function outcomeOf({ check: { command, exitCode, log }, blocked }: AgentRan): { 
 }
 
 const refused = (reason: Extract<Taken, { status: 'refused' }>['reason']): Taken => ({ status: 'refused', reason })
+
+const standingIn = (all: TestResult[], run: string): Standing<TestResult> => standingOf(notUndone(inOrder(all)).filter(one => one.run === run))
 
 export function createResults({ platform, records, store }: { platform: Pick<Platform, 'clock'>; records: WorkspaceHandle; store: FactoryStore }): Results {
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult | null> => {
@@ -96,22 +98,24 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return { title, preconditions, steps: listed, criterion: first, ...(second !== undefined && { also: second }) }
   }
 
-  const latestIn: Results['latestIn'] = async (tx, accountId, run) => {
-    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
+  const latestIn: Results['latestIn'] = async (tx, accountId, run, testCases) => {
+    const cases = testCases ?? (await store.read(accountId, 'testRuns', run, tx))?.data.cases ?? []
+    if (!cases.length) return new Map()
+    const all = (await records.list(accountId, 'testResults', { tx, testCases: cases })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
     return new Map([...Map.groupBy(all, one => one.case)].flatMap(([of, list]) => {
-      const { result, toConfirm } = standingOf(notUndone(inOrder(list)).filter(one => one.run === run))
+      const { result, toConfirm } = standingIn(list, run)
       const latest = toConfirm && (!result || result.agent) ? toConfirm : result
       return latest ? [[of, latest] as const] : []
     }))
   }
 
-  const resultsIn = async (tx: Tx, accountId: AccountId, run: string, of: string): Promise<{ heads: string[]; standing: Standing<TestResult> }> => {
-    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted && data.case === of ? [{ ...data, id }] : []))
-    return { heads: headsOf(all).map(one => one.id), standing: standingOf(notUndone(inOrder(all)).filter(one => one.run === run)) }
+  const history = async (tx: Tx, accountId: AccountId, testCases: readonly string[]): Promise<Map<string, TestResult[]>> => {
+    const all = (await records.list(accountId, 'testResults', { tx, testCases })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
+    return Map.groupBy(all, one => one.case)
   }
 
   const confirmed = async (tx: Tx, accountId: AccountId, testCase: TestCase, { run, case: of, confirms }: SentResult): Promise<TestedText> => {
-    const { toConfirm } = (await resultsIn(tx, accountId, run, of)).standing
+    const { toConfirm } = standingIn((await history(tx, accountId, [of])).get(of) ?? [], run)
     if (!toConfirm || toConfirm.id !== confirms) throw new HttpError(422, 'nothing_to_confirm', 'This pass can’t be confirmed any more. Look at the test case again.')
     const { first, second } = await criteriaOf(tx, accountId, testCase)
     const { criterion = null, also } = toConfirm.tested
@@ -119,7 +123,7 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return toConfirm.tested
   }
 
-  const make = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Applied> => {
+  const make = async (tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<Applied> => {
     const run = await store.read(accountId, 'testRuns', input.run, tx)
     const testCase = await store.read(accountId, 'testCases', input.case, tx)
     if (!run || !testCase || run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
@@ -134,13 +138,13 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return insert(tx, accountId, {
       ...more, ...(undoes && { undoes }), ...(confirms && { confirms }), step, project: run.data.project,
       tested: confirms ? await confirmed(tx, accountId, testCase.data as TestCase, input) : await testedOf(tx, accountId, testCase.data as TestCase, tested),
-      at: platform.clock.now().toISOString(), by: accountId,
+      at: platform.clock.now().toISOString(), by: person,
     })
   }
 
   const tryMake = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Taken> => {
     try {
-      return await make(tx, accountId, input)
+      return await make(tx, accountId, accountId, input)
     } catch (error) {
       if (error instanceof HttpError) return refused(error.code === 'too_large' ? 'too_large' : 'server_owned')
       throw error
@@ -150,25 +154,38 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   return {
     textOf,
     latestIn,
-    async add(tx, accountId, input) {
+    async add(tx, accountId, person, input) {
       await records.mutate(accountId, ORIGIN, [], { tx })
       const kept = await read(tx, accountId, input.id)
-      if (!kept) return (await make(tx, accountId, input)).record.data as TestResult
-      if (kept.run === input.run && kept.case === input.case) return kept
+      if (!kept) return (await make(tx, accountId, person, input)).record.data as TestResult
+      if (kept.by === person && kept.run === input.run && kept.case === input.case) return kept
       throw new HttpError(409, 'result_exists', 'Another result already uses this id. Record it again.')
     },
-    async addFromAgent(tx, accountId, ran) {
-      const { id, tested, check } = ran
+    async addFromAgent(tx, accountId, items) {
+      if (!items.length) return []
       await records.mutate(accountId, ORIGIN, [], { tx })
-      const before = await read(tx, accountId, id)
-      if (before) return before
-      const run = await store.read(accountId, 'testRuns', ran.run, tx)
-      const testCase = await store.read(accountId, 'testCases', ran.case, tx)
-      if (!run || !testCase || !run.data.cases.includes(ran.case) || run.data.archivedAt || run.data.completedAt) return null
-      const { heads, standing } = await resultsIn(tx, accountId, ran.run, ran.case)
-      if (standing.result && !standing.result.agent) return null
-      const at = platform.clock.now().toISOString()
-      return (await insert(tx, accountId, { id, project: run.data.project, run: ran.run, case: ran.case, ...outcomeOf(ran), step: null, files: [], tested, after: heads, agent: check, recordedAt: at, at, by: accountId })).record.data as TestResult
+      let prior: Map<string, TestResult[]> | undefined
+      const add = async (ran: AgentRan): Promise<TestResult | null> => {
+        const { id, tested, check } = ran
+        const before = await read(tx, accountId, id)
+        if (before) return before
+        const run = await store.read(accountId, 'testRuns', ran.run, tx)
+        const testCase = await store.read(accountId, 'testCases', ran.case, tx)
+        if (!run || !testCase || !run.data.cases.includes(ran.case) || run.data.archivedAt || run.data.completedAt) return null
+        prior ??= await history(tx, accountId, items.map(item => item.case))
+        const all = prior.get(ran.case) ?? []
+        const { result } = standingIn(all, ran.run)
+        if (result && !result.agent) return null
+        const at = platform.clock.now().toISOString()
+        const made = await insert(tx, accountId, { id, project: run.data.project, run: ran.run, case: ran.case, ...outcomeOf(ran), step: null, files: [], tested, after: headsOf(all).map(one => one.id), agent: check, recordedAt: at, at, by: accountId })
+        const saved = made.record.data as TestResult
+        all.push(saved)
+        prior.set(ran.case, all)
+        return saved
+      }
+      const added = []
+      for (const item of items) added.push(await add(item))
+      return added
     },
     isUndone,
     async take(tx, accountId, m) {

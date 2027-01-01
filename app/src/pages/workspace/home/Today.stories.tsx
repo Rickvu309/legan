@@ -24,7 +24,7 @@ const day = (days: number): string => {
 }
 
 const need = (reason: NeedReason, id: string, since: string, title: string, step: string, more: Partial<Need> = {}): Need => ({
-  id: `${reason}:${id}`, since, reason, product: 'office', title, key: null, project: null, path: `/workbench/${id}`, step, count: 1, issue: null, session: null, run: null, ...more,
+  id: `${reason}:${id}`, since, reason, product: 'office', title, key: null, project: null, path: `/work/${id}`, step, count: 1, issue: null, session: null, run: null, ...more,
 })
 const about = (key: string, project: string | null = null): Partial<Need> => ({ key, issue: key, project, path: `/issue/${key}` })
 const due = (key: string, days: number, title: string, project: string | null = null): Need => need('due', `${key}:${day(days)}`, `${day(days)}T00:00:00.000Z`, title, 'Finish it or move the date', about(key, project))
@@ -80,7 +80,7 @@ export const HomeToday: Story = {
     await expect(section).not.toHaveTextContent('Review the share purchase agreement')
     const first = t.getByRole('link', { name: /Clean up the client mailing list/ })
     await expect(first).toHaveTextContent(/ADV-84 Tax alert.*Answer Legan.*Due today/)
-    await expect(t.getAllByRole('link').map(pathOf)).toEqual(['/issue/ADV-84', '/workbench/b', '/factory/onboarding/tests/runs', '/issue/CL-16', '/workbench/e', '/issue/ADV-85', '/test-run/TR-4', '/issue/FIN-32', '/issue/OPS-8'])
+    await expect(t.getAllByRole('link').map(pathOf)).toEqual(['/issue/ADV-84', '/work/b', '/factory/onboarding/tests/runs', '/issue/CL-16', '/work/e', '/issue/ADV-85', '/test-run/TR-4', '/issue/FIN-32', '/issue/OPS-8'])
     await expect(t.getByRole('link', { name: /Book the room/ })).toHaveTextContent('Due yesterday')
     await expect(t.getByText(FROM_A_STRANGER)).toBeVisible()
   },
@@ -182,7 +182,7 @@ export const HomeTodayKeyboard: Story = {
     await userEvent.tab()
     await expect(link).toHaveFocus()
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(location.hash).toBe('#/workbench/e'))
+    await waitFor(() => expect(location.hash).toBe('#/work/e'))
   },
 }
 
@@ -204,7 +204,7 @@ export const HomeTodayNarrow: Story = {
       await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
       await expect(link.scrollWidth).toBeLessThanOrEqual(link.clientWidth)
       const title = link.querySelector('strong')!
-      await expect(title.getBoundingClientRect().height).toBeLessThanOrEqual(parseFloat(getComputedStyle(title).lineHeight) * 2 + 1)
+      await expect(title.getBoundingClientRect().height - parseFloat(getComputedStyle(title).paddingTop)).toBeLessThanOrEqual(parseFloat(getComputedStyle(title).lineHeight) * 2 + 1)
     }
   },
 }

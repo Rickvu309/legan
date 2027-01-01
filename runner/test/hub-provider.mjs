@@ -1,6 +1,36 @@
-import { randomInt } from 'node:crypto'
+import { once } from 'node:events'
+import { randomInt, randomUUID } from 'node:crypto'
 import { createServer, request } from 'node:http'
 import { createServer as tcp } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { within } from './clock.mjs'
+
+export async function waitEvent(stream, event, label, ms = 20_000) {
+  const stop = new AbortController()
+  const options = { signal: stop.signal }
+  const ended = () => { throw new Error(`The stream ended while waiting for ${label}`) }
+  try {
+    if (stream.closed || stream.destroyed || (event === 'data' && stream.readableEnded)) ended()
+    const events = [once(stream, event, options), once(stream, 'close', options).then(ended)]
+    if (event === 'data') events.push(once(stream, 'end', options).then(ended))
+    return await within(ms, Promise.race(events), label)
+  } finally {
+    stop.abort()
+  }
+}
+
+export async function firstOutput(child, label, ms) {
+  const failed = error => child.stdout.destroy(error)
+  child.once('error', failed)
+  try {
+    return await waitEvent(child.stdout, 'data', label, ms)
+  } catch (error) {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    throw new Error(`Waiting for ${label} failed. Exit: ${child.exitCode}, signal: ${child.signalCode}`, { cause: error })
+  } finally {
+    child.off('error', failed)
+  }
+}
 
 export const HUBS_SAY = 'The hub doesn’t answer this address.'
 
@@ -12,13 +42,35 @@ export const listen = (server, port = 0) => new Promise((ok, no) => {
 })
 
 export async function freePort() {
-  for (;;) {
+  let last
+  const deadline = performance.now() + 20_000
+  for (let tries = 0; tries < 100 && performance.now() < deadline; tries++) {
     const probe = tcp()
-    const port = await listen(probe, randomInt(20_000, 32_000)).catch(() => null)
-    if (!port) continue
-    await new Promise(ok => probe.close(ok))
-    return port
+    const port = randomInt(20_000, 32_000)
+    try {
+      await within(10_000, listen(probe, port), `opening the test port ${port}`)
+      return port
+    } catch (error) {
+      if (!['EADDRINUSE', 'EACCES'].includes(error.code)) throw error
+      last = error
+    } finally {
+      if (probe.listening) await within(10_000, new Promise(ok => probe.close(ok)), `closing the test port ${port}`)
+    }
   }
+  throw new Error('Could not find a free port for the test hub', { cause: last })
+}
+
+export const hubPort = () => randomInt(24_000, 32_000)
+
+export async function startOnFreePort(hub, choose) {
+  for (let tries = 0; tries < 50; tries++) {
+    if (tries % 10 === 0) choose(hubPort())
+    if (tries) await sleep(30)
+    else await hub.start()
+    if (hub.address()) return hub.address()
+  }
+  await hub.close({ waitMs: 0 })
+  throw new Error('The test hub found no free port')
 }
 
 export async function bytesOf(stream) {
@@ -27,11 +79,20 @@ export async function bytesOf(stream) {
   return Buffer.concat(pieces)
 }
 
-export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
+export async function standInProvider(t, answer = (_, res) => res.end('{}'), own = `/${randomUUID()}`) {
   const requests = []
   const provider = { requests, answer }
   const server = createServer(async (req, res) => {
-    const seen = { method: req.method, path: req.url, headers: req.headers, body: null, left: false }
+    const raw = req.url ?? '/'
+    const path = raw.split('?')[0]
+    if (path !== own && !path.startsWith(`${own}/`)) {
+      try { t.diagnostic(`stand-in ${req.method} ${raw} ${Object.keys(req.headers).join(',')} ${server.address()?.port ?? ''}`) } catch {}
+      res.writeHead(404)
+      req.resume()
+      res.end()
+      return
+    }
+    const seen = { method: req.method, path: raw.slice(own.length) || '/', headers: req.headers, body: null, left: false }
     res.on('close', () => { seen.left = !res.writableFinished })
     requests.push(seen)
     try {
@@ -41,18 +102,16 @@ export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
       res.destroy()
     }
   })
-  provider.address = `http://127.0.0.1:${await listen(server)}`
+  provider.address = `http://127.0.0.1:${await listen(server)}${own}`
   t.after(() => new Promise(ok => { server.close(ok); server.closeAllConnections() }))
   return provider
 }
 
 export function begin(port, { method = 'POST', path = '/v1/messages', headers = {}, host = '127.0.0.1' } = {}) {
   const req = request({ host, port, method, path, headers, agent: false })
-  const answered = new Promise((ok, no) => {
-    req.once('response', ok)
-    req.on('error', no)
-  })
-  answered.catch(() => {})
+  req.on('error', () => {})
+  const answered = waitEvent(req, 'response', `the hub to answer ${method} ${path}`).then(([res]) => res)
+  answered.catch(() => req.destroy())
   return { req, answered }
 }
 

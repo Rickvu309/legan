@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import test from 'node:test'
 import { legan } from '../home.mjs'
 import { isStill, recordOf } from '../hub-service.mjs'
 import { newInvitation } from '../hub-invite.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { usedOf } from '../hub-usage.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
+import { AGENTS } from '../agents.mjs'
 import { agentLines } from '../cli.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -23,7 +27,18 @@ function cli(env, args) {
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
   const exited = new Promise(ok => child.on('close', code => ok(code)))
-  return { child, exited, output: () => output }
+  const ends = async name => {
+    let timer
+    const late = new Promise(ok => { timer = setTimeout(ok, 2 * WIDE, 'late') })
+    const code = await Promise.race([exited, late])
+    clearTimeout(timer)
+    if (code !== 'late') return code
+    const { exitCode, signalCode } = child
+    const how = exitCode ?? signalCode
+    for (const pipe of [child.stdout, child.stderr]) pipe.destroy()
+    throw new Error(`${name} ${how === null ? 'was still running' : `had ended with ${how}, but something kept its output open`} after ${2 * WIDE / 1000} seconds. It printed:\n${output || 'nothing'}`)
+  }
+  return { child, exited, ends, output: () => output }
 }
 const envOf = ({ home, commands }) => ({ LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex })
 
@@ -41,7 +56,7 @@ test('pair trades a code for a device token, keeps it readable only by this user
   }
   assert.ok(config.token.length > 20)
   assert.ok(!run.output().includes(config.token), 'the token is never printed')
-  assert.match(run.output(), /Connected this computer to .* as “Quan laptop”/)
+  assert.match(run.output(), /Connected as Quan laptop \(/)
   const machine = ctx.backend.machines.get(config.machineId)
   assert.equal(machine.name, 'Quan laptop')
   const again = cli({ ...fresh, LEGAN_HOME: join(ctx.dir, 'other') }, ['pair', code, '--server', ctx.backend.url])
@@ -94,7 +109,7 @@ test('paired by another account, a computer starts with no repositories, no shar
   assert.deepEqual(kept, [[], false, 0, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
-  assert.match(output, /account it was connected to before no longer lists it/)
+  assert.match(output, /Previous account removed/)
   assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI addresses, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
@@ -214,7 +229,7 @@ test('while a hub can’t be ended, the computer is not connected to the new acc
   hubStore(ctx.home).setLive({ ...await recordOf(2), address: null })
   ctx.backend.behave({ sameAccount: false })
   for (let round = 0; round < 2; round++) {
-    const run = cli({ ...envOf(ctx), NODE_OPTIONS: HURRIED, XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+    const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(HURRIED), XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
     assert.equal(await run.exited, 1, run.output())
     assert.match(run.output(), /not connected to the new account.*can’t be ended \(process 2\)\. Restart this computer, then try again\.\nAfter that, copy a fresh command from Legan \(Router\)/s)
     assert.doesNotMatch(run.output(), /Connected this computer|internet connection|^\s+at /m)
@@ -226,7 +241,7 @@ const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os 
 
 test('a first pairing needs no entry in the computer’s list of users', async t => {
   const ctx = await setup(t)
-  const run = cli({ ...envOf(ctx), NODE_OPTIONS: NAMELESS, LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(NAMELESS), LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
   assert.equal(await run.exited, 0, run.output())
   assert.match(run.output(), /Connected|connected/)
 })
@@ -259,17 +274,17 @@ test('status says the computer is connected and which agents are ready, with the
   const ctx = await setup(t)
   const ok = cli(envOf(ctx), ['status'])
   assert.equal(await ok.exited, 0, ok.output())
-  assert.match(ok.output(), /Connected to Legan as “test-computer”\./)
-  assert.match(ok.output(), /Claude Code: ready \(version 2\.1\.347\)\./)
-  assert.match(ok.output(), /Codex: ready \(version 0\.177\.3\)\./)
+  assert.match(ok.output(), /Connected as test-computer/)
+  assert.match(ok.output(), /✓ Claude Code\s+Ready\s+v2\.1\.347/)
+  assert.match(ok.output(), /✓ Codex\s+Ready\s+v0\.177\.3/)
   const signedOut = cli({ ...envOf(ctx), LEGAN_FAKE_SIGNED_OUT: '1' }, ['status'])
   await signedOut.exited
-  assert.match(signedOut.output(), /Claude Code: installed, but not signed in\. To sign in, run: claude/)
-  assert.match(signedOut.output(), /Codex: installed, but not signed in\. To sign in, run: codex login/)
-  assert.match(signedOut.output(), /Legan needs Claude Code or Codex ready/)
+  assert.match(signedOut.output(), /○ Claude Code\s+Not signed in\s+→ run: claude/)
+  assert.match(signedOut.output(), /○ Codex\s+Not signed in\s+→ run: codex login/)
+  assert.doesNotMatch(signedOut.output(), /Legan needs /)
   const missing = cli({ ...envOf(ctx), LEGAN_CODEX: join(ctx.dir, 'no-codex') }, ['status'])
   await missing.exited
-  assert.match(missing.output(), /Codex: not installed\. To use it, install it with: npm install -g @openai\/codex/)
+  assert.match(missing.output(), /✕ Codex\s+Not installed\s+→ npm install -g @openai\/codex/)
   ctx.backend.revoke()
   const revoked = cli(envOf(ctx), ['status'])
   assert.equal(await revoked.exited, 2)
@@ -287,8 +302,8 @@ test('status names the added folder that stops chats and documents with Claude C
     await run.exited
     return run.output()
   }
-  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Claude Code: ready to build \(version [0-9.]+\)\. Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
-  assert.match(await said({}), /Claude Code: ready \(version/)
+  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /○ Claude Code\s+Ready to build\s+v[0-9.]+\n\s+Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
+  assert.match(await said({}), /✓ Claude Code\s+Ready\s+v/)
 })
 
 test('service logs to runner.log, reports its version, and after a disconnect stays off for good with a plain line in the log', async t => {
@@ -381,10 +396,11 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const { pid } = calls(dir)[0]
   await eventually(() => home.readState().runs[run.id]?.[process.platform === 'win32' ? 'pid' : 'kept'], 'the agent in the state file')
   const second = cli(envOf(ctx), ['start'])
-  assert.equal(await second.exited, 1)
+  t.after(() => second.child.kill('SIGKILL'))
+  assert.equal(await second.ends('The second runner'), 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
-  await first.exited
+  await first.ends('The killed runner')
   await eventually(() => !alive(pid), 'the agent to end with its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
@@ -400,6 +416,80 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
 })
 
+const LIMIT = { tokens: { max: 100, per: 'day' }, requests: null }
+const HAS_HUBS = process.platform !== 'win32'
+
+async function sharedHub({ home }) {
+  const store = hubStore(home)
+  const made = new Date().toISOString()
+  store.saveGuests([{ id: 'guest_an', name: 'An', computer: 'laptop', hash: 'c'.repeat(64), device: { id: 'n3', user: '8' }, invite: 'invite_an', addedAt: made }])
+  store.saveLimit('guest_an', LIMIT)
+  store.setLive({ ...(HAS_HUBS ? await recordOf(process.pid) : { pid: process.pid, started: Date.now() }), address: '127.0.0.1:47820' })
+  const records = join(store.folder, 'usage', 'records')
+  mkdirSync(records, { recursive: true })
+  for (const later of [0, 1]) {
+    const now = new Date()
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + later, 12)
+    writeFileSync(join(records, `${[day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-')}.jsonl`), `${JSON.stringify({ id: `answer_${later}`, caller: 'guest_an', account: 'a1', model: 'm', kind: null, fresh: 0, cached: 0, written: 0, output: 40, counted: true, result: 'done' })}\n`)
+  }
+  return store
+}
+
+const UNREADABLE = {
+  'live.json': { folder: false, guest: undefined },
+  'limits.json': { folder: false, guest: { limit: undefined, used: undefined } },
+  'usage/records': { folder: true, guest: { limit: LIMIT, used: null } },
+  '': { folder: true, guest: undefined },
+}
+
+test('a runner starts and connects when the files of its hub can’t be read', async t => {
+  const ctx = await setup(t)
+  const { backend, config, home } = ctx
+  const store = await sharedHub(ctx)
+  const machine = () => backend.machines.get(config.machineId)
+  const guest = () => machine().hub?.state?.guests?.[0]
+  async function starts(why, expected) {
+    const polls = machine().polls
+    machine().hub = null
+    const run = cli(envOf(ctx), ['start'])
+    t.after(() => run.child.kill('SIGKILL'))
+    try {
+      await eventually(() => machine().polls >= polls + 3, `three polls with ${why}`, WIDE, { during: run.exited })
+      if (HAS_HUBS) await eventually(() => machine().hub && isDeepStrictEqual(guest() && { limit: guest().limit, used: guest().used && guest().used.tokens }, expected), `the report with ${why}`, WIDE, { during: run.exited })
+    } catch (error) {
+      throw new Error(`${error.message}. It reported ${JSON.stringify(machine().hub)} and printed:\n${run.output()}`, { cause: error })
+    } finally {
+      run.child.kill()
+      await run.exited
+    }
+  }
+  const usedNow = () => usedOf(home, { guest: 'guest_an', limit: LIMIT })
+
+  await starts('every file readable', { limit: LIMIT, used: 40 })
+  for (const [name, { folder, guest: expected }] of Object.entries(UNREADABLE)) {
+    const file = join(store.folder, name)
+    const aside = join(ctx.dir, 'aside')
+    renameSync(file, aside)
+    if (folder) writeFileSync(file, 'not a folder')
+    else mkdirSync(file)
+    await starts(`something else in the place of hub/${name}`, expected)
+    if (name === 'live.json') assert.equal((await usedNow()).tokens, 40)
+    if (name === 'usage/records') assert.equal(await usedNow(), null)
+    rmSync(file, { recursive: true })
+    renameSync(aside, file)
+
+    if (!HAS_HUBS || process.getuid() === 0) continue
+    const { mode } = statSync(file)
+    chmodSync(file, 0)
+    try {
+      await starts(`no permission for hub/${name}`, name ? expected : { limit: LIMIT, used: 40 })
+    } finally {
+      chmodSync(file, mode & 0o777)
+    }
+  }
+  await starts('every file readable again', { limit: LIMIT, used: 40 })
+})
+
 test('start with a revoked token stops and says so, with exit code 2', async t => {
   const ctx = await setup(t)
   ctx.backend.revoke()
@@ -407,6 +497,27 @@ test('start with a revoked token stops and says so, with exit code 2', async t =
   assert.equal(await run.exited, 2)
   assert.match(run.output(), /no longer linked to Legan/)
   assert.ok(!run.output().includes(ctx.config.token))
+})
+
+const NO_START_KNOWN = `--import=data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+const read = fs.readFileSync
+fs.readFileSync = (path, ...rest) => { if (path === '/proc/sys/kernel/random/boot_id') throw new Error('not allowed'); return read(path, ...rest) }
+os.uptime = () => { throw new Error('not allowed') }
+syncBuiltinESMExports()`)}`
+
+test('a computer that doesn’t say when it started connects, and asks Legan again and again', async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(NO_START_KNOWN) }, ['start'])
+  t.after(() => run.child.kill('SIGKILL'))
+  const machine = ctx.backend.machines.get(ctx.config.machineId)
+  await eventually(() => machine.polls > 0, 'the first poll', 15_000)
+  const done = ctx.backend.queueRun({ prompt: 'write a note', folder: 'issue-1' })
+  await ctx.backend.settled(done.id)
+  await eventually(() => machine.polls > 1, 'the next poll', 15_000)
+  assert.equal(done.status, 'done')
+  assert.doesNotMatch(run.output(), /not allowed|Couldn't poll/)
 })
 
 test('start before pairing says how to pair', async t => {
@@ -439,7 +550,39 @@ test('status says that Codex can’t start when Ubuntu stops it, what the comman
 })
 
 test('status says that Codex is too old before it says anything about its sandbox', () => {
-  const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
-  assert.equal(codex, `Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`)
-  assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
+  const lines = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
+  assert.match(lines.join('\n'), new RegExp(`Codex\\s+Update needed\\n\\s+Codex 0\\.138\\.0 is too old to be kept inside the folder of its work\\. Update it to ${process.platform === 'darwin' ? '0\\.156\\.0' : '0\\.139\\.0'} or newer on this computer\\.`))
+  assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }]).join('\n'), /safety sandbox can’t start on this computer/)
+})
+
+const NEEDS = 'Legan needs Claude Code or Codex on this computer to do work here.'
+const needed = (agents, system) => agentLines(agents, {}, system).map(line => line.trim()).filter(line => line.startsWith('Legan needs'))
+
+test('status names the agents Legan needs only while no agent it works with on that system is installed', () => {
+  const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => ({ id, version: '9.9.9' }))
+  for (const system of ['linux', 'darwin', 'win32']) {
+    assert.deepEqual(needed([], system), [NEEDS], system)
+    for (const agent of [claude, codex]) for (const problem of [undefined, 'signed_out', 'sandbox']) assert.deepEqual(needed([{ ...agent, problem }], system), [], `${agent.id} ${problem} ${system}`)
+  }
+  for (const problem of [undefined, 'signed_out', 'outdated', 'sandbox']) assert.deepEqual(needed([{ ...grok, problem }], 'linux'), [], problem)
+  for (const [system, problem] of [['darwin', 'not_on_mac'], ['win32', 'sandbox']]) assert.deepEqual(needed([{ ...grok, problem }], system), [NEEDS], system)
+})
+
+test('status gives each installed agent with a problem its own line that says what to do, or that Legan can’t use it here and how to install another', () => {
+  const steps = /→ run: \S+|Update it to \d|update to \d/
+  for (const [agent, says] of [
+    [{ id: 'claude', version: '9.9.9', problem: 'signed_out' }, steps],
+    [{ id: 'codex', version: '9.9.9', problem: 'signed_out' }, steps],
+    [{ id: 'codex', version: '0.138.0', noSandbox: true }, steps],
+    [{ id: 'grok', version: '1.0.121', problem: 'signed_out' }, steps],
+    [{ id: 'grok', version: '1.0.100', problem: 'outdated' }, steps],
+    [{ id: 'codex', version: '9.9.9', problem: 'sandbox', noSandbox: true }, /Legan can’t use it here/],
+    [{ id: 'grok', version: '1.0.121', problem: 'sandbox' }, /Legan can’t use it here/],
+  ]) {
+    const lines = agentLines([agent], {}, 'linux')
+    const out = lines.join('\n')
+    assert.match(out, new RegExp(AGENTS[agent.id].name), `${agent.id} ${agent.problem}`)
+    assert.match(out, says, `${agent.id} ${agent.problem}`)
+    assert.ok(lines.some(line => /Not installed\s+→ \S/.test(line)), `${agent.id} ${agent.problem}`)
+  }
 })

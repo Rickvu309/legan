@@ -2,14 +2,11 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { BotHit } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, IconButton, Inline, Input, Spinner, Stack, Text } from '../../design-system/index.ts'
 import type { Source } from './conversation.ts'
-import { channelName, dayOf, timeOf } from './words.ts'
+import { NONE, searchPage, whileSearching, type Found } from './searchPage.ts'
+import { channelName, dayOf, timeOf, whyOf } from './words.ts'
 
 const PAUSE_MS = 250
 const MOST = 200
-
-type Found = { words: string; status: 'idle' | 'loading' | 'ready' | 'failed'; hits: BotHit[]; before: string | null }
-
-const NONE: Found = { words: '', status: 'idle', hits: [], before: null }
 
 const countOf = ({ hits, before }: Found) => (before ? `First ${hits.length} messages` : hits.length === 1 ? '1 message' : `${hits.length} messages`)
 
@@ -22,12 +19,13 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
   const asked = useRef(0)
   const words = text.trim()
 
-  async function read(wanted: string, from: Found | null) {
+  async function read(wanted: string, page: Found | null) {
+    const request = searchPage(wanted, page)
     const mine = ++asked.current
-    setFound(before => ({ ...(from ?? before), words: wanted, status: 'loading' }))
-    const next = await source.search(wanted, from?.before ?? null).catch(() => null)
+    setFound(shown => whileSearching(request, shown))
+    const next = await source.search(request.words, request.before).catch((error: unknown) => ({ why: whyOf(error) }))
     if (mine !== asked.current) return
-    setFound(before => (next ? { words: wanted, status: 'ready', hits: [...(from?.hits ?? []), ...next.hits], before: next.before } : { ...before, status: 'failed' }))
+    setFound('why' in next ? { ...request, status: 'failed', why: next.why } : { words: wanted, status: 'ready', hits: [...request.hits, ...next.hits], before: next.before })
   }
 
   useEffect(() => {
@@ -58,7 +56,7 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
       </div>
       <p className="sr-only" role="status">{status === 'ready' && hits.length > 0 ? countOf(found) : ''}</p>
       {status === 'failed' ? (
-        <Callout role="alert" tone="error" title="Couldn’t search"><Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void read(words, hits.length && before ? found : null)}>Try again</Button></Stack></Callout>
+        <Callout role="alert" tone="error" title="Couldn’t search"><Stack align="start">{found.why}<Button size="sm" onClick={() => void read(words, found)}>Try again</Button></Stack></Callout>
       ) : status === 'loading' && !hits.length ? <Stack padding={4} align="center"><Spinner label="Searching" /></Stack>
         : status === 'ready' && !hits.length ? <Stack align="start" padding={2}><Text tone="muted" role="status">No messages match “{found.words}”</Text><Button size="sm" onClick={clear}>Clear search</Button></Stack>
           : hits.length > 0 && <>
@@ -72,7 +70,7 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
                 </li>
               ))}
             </ul>
-            {before && <Button size="sm" loading={isMore} onClick={() => void read(words, found)}>Show more</Button>}
+            {before && found.words === words && <Button size="sm" loading={isMore} onClick={() => void read(words, found)}>Show more</Button>}
           </>}
     </Stack>
   )

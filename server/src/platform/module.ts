@@ -21,19 +21,32 @@ export type Platform = {
   every: Every
 }
 
-export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; atRunnerHost?: 'open' | 'refused' } }
+export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; within(request: Request): Promise<Response>; atRunnerHost?: 'open' | 'refused'; atMcpHost?: 'refused' } }
+
+export type Closing = { again: boolean; leftMs: number; untold: Set<string> }
 
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void
+  direct?(app: Hono<Env>): void
   deviceKnown?(token: string): Promise<boolean>
   erase?: {
-    close?(accountId: AccountId, tell: (note: string) => void): Promise<void>
+    release?(accountId: AccountId, asOf: Date, rehearse: boolean): Promise<Record<string, number>>
+    ready?(tx: Tx, accountId: AccountId): Promise<boolean>
+    close?(accountId: AccountId, tell: (note: string) => void, closing?: Closing): Promise<void>
     stop?(accountId: AccountId, waitMs: number): Promise<void>
     signIn?: string
     addresses?: string
+    lockFirst?: readonly string[]
     lock?: string
-    files?: { table: string; column: string; lock(tx: Tx, key: string): Promise<unknown> }
+    files?: {
+      table: string
+      column: string
+      remember(tx: Tx, rows: readonly { id: string; key: string | null }[]): Promise<{ topic: string; messageKey: string; key: string }[]>
+      remove(key: string): Promise<boolean>
+    }
     rows?: Readonly<Record<string, string>>
+    personal?: Readonly<Record<string, { person: string; when?: string; recipient?: string }>>
+    empties?: readonly { table: string; where: string; set: Readonly<Record<string, string | null | { from: string }>> }[]
     keeps?: Readonly<Record<string, string>>
   }
 }
@@ -46,6 +59,10 @@ export type Module<H extends object = object> = {
   start(platform: Platform, use: Use): H & ModuleHandle
 }
 
+const names = new WeakMap<ModuleHandle, string>()
+
+export const moduleName = (handle: ModuleHandle): string => names.get(handle) ?? 'unknown'
+
 export function startModules(modules: readonly Module[], platform: Platform): ModuleHandle[] {
   const started = new Map<Module, ModuleHandle>()
   return modules.map(module => {
@@ -56,6 +73,7 @@ export function startModules(modules: readonly Module[], platform: Platform): Mo
     }
     const handle = module.start(platform, use)
     started.set(module, handle)
+    names.set(handle, module.name)
     return handle
   })
 }

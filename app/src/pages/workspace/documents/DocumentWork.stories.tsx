@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
-import { getRoute } from '../../../lib/router.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { addCongVan, addServerDocuments } from './storySetups.ts'
 import type { AgentSession } from '../../../../../shared/index.ts'
@@ -77,12 +77,12 @@ const opened = (setup: () => string, name: string, play: Play): Story => {
 
 const details = async () => within(await screen.findByRole('dialog', { name: 'Document metadata' }, { timeout: 5000 }))
 
-const threadLinks = (pop: Awaited<ReturnType<typeof details>>) => pop.queryAllByRole('link').filter(a => a.getAttribute('href')?.includes('/workbench/'))
+const threadLinks = (pop: Awaited<ReturnType<typeof details>>) => pop.queryAllByRole('link').filter(a => a.getAttribute('href')?.includes('/work/'))
 
 export const DocumentWorkMadeFromWork = opened(madeFromWork, 'Document work, made from Work with no issue', async () => {
   const pop = await details()
   await waitFor(() => expect(threadLinks(pop).map(a => a.textContent)).toEqual([expect.stringContaining('Write the Q4 revenue report')]))
-  await expect(threadLinks(pop)[0]!.getAttribute('href')).toContain('/workbench/ses-made')
+  await expect(threadLinks(pop)[0]!.getAttribute('href')).toContain('/work/ses-made')
   await expect(pop.queryByText('Linked issue')).toBeNull()
 })
 
@@ -123,7 +123,7 @@ export const DocumentWorkLongTitles = opened(longTitles, 'Document work, long ti
 export const DocumentWorkOpensThread = opened(madeFromWork, 'Document work, a thread opens in Work', async () => {
   const pop = await details()
   await userEvent.click(await waitFor(() => threadLinks(pop)[0]!))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench/ses-made'))
+  await waitFor(() => expect(getRoute().path).toBe('/work/ses-made'))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Document metadata' })).toBeNull())
 })
 
@@ -141,9 +141,9 @@ export const DeckWorkChat: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
     const chat = await deckChips(canvasElement).findByRole('link', { name: /Make the land review deck/ })
-    await expect(chat).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck'))
+    await expect(chat).toHaveAttribute('href', expect.stringContaining('/work/ses-deck'))
     await userEvent.click(chat)
-    await waitFor(() => expect(getRoute().path).toBe('/workbench/ses-deck'))
+    await waitFor(() => expect(getRoute().path).toBe('/work/ses-deck'))
   },
 }
 
@@ -155,6 +155,31 @@ export const DeckWorkItem: Story = {
     const item = await deckChips(canvasElement).findByRole('link', { name: new RegExp(id) })
     await expect(item).toHaveAttribute('href', expect.stringContaining('/issue/' + id))
     await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the land review deck/ })).toBeNull()
+  },
+}
+const deckInLibrary = () => {
+  const path = deckFrom(() => [])()
+  update(s => ({
+    documents: s.documents.map(d => d.id === 'deck-run-1' ? { ...d, owner: s.session.me, visibility: 'Advisory' } : d),
+    library: [{ id: 'lib-land-deck', doc: 'deck-run-1', group: 'Project files' }, ...s.library],
+  }))
+  return path
+}
+
+export const DeckWithoutProject: Story = {
+  ...page('/documents', { setup: deckInLibrary }), name: 'Document work, a deck taken out of its project is Restricted',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    await userEvent.click(deckChips(canvasElement).getByRole('button', { name: /Tax alert/ }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'No project' }))
+    await deckChips(canvasElement).findByRole('button', { name: 'Add project' })
+    navigate('/library')
+    const row = await waitFor(() => {
+      const found = [...canvasElement.querySelectorAll<HTMLElement>('[role=row]')].find(one => one.textContent.includes('Land review deck'))
+      if (!found) throw new Error('The Library does not list the deck yet.')
+      return found
+    })
+    await expect(within(row).getByText('Restricted')).toBeVisible()
   },
 }
 export const DeckWorkChatStaysPut: Story = {
@@ -169,7 +194,7 @@ export const DeckWorkChatStaysPut: Story = {
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(deckChips(canvasElement).queryByRole('link', { name: /Check the deck numbers/ })).toBeNull()
     const chip = await deckChips(canvasElement).findByRole('link', { name: /Read the land deck/ })
-    await expect(chip).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck-first'))
+    await expect(chip).toHaveAttribute('href', expect.stringContaining('/work/ses-deck-first'))
   },
 }
 const LONG_CHAT = 'Make the land review deck for the regional partners with every quarter of pipeline numbers, the hiring plan, the open risks and the decisions we need from the board'

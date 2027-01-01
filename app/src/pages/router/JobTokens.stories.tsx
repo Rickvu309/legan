@@ -43,8 +43,8 @@ const COUNTS: Count[] = [
 const FIRST = '2026-12-02T09:00:00.000Z'
 const weekly = (rows: Count[], first: string | null = FIRST): Jobs => async from => ({ from, first, rows: from === '2026-12-14' ? rows : [] })
 
-const shows = ({ jobs = weekly(COUNTS), runs = [], computers = FLEET, hubs = [] }: { jobs?: Jobs; runs?: AgentRun[]; computers?: Computer[]; hubs?: Hub[] } = {}) => page('/router', {
-  setup: () => update(s => ({ computers, hubs, agentAccounts: [], agentRuns: runs, agentSessions: [...s.agentSessions, ...runs.map(run => ({ ...SESSION, id: run.session, title: `Report ${run.id}` }))] })),
+const shows = ({ jobs = weekly(COUNTS), runs = [], computers = FLEET, hubs = [], joined = false }: { jobs?: Jobs; runs?: AgentRun[]; computers?: Computer[]; hubs?: Hub[]; joined?: boolean } = {}) => page('/router', {
+  setup: () => update(s => ({ ...(joined && { workspace: { ...s.workspace, role: 'Member', isShared: true } }), computers, hubs, agentAccounts: [], agentRuns: runs, agentSessions: [...s.agentSessions, ...runs.map(run => ({ ...SESSION, id: run.session, title: `Report ${run.id}` }))] })),
   now: atClock(STORY_NOW),
   beforeEach: () => {
     const before = { ...hubCalls }
@@ -91,7 +91,16 @@ export const EachJob: Story = {
   }),
   name: 'What happened, with the tokens of each job',
   play: async ({ canvasElement }) => {
-    await waitFor(async () => expect(await says(canvasElement)).toEqual(['Running', '12,431 tokens, 11,800 of them from the cache.Done', '631 tokens.Done', 'Tokens not counted.Failed', ...Array(5).fill('Done')]))
+    await waitFor(async () => expect(await says(canvasElement)).toEqual(['RunningStop', '12,431 tokens, 11,800 of them from the cache.Done', '631 tokens.Done', 'Tokens not counted.Failed', ...Array(5).fill('Done')]))
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
+export const UnknownState: Story = {
+  ...shows({ runs: [job('running', 1, { state: 'running', endedAt: null }), job('newer', 5, { state: 'newer_state' as never, tokens: spent(0) }), job('cached', 9, { tokens: spent(11_800) })] }),
+  name: 'What happened, with a job in a state this page doesn’t know',
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => expect(await says(canvasElement)).toEqual(['RunningStop', '631 tokens.Unknown state', '12,431 tokens, 11,800 of them from the cache.Done']))
     canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
   },
 }
@@ -137,6 +146,15 @@ export const FirstWeek: Story = {
     await expect(tokens.getByText('Earlier jobs aren’t in these numbers.')).toBeVisible()
     await expect(tokens.getByText(/Jobs through a hub are counted here and on the hub’s page\.$/)).toBeVisible()
     await expect(tokens.queryByRole('button', { name: /^Week/ })).toBeNull()
+  },
+}
+
+export const JoinedWorkspace: Story = {
+  ...shows({ hubs: [HUB], joined: true }),
+  name: 'In a workspace of someone else the tokens speak of no hub page',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await expect((await section(canvasElement)).getByText('Tokens your jobs used, as each program reported them.')).toBeVisible()
   },
 }
 

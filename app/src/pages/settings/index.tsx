@@ -2,13 +2,15 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
-import { ROWS } from './search.ts'
-import { Crumbs, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
+import { searchHits } from './search.ts'
+import { Crumbs, findsIn, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
 import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { available, hiddenPath, factoryOn } from '../../lib/available.ts'
+import { hiddenPath, factoryOn } from '../../lib/available.ts'
+import { mayOpen } from './entries.ts'
+import { NotYours } from './NotYours.tsx'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.tsx'
@@ -20,6 +22,7 @@ import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } f
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
 import { OneComputer } from './oneComputer.tsx'
+import { HubReachOf } from './otherComputers.tsx'
 import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Readable } from './readable.tsx'
@@ -42,6 +45,7 @@ actions.addComputer = openAddComputer
 actions.editLabel = openLabel
 const PARTS = { computers: ComputerRows, ai: MySources, work: WhatGoesWhere, models: ModelsAndPermissions }
 actions.Computers = ({ at, id }) => {
+  if (at.part === 'hub') return id && <ComputersPlace value={at}><HubReachOf id={id} /></ComputersPlace>
   const Part = at.part ? PARTS[at.part] : ComputerSettings
   return <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <Part />}</ComputersPlace>
 }
@@ -59,47 +63,46 @@ onRoute(trackApp)
 const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV: NavGroup[] = [
-  { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
+  { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings' }] },
   { group: 'Account', items: [
-    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources unsent draft missing text' },
-    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions browsers devices logged in log out sign out' },
-    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
-    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
-    { id: 'router', label: 'Router', icon: 'computer', to: '/router', words: 'local agents accounts claude code codex worker runner model sandbox device computers this computer add remove' },
+    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences' },
+    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account' },
+    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
+    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
+    { id: 'router', label: 'Router', icon: 'computer', to: '/router' },
   ] },
   { group: 'Issues', items: [
-    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
-    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'issue draft templates' },
+    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels' },
+    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates' },
   ] },
   { group: 'Projects', items: [
-    { id: 'project-statuses', label: 'Statuses', icon: 'projects', to: '/settings/project-statuses', words: 'project status planned active completed health' },
-    { id: 'project-updates', label: 'Updates', icon: 'insights', to: '/settings/project-updates', words: 'project updates reminders schedule' },
+    { id: 'project-statuses', label: 'Statuses', icon: 'projects', to: '/settings/project-statuses' },
+    { id: 'project-updates', label: 'Updates', icon: 'insights', to: '/settings/project-updates' },
   ] },
   { group: 'Features', items: [
-    { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents', words: 'ai agents legan approver usage drafts' },
-    { id: 'work', label: 'Work', icon: 'railWorkbench', to: '/settings/work', words: 'runs tasks legan' },
-    { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations', words: 'rules triggers' },
-    { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews', words: 'approval approver drafts' },
-    { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives', words: 'goals updates' },
-    { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents', words: 'docs access history export' },
-    { id: 'factory', label: 'Software factory', icon: 'gear', to: '/settings/factory', words: 'requirements blueprints work orders build code pull requests' },
+    { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents' },
+    { id: 'work', label: 'Work', icon: 'railWork', to: '/settings/work' },
+    { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations' },
+    { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews' },
+    { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives' },
+    { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents' },
+    { id: 'factory', label: 'Software factory', icon: 'gear', to: '/settings/factory' },
   ] },
   { group: 'Integrations', items: [
-    { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
-    { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
-    { id: 'email', label: 'Email', icon: 'mail', to: channelPath('email'), words: 'requests forward triage allowed senders test message' },
-    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: channelPath('telegram'), words: 'requests chat bot code triage test message' },
+    { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections' },
+    { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail' },
+    { id: 'email', label: 'Email', icon: 'mail', to: channelPath('email') },
+    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: channelPath('telegram') },
   ] },
   { group: 'Administration', items: [
-    { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
-    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams', words: 'private visibility create' },
-    { id: 'members', label: 'Members', icon: 'people', to: '/settings/members', words: 'people invite roles admin' },
-    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security', words: 'sign in google domains session audit log agent safety' },
-    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing', words: 'plan invoices payment seats' },
-    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import', words: 'import csv sheets upload' },
+    { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace' },
+    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams' },
+    { id: 'members', label: 'Members', icon: 'people', to: '/settings/members' },
+    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security' },
+    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing' },
+    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import' },
   ] },
 ]
-
 
 const TEAM_ICON: Record<string, string> = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 
@@ -120,25 +123,14 @@ function parentOf(section: string | undefined, id: string | undefined): string |
   return null
 }
 
-const HIDDEN_ROWS = new Set([
-  ...available('usage') ? [] : ['Drafts this month'],
-  ...available('agentAccess') ? [] : ['Who can assign work', 'Share draft feedback'],
-  ...available('reviews') ? [] : ['Send email', 'Show sources beside drafts'],
-  ...available('billing') ? [] : ['Welcome message', 'Announcements'],
-  ...available('integrations') ? [] : ['Google Sheets'],
-  ...available('localSettings') ? [] : ['First month of the fiscal year', 'Time zone', 'Region', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest', 'Keep finished chats', 'Initiative updates'],
-  ...available('localWorkspace') ? [] : ['Delete workspace', 'Another workspace'],
-])
-const FACTORY_ROWS = new Set(['Repositories', 'Run commands for work orders', 'Change your own working folder', 'Use its accounts from your other computers'])
-const SEARCH_ROWS: Record<string, string[]> = ROWS
 const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
-const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => !i.to || !hiddenPath(i.to)) })).filter(g => g.items.length)
+const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id) && (!i.to || !hiddenPath(i.to))) })).filter(g => g.items.length)
 
 const filterGroups = (groups: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
-    const hits = (SEARCH_ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && (builds || !FACTORY_ROWS.has(r)) && r.toLowerCase().includes(t))
-    return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
+    const hits = searchHits(i, findsIn(t), builds)
+    return hits ? [{ ...i, hits }] : []
   }) }))
   .filter(g => g.items.length)
 
@@ -171,19 +163,19 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
               {i.onSelect ? (
                 // oxlint-disable-next-line outtrue/no-rebuilt-primitives
                 <button type="button" className="s-item" onClick={() => { onPick(); i.onSelect!() }}>
-                  <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+                  <span className="s-ico"><Icon name={i.icon} /></span><span className="s-item-text">{i.label}</span>
                 </button>
               ) : (
                 <a href={hrefTo(i.to!)} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
-                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span>{i.label}
+                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span><span className="s-item-text" title={i.label}>{i.label}</span>
                 </a>
               )}
-              {i.hits?.map(h => <a key={h} href={hrefTo(i.to!)} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
+              {i.hits?.map(h => <a key={h} href={hrefTo(i.to!)} className="s-item s-hit" onClick={onPick}><span className="s-item-text">{h}</span></a>)}
             </Fragment>
           ))}
         </div>
       ))}
-      {groups.length === 0 && <div className="s-none">No results for “{query}”</div>}
+      {groups.length === 0 && <div className="s-none" role="status">No results for “{query}”</div>}
     </>
   )
 }
@@ -223,7 +215,10 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
 }
 
 function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
-  switch (section) {
+  const imports = useStore(s => mayOpen('import', s))
+  const connects = useStore(s => mayOpen('connections', s))
+  const factory = useStore(s => mayOpen('factory', s))
+  switch (section === 'import' && !imports ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
     case 'appearance': return <Appearance />
@@ -234,7 +229,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query['type']} /> : <Templates />
-    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
+    case 'connections': return !connects ? <NotYours /> : id === 'gmail' ? <Gmail /> : <Connections />
     case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
@@ -242,10 +237,11 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'audit': return <AuditLog query={query} />
     case 'projects': return id === 'statuses' ? <FeaturePage id="project-statuses" /> : id === 'updates' ? <FeaturePage id="project-updates" /> : <FeaturePage id="project-statuses" />
     default:
-      if (isFeature(section)) return <FeaturePage id={section} />
+      if (section === 'factory' && !factory) return <NotYours text="Only the workspace owner can manage Software factory settings." />
+      if (section && isFeature(section)) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>
-          <EmptyState title="Page not found" text="This settings page was moved or never existed."
+          <EmptyState title="Page not found"
             action={<Button kind="primary" onClick={() => navigate('/settings')}>Back to settings</Button>} />
         </div>
       )
@@ -258,11 +254,14 @@ function Settings({ params, query, path }: RouteProps) {
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
+  const { PageBoundary } = actions
+  const at = path + '?' + new URLSearchParams(query).toString()
+  const body = <Body key={at} section={section} id={id} query={query} />
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
-        <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
+        {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
       </Panel>
     </Frame>
   )
@@ -270,7 +269,8 @@ function Settings({ params, query, path }: RouteProps) {
 
 const channelPage = (name: string, Channel: typeof Email) => function ChannelPage() {
   useHotkey('escape', () => navigate('/bot'))
-  return <Panel title={<Crumbs items={[{ label: 'Bot', to: '/bot' }, { label: name }]} />} bodyClassName="s-panel"><Channel /></Panel>
+  const connects = useStore(s => mayOpen('email', s))
+  return <Panel title={<Crumbs items={[{ label: 'Bot', to: '/bot' }, { label: name }]} />} bodyClassName="s-panel">{connects ? <Channel /> : <NotYours />}</Panel>
 }
 
 function MovedChannel() {

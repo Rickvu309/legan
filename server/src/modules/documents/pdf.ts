@@ -1,23 +1,27 @@
 import PDFDocument from 'pdfkit'
 import { exportDocx, languageOf, type ExportableDocument } from './docx.ts'
+import { forPdf } from './exportPictures.ts'
 import { CannotMake, fileNameFor, LANGUAGE_MARK, OVER_LIMIT, PDF_TYPE, type ExportedFile } from './files.ts'
 import { createFonts, type Drawn, type Fonts } from './pdfFonts.ts'
-import { readWord, type Block, type Cell, type Edge, type Letters, type Paragraph, type Row, type Table, type WordFile } from './pdfWord.ts'
-import type { DocumentBody } from './model.ts'
+import { readWord, type Block, type Cell, type Edge, type Letters, type Paragraph, type Picture, type Row, type Table, type WordFile } from './pdfWord.ts'
+import { DECODE_LIMITS, tooManyPdfCells, type DecodeLimits } from './limits.ts'
 
 const EASE = 0.01
 const TAB = 36
 const MAX_PAGES = 500
-const MAX_CELLS = 20_000
 const LEAST_BODY = 72
 const RUNNING_HEIGHT = 36
 const LONGEST_RUNNING = 20_000
 
-type Span = Drawn & { x: number; letters: Letters; href: string | null; space: boolean }
+type Place = { x: number; letters: Letters; href: string | null; space: boolean }
+type Span = Drawn & Place & { picture?: Picture }
 type Line = { spans: Span[]; height: number; ascent: number }
 type Room = { left: number; width: number }
 
-type Pdf = InstanceType<typeof PDFDocument>
+type Opened = { width: number; height: number; colorSpace?: string }
+type Pdf = InstanceType<typeof PDFDocument> & { openImage(bytes: Uint8Array): Opened }
+type Pictures = { draw(picture: Picture, left: number, base: number): void }
+type Page = { pdf: Pdf; pictures: Pictures }
 
 const LINE_END = /^[\n\u2028\u2029]$/
 const WORD = /[\t\n\u2028\u2029]|[ \u2002-\u200a]+|[^\t\n\u2028\u2029 \u2002-\u200a]+/g
@@ -27,9 +31,7 @@ const signsOf = (text: string) => Array.from(new Intl.Segmenter('vi').segment(te
 
 const tooLarge = () => new CannotMake(OVER_LIMIT, 'too_large')
 
-function checkCells(body: DocumentBody) {
-  if (sum(body.map(b => (b.type === 'table' ? sum(b.rows.map(r => r.length)) : 0))) > MAX_CELLS) throw tooLarge()
-}
+const withPicture = ({ ascent, height }: { ascent: number; height: number }, picture: Picture | undefined) => (picture ? { ascent: Math.max(ascent, picture.height), height: Math.max(ascent, picture.height) + height - ascent } : { ascent, height })
 
 function linesOf(paragraph: Paragraph, width: number, fonts: Fonts, page: number): Line[] {
   const limit = width - paragraph.right
@@ -66,7 +68,7 @@ function linesOf(paragraph: Paragraph, width: number, fonts: Fonts, page: number
   }
   const end = (soft: boolean, letters: Letters) => {
     align(soft)
-    const sizes = (spans.length ? spans.map(s => s.letters) : [letters]).map(measure)
+    const sizes = spans.length ? spans.map(s => withPicture(measure(s.letters), s.picture)) : [measure(letters)]
     lines.push({ spans, ascent: Math.max(...sizes.map(s => s.ascent)), height: Math.max(...sizes.map(s => s.height)) * paragraph.line })
     spans = []
     waiting = []
@@ -104,7 +106,15 @@ function linesOf(paragraph: Paragraph, width: number, fonts: Fonts, page: number
     waiting = []
   }
   for (const piece of paragraph.pieces) {
-    const { letters, href } = piece
+    const { letters, href, picture } = piece
+    if (picture) {
+      settle()
+      waiting.forEach(put)
+      waiting = []
+      if (x + picture.width > limit + EASE && spans.length) end(true, letters)
+      put({ face: fonts.faceOf(letters), text: '', says: null, width: picture.width, x, letters, href, space: false, picture })
+      continue
+    }
     for (const [text] of (piece.page ? String(page) : piece.text).matchAll(WORD)) {
       if (LINE_END.test(text)) { settle(); waiting.forEach(put); end(false, letters) }
       else if (text === '\t') { settle(); tab(letters) }
@@ -129,11 +139,15 @@ function webAddress(href: string): string {
   try { return new URL(href).href } catch { return encodeURI(href) }
 }
 
-function drawLine(pdf: Pdf, line: Line, left: number, top: number) {
+function drawLine({ pdf, pictures }: Page, line: Line, left: number, top: number) {
   const base = top + line.ascent
   const joined: Span[] = []
   for (const span of line.spans) {
     if (span.text === '\t') continue
+    if (span.picture) {
+      pictures.draw(span.picture, left + span.x, base)
+      continue
+    }
     const last = joined.at(-1)
     if (last && last.face === span.face && last.letters === span.letters && last.href === span.href && last.says === null && span.says === null && Math.abs(last.x + last.width - span.x) < EASE) {
       joined[joined.length - 1] = { ...last, text: last.text + span.text, width: last.width + span.width }
@@ -148,6 +162,17 @@ function drawLine(pdf: Pdf, line: Line, left: number, top: number) {
     if (letters.underline) stroke(base + letters.size * 0.1)
     if (letters.strike) stroke(base - letters.size * 0.27)
     if (href) pdf.link(at, top, width, line.height, webAddress(href))
+  }
+}
+
+function createPictures(pdf: Pdf): Pictures {
+  const opened = new Map<Uint8Array, Opened>()
+  return {
+    draw({ bytes, width, height }, left, base) {
+      const image = opened.get(bytes) ?? pdf.openImage(bytes)
+      opened.set(bytes, image)
+      pdf.image(image as unknown as Buffer, left, base - height, { width, height })
+    },
   }
 }
 
@@ -211,6 +236,7 @@ const taken = (strips: Strip[], room: number): number => {
 
 function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
   const { page: size, margin } = word
+  const paper: Page = { pdf, pictures: createPictures(pdf) }
   const text: Room = { left: margin.left, width: size.width - margin.left - margin.right }
   const headings: { level: number; item: PDFKit.PDFOutline }[] = []
   let page = 0
@@ -225,7 +251,7 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
     let at = from
     for (const p of paragraphs) {
       at += p.before
-      for (const line of linesOf(p, text.width, fonts, page)) { drawLine(pdf, line, text.left, at); at += line.height }
+      for (const line of linesOf(p, text.width, fonts, page)) { drawLine(paper, line, text.left, at); at += line.height }
       at += p.after
     }
   }
@@ -260,7 +286,7 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
 
   const stripsOf = (cell: Cell): Strip[] => cell.paragraphs.flatMap((p): Strip[] => [
     { height: p.before, draw: null },
-    ...linesOf(p, cell.width - cell.margin.left - cell.margin.right, fonts, page).map((line): Strip => ({ height: line.height, draw: (left, at) => drawLine(pdf, line, left, at) })),
+    ...linesOf(p, cell.width - cell.margin.left - cell.margin.right, fonts, page).map((line): Strip => ({ height: line.height, draw: (left, at) => drawLine(paper, line, left, at) })),
     { height: underHeight(p.under), draw: p.under ? (left, at) => p.under && pdf.rect(left + p.left, at + p.under.space, cell.width - cell.margin.left - cell.margin.right - p.left - p.right, p.under.width).fill(p.under.color) : null },
     { height: p.after, draw: null },
   ]).filter(s => s.height > 0 || s.draw)
@@ -378,7 +404,7 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
       if (!count) { turn(); continue }
       if (rest.length === lines.length) addHeading(p)
       drawBox(p, sum(rest.slice(0, count).map(l => l.height)))
-      for (const line of rest.slice(0, count)) { drawLine(pdf, line, text.left, y); y += line.height }
+      for (const line of rest.slice(0, count)) { drawLine(paper, line, text.left, y); y += line.height }
       rest = rest.slice(count)
       if (rest.length) turn()
     }
@@ -417,25 +443,47 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
       if (unit.kind === 'row') placeRow(unit, unit.index === unit.table.table.rows.length - 1)
       else placeParagraph(unit)
     })
+    return page
   }
 }
 
-export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> {
+async function pdfOf(bytes: Uint8Array, at: Date, lang: string): Promise<{ bytes: Uint8Array; pages: number }> {
   const word = await readWord(bytes)
-  const pdf = new PDFDocument({
-    autoFirstPage: false, font: null as unknown as string, pdfVersion: '1.7', lang, displayTitle: true,
+  const settings = {
+    autoFirstPage: false, ignoreOrientation: true, font: null as unknown as string, pdfVersion: '1.7' as const, lang, displayTitle: true,
     info: { Title: word.title, Creator: 'Legan', Producer: 'Legan', CreationDate: at, ModDate: at },
-  })
+  }
+  const pdf = new PDFDocument(settings) as Pdf
   const chunks: Buffer[] = []
   const done = new Promise<void>((resolve, reject) => { pdf.on('data', (chunk: Buffer) => chunks.push(chunk)); pdf.on('end', resolve); pdf.on('error', reject) })
-  createFlow(pdf, word, createFonts())()
+  const pages = createFlow(pdf, word, createFonts())()
   pdf.end()
   await done
-  return new Uint8Array(Buffer.concat(chunks))
+  return { bytes: new Uint8Array(Buffer.concat(chunks)), pages }
 }
 
-export async function exportPdf(document: ExportableDocument, { at }: { at: Date }): Promise<ExportedFile> {
-  checkCells(document.body)
-  const word = await exportDocx(document, { at })
-  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at, LANGUAGE_MARK[languageOf(document)]) }
+export const wordToPdf = async (bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> => (await pdfOf(bytes, at, lang)).bytes
+
+function opens(jpg: Uint8Array): boolean {
+  try {
+    return Boolean((new PDFDocument({ autoFirstPage: false, font: null as unknown as string }) as Pdf).openImage(jpg).colorSpace)
+  } catch {
+    return false
+  }
+}
+
+const since = (began: number) => () => performance.now() - began
+
+type PdfOptions = { at: Date; limits?: DecodeLimits; spent?: () => number }
+
+async function fromDocument(document: ExportableDocument, { at, limits = DECODE_LIMITS, spent = since(performance.now()) }: PdfOptions): ReturnType<typeof pdfOf> {
+  if (tooManyPdfCells(document.body)) throw tooLarge()
+  const word = await exportDocx({ ...document, body: forPdf(document.body, { limits, spent, opens }) }, { at })
+  return pdfOf(word.bytes, at, LANGUAGE_MARK[languageOf(document)])
+}
+
+export const pagesOf = async (document: ExportableDocument, options: PdfOptions): Promise<number> => (await fromDocument(document, options)).pages
+
+export async function exportPdf(document: ExportableDocument, options: PdfOptions): Promise<ExportedFile> {
+  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: (await fromDocument(document, options)).bytes }
 }

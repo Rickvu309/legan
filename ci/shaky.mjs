@@ -17,6 +17,7 @@ export const READ_BUDGET_MS = 60 * 1000
 export const BODY_LIMIT = 65_000
 const SEEN_DAYS = 3
 const ERROR_CHARS = 160
+const NEVER_FAILED = 'the first run\'s log names it'
 const FEWEST_ROWS = 20
 const MINUTE = 60 * 1000
 
@@ -36,9 +37,10 @@ export function readShaky(dir) {
 
 export function passedOnRetry(state) {
   const last = state.at(-1) ?? {}
+  const before = state.at(-2) ?? {}
   return Object.entries(last)
-    .filter(([, test]) => test.passed_on_attempt >= 1 && !test.children?.length)
-    .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+$/, '') }))
+    .filter(([key, test]) => test.passed_on_attempt >= 1 && !(key in before) && !test.children?.length)
+    .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+(:\(\d+\))?$/, '') }))
 }
 
 export const rerunStateFile = (name, pid = process.pid) => join(tmpdir(), `legan-rerun-${pid}-${name.replace(/\W+/g, '-')}.json`)
@@ -56,17 +58,32 @@ export async function rerunFailures({ lane, step, env, attempt, note }) {
     for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
       note({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
     }
-    return { ...second, ms }
+    return { ...second, ms, earlier: first.output }
   } finally {
     rmSync(state, { force: true })
   }
 }
 
+const placeOf = frames => {
+  const places = frames.map(frame => frame.match(/([^\s()\\/]+):(\d+):\d+\)?$/)).filter((found, i) => found && !frames[i].includes('node:'))
+  const place = places.find(([, file]) => /\.(?:ui-)?test\.[cm]?[jt]sx?$/.test(file)) ?? places[0]
+  return place ? `(${place[1]}:${place[2]})` : ''
+}
+
 export function firstFailureOf(output, name) {
   const lines = stripVTControlCharacters(String(output)).split('\n').map(line => line.trim())
   const at = lines.findLastIndex(line => line.startsWith(`✖ ${name} (`))
-  return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'the first run\'s log names it'
+  const next = lines.findIndex((line, i) => i > at && /^(?:✖ |test at )/.test(line))
+  const [error, ...rest] = at === -1 ? [] : lines.slice(at + 1, next === -1 ? undefined : next).filter(Boolean)
+  if (!error) return 'it did not run the first time, because its file or its group failed before'
+  const trace = rest.findIndex(line => line.startsWith('at '))
+  if (trace === -1) return error
+  const said = rest.slice(0, trace)
+  const differs = said[0] === '+ actual - expected' ? said.slice(1).filter(line => /^[+-]\s/.test(line)) : said
+  return [error, placeOf(rest.slice(trace).filter(line => line.startsWith('at '))), ...differs].filter(Boolean).join(' ').replace(/\s+/g, ' ')
 }
+
+export const inCode = text => `\`${String(text).replaceAll('`', "'").replaceAll('\n', ' ')}\``
 
 const escape = text => String(text).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
 export const shakyAnnotation = text => `::warning title=Shaky::${escape(text)}`
@@ -117,9 +134,9 @@ const whereOf = sighting => sighting.pr ? `in PR #${sighting.pr}` : 'on main'
 
 export function shakyReport({ own, known = [], unrelated, unread, listError = null }) {
   const notes = [
-    ...own.map(record => `Shaky, this PR's own: ${record.lane} ${record.name} failed, then passed when run once more. First failure: ${record.error}`),
-    ...known.map(({ record, sighting }) => `Known shaky, not this PR: ${record.lane} ${record.name} failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in ${sighting.lane} ${whereOf(sighting)} at ${sighting.at.slice(0, 16).replace('T', ' ')} UTC, in a run that did not touch it: ${sighting.url}. First failure: ${record.error}`),
-    ...unrelated.map(record => `Shaky, not this PR: ${record.lane} ${record.name} failed, then passed when run once more. First failure: ${record.error}`),
+    ...own.map(record => `Shaky, this PR's own: ${record.lane} ${record.name} failed, then passed when run once more. First failure: ${inCode(record.error)}`),
+    ...known.map(({ record, sighting }) => `Known shaky, not this PR: ${record.lane} ${record.name} failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in ${sighting.lane} ${whereOf(sighting)} at ${sighting.at.slice(0, 16).replace('T', ' ')} UTC, in a run that did not touch it: ${sighting.url}. First failure: ${inCode(record.error)}`),
+    ...unrelated.map(record => `Shaky, not this PR: ${record.lane} ${record.name} failed, then passed when run once more. First failure: ${inCode(record.error)}`),
     ...(own.length && listError ? [`The shaky list could not be read (${listError}), so a shaky test this PR touched counts as its own, as before.`] : []),
   ]
   if (!own.length) return { error: null, notes }
@@ -172,6 +189,7 @@ export function merge(data, runs, now = new Date()) {
     if (seen[artifact]) continue
     seen[artifact] = at
     for (const record of run.records) {
+      if (record.error === NEVER_FAILED) continue
       const key = `${record.lane} ${record.name}`
       entries[key] ??= { lane: record.lane, name: record.name, times: [] }
       entries[key].times.push({ at: run.at, url: run.url, pr: run.pr, own: record.own, error: record.error })
@@ -212,7 +230,7 @@ function packed({ entries, seen, before }) {
 
 function unpacked({ runs, entries, seen, before }) {
   return {
-    entries: mapped(entries, ({ earlier, whole, error }, key) => ({
+    entries: mapped(Object.fromEntries(Object.entries(entries).filter(([, { error }]) => error !== NEVER_FAILED)), ({ earlier, whole, error }, key) => ({
       lane: key.slice(0, key.indexOf(' ')),
       name: key.slice(key.indexOf(' ') + 1),
       times: [...earlier.map(minute => ({ at: atOf(minute) })), ...whole.map(([minute, run, pr, own]) => ({ at: atOf(minute), url: `${runs}${run}`, pr, own: !!own, error }))].sort((a, b) => a.at.localeCompare(b.at)),
@@ -222,7 +240,7 @@ function unpacked({ runs, entries, seen, before }) {
   }
 }
 
-const cell = text => String(text).replaceAll('|', '\\|').replaceAll('\n', ' ')
+const cell = text => inCode(text).replaceAll('|', '\\|')
 
 export function render(data, shown = Infinity) {
   const rows = Object.values(data.entries)
@@ -232,7 +250,7 @@ export function render(data, shown = Infinity) {
     ? [
         '| Name | Lane | Times | Last seen | Last run | Last first failure |',
         '| --- | --- | --- | --- | --- | --- |',
-        ...rows.slice(0, shown).map(row => `| \`${cell(row.name)}\` | ${row.lane} | ${row.times.length} | ${row.last.at.slice(0, 16).replace('T', ' ')} UTC | [run](${row.last.url})${row.last.pr ? ` (PR #${row.last.pr}${row.last.own ? ', its own' : ''})` : ''} | ${cell(row.last.error).slice(0, ERROR_CHARS)} |`),
+        ...rows.slice(0, shown).map(row => `| ${cell(row.name)} | ${row.lane} | ${row.times.length} | ${row.last.at.slice(0, 16).replace('T', ' ')} UTC | [run](${row.last.url})${row.last.pr ? ` (PR #${row.last.pr}${row.last.own ? ', its own' : ''})` : ''} | ${cell(String(row.last.error).slice(0, ERROR_CHARS))} |`),
         ...(rows.length > shown ? ['', `${rows.length - shown} more, with fewer times, are only in the data below. \`node ci/shaky.mjs list\` prints them all.`] : []),
       ].join('\n')
     : 'Nothing has been shaky in the last 30 days.'

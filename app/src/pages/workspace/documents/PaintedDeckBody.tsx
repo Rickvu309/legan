@@ -105,7 +105,7 @@ export function PaintedDeckBody({ painting, editing, selected, onSelect, onAsk, 
         </div>
       </div>
       <div ref={setBelow} className="pd-below" />
-      <div className="dk-notes" role="note" aria-label={`Slide ${index + 1} speaker notes`}>
+      <div key={slide.id} className="dk-notes" tabIndex={0} role="note" aria-label={`Slide ${index + 1} speaker notes`}>
         <NotesLabel />
         <p className="pd-notes">{slide.notes.trim() || 'No notes for this slide.'}</p>
       </div>

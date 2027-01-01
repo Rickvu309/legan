@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sideBySide } from '../../platform/testing/index.ts'
 import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { settleAll } from './testing/chatting.ts'
 import { talking } from './testing/talking.ts'
@@ -8,7 +7,6 @@ import { talking } from './testing/talking.ts'
 test('a transaction gets one query at a time: a turn with steps, the question before them, the yes, and stuck messages', async t => {
   const c = await talking(t)
   await c.mailed()
-  const found = sideBySide(t, c.platform)
 
   await c.write('Make the memo shorter')
   await c.write('Add the dates too')
@@ -32,5 +30,5 @@ test('a transaction gets one query at a time: a turn with steps, the question be
   await settleAll(c.s)
   assert.deepEqual((await c.platform.db.query('select status from channels_inbound where attempts = $1', [MAX_CLAIM_ATTEMPTS])).rows, [{ status: 'failed' }, { status: 'failed' }])
 
-  assert.deepEqual(found, [])
+  assert.deepEqual(c.platform.sideBySide, [])
 })

@@ -1,20 +1,26 @@
-import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
-  '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
+  '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.grok', '.netrc', '.npmrc', '.pypirc', '.pgpass',
   '.git-credentials', '.vault-token', '.terraformrc', '.terraform.d', '.config', '.cargo/credentials.toml', '.gem/credentials', '.local/share/keyrings', 'Library',
 ]
+const SECRET_FILES = new Set(['.claude.json', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.git-credentials', '.vault-token', '.terraformrc', '.cargo/credentials.toml', '.gem/credentials'])
 const TOOLS = [
   '.nvm', '.volta', '.fnm', '.local/share/fnm', '.asdf', '.local/share/mise/installs', '.local/share/mise/shims', '.pyenv', '.rbenv', '.rustup', '.cargo/bin', '.bun', '.deno',
   '.local/bin', '.local/share/uv/python', '.local/share/uv/tools', '.local/share/pipx/venvs', '.local/share/pnpm',
 ]
 const TOOL_HOMES = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup' }
-const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
-const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT'])
-const SECRET_ADDRESS = /(?:^|_)(?:DATABASE|DB|PG|POSTGRES|POSTGRESQL|MYSQL|MARIADB|MONGO|MONGODB|REDIS|AMQP|RABBITMQ|WEBHOOK)(?:_[A-Z0-9]+)*_(?:URL|URI)$|(?:^|_)CONNECTION_?STRING$/
+const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|GROK|XAI|LEGAN|AWS|DBUS)_/i
+const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT', 'BEARER', 'PEM', 'PFX', 'PGPASS', 'DBPASS'])
+const COOKIE = /(?:^|_)COOKIES?\d*(?:_(?:VALUE|HEADER|JAR))?$/
+const ADDRESSED = [
+  'DATABASE', 'DB', 'PG', 'POSTGRES', 'POSTGRESQL', 'MYSQL', 'MARIADB', 'MSSQL', 'SQLSERVER', 'CLICKHOUSE', 'COCKROACHDB', 'NEO4J', 'MONGO', 'MONGODB', 'REDIS', 'VALKEY',
+  'JDBC', 'R2DBC', 'ODBC', 'DATASOURCE', 'DATA_SOURCE', 'BROKER', 'AMQP', 'CLOUDAMQP', 'RABBITMQ', 'SMTP', 'MAILER', 'WEBHOOK',
+]
+const SECRET_ADDRESS = new RegExp(String.raw`(?:^|_)(?:${ADDRESSED.join('|')})\d*(?:_[A-Z0-9]+)*_UR[LI]S?\d*(?:_|$)|CONN(?:ECTION)?_?STR(?:ING)?S?\d*(?:_|$)|(?:^|_)(?:WEBHOOKS?\d*|RESULT_BACKEND)$`)
 const FOLDERS = new Set(['PWD', 'OLDPWD'])
 const OPEN_NAMES = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'LANG', 'LANGUAGE', 'TZ', 'TMPDIR', 'TMP', 'TEMP',
@@ -27,7 +33,7 @@ const NAME = /^[a-z_][a-z0-9_]{0,99}$/i
 export function nameProblem(name) {
   if (!NAME.test(name)) return 'it isn’t the name of a variable'
   const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()
-  if (SECRET_NAME.test(name) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
+  if (SECRET_NAME.test(name) || COOKIE.test(parts) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
   return SECRET_ADDRESS.test(parts) ? 'an address with such a name often holds a password' : null
 }
 export const namedEnv = env => Object.fromEntries(Object.entries(env).filter(([name]) => NAME.test(name)))
@@ -46,13 +52,21 @@ export const SHARED_ON_MAC = ['/private/tmp', '/private/var/tmp']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', ...SHARED_ON_MAC, '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
+const linkOf = path => { try { return readlinkSync(path) } catch { return null } }
+export function landing(path, links = 40) {
+  const at = real(path)
+  if (at || dirname(path) === path) return at ?? path
+  const above = landing(dirname(path), links)
+  const to = links > 0 && linkOf(path)
+  return to ? landing(resolve(above, to), links - 1) : join(above, basename(path))
+}
 const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
 export const holds = (outer, inner) => outer === '/' || inOneCase(`${inner}/`).startsWith(inOneCase(`${outer}/`))
 
 export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
-const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
+const both = paths => [...new Set(paths.flatMap(path => [path, landing(path)]))]
 export const sharedTemp = () => process.platform === 'darwin' ? SHARED_ON_MAC : []
 export function tempForRuns() {
   const usual = tmpdir()
@@ -62,7 +76,13 @@ export function tempForRuns() {
   return own
 }
 export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
-const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
+export const grokHomes = () => both([join(homedir(), '.grok'), ...(process.env.GROK_HOME ? [resolve(process.env.GROK_HOME)] : [])])
+export const grokSignIn = (env = process.env) => resolve(env.GROK_AUTH_PATH || join(env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'))
+const besideGrok = path => [path, `${path}.lock`, `${path}.commit.lock`]
+const signIns = () => both([
+  ...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, process.env.GROK_HOME].filter(Boolean).map(path => resolve(path)),
+  ...(process.env.GROK_AUTH_PATH ? [grokSignIn(), landing(grokSignIn())].flatMap(besideGrok) : []),
+])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
 export function mayOpen(path) {
@@ -76,10 +96,11 @@ export function toolFolders(added = []) {
   return [...new Set(places.filter(mayOpen))]
 }
 
-function programFile(command) {
-  const places = isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), join(homedir(), '.local/bin')].map(folder => join(folder, command))
-  return places.map(real).find(Boolean)
-}
+const placesOf = (command, own = ['.local/bin']) => isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...own.map(folder => join(homedir(), folder))].map(folder => join(folder, command))
+export const programFile = command => placesOf(command).map(real).find(Boolean)
+const GROK_PLACES = ['.local/bin', '.grok/bin']
+const canStart = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
+export const grokFile = command => placesOf(command.includes('/') ? resolve(command) : command, GROK_PLACES).map(real).find(path => path && canStart(path)) ?? null
 
 export function installOf(command) {
   const file = programFile(command)
@@ -131,7 +152,7 @@ export function secretInRepository(path) {
   return [...new Set([at, lowerAt])].some(start => settingsIn(path.slice(start)))
 }
 
-const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
+const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex'], ['GROK_HOME', 'grok', 'Grok Build']]
 export const folderSaid = (name, agent, label, holding) => `${name} on this computer is set to ${holding}. Legan can't close it to the work it starts, so it starts ${agent ? `none with ${label}` : 'no work'} here. ${name === 'LEGAN_HOME' ? 'Set it to a new folder, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).' : 'Set it to a folder of its own, then restart Legan on this computer.'}`
 export function folderProblem(asked = null) {
   if (process.platform === 'win32') return null
@@ -146,7 +167,17 @@ export function folderProblem(asked = null) {
   return null
 }
 
-const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
+export function settingOf(path) {
+  const setTo = name => process.env[name] && holds(landing(resolve(process.env[name])), landing(path))
+  return KEEPS.map(([name]) => name).find(setTo) ?? null
+}
+
+export function linkAt(path) {
+  const place = [...SECRET_PATHS, '.legan'].find(name => both([join(homedir(), name)]).includes(path))
+  return place ? { place: `~/${place}`, isFolder: !SECRET_FILES.has(place) && Boolean(linkOf(join(homedir(), place))) } : null
+}
+
+const OWN_FILES = ['runner.json', 'grok', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'runner-left', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 
@@ -154,7 +185,7 @@ const filesOf = folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(na
 
 export const holdingWork = agent => KEEPS.slice(1).toSorted(([, one], [, other]) => (other === agent) - (one === agent)).find(([name]) => process.env[name] && workOf().some(work => holds(real(process.env[name]) ?? process.env[name], work))) ?? KEEPS.find(([, owner]) => owner === agent)
 const workOf = () => leganHomes().flatMap(folder => [join(folder, 'work'), join(folder, 'tasks')])
-const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'config.toml']
+const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml']
 const entries = folder => { try { return readdirSync(folder) } catch { return [] } }
 function allBut(open, folder, shut, named = []) {
   const listed = shut && holds(shut, folder) ? open.filter(kept => kept !== folder && holds(folder, kept)).map(kept => kept.slice(folder.length + 1).split('/')[0]) : entries(folder)
@@ -170,6 +201,8 @@ export function secretFiles() {
   const moved = signIns().filter(path => !usual.some(place => `${path}/`.startsWith(`${place}/`)))
   return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
 }
+
+export const workClosedIn = () => secretFiles().find(place => holds(landing(place.replace(/^~(?=\/)/, homedir())), landing(join(ownHome(), 'work')))) ?? null
 
 const within = (places, opened, inReach = () => true) => {
   const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))).filter(inReach))]

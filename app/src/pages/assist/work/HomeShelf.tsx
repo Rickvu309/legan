@@ -3,7 +3,8 @@ import { Button, Icon, LeganLogo } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { recentResults } from '../recentResults.ts'
-import { KIND } from '../resultCard.ts'
+import { kindOf } from '../resultCard.ts'
+import { ownSessions } from '../workList.ts'
 
 const STARTS = [
   { icon: 'docRow', label: 'Write a report from my files', prompt: 'Write a report from the files I attach. It is for ' },
@@ -35,11 +36,12 @@ export function HomeHeading() {
 
 export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
   const heading = useId()
-  const sessions = useStore(s => s.agentSessions)
+  const all = useStore(s => s.agentSessions)
+  const sessions = useMemo(() => ownSessions(all), [all])
   const documents = useStore(s => s.documents)
-  const fresh = useStore(s => !s.agentSessions.length && !s.runs?.length)
-  const me = useStore(s => s.session.me)
-  const results = useMemo(() => recentResults(sessions, documents, me), [sessions, documents, me])
+  const fresh = useStore(s => !s.runs?.length) && !sessions.length
+  const session = useStore(s => s.session)
+  const results = useMemo(() => recentResults(sessions, documents, session), [sessions, documents, session])
   if (!results.length && !fresh) return null
   return (
     <section className="as-shelf" aria-labelledby={heading}>
@@ -47,10 +49,16 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
       {fresh
         ? STARTS.map(start => <Button key={start.label} kind="ghost" className="as-shelf-row" onClick={() => onStart(start.prompt)}><span className="as-shelf-icon"><Icon name={start.icon} /></span><span className="as-shelf-name">{start.label}</span></Button>)
         : results.map(result => (
-          <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/workbench/${result.session}`}>
-            <span className="as-shelf-icon"><Icon name={KIND[result.kind].icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{KIND[result.kind].label}, {ago(result.at)}</span>
+          <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/work/${result.session}`}>
+            <span className="as-shelf-icon"><Icon name={kindOf(result.kind).icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{kindOf(result.kind).label}, {ago(result.at)}</span>
           </Button>
         ))}
     </section>
   )
 }
+
+export const OFFICE_CARDS = [
+  { icon: 'projects', title: 'Create a new project', text: 'Turn an idea into a\nwell\u2011scoped project', prompt: 'Create a new project. Turn this idea into a well-scoped project: ' },
+  { icon: 'search', title: 'Research a topic', text: 'Research a topic across\nthe issue backlog', prompt: 'Research this topic across the issue backlog: ' },
+  { icon: 'people', title: 'Set up new team', text: 'Create a team that matches\nhow your organization works', prompt: 'Set up a new team that matches how the organization works. The team is ' },
+]

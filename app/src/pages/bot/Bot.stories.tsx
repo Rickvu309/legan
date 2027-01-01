@@ -107,6 +107,19 @@ export const FirstVisit: Story = {
 export const FirstVisitWithTelegram: Story = show(() => scripted({ entries: [], work: [] }), { telegram: true })
 export const EmptyNow: Story = show(() => scripted({ entries: [entry({ at: at(9, 24), text: 'You’re all caught up. What would you like to do next?' })], work: [] }))
 
+export const NewAlone: Story = {
+  ...show(() => scripted({ entries: [
+    ...talk(4),
+    entry({ at: at(10, 30), author: 'person', text: '/new' }),
+    entry({ at: at(10, 30), text: 'Send your request in the next message and Legan starts a new issue.' }),
+  ] })),
+  name: 'The answer to /new',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 6)
+    await expect(within(canvasElement).getByText('Send your request in the next message and Legan starts a new issue.')).toBeVisible()
+  },
+}
+
 export const LongText: Story = {
   ...show(() => scripted({
     entries: [...talk(6), entry({ at: at(10, 30), text: LONG_TEXT }), entry({ at: at(10, 32), kind: 'notice', subkind: 'needs_you', itemId: 'EVT-130', text: 'Which time should I put in the invite?' })],
@@ -333,6 +346,15 @@ export const NoticesAndQuestions: Story = {
   },
 }
 
+export const AddressOff: Story = {
+  ...show(() => scripted({ entries: day(), state: { account: 'story', on: true, until: 'you turn on the AI address on Office Mac in Router', answering: null } })),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('I’ll answer when you turn on the AI address on Office Mac in Router.')).toBeVisible()
+  },
+}
+
+export const AddressOffDark: Story = { ...AddressOff, globals: { theme: 'dark' } }
+
 export const ComputerOff: Story = show(() => scripted({ entries: day(), state: { account: 'story', on: true, until: 'Office Mac is on', answering: null } }))
 
 export const NoticesOnly: Story = {
@@ -382,6 +404,11 @@ export const LeftBehind: Story = {
     await expect(canvasElement).toHaveTextContent('The conversation is off for this account. Notices still arrive here.')
     await userEvent.click(left.getAllByRole('button', { name: 'Delete this text' })[0]!)
     await waitFor(() => expect(left.queryByText('Send Mira the floor plan.')).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(await left.findByText('Floor plan.pdf')).toBeVisible()
+    await userEvent.click(left.getAllByRole('button', { name: 'Delete this text' })[1]!)
+    await waitFor(() => expect(left.queryByText('Ask Jo whether the projector')).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await userEvent.click(left.getByRole('button', { name: 'Remove Guests.csv' }))
     await waitFor(() => expect(left.queryByText('Guests.csv')).toBeNull())
     await expect(left.getByText('Ask Jo whether the projector')).toBeVisible()
@@ -448,7 +475,9 @@ export const NotSent: Story = {
     await ready(canvasElement, 40)
     await userEvent.type(within(canvasElement).getByRole('textbox', { name: 'Message Legan' }), 'Send Mira the floor plan.{Enter}')
     await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('Not sent. One of the files is gone. Attach it again.')
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Edit this message' }))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Delete this message' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Edit this message' }))
     await expect(within(canvasElement).getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Send Mira the floor plan.')
     await ready(canvasElement, 40)
   },
@@ -587,12 +616,12 @@ export const DailyNote: Story = {
     await userEvent.click(pane.getByRole('switch', { name: 'Daily note' }))
     const time = await pane.findByLabelText('Daily note time')
     await expect(time).toHaveValue('08:00')
-    await expect(await pane.findByRole('button', { name: 'Due: In the daily note' })).toBeVisible()
+    await waitFor(() => expect(pane.getByRole('button', { name: 'Due: In the daily note' })).toBeVisible())
     await expect(pane.getByText('Notices wait for the daily note.')).toBeInTheDocument()
     time.focus()
     fireEvent.change(time, { target: { value: '17:00' } })
     pane.getByRole('switch', { name: 'Daily note' }).focus()
-    await expect(await pane.findByRole('button', { name: 'Due: In the morning' })).toBeVisible()
+    await waitFor(() => expect(pane.getByRole('button', { name: 'Due: In the morning' })).toBeVisible())
     await expect(pane.getByLabelText('Daily note time')).toHaveValue('17:00')
   },
 }
@@ -689,7 +718,7 @@ const remembering = (meanwhile: string | null = null) => () => {
   let kept = facts({ closed: [{ id: 'fact-old', text: 'The studio closes at 6 PM on Fridays.', savedAt: new Date(2026, 4, 12).toISOString(), closedAt: at(9, 0).toISOString(), replacedBy: 'fact-0' }] })
   const correct = (old: string, id: string, text: string) => {
     const from = kept.facts.find(one => one.id === old)
-    if (!from) throw Object.assign(new Error('This was corrected already. Correct the newer one.'), { status: 409, code: 'already_corrected' })
+    if (!from) throw Object.assign(new Error('This was corrected already. Press Cancel to see what I remember now.'), { status: 409, code: 'already_corrected' })
     const fact = { id, text: text.trim(), savedAt: new Date().toISOString() }
     const closed = { ...from, closedAt: fact.savedAt, replacedBy: id }
     kept = { ...kept, facts: [...kept.facts.filter(one => one.id !== old), fact], closed: [closed, ...kept.closed] }
@@ -718,6 +747,28 @@ const correcting = async (canvasElement: HTMLElement, text: string) => {
   return pane
 }
 
+export const UnfinishedCorrection: Story = {
+  ...show(remembering()),
+  name: 'An unfinished correction is still there when Bot settings reopen',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: `Correct “${MIRA}”` }))
+    const field = pane.getByRole('textbox', { name: 'What to remember' })
+    const typed = 'Jo books the caterer on'
+    await userEvent.clear(field)
+    await userEvent.type(field, typed)
+    const settings = canvas.getByRole('complementary', { name: 'Bot settings' })
+    await userEvent.click(within(settings).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(field).not.toBeInTheDocument())
+    const reopened = within(await openSettings(canvasElement))
+    const correction = await reopened.findByRole('textbox', { name: 'What to remember' })
+    await expect(correction).toHaveValue(typed)
+    await expect(correction).not.toHaveFocus()
+    correction.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const CorrectedFact: Story = {
   ...show(remembering()),
   play: async ({ canvasElement }) => {
@@ -740,6 +791,55 @@ export const CorrectedTooLate: Story = {
     const pane = await correcting(canvasElement, 'Jo books the caterer.')
     await expect(await pane.findByText('This was changed somewhere else. It now says: “Ana books the caterer.”')).toBeInTheDocument()
     await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+  },
+}
+
+export const CorrectingBesideNew: Story = {
+  ...show(() => {
+    let kept = facts()
+    let entries = [...talk(4), ...day()]
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: entries.toReversed(), before: null }),
+      facts: () => Promise.resolve(kept),
+      follow: (_account, { read }) => {
+        const changed = () => {
+          kept = facts({ facts: [...kept.facts.filter(one => one.text !== MIRA), { id: 'fact-new', text: 'The garden house opens at 7.', savedAt: at(11, 0).toISOString() }] })
+          entries = [...entries, entry({ at: at(11, 0), author: 'person', text: 'Remember: the garden house opens at 7.' })]
+          read()
+        }
+        window.addEventListener('story:changed', changed)
+        return () => window.removeEventListener('story:changed', changed)
+      },
+      correctFact: () => Promise.reject(Object.assign(new Error('I don’t remember this any more. To have me remember it again, write “Remember:” and the text in the conversation.'), { status: 404, code: 'not_found' })),
+    }
+  }),
+  name: 'A fact that is being corrected, beside a new one',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: `Correct “${MIRA}”` }))
+    const field = pane.getByRole('textbox', { name: 'What to remember' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Jo books the caterer.')
+    window.dispatchEvent(new Event('story:changed'))
+    await expect(await pane.findByText('The garden house opens at 7.')).toBeInTheDocument()
+    await expect(field).toBeInTheDocument()
+    await userEvent.click(pane.getByRole('button', { name: 'Save' }))
+    await expect(await pane.findByRole('alert')).toHaveTextContent('I don’t remember this any more. To have me remember it again, write “Remember:” and the text in the conversation.')
+    await expect(field).toHaveValue('Jo books the caterer.')
+    field.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const CorrectionNotSaved: Story = {
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts()) })),
+  name: 'A correction that can’t be saved',
+  play: async ({ canvasElement }) => {
+    const pane = await correcting(canvasElement, 'Jo books the caterer.')
+    await expect(await pane.findByRole('alert')).toHaveTextContent('Couldn’t save this. Check your connection and try again.')
+    await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+    await userEvent.click(pane.getByRole('button', { name: 'Cancel' }))
+    await expect(pane.queryByRole('textbox', { name: 'What to remember' })).toBeNull()
   },
 }
 
@@ -923,3 +1023,80 @@ export const LoadFailed: Story = {
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('button', { name: 'Try again' })).toBeVisible() },
 }
 export const NowFailed: Story = show(() => ({ ...scripted({ work: needs() }), needs: () => Promise.reject(new TypeError('offline')) }))
+
+export const AnswerFile: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), text: 'Here is the plan.', content: { files: [{ name: 'Plan.pdf', fileId: 'plan' }] } }),
+    entry({ at: at(9, 11), author: 'person', text: 'Thank you.' }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    const file = within(canvasElement).getByRole('button', { name: 'Plan.pdf' })
+    await userEvent.pointer([{ keys: '[TouchA]', target: file }])
+    await screen.findByRole('dialog', { name: 'Plan.pdf' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(file).toHaveFocus())
+    await expect(file.closest('article')).not.toHaveAttribute('data-shown')
+  },
+}
+
+export const SharedAnswerFile: Story = {
+  name: 'A shared file opens only from the answer whose issue remains',
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), itemId: 'EVT-130', text: 'Here is the workshop plan.', content: { files: [{ name: 'Plan.docx' }] } }),
+    entry({ at: at(9, 15), itemId: 'EVT-131', text: 'I attached the same plan to the invitation.', content: { files: [{ name: 'Plan.docx', fileId: 'plan' }] } }),
+  ] }), { work: [{ id: 'EVT-131', title: 'Prepare the workshop invitation', state: 'Finished' }] }),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    const canvas = within(canvasElement)
+    const answers = canvas.getAllByRole('article', { name: 'Legan' })
+    await expect(within(answers[0]!).getByText('Plan.docx').closest('button, a')).toBeNull()
+    const file = canvas.getByRole('button', { name: 'Plan.docx' })
+    await expect(answers[1]).toContainElement(file)
+  },
+}
+
+export const SameNameFiles: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), author: 'person', text: 'Compare these.', content: { files: ['one', 'two'].map(fileId => ({ fileId, name: 'Plan.pdf' })) } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    const files = within(canvasElement).getAllByRole('button', { name: 'Plan.pdf' })
+    await expect(files).toHaveLength(2)
+    files[0]!.focus()
+    for (const [i, key] of ['{Enter}', ' '].entries()) {
+      if (i) await userEvent.tab()
+      await expect(files[i]).toHaveFocus()
+      await userEvent.keyboard(key)
+      const dialog = await screen.findByRole('dialog', { name: 'Plan.pdf' })
+      await expect(dialog.querySelector('#file-view-text-' + ['one', 'two'][i])).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(files[i]).toHaveFocus())
+    }
+  },
+}
+
+export const NamesOnly: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), content: { files: [{ name: 'Photo.jpg' }] } }),
+    entry({ at: at(9, 11), kind: 'card', subkind: 'mail', channel: 'email', content: { subject: 'Plan', files: ['Plan.pdf', { name: 'Notes.txt' }] } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    for (const name of ['Photo.jpg', 'Plan.pdf', 'Notes.txt']) await expect(within(canvasElement).getByText(name).closest('button, a')).toBeNull()
+  },
+}
+
+export const SentMailFile: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), kind: 'card', subkind: 'mail', channel: 'email', content: { subject: 'Plan', files: [{ name: 'Plan.pdf', fileId: 'plan' }] } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Plan.pdf' }))
+    await screen.findByRole('dialog', { name: 'Plan.pdf' })
+    await userEvent.keyboard('{Escape}')
+  },
+}

@@ -17,6 +17,8 @@ import { answerStrangers } from './email/stranger.ts'
 import { joinConversation } from './chat.ts'
 import { createCopy } from './copy.ts'
 import { eraseRules } from './erase.ts'
+import { dropRest } from './firstCut.ts'
+import { goneKey, keyOfNotice, replyKey, waitingKey } from './keys.ts'
 import { askAboutQuiet } from './late.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
@@ -63,6 +65,11 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
+    const connectionOwner: typeof signedIn.requireAccount = async ctx => {
+      const { workspace: accountId, person } = await signedIn.requireReader(ctx)
+      if (person !== accountId) throw new HttpError(403, 'forbidden', 'Only the workspace Owner can manage email and Telegram connections.')
+      return accountId
+    }
     const conversation = use(bot)
     const bots = createBots(platform)
     const accounts = createAccounts(platform, signedIn, bots)
@@ -75,24 +82,26 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const docs = use(documents)
-    const settleLater = (accountId: AccountId, { id: runId, files: left }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path)) }))
+    const settleLater = (accountId: AccountId, { id: runId, files: left, inputs }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path) || inputs.some(input => input.document && input.path === file.path)) }))
     const steps = createSteps({
+      conversation,
       platform, records, stored, work, kinds, computers: use(machines), onSettledLate: settleLater,
       onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
     })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs, stored, links: createLinks(platform.config.taskOrigin, signedIn) })
-    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
-    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload, message), docs.needsConverter)
+    const processClaim = createProcessor({ platform, conversation, records, stored, work, queue, channels: kinds, steps })
+    const rest = () => (accountId: AccountId, key: string) => dropRest(platform.db, accountId, key)
+    platform.outbox.on<RunSettled>(SETTLED_TOPIC, conversation.endsItsSend(message => replies.settled(message.payload, message), ({ runId }) => [null, ...kinds.all().map(([id]) => id)].map(also => replyKey(runId, also)), rest), docs.needsConverter)
     platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload, attempt }) => {
       const refused = await steps.startNext(payload, attempt)
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
     }, docs.needsConverter)
     platform.outbox.on<RawFile>(RAW_FILE_TOPIC, async message => void (await removeRawFile(platform, message.payload)))
-    platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    platform.outbox.on<Notice>(NOTICE_TOPIC, conversation.endsItsSend(message => replies.notice(message.payload), notice => [keyOfNotice(notice)], rest))
     askAboutQuiet(platform, conversation)
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
-    platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
+    platform.outbox.on<RunWaiting>(WAITING_TOPIC, conversation.endsItsSend(message => replies.waiting(message.payload), ({ runId, gone }) => [gone ? goneKey(runId) : waitingKey(runId)], rest))
     answerInChat(platform, bots, conversation, kit)
     tellPeople(platform, kinds, conversation)
     joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
@@ -129,45 +138,44 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       routes(app) {
         for (const [, channel] of kinds.all()) channel.adapter.routes(app)
 
-        app.get('/channels', async ctx => ctx.json(await accounts.state(await signedIn.requireAccount(ctx))))
+        app.get('/channels', async ctx => ctx.json(await accounts.state(await connectionOwner(ctx))))
 
         app.post('/channels/app/messages', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
-          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(whole(await ctx.req.json())))
+          const { stored: isNew } = await receiveApp(platform, conversation, stored, await signedIn.requireReader(ctx), messageBody.parse(whole(await ctx.req.json())))
           return ctx.json({ stored: isNew }, isNew ? 201 : 200)
         })
 
         app.post('/channels/email/senders', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
+          const accountId = await connectionOwner(ctx)
           const { address } = senderBody.parse(await ctx.req.json())
           return ctx.json({ sender: await accounts.addSender(accountId, address) }, 201)
         })
 
-        app.get('/channels/email/held', async ctx => ctx.json({ held: await held.list(await signedIn.requireAccount(ctx)) }))
+        app.get('/channels/email/held', async ctx => ctx.json({ held: await held.list(await connectionOwner(ctx)) }))
 
         app.post('/channels/email/held/:id/allow', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
+          const accountId = await connectionOwner(ctx)
           const allowed = await held.allow(accountId, ctx.req.param('id'))
           if (!allowed) throw NOT_FOUND()
           return ctx.json({ sender: allowed }, 201)
         })
 
         app.delete('/channels/email/senders/:address', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
+          const accountId = await connectionOwner(ctx)
           if (!(await accounts.removeSender(accountId, ctx.req.param('address')))) throw NOT_FOUND()
           return ctx.body(null, 204)
         })
 
-        app.get('/channels/telegram/bot/points', async ctx => ctx.json({ points: await bots.points(await signedIn.requireAccount(ctx)) }))
+        app.get('/channels/telegram/bot/points', async ctx => ctx.json({ points: await bots.points(await connectionOwner(ctx)) }))
 
         app.post('/channels/telegram/bot', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
+          const accountId = await connectionOwner(ctx)
           const { token } = botBody.parse(await ctx.req.json())
-          return ctx.json({ bot: await bots.connect(accountId, token) }, 201)
+          return ctx.json({ bot: await bots.connect(accountId, token, signedIn.account) }, 201)
         })
 
         app.delete('/channels/telegram/bot', async ctx => {
-          const accountId = await signedIn.requireAccount(ctx)
+          const accountId = await connectionOwner(ctx)
           if (!(await bots.disconnect(accountId))) throw NOT_FOUND()
           return ctx.body(null, 204)
         })

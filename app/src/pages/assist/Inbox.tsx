@@ -6,7 +6,8 @@ import { actions } from '../../shell/actions.ts'
 import { navigate } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import { hiddenPath } from '../../lib/available.ts'
-import { IssuePage } from '../issue/IssuePage.tsx'
+import { IssuePage, commentPath } from '../issue/IssuePage.tsx'
+import { commentAction, commentOpened } from './inboxComment.ts'
 import { updateInbox } from './runs.ts'
 import { passesFilters } from './match.ts'
 import { sessionName } from './workList.ts'
@@ -85,6 +86,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const moreMenu = usePopover<HTMLButtonElement>()
   const [ctx, setCtx] = useState<{ n: Thread; anchor: Anchor } | null>(null)
   const [returnTo, setReturnTo] = useState<string | null>(null)
+  const [steppedTo, setSteppedTo] = useState<string | null>(null)
   const snoozeMenu = usePopover<HTMLButtonElement>()
   const issueById = useMemo(() => firstById(issues), [issues])
   const projectById = useMemo(() => firstById(projects), [projects])
@@ -96,13 +98,15 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const canPrioritize = useMemo(() => inbox.some(n => n.kind === 'mention' || n.kind === 'assigned'), [inbox])
   const prioritized = canPrioritize && !!view.priorityInbox
+  const [autoRead, setAutoRead] = useState<{ view: View; ids: ReadonlySet<string> } | null>(null)
   const groups = useMemo(() => {
+    const sortedAsRead = (th: Thread) => th.read && !autoRead?.ids.has(th.id)
     const issueFor = (n: Note) => issueById.get(n.issue)
     const awake = kept.filter(n => (!isSnoozed(n, now) || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
     let list = threads(awake.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) }))
     if (view.order === 'old') list = [...list].reverse()
     if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a.latest)?.priority ?? ''] ?? 4) - (RANK[issueFor(b.latest)?.priority ?? ''] ?? 4))
-    if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
+    if (view.unreadFirst) list = [...list].sort((a, b) => Number(sortedAsRead(a)) - Number(sortedAsRead(b)))
     if (prioritized) {
       return [
         { id: 'priority', label: t('Priority'), items: list.filter(th => important(th, issueFor(th.latest))) },
@@ -111,17 +115,18 @@ export function Inbox({ params }: { params: { id?: string } }) {
     }
     if (view.grouping === 'type') {
       return [
-        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(th => !th.read && th.latest.kind === k.id) })),
-        { id: 'read', label: t('Read'), items: list.filter(th => th.read) },
+        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(th => !sortedAsRead(th) && th.latest.kind === k.id) })),
+        { id: 'read', label: t('Read'), items: list.filter(sortedAsRead) },
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
-  }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized])
+  }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized, autoRead])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = visible.length > VirtualList.threshold
   const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id, returnTo].filter((x): x is string => !!x), [visible, ctx, returnTo])
 
   const selected = threadOf(visible, params.id)
+  if (autoRead && (!selected || view !== autoRead.view)) setAutoRead(null)
   const index = selected ? visible.indexOf(selected) : -1
   const latest = selected?.latest
   const session = latest && sessionOf(latest)
@@ -130,14 +135,22 @@ export function Inbox({ params }: { params: { id?: string } }) {
   useEffect(() => {
     if (!selected) return
     const row = document.querySelector<HTMLElement>('.in-row[aria-selected=true]')
-    if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
+    const lost = steppedTo === selected.id && document.activeElement === document.body
+    if (lost || document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     const ids = idsOf(selected)
-    if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
+    if (!selected.read) {
+      if (view.unreadFirst || (!prioritized && view.grouping === 'type')) {
+        setAutoRead(prev => ({ view, ids: new Set(prev?.ids).add(selected.id) }))
+      }
+      updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
+    }
     for (const n of selected.events) if (n.session) markSeen(n.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = (th: Thread | null) => navigate(th ? '/inbox/' + th.id : '/inbox', { replace: true })
+  const step = (id: string | null) => { setSteppedTo(id); navigate(id ? '/inbox/' + id : '/inbox', { replace: true }) }
+  const go = (th: Thread | null) => step(th?.id ?? null)
+  const open = (th: Thread) => { setSteppedTo(null); navigate('/inbox/' + th.id, { replace: true }) }
   const goBack = () => { setReturnTo(selected?.id ?? null); go(null) }
   useEffect(() => {
     if (selected || !returnTo) return
@@ -168,12 +181,18 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const toggleRead = (th = selected) => {
     if (!th) return
     const ids = idsOf(th)
+    setAutoRead(prev => {
+      if (!prev?.ids.has(th.id)) return prev
+      const next = new Set(prev.ids)
+      next.delete(th.id)
+      return { ...prev, ids: next }
+    })
     updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, read: !th.read } : x))
   }
   const setView = (changes: Partial<View> | ((v: View) => Partial<View>)) => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
   const setFilters = (fn: (list: Filter[]) => Filter[]) => setView(v => ({ filters: fn(v.filters ?? []) }))
 
-  useListNavigation(() => visible.map(n => n.id), selected?.id ?? null, id => navigate('/inbox/' + id, { replace: true }))
+  useListNavigation(() => visible.map(n => n.id), selected?.id ?? null, step)
   useHotkey('e', () => archive())
   useHotkey('h', () => selected && snoozeMenu.show())
   useHotkey('u', () => toggleRead())
@@ -189,14 +208,28 @@ export function Inbox({ params }: { params: { id?: string } }) {
     { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
     sleeping(th.latest)
       ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(th) }
-      : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
+      : { id: 'snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
     { separator: true },
     th.latest.issue
-      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + th.latest.issue) }
-      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
+      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
+      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/work/' + th.latest.session) },
   ]
-  const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
-  const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
+  const snoozeChoices = (th: Thread): MenuItem[] => sleeping(th.latest) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(th) }, ...snoozes(th)] : snoozes(th)
+  const chatTools = (th: Thread): MenuItem[] => [
+    { header: t('Notification') },
+    { id: 'notice-done', label: t('Mark as done'), icon: 'check', shortcut: 'E', onSelect: () => archive(th) },
+    { id: 'notice-snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozeChoices(th) },
+    { separator: true },
+  ]
+  const snoozeList = selected && snoozeMenu.open && <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184} items={snoozeChoices(selected)} />
+  const markAllRead = () => { setAutoRead(null); updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
+  const archiveRead = () => {
+    const ids = new Set(inbox.filter(n => n.read && !n.archived).map(n => n.id))
+    if (!ids.size) { toast('No read notifications'); return }
+    const setArchived = (archived: boolean) => updateInbox(l => l.map(n => ids.has(n.id) ? { ...n, archived } : n))
+    setArchived(true)
+    toast('Read notifications archived', { action: 'Undo', onAction: () => setArchived(false) })
+  }
 
   const needsOptions = filterMenu.open || filters.length > 0
   const definitions = useMemo(() => {
@@ -212,7 +245,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
       { id: 'project', label: t('Project'), icon: 'project', options: usedProjects.map(x => ({ value: x.id, label: x.name, icon: 'project' })) },
       { id: 'initiative', label: t('Initiative'), icon: 'initiatives', options: used(usedProjects.map(p => p.initiative), initiatives).map(x => ({ value: x.id, label: x.name, icon: 'initiatives' })) },
       { id: 'priority', label: t('Issue priority'), icon: 'priorityHigh', options: PRIORITIES.filter(p => inboxIssues.some(i => (i.priority || 'none') === p.id)).map(p => ({ value: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} /> })) },
-      { id: 'status', label: t('Issue status type'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
+      { id: 'status', label: t('Issue status'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
     ].map((d: Definition) => ({ ...d, options: d.options.map(o => ({ ...o, checked: on(d.id, o.value) })) }))
   }, [needsOptions, filters, kept, issueById, people, teams, projects, initiatives, agentName, t])
   const addFilter: AddFilter = (filter, def, option) => setFilters(list => list.some(f => f.key === def.id && f.val === option!.value)
@@ -220,7 +253,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
     : [...list, { id: def.id + ':' + option!.value, key: def.id, val: option!.value as string, field: def.label, fieldIcon: def.icon!, operator: 'is', value: option!.label }])
   const shown = filters.map(f => ({ ...f, valueNode: definitions.find(d => d.id === f.key)?.options.find(o => o.value === f.val)?.iconNode }))
 
-  const emptyList = !kept.length ? { title: t('No notifications'), text: t('Legan tells you here when it finishes or needs you.'), action: <Button size="sm" onClick={() => actions.newIssue?.({ mode: 'chat' })}>{t('New chat')}</Button> }
+  const emptyList: { title: string; text?: string; action?: ReactNode } = !kept.length ? { title: t('No notifications') }
     : filters.length ? { title: t('No matching notifications'), action: <Button size="sm" onClick={() => setFilters(() => [])}>{t('Clear filters')}</Button> }
     : view.unreadOnly ? { title: t('No unread notifications'), action: <Button size="sm" onClick={() => setView({ unreadOnly: false })}>{t('Show all')}</Button> }
     : { title: t('No notifications') }
@@ -232,11 +265,11 @@ export function Inbox({ params }: { params: { id?: string } }) {
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
           <span className="spacer" />
-          <IconButton className="in-unread" icon="asUnreadOnly" label={t('Show unreads only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
+          <IconButton className="in-unread" icon="asUnreadOnly" label={t('Unread only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
           <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={needsOptions} onClick={filterMenu.toggle} />
           <IconButton ref={displayMenu.ref} icon="display" label={t('Display options')} pressed={displayMenu.open} onClick={displayMenu.toggle} />
           <IconButton icon="compose" label={t('Create new…')} kind="tinted" onClick={() => actions.newIssue?.()}
-            tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start an agent chat')}</span></span>} />
+            tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start a chat')}</span></span>} />
         </div>
         {moreMenu.open && (
           <Menu anchor={moreMenu.anchor} onClose={moreMenu.close} width={200}
@@ -244,25 +277,25 @@ export function Inbox({ params }: { params: { id?: string } }) {
               { id: 'all', label: t('Mark all as read'), icon: 'checkCircle', onSelect: markAllRead },
               { id: 'archive', label: t('Archive read'), icon: 'asArchive', onSelect: archiveRead },
               { separator: true },
-              { id: 'settings', label: t('Go to settings'), icon: 'railSettings', onSelect: () => navigate('/settings/notifications') },
+              { id: 'settings', label: t('Notification settings'), icon: 'railSettings', onSelect: () => navigate('/settings/notifications') },
             ]} />
         )}
         {filterMenu.open && (
           <FilterMenu anchor={filterMenu.anchor} onClose={filterMenu.close} align="start" width={262}
-            placeholder={t('Add Filter…')} searchShortcut="F" availableFilters={definitions} onAdd={addFilter} />
+            placeholder={t('Add filter…')} searchShortcut="F" availableFilters={definitions} onAdd={addFilter} />
         )}
         {displayMenu.open && (
           <Popover anchor={displayMenu.anchor} onClose={displayMenu.close} align="start" width={302} className="in-display" label={t('Display options')}>
             <div className="dpop">
               {canPrioritize && (
                 <div className="dpop-section">
-                  <ToggleRow label={t('Enable priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
+                  <ToggleRow label={t('Priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
                 </div>
               )}
               <div className="dpop-section">
                 <div className="dpop-row">
-                  <span className="dpop-row-label">{t('Group unreads by')}</span>
-                  <Select size="sm" value={prioritized ? 'priority' : view.grouping ?? 'none'} disabled={prioritized} ariaLabel={t('Group unreads by')}
+                  <span className="dpop-row-label">{t('Group unread by')}</span>
+                  <Select size="sm" value={prioritized ? 'priority' : view.grouping ?? 'none'} disabled={prioritized} ariaLabel={t('Group unread by')}
                     options={prioritized ? [{ value: 'priority', label: t('Priority inbox') }] : [{ value: 'none', label: t('No grouping') }, { value: 'type', label: t('Notification type') }]}
                     onChange={v => setView({ grouping: v as View['grouping'] })} />
                 </div>
@@ -291,7 +324,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
               <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
-                renderItem={(th, i, position) => <Row id={th.id} tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => go(th)}
+                renderItem={(th, i, position) => <Row id={th.id} tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => open(th)}
                   onContext={e => {
                     e.preventDefault()
                     const m = e as ReactMouseEvent<HTMLDivElement>
@@ -310,24 +343,24 @@ export function Inbox({ params }: { params: { id?: string } }) {
       </Sidebar>
 
       {selected && !latest!.issue && session ? (
-        <SessionPage key={session.id} session={session} back={backButton} />
+        <>
+          <SessionPage key={session.id} session={session} back={backButton} notice={{ items: chatTools(selected), anchor: snoozeMenu.ref }} />
+          {snoozeList}
+        </>
       ) : selected ? (
         <div className="in-issue">
-          <IssuePage params={{ id: latest!.issue }} as={undefined} actions={<div className="in-tools">
-            <LatestEvent events={history} />
+          <IssuePage params={{ id: latest!.issue }} as={undefined} comment={commentOpened(history, params.id)} stepping={steppedTo === params.id} actions={<div className="in-tools">
+            <LatestEvent events={history} opened={params.id} />
             {backButton}
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
-            <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
+            <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Archive' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />
-          {snoozeMenu.open && (
-            <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184}
-              items={sleeping(latest!) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
-          )}
+          {snoozeList}
         </div>
       ) : (
         <Panel className="in-detail-empty">
           {kept.length > 0
-            ? <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={t('Open one to see what happened.')} />
+            ? <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} />
             : <EmptyState illustration="inbox" variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />}
         </Panel>
       )}
@@ -365,26 +398,26 @@ const idsOf = (th: Thread) => new Set(th.events.map(n => n.id))
 
 const threadOf = (list: readonly Thread[], id: string | undefined) => list.find(th => th.events.some(n => n.id === id)) ?? null
 
-const eventAction = (n: Note) => {
-  if (n.session && !hiddenPath('/workbench')) return { label: 'Open chat', to: '/workbench/' + n.session }
+const eventAction = (n: Note, opened: string | undefined) => {
+  if (n.session && !hiddenPath('/work')) return { label: 'Open chat', to: '/work/' + n.session }
   const to = n.body?.card?.to
-  if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return null
+  if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return commentAction(n, opened)
   if (to.startsWith('/review/')) return { label: 'Open review', to }
   const card = n.body!.card!
   return card.title ? { label: 'Open ' + card.title, to } : null
 }
 
-function LatestEvent({ events }: { events: Note[] }) {
+function LatestEvent({ events, opened }: { events: Note[]; opened: string | undefined }) {
   const t = useNavigationLabel()
   const earlier = usePopover<HTMLButtonElement>()
   const n = events[0]
   if (!n) return null
-  const action = eventAction(n)
+  const action = eventAction(n, opened)
   return (
     <div className="in-latest" role="group" aria-label={t('Latest notification')}>
       <Avatar id={n.who} size={16} />
       <span className="in-latest-text">
-        <span className="in-event-line">{n.line}</span>
+        <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
         {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
       </span>
       <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
@@ -396,28 +429,28 @@ function LatestEvent({ events }: { events: Note[] }) {
       )}
       {earlier.open && (
         <Popover anchor={earlier.anchor} onClose={earlier.close} align="end" width={440} label={t('Notifications for this issue')}>
-          <Events events={events} />
+          <Events events={events} opened={opened} onOpen={earlier.close} />
         </Popover>
       )}
     </div>
   )
 }
 
-function Events({ events }: { events: Note[] }) {
+function Events({ events, opened, onOpen }: { events: Note[]; opened: string | undefined; onOpen: () => void }) {
   const t = useNavigationLabel()
   return (
     <ol className="in-events" aria-label={t('Notifications for this issue')}>
       {events.map((n, i) => {
-        const action = eventAction(n)
+        const action = eventAction(n, opened)
         return (
           <li key={n.id} className={'in-event' + (i ? ' older' : '')}>
             <Avatar id={n.who} size={18} />
             <span className="in-event-text">
-              <span className="in-event-line">{n.line}</span>
+              <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
               {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
             </span>
             <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
-            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to}>{t(action.label)}</Button>}
+            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to} onClick={onOpen}>{t(action.label)}</Button>}
           </li>
         )
       })}
@@ -426,6 +459,7 @@ function Events({ events }: { events: Note[] }) {
 }
 
 function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }: RowProps) {
+  const t = useNavigationLabel()
   const badge = BADGES[n.kind]
   const state = OUTCOME_STATE[n.outcome ?? '']
   return (
@@ -446,7 +480,7 @@ function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext
           <span className="in-time">{asleep ? <><Icon name="clock" />{whenText(n.snoozed, { short: true })}</> : whenText(n.at ?? n.time, { short: true })}</span>
         </div>
         <div className="in-bottom">
-          <div className="as-row-line">{n.line}</div>
+          <div className="as-row-line">{n.line || t('An earlier update on Legan’s work')}</div>
           {issue && <StatusIcon status={issue.status} />}
         </div>
       </div>

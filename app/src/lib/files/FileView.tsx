@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { ComponentProps, ReactNode } from 'react'
-import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
+import type { ComponentProps } from 'react'
+import { ContextMenu, ResourceLink, openDialog, registerIcons, toast } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
-import { KINDS, fileNote, fileSubtitle, formatSize, kindOf } from './files.ts'
-import { previewText } from './preview.ts'
+import { startDownload } from './download.ts'
+import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
+import { followText } from './followText.ts'
+import { knownText, rememberText } from './knownText.ts'
+import { FileDialog, type TextRead } from './FileDialog.tsx'
+import { fileSubtitle } from './subtitle.ts'
 
 type FileKind = NonNullable<ReturnType<typeof kindOf>>
 
@@ -12,24 +16,14 @@ type NoteInput = NonNullable<Parameters<typeof fileNote>[0]>
 
 type FileId = string | null | undefined
 
-type TextRead = { status: string; lines: string[]; truncated?: boolean; damaged?: true }
-
 type MenuItems = NonNullable<ComponentProps<typeof ContextMenu>['items']>
 
 type ShownFile = NoteInput & { fileId?: FileId; name: string; size?: unknown }
 
-type FilePreviewProps = {
-  fileId?: FileId
-  name: string
-  size?: unknown
-  kind?: FileKind | null
+type FilePreviewProps = Omit<ComponentProps<typeof FileDialog>, 'read' | 'href'> & {
+  entry?: string
   text?: string | undefined
-  note?: ReactNode
-  meta?: ReactNode
   lines?: string[] | undefined
-  children?: ReactNode
-  onDelete?: (() => void) | undefined
-  onClose: () => void
 }
 
 type FileRowProps = {
@@ -51,86 +45,76 @@ registerIcons({
   fileDownload: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.25v7M4.25 6.5 7 9.25 9.75 6.5M2.25 9.25v1.5c0 .55.45 1 1 1h7.5c.55 0 1-.45 1-1v-1.5"/></g></svg>',
 })
 
-export const fileHref = (fileId: FileId): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId) : null
+type FileSource = Parameters<ReturnType<typeof api>['files']['downloadUrl']>[1]
+
+export const fileHref = (fileId: FileId, source?: FileSource): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId, source) : null
 
 export function downloadFile({ fileId, name }: { fileId?: FileId; name: string }): void {
   const href = fileHref(fileId)
-  if (!href) return
-  const link = document.createElement('a')
-  link.href = href
-  link.download = name
-  document.body.append(link)
-  link.click()
-  link.remove()
+  if (!fileId || !href) return
+  const save = (address: string) => {
+    const link = document.createElement('a')
+    link.href = address
+    link.download = name
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+  void startDownload({ fileId, href }, { save, missing: () => toast('This file can’t be downloaded. It may have been deleted, or you may not have access to it.', { tone: 'error' }) })
 }
 
-function useStoredText(fileId: FileId): TextRead | null {
+function useStoredText(fileId: FileId, entry?: string): TextRead | null {
   const [read, setRead] = useState<TextRead | null>(null)
   useEffect(() => {
     if (!fileId) return undefined
     const controller = new AbortController()
-    api().files.text(fileId, { signal: controller.signal }).then(
+    api().files.text(fileId, { signal: controller.signal, entry }).then(
       answer => {
         const t = answer as { status: string; lines?: { text: string }[]; truncated?: boolean; damaged?: true }
-        setRead({ status: t.status, lines: (t.lines || []).map(l => l.text), truncated: !!t.truncated, ...(t.damaged && { damaged: true }) })
+        const rest = { truncated: !!t.truncated, ...(t.damaged && { damaged: true as const }) }
+        const lines = (t.lines || []).map(l => l.text)
+        rememberText(fileId, { text: t.status, lineCount: lines.length, ...rest })
+        setRead({ status: t.status, lines, ...rest })
       },
-      (error: unknown) => (error as Error | null)?.name !== 'AbortError' && setRead({ status: 'error', lines: [] }),
+      (error: unknown) => (error as Error | null)?.name !== 'AbortError' && setRead({ status: 'error', lines: [], errorStatus: (error as { status?: number } | null)?.status }),
     )
     return () => controller.abort()
-  }, [fileId])
+  }, [fileId, entry])
   return read
 }
 
-function useFileText(fileId: FileId, localLines: string[] | undefined, text: string | undefined): TextRead {
-  const stored = !!fileHref(fileId)
-  const read = useStoredText(stored ? fileId : null)
+function useFileText(fileId: FileId, localLines: string[] | undefined, text: string | undefined, entry?: string): TextRead {
+  const stored = !!fileHref(fileId, entry)
+  const read = useStoredText(stored ? fileId : null, entry)
   if (!stored) return { status: text === 'failed' || text === 'unsupported' ? text : 'ok', lines: localLines || [] }
   return read ?? { status: 'loading', lines: [] }
 }
 
-export function FilePreview({ fileId, name, size, kind = kindOf(name), text, note, meta, lines: localLines, children, onDelete, onClose }: FilePreviewProps) {
-  const read = useFileText(fileId, localLines, text)
-  const shown = previewText({ kind, ...read })
-  const href = fileHref(fileId)
-  const textId = `file-view-text-${fileId || 'local'}`
-  return (
-    <Dialog title={name} onClose={onClose} width={620} className="file-view" footer={<>
-      {onDelete && <Button kind="ghost" icon="trash" onClick={() => { onClose(); onDelete() }}>Delete file</Button>}
-      <span className="file-view-spacer" />
-      {href && <Button icon="fileDownload" href={href} download={name}>Download</Button>}
-      <Button kind="primary" onClick={onClose}>Done</Button>
-    </>}>
-      <div className="file-view-body">
-        <div className="file-view-meta">
-          <span><Icon name={KINDS[kind as FileKind]?.icon || 'file'} />{KINDS[kind as FileKind]?.label || 'File'}</span>
-          {formatSize(size) && <span>{formatSize(size)}</span>}
-          {meta && <span>{meta}</span>}
-        </div>
-        {note && <p className="file-view-note">{note}</p>}
-        {children}
-        <div className="file-view-h" id={textId}>Text Legan reads</div>
-        {shown.lines.length > 0 && <div className="file-view-text" tabIndex={0} role="region" aria-labelledby={textId}>{shown.lines.map((l, i) => <p key={i}>{l}</p>)}</div>}
-        {shown.note && <p className={shown.lines.length ? 'file-view-count' : 'file-view-none'}>{shown.note}</p>}
-      </div>
-    </Dialog>
-  )
+export function FilePreview({ fileId, entry, lines, text, ...props }: FilePreviewProps) {
+  const read = useFileText(fileId, lines, text, entry)
+  return <FileDialog {...props} fileId={fileId} read={read} href={fileHref(fileId, entry)} />
 }
 
 export const openFilePreview = (props: Omit<FilePreviewProps, 'onClose'>) => openDialog(close => <FilePreview {...props} onClose={close} />)
 
 function useCurrent(file: ShownFile): ShownFile {
-  const isWaiting = file.text === 'waiting'
-  const read = useStoredText(isWaiting ? file.fileId : null)
-  if (!isWaiting || !read || read.status === 'error') return file
-  return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated, damaged: read.damaged }
+  const waiting = file.text === 'waiting' ? file.fileId : null
+  const known = waiting ? knownText(waiting) : undefined
+  const [asked, setAsked] = useState<FileId>(null)
+  useEffect(() => {
+    if (waiting && !known) void followText(waiting, { readOnly: true }).then(() => setAsked(waiting))
+  }, [waiting, known])
+  if (known) return { ...file, ...known }
+  return waiting && asked !== waiting ? { ...file, reading: true } : file
 }
 
-export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
+export function FileRow({ file: given, used = false, onOpen: open, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
   const file = useCurrent(given)
   const note = fileNote(file)
-  const size = formatSize(file.size)
+  const size = file.closed ? null : formatSize(file.size)
+  const onOpen = file.closed ? undefined : open
   const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{note.text}</> : fileSubtitle(file, { used })
-  const canDownload = !!fileHref(file.fileId)
+  const canDownload = !file.closed && !!fileHref(file.fileId)
   const menu: MenuItems = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
     ...(canDownload ? [{ id: 'download', label: 'Download', icon: 'fileDownload', onSelect: () => downloadFile(file) }] : []),

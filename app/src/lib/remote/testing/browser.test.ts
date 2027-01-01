@@ -153,6 +153,8 @@ class Device {
 }
 
 export class Browser {
+  keepsNothingAt: string | null = null
+  opening?: string
   private devices = new Map<string, Device>()
   at(origin: string): Device {
     if (!this.devices.has(origin)) this.devices.set(origin, new Device())
@@ -178,6 +180,16 @@ export class Browser {
   net: Net = () => null
   keptPage: string | null = null
   keptCode = KEPT
+  frames: string[] = []
+  copiesOfKept = new Map<string, { code: string; tags: Record<string, string> }>()
+  keptFor(src: string) {
+    const now = { code: this.keptCode, tags: { ...this.tags } }
+    const copy = this.copiesOfKept.get(src) ?? now
+    this.frames.push(src)
+    const name = new URL(src).searchParams.get('v')
+    if (name !== null && name === this.tags['legan-kept']) this.copiesOfKept.set(src, copy)
+    return copy
+  }
   answerKept({ page = null, ...how }: { page?: string | null; before?: number; fail?: 'refused' | 'cut' }) {
     this.keptPage = page
     const { net } = this
@@ -258,7 +270,8 @@ export class Browser {
     if (!this.cookie || this.over) return { status: 401, body: {} }
     if (page.account && page.account !== this.account) return path === '/auth/sign-out' ? { status: 409, body: { error: { code: 'another_account' } } } : { status: 401, body: {} }
     page.account = this.account
-    if (path === '/auth/session') return { status: 200, body: { account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' } } }
+    if (path === '/auth/workspaces') return { status: 404, body: {} }
+    if (path === '/auth/session') return { status: 200, body: { alone: true, account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' }, ...(this.opening !== undefined && { signIn: this.opening }) } }
     if (path === '/auth/sign-out') {
       this.overSince = this.clock.now
       if (page.pressedAt < this.signedInAt) this.endedNew.push(page.id)
@@ -379,7 +392,7 @@ export class Page {
     const RealDate = globalThis.Date
     const window: Json = {
       ...listen,
-      localStorage,
+      localStorage: browser.keepsNothingAt === origin ? null : localStorage,
       setTimeout, clearTimeout, setInterval, clearInterval: clearTimeout,
       Date: class extends RealDate { static override now() { return 1_800_000_000_000 + clock.now } },
       console: { ...console, warn() {} },
@@ -391,7 +404,7 @@ export class Page {
       HTMLElement: Field,
       FocusEvent: class {},
       AbortSignal: { timeout: (ms: number) => { const control = new AbortController(); setTimeout(() => control.abort(new Error('timeout')), ms); return control.signal } },
-      indexedDB: this.database(),
+      indexedDB: browser.keepsNothingAt === origin ? null : this.database(),
       fetch: (url: string, init: RequestInit = {}) => this.fetch(url, init),
       EventSource: class {
         private on = new Map<string, (event: { data: string }) => void>()
@@ -448,7 +461,8 @@ export class Page {
     const { origin } = new URL(String(frame['src']))
     if (this.browser.blocked === true || this.browser.blocked === origin) return
     const kept = new Page(this.browser, 'kept', origin)
-    kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
+    const { code, tags } = this.browser.keptFor(String(frame['src']))
+    kept.tags = { 'legan-places': tags['legan-places'] ?? '', 'legan-other-address': this.origin, 'legan-ready': tags['legan-late-address']?.split(' ').includes(origin) ? 'yes' : '' }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
     frame['remove'] = () => kept.close()
@@ -457,7 +471,7 @@ export class Page {
     const { storage } = kept.device
     const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener', 'fetch', 'AbortSignal']
     const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
-    vm.runInNewContext(`var window = globalThis;${owned(this.browser.keptCode)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
+    vm.runInNewContext(`var window = globalThis;${owned(code)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
@@ -500,7 +514,7 @@ export class Page {
     }
     if (this.kind === 'hub') {
       const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
-      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
+      this.hub = leaveHub({ account: ACCOUNT, signIn: this.browser.opening, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
       this.hub.warm()
       this.started = true
       return

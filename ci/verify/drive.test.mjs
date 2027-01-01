@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { PassThrough } from 'node:stream'
 import { join } from 'node:path'
 import { main } from '../verify.mjs'
-import { compareSides, compareText, readCookieFile } from './core/drive.mjs'
+import { compareSides, compareText, liveTarget, readCookieFile } from './core/drive.mjs'
 import { parseSteps } from './core/steps.mjs'
-import { agentCallsSince, unlessLeaving } from './core/driver.mjs'
+import { agentCallsSince, createDriver, unlessLeaving } from './core/driver.mjs'
 import { prepareSource } from './core/source.mjs'
-import { defaultBase, shotPairs } from './drive.mjs'
+import { askCode, baseStack, defaultBase, shotPairs } from './drive.mjs'
 
 const capture = () => {
   const lines = { out: [], err: [] }
@@ -23,7 +24,7 @@ const call = async argv => {
 }
 
 test('drive refuses a bad step before it starts a browser, as a setup problem', async () => {
-  const sleep = await call(['drive', 'v-none00', 'go /workbench', 'wait 2000'])
+  const sleep = await call(['drive', 'v-none00', 'go /work', 'wait 2000'])
   assert.equal(sleep.code, 2)
   assert.match(sleep.err, /no time waits/)
   const role = await call(['drive', 'v-none00', 'click Save'])
@@ -46,6 +47,95 @@ test('drive names an unknown run, a missing journey and a live drive with no coo
   const both = await call(['drive', '--site', 'https://legan.example', '--base', 'HEAD', 'reload'])
   assert.equal(both.code, 2)
   assert.match(both.err, /does not run against a deployed site/)
+})
+
+test('a live drive for a new account needs a new file for its session and takes no workspace', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'new-account-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const old = join(dir, 'old')
+  writeFileSync(old, 'kept')
+  const live = ['drive', '--site', 'https://legan.example', '--new-email', 'new@legan.example']
+  for (const [more, says] of [[[], /--cookie-file <path>/], [['--cookie-file', join(dir, 'new'), '--slug', 'x'], /without --slug/], [['--cookie-file', old], /exists already/]]) {
+    const refused = await call([...live, ...more, 'reload'])
+    assert.equal(refused.code, 2)
+    assert.match(refused.err, says)
+  }
+  assert.equal(readFileSync(old, 'utf8'), 'kept')
+  const local = await call(['drive', 'v-none00', '--new-email', 'new@legan.example', 'reload'])
+  assert.match(local.err, /on a local stack \{new-email\} makes one up/)
+  const target = liveTarget({ site: 'https://legan.example', cookieFile: join(dir, 'new'), newEmail: 'new@legan.example' })
+  target.save({ session: 'value; other=tag' })
+  assert.equal(readCookieFile(join(dir, 'new')), 'value')
+})
+
+const CODE = '604417'
+
+function loginPage(takes) {
+  const field = { value: '', there: true }
+  return {
+    field,
+    nodesNamed: async () => (field.there ? [{ backendDOMNodeId: 1 }] : []),
+    find: async () => (field.there ? 1 : null),
+    onNode: async () => ({ modal: null }),
+    pointer: async () => {},
+    press: async () => { field.value = '' },
+    sleep: ms => new Promise(done => setTimeout(done, ms)),
+    cdp: { send: async (method, { text }) => {
+      field.value = text
+      if (takes && text === CODE) field.there = false
+    } },
+  }
+}
+
+const typeCode = (page, asked = []) => createDriver({ page, site: 'https://legan.example', account: {}, live: true, newEmail: 'new@legan.example', askCode: async address => { asked.push(address); return CODE }, timeout: 100, codeWait: 200 })
+
+test('{code} is asked for once, for the address that was typed, and is done when the page takes it', async () => {
+  const asked = []
+  const driver = typeCode(loginPage(true), asked)
+  await driver.run(parseSteps(['fill textbox Email address = {new-email}'])[0])
+  assert.equal(await driver.run(parseSteps(['fill textbox Sign-in code = {code}'])[0]), undefined)
+  assert.deepEqual(asked, ['new@legan.example'])
+})
+
+test('a code that the page refuses is off the page before the failure is recorded, and not in its words', async () => {
+  const page = loginPage(false)
+  const driver = typeCode(page)
+  await driver.run(parseSteps(['fill textbox Email address = {new-email}'])[0])
+  const [step] = parseSteps(['fill textbox Sign-in code = {code}'])
+  await assert.rejects(driver.run(step), error => /waiting for the page to take the code/.test(error.message) && !error.message.includes(CODE))
+  assert.equal(page.field.value, '')
+  assert.equal(step.said, 'fill textbox Sign-in code = {code}')
+})
+
+test('{new-workspace} is another name each time, so a second try finds its address free', async () => {
+  const page = loginPage(true)
+  const driver = typeCode(page)
+  const [step] = parseSteps(['fill textbox Email address = {new-workspace}'])
+  const names = []
+  for (let i = 0; i < 2; i++) {
+    await driver.run(step)
+    names.push(page.field.value)
+  }
+  for (const name of names) assert.match(name, /^Harbour Desk [0-9a-f]{6}$/)
+  assert.notEqual(names[0], names[1])
+})
+
+test('the terminal asks for the code and never shows it', async () => {
+  for (const [isTTY, typed] of [[false, `${CODE}\r\n`], [true, `${CODE}\r\n`], [false, CODE]]) {
+    const input = Object.assign(new PassThrough(), { isTTY })
+    const output = new PassThrough()
+    const asked = askCode({ input, output })
+    if (typed === CODE) input.end(typed)
+    else input.write(typed)
+    assert.equal(await asked, CODE)
+    const shown = String(output.read())
+    assert.match(shown, /mailed to the new address/)
+    assert.equal(shown.includes(CODE), false)
+  }
+  const ended = new PassThrough()
+  const asked = askCode({ input: ended, output: new PassThrough() })
+  ended.end()
+  await assert.rejects(asked, /the input closed before the code came/)
 })
 
 test('--base takes origin/main when no commit follows it', () => {
@@ -149,4 +239,12 @@ test('a look at a page that is just leaving answers no, and any other fault stay
   assert.equal(await unlessLeaving(async () => { throw new Error('Inspected target navigated or closed') }), false)
   assert.equal(await unlessLeaving(async () => true), true)
   await assert.rejects(unlessLeaving(async () => { throw new Error('nope is not defined') }), /nope is not defined/)
+})
+
+test('the base side starts the same kind of stack that the steps need', async () => {
+  const asked = []
+  const up = async options => asked.push(options)
+  await baseStack('abc1234', parseSteps(['sign-in']), up)
+  await baseStack('abc1234', parseSteps(['invitations-open', 'sign-in']), up)
+  assert.deepEqual(asked, [{ ref: 'abc1234', twoAddresses: false, invitations: false }, { ref: 'abc1234', twoAddresses: false, invitations: true }])
 })

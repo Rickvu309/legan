@@ -5,10 +5,13 @@ import { decks } from './modules/decks/index.ts'
 import { documents } from './modules/documents/index.ts'
 import { factory } from './modules/factory/index.ts'
 import { files } from './modules/files/index.ts'
+import { grants } from './modules/grants/index.ts'
 import { identity } from './modules/identity/index.ts'
 import { machines } from './modules/machines/index.ts'
+import { mcp } from './modules/mcp/index.ts'
 import { needs } from './modules/needs/index.ts'
 import { runs } from './modules/runs/index.ts'
+import { subagents } from './modules/subagents/index.ts'
 import { workspace } from './modules/workspace/index.ts'
 
-export const modules: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, bot, channels]
+export const modules: readonly Module[] = [identity, workspace, grants, files, machines, runs, decks, documents, factory, subagents, needs, bot, mcp, channels]

@@ -1,13 +1,15 @@
-import { useState, type ComponentProps } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import type { DocAccess, Person } from '../../../../../shared/index.ts'
-import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system/index.ts'
+import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, findsIn, openDialog, toast } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { accessOf } from '../../../lib/access/access.ts'
 import { PickButton } from '../kit/pick.tsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
+import { downloadFormats } from './documentMenu.ts'
+import { isDeck } from './deckModel.ts'
 import { added, shareDocument, withRole } from './documentAccess.ts'
-import { documentRole, documentTeam } from './documentState.ts'
+import { documentPermissions, documentRole, documentTeam } from './documentState.ts'
 import './DocShare.css'
 
 type MenuItem = NonNullable<ComponentProps<typeof PickButton>['items']>[number]
@@ -27,63 +29,76 @@ function ShareBody({ id }: BodyProps) {
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const workspace = useStore(s => s.workspace)
+  const sharing = useStore(s => available('sharing', s))
+  const guests = useStore(s => available('guests', s))
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
-  const [active, setActive] = useState(0)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const listId = useId()
+  const highlighted = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [chosen, q])
   if (!doc) return null
-  const access = accessOf(doc, me)
-  const has = (p: Person) => access.some(a => a.person === p.id)
+  const { manage, shareable: canShare } = documentPermissions(doc)
+  const shareable = sharing && canShare
+  const access = accessOf(!doc.owner && manage ? { ...doc, owner: me } : doc, me)
+  const has = (p: Person) => p.id === me || p.id === doc.owner || access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
-  const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
-  const asEmail = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const finds = findsIn(query)
+  const matches = people.filter(p => !has(p) && (finds(p.name) || finds(p.email ?? '')))
+  const asEmail = guests && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
+  const keys = options.map(o => (o.person?.id || o.email)!)
+  const active = chosen === null ? 0 : keys.indexOf(chosen)
   const add = (o: Option | undefined) => {
     if (!o) return
     if (!shareDocument(id, list => added(list, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }))) return
     toast(`Shared with ${o.person ? o.person.name : o.email}`)
     setQ('')
-    setActive(0)
+    setChosen(null)
   }
   const roleItems = (a: DocAccess): MenuItem[] => [
     { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can edit')) },
     { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can view')) },
     { separator: true },
-    { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
+    { id: 'rm', label: 'Remove access', onSelect: () => { shareDocument(id, list => withRole(list, a, null)); field.current?.focus() } },
   ]
-  const general = documentRole(doc, '\u0000') || 'No access'
+  const general = documentRole(doc, { me: '\u0000', alone: false }) || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
-  const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
+  const everyone = doc.visibility !== 'Workspace' && team && (general === 'Can edit' || !doc.access) ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
-  const shareable = available('members')
+  const solo = people.length === 1 && people[0]!.id === me
+  const formats = solo ? downloadFormats(doc) : ''
   return (
     <>
       {shareable && <div className="ws-sp-add">
-        <Input bare className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
-          role="combobox" aria-expanded={!!query} aria-controls={query ? 'ws-sp-options' : undefined}
-          onChange={e => { setQ(e.target.value); setActive(0) }}
+        <Input bare ref={field} className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
+          role="combobox" aria-autocomplete="list" aria-expanded={!!options.length} aria-controls={options.length ? listId : undefined}
+          aria-activedescendant={options[active] && `${listId}-${active}`}
+          onChange={e => { setQ(e.target.value); setChosen(null) }}
           onKeyDown={e => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
+            if (e.key === 'ArrowDown') { e.preventDefault(); setChosen(keys[Math.min(options.length - 1, active + 1)] ?? null) }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setChosen(keys[active < 0 ? options.length - 1 : Math.max(0, active - 1)] ?? null) }
             else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
             else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') }
           }} />
       </div>}
-      {query ? (
-        <div className="ws-sp-options" id="ws-sp-options" role="listbox" aria-label="Share with">
+      <div role="status">{query && !options.length && <div className="ws-sp-none">{guests ? 'No one found. Type an email to invite.' : 'No matching workspace members.'}</div>}</div>
+      {shareable && query ? !!options.length && (
+        <div className="ws-sp-options" id={listId} role="listbox" aria-label="Share with">
           {options.map((o, i) => (
-            <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
-              onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
+            <div key={o.person?.id || o.email} id={`${listId}-${i}`} ref={i === active ? highlighted : undefined} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
+              onMouseMove={e => { if ((chosen === null || i !== active) && (e.movementX || e.movementY)) setChosen(keys[i]!) }} onMouseDown={e => { e.preventDefault(); add(o) }}>
               <Avatar person={o.person || { name: o.email, initials: '@' }} size={16} />
               <span className="wx-n">{o.person ? o.person.name : `Invite ${o.email}`}</span>
-              {o.person && <small>{o.person.email}</small>}
+              {o.person && <small title={o.person.email}>{o.person.email}</small>}
             </div>
           ))}
-          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
         </div>
       ) : (
-        <>
+        <div className="ws-sp-people">
           <div className="ws-sp-h">People with access</div>
           {access.map(a => {
             const person = people.find(p => p.id === a.person)
@@ -92,13 +107,13 @@ function ShareBody({ id }: BodyProps) {
               <div className="ws-sp-row" key={a.person || a.email}>
                 <Avatar person={person || { name, initials: a.email?.[0]!.toUpperCase() || '?' }} size={16} />
                 <span className="wx-n">{name}</span>
-                {a.role === 'Owner' ? <span className="ws-sp-role wx-static">Owner</span>
+                {a.role === 'Owner' || !manage ? <span className="ws-sp-role wx-static">{short(a.role)}</span>
                   : <PickButton className="ws-sp-role" items={roleItems(a)} width={176} align="end" label={`Access for ${name}`}>{short(a.role)}<Icon name="chevronDown" /></PickButton>}
               </div>
             )
           })}
-          {shareable && <div className="ws-sp-h">General access</div>}
-          {shareable && <div className="ws-sp-row">
+          {shareable && manage && <div className="ws-sp-h">General access</div>}
+          {shareable && manage && <div className="ws-sp-row">
             <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} />
             <span className="wx-n">Anyone in {everyone}</span>
             <PickButton className="ws-sp-role" width={176} align="end" label={`Access for anyone in ${everyone}`} items={[
@@ -106,10 +121,11 @@ function ShareBody({ id }: BodyProps) {
               { id: 'none', label: 'No access', checked: general === 'No access', onSelect: () => setGeneral(true) },
             ]}>{short(general)}<Icon name="chevronDown" /></PickButton>
           </div>}
-        </>
+        </div>
       )}
+      {solo && !query && <p className="ws-sp-solo">Only you can open the link.{formats && ` To send this ${isDeck(doc) ? 'deck' : 'document'}, download it as ${formats}.`}</p>}
       <div className="ws-sp-foot">
-        {!doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
+        {manage && !doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
           {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
           <span>{place.label}</span><Icon name="chevronDown" />
         </PickButton>}

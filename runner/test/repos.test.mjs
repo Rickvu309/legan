@@ -51,6 +51,19 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   assert.equal((await repo('remove', 'app')).code, 1)
 })
 
+test('removing a repository removes the unfinished code that Legan kept there, and no branch', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder, first } = repository(dir)
+  const names = () => run(folder, 'for-each-ref', '--format=%(refname)', 'refs/legan-unfinished', 'refs/legan', 'refs/heads').split('\n')
+  await repo('add', folder)
+  const mine = ['refs/heads/legan/wo-1-attempt-1-abcdef', 'refs/heads/main', 'refs/legan/wo-1-attempt-1-abcdef']
+  for (const name of [mine[0], mine[2], 'refs/legan-unfinished/wo-1-attempt-2-abcdef', 'refs/legan-unfinished/wo-2-attempt-1-abcdef']) run(folder, 'update-ref', name, first)
+  assert.match((await repo('remove', 'app')).text, /The unfinished code that Legan kept in .* is removed\. Your files and branches there stay\.$/)
+  assert.deepEqual(names(), mine)
+  await repo('add', folder)
+  assert.match((await repo('remove', 'app')).text, /Nothing in .* was changed\.$/)
+})
+
 test('each repo list checks where Git keeps its files now', UNIX, async t => {
   const { dir, repo } = place(t)
   const { folder } = repository(dir)
@@ -204,9 +217,9 @@ test('the folder of Legan is never opened to a build, wherever it is and however
 })
 
 test('a name that belongs to a password, a key, a token or a database address is refused, and an ordinary one is not', () => {
-  for (const name of ['STRIPE_KEY', 'SIGNING_KEY', 'SSH_KEY', 'KEY', 'stripeKey', 'DEPLOY_KEYS', 'KEY2', 'GITHUB_PAT', 'NPM_AUTH', 'DB_PASS', 'PASSPHRASE', 'GPG_PASSPHRASE', 'MYSQL_PWD', 'SENTRY_DSN']) assert.match(nameProblem(name) ?? '', /a password, a key or a token/, name)
-  for (const name of ['DATABASE_URL', 'DATABASE_PRIVATE_URL', 'TEST_DATABASE_URL', 'DB_URI', 'POSTGRES_URL', 'MONGODB_URI', 'REDIS_URL', 'DATABASE_CONNECTION_STRING']) assert.match(nameProblem(name) ?? '', /often holds a password/, name)
-  for (const name of ['PATH', 'AUTHOR', 'GIT_AUTHOR_NAME', 'MONKEY_MODE', 'COMPASS_DIR', 'KEYBOARD', 'PWD', 'PATTERN', 'BYPASS_CACHE', 'SITE_URL', 'DATABASE_NAME', 'SHOP_HOST']) assert.equal(nameProblem(name), null, name)
+  for (const name of ['STRIPE_KEY', 'SIGNING_KEY', 'SSH_KEY', 'KEY', 'stripeKey', 'DEPLOY_KEYS', 'KEY2', 'GITHUB_PAT', 'NPM_AUTH', 'DB_PASS', 'PASSPHRASE', 'GPG_PASSPHRASE', 'MYSQL_PWD', 'SENTRY_DSN', 'BEARER', 'PRIVATE_PEM', 'COOKIE', 'SESSION_COOKIE', 'sessionCookie', 'COOKIE_VALUE', 'PGPASS']) assert.match(nameProblem(name) ?? '', /a password, a key or a token/, name)
+  for (const name of ['DATABASE_URL', 'DATABASE_PRIVATE_URL', 'TEST_DATABASE_URL', 'DB_URI', 'POSTGRES_URL', 'MONGODB_URI', 'REDIS_URL', 'DATABASE_CONNECTION_STRING', 'JDBC_URL', 'SPRING_DATASOURCE_URL', 'CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND', 'SLACK_WEBHOOK', 'DATABASE_URL_UNPOOLED', 'DATABASE_URL_2', 'DB2_URL', 'SQLCONNSTR_SHOP']) assert.match(nameProblem(name) ?? '', /often holds a password/, name)
+  for (const name of ['PATH', 'AUTHOR', 'GIT_AUTHOR_NAME', 'MONKEY_MODE', 'COMPASS_DIR', 'KEYBOARD', 'PWD', 'PATTERN', 'BYPASS_CACHE', 'SITE_URL', 'DATABASE_NAME', 'SHOP_HOST', 'COOKIE_DOMAIN', 'SESSION_COOKIE_NAME', 'WEBHOOK_PORT', 'BROKER_HOST', 'SMTP_PORT', 'DATASOURCE_NAME', 'PIP_INDEX_URL', 'GOPROXY', 'NPM_CONFIG_REGISTRY', 'HTTPS_PROXY']) assert.equal(nameProblem(name), null, name)
 })
 
 test('a run may read the folder of a Codex that lives under its own home, and nothing beside or above it', UNIX, t => {

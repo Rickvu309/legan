@@ -19,7 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const AT = '2026-12-20T09:00:00.000Z'
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
+const HOW = 'Run agents on your computer, using the subscriptions you already have'
 const sample = (id: string, title: string, more: Partial<Doc>): Doc => ({ id, title, owner: null, pinned: false, visibility: 'Restricted', draft: false, sample: true, createdBy: 'legan', updatedBy: 'legan', updatedAt: AT, ...more })
 const SAMPLES: Doc[] = [
   sample('sample-deck', 'Second kitchen: board deck', { kind: 'deck', body: [] }),
@@ -92,7 +92,7 @@ export const HomeStart: Story = {
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
     await expect(c.queryByRole('region', { name: 'Today' })).toBeNull()
     const recent = within(c.getByRole('region', { name: 'Recently updated' }))
-    await expect(recent.getByText('Documents show here as people edit them')).toBeVisible()
+    await expect(recent.getByText('No recent documents yet')).toBeVisible()
     await expect(recent.queryByText(/Second kitchen/)).toBeNull()
   },
 }
@@ -118,6 +118,40 @@ export const HomeStartWindows: Story = {
     await expect(t.getByText('Front desk')).toBeVisible()
     await waitFor(() => expect(t.getByText('Legan doesn’t start work on Windows yet. Use a Mac or a Linux computer.')).toBeVisible())
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+    await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
+  },
+}
+
+export const HomeStartNotSeen: Story = {
+  ...start('/workspace', { computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }), name: 'Home asks to start Legan on a paired computer until it first checks in',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()
+    await expect(t.getByText('Studio Mac')).toBeVisible()
+    await expect(t.getByText('Not connected yet. Start Legan on it, or run this new command there.')).toBeVisible()
+    await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+    await expect(t.queryByText('Connected')).toBeNull()
+    await expect(t.queryByText(/^Checking/)).toBeNull()
+    await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
+    update({ computers: [STUDIO] })
+    await expect(await t.findByRole('heading', { name: 'Your computer' })).toBeVisible()
+    await expect(t.getByText('Connected')).toBeVisible()
+    await expect(t.getByRole('heading', { name: 'Put Legan to work' })).toBeVisible()
+    await expect(t.queryByText(/Not connected yet/)).toBeNull()
+  },
+}
+
+export const HomeStartJoining: Story = {
+  ...start('/workspace'), name: 'Home checks a computer that was just added, without asking to start Legan again',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+    update({ computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] })
+    await expect(await t.findByText('Studio Mac')).toBeVisible()
+    await waitFor(() => expect(t.getByText('Checking agents…')).toBeVisible())
+    await expect(t.queryByText(/Not connected yet/)).toBeNull()
+    await expect(t.queryByText(/LEGAN_CODE=/)).toBeNull()
+    await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()
     await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
   },
 }
@@ -206,16 +240,21 @@ const ARRIVING_FRAMES = ARRIVING.flatMap(story => WIDTHS.map(width => ({ ...stor
 const headingTops = (page: HTMLElement) => Object.fromEntries([...page.querySelectorAll('.home-content :is(h2, h3)')].map(heading => [heading.textContent, Math.round(heading.getBoundingClientRect().top)]))
 
 export const HomeStartStaysPut: Story = {
-  render: () => <>{ARRIVING_FRAMES.map(({ id, width, title }) => <iframe key={title} title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 900, border: 0 }} />)}</>,
+  render: () => <>{ARRIVING_FRAMES.map(({ width, title }) => <iframe key={title} title={title} style={{ display: 'block', width, height: 900, border: 0 }} />)}</>,
   name: 'Home, nothing moves while get started loads',
   play: async ({ canvasElement }) => {
-    await Promise.all(ARRIVING_FRAMES.map(async ({ title, heading, not, settled }) => {
+    const opened = []
+    for (const { id, title, ...expected } of ARRIVING_FRAMES) {
       const frame = await within(canvasElement).findByTitle<HTMLIFrameElement>(title)
+      frame.src = 'iframe.html?id=' + id + '&viewMode=story'
       const body = await waitFor(() => {
         const found = frame.contentDocument!.body
         expect(within(found).getByRole('heading', { name: 'Recently updated' })).toBeVisible()
         return found
       }, { timeout: 20_000 })
+      opened.push({ ...expected, title, frame, body })
+    }
+    await Promise.all(opened.map(async ({ title, heading, not, settled, frame, body }) => {
       await frame.contentDocument!.fonts.ready
       const first = headingTops(body)
       await expect(Object.keys(first), title).toContain(heading)
@@ -295,5 +334,31 @@ export const CopyOfAnIssuesDocument: Story = {
         expect([copy?.issue, copy?.copiedFor]).toEqual([undefined, ['ISS-1']])
       })
     }
+  },
+}
+
+export const HomeStartRefresh: Story = {
+  ...start('/workspace', { setup: () => {
+    asked.mockRejectedValueOnce(new Error('Legan can’t be reached right now.'))
+  } }),
+  name: 'Home, a command while offline',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await expect(await t.findByRole('button', { name: 'Try again' }, { timeout: 3000 })).toBeVisible()
+    await expect(t.queryByRole('button', { name: /^Copy command/ })).toBeNull()
+    await expect(t.getByText('Waiting for a command')).toBeVisible()
+  },
+}
+export const HomeStartRefreshDark: Story = { ...HomeStartRefresh, name: 'Home, a command while offline, dark', globals: { theme: 'dark' } }
+
+export const HomeStartReconnected: Story = {
+  ...HomeStartRefresh,
+  name: 'Home, a command when the connection returns',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await t.findByRole('button', { name: 'Try again' })
+    window.dispatchEvent(new Event('online'))
+    await expect(await t.findByRole('button', { name: /^Copy command/ })).toBeVisible()
+    await expect(asked).toHaveBeenCalledTimes(2)
   },
 }

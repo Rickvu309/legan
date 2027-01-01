@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, type FileId } from '../../platform/index.ts'
 import { an, buttonsOn, settleAll, texts } from './testing/chatting.ts'
-import { account, BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup } from './testing/support.ts'
+import { BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
 
 const GONE = 'The document template you chose was deleted. Choose another one. Your message is kept in the issue.'
 const FILE_GONE = 'One of the files is gone. Send your message again with the file. Your message is kept in the issue.'
@@ -12,7 +12,7 @@ const TOO_LARGE = { document: { ...FILE.document, file_size: 30 * 1024 * 1024 } 
 
 async function working(t: TestContext) {
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@example.test')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -87,6 +87,48 @@ for (const [how, other, large] of [['', false, false], [', also when this server
   assert.equal((await c.computer.claim()).length, other ? 1 : 0)
 })
 
+const SECOND = { document: { ...FILE.document, file_id: 'F2', file_unique_id: 'U2', file_name: 'plans.txt' } }
+
+async function album(t: TestContext, late: boolean) {
+  const c = await working(t)
+  await c.post({ caption: 'Use this', ...FILE, media_group_id: 'album' })
+  if (late) await c.said()
+  await c.post({ caption: 'And this', ...SECOND, media_group_id: 'album' }, 0)
+  await c.said()
+  const answers = async () => {
+    await c.computer.finish(c.memo, 'Done.')
+    const said: string[] = []
+    for (let look = 0; look < 6; look++) {
+      said.push(...await c.said())
+      c.s.platform.clock.advance(61_000)
+    }
+    assert.deepEqual(await c.computer.claim(), [])
+    return said.filter(text => /kept in the issue/.test(text))
+  }
+  return { ...c, answers }
+}
+
+for (const [code, status, one] of [
+  ['document_over_limit', 422, 'This document is too large for Legan to work on. Split it into two documents. Your message is kept in the issue.'],
+  ['document_not_ready', 503, 'Legan could not open the document just now. Send your message again. Your message is kept in the issue.'],
+] as const) for (const late of [false, true]) test(`two files of one album${late ? ', the second one late,' : ''} get one answer when their work can’t start because of ${code}`, async t => {
+  const c = await album(t, late)
+  t.mock.method(c.s.runs, 'start', async () => {
+    throw new HttpError(status, code, 'internal words')
+  })
+  const answers = await c.answers()
+  assert.equal(answers.length, 1, answers.join('\n'))
+  if (late) assert.match(answers[0] ?? '', /your messages/i)
+  else assert.deepEqual(answers, [one])
+})
+
+test('two files of one album, the second one late, get one answer that counts both when the two files are gone', async t => {
+  const c = await album(t, true)
+  await c.loseFile('Use this')
+  await c.loseFile('And this')
+  assert.deepEqual(await c.answers(), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])
+})
+
 test('a message refused right after it was promised a start still hears why', async t => {
   const c = await working(t)
   await c.post({ caption: 'Use this', ...FILE })
@@ -145,7 +187,7 @@ test('a refused message also hears what Legan could not take from it', async t =
   const [told, ...more] = await c.said()
   assert.deepEqual(more, [])
   assert.ok(told?.startsWith(GONE), told)
-  assert.match(told ?? '', /lease\.txt/)
+  assert.ok(told?.includes('lease.txt is over 20 MB, which Telegram does not let bots download. Upload it in Legan instead.'), told)
   assert.deepEqual(c.refusals, [[]], 'no button that starts or answers anything')
 })
 
@@ -186,7 +228,7 @@ test('a forward held only by a message whose file is gone gets its question once
   await c.loseFile('Give them ten percent off')
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

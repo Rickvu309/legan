@@ -6,12 +6,19 @@ import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { StageMark } from '../kit/marks.tsx'
+import { LogBlock } from '../review/CheckLog.tsx'
+import { shownLog } from '../review/log.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
+import { builtOnLine, isWithoutCode } from './builtOn.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
+import { isOnTheMove, moveEnd, movedHere, moveNote } from './move.ts'
+import { unfinishedLine } from './unfinished.ts'
 import { changedSince } from './changed.ts'
+import { GoOn } from './GoOn.tsx'
+import { HELD, heldWords, holdOf, saidOf } from './held.ts'
 import { openGiven } from './Given.tsx'
 import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
@@ -33,23 +40,29 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const SessionBody = useSessionBody()
   useEffect(() => { if (seek) content.current?.closest('article')?.scrollIntoView({ block: 'start' }) }, [seek])
   const { words, stage } = stateOf(attempt, review)
-  const failure = failureOf(attempt)
+  const computers = useStore(s => s.computers)
+  const failure = failureOf(attempt, computers)
   const run = runs.at(-1)
-  const stopped = stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const from = isOnTheMove(attempt) ? moveNote(attempt) : movedHere(attempts, attempt)
+  const stopped = attempt.moving?.state === 'refused' ? null : moveEnd(attempts, attempt) ?? stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const kept = unfinishedLine(attempt)
   const feedback = attempt.feedback.at(-1)
+  const finished = state === 'done' || !!attempt.evidence
   const { ReviewSlot } = slots
   return (
-    <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{words}</span>} actions={end}>
+    <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{holdOf(attempt, run) ? HELD : words}</span>} actions={end}>
       <div ref={content} className="fac-at">
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
         {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
-        {stopped && <p className="fac-at-quiet">{stopped}</p>}
+        {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
+        {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {(state === 'done' || attempt.evidence) && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
+        {!finished && attempt.builtOn?.why && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>
     </ActivityItem>
@@ -87,7 +100,7 @@ function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }
 
 function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
   const { act, state: { blocked } } = useTarget(order)
-  const { title, text, command, action, about, blocks } = failure
+  const { title, text, command, log, action, about, blocks } = failure
   if (blocks && blocked?.reason === blocks) return <Callout tone="error" size="sm" title={title} />
   return (
     <Callout tone="error" size="sm" title={title}>
@@ -98,6 +111,7 @@ function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }
           {action && <Button size="sm" onClick={() => act(action.does, about, action.at)}>{action.label}</Button>}
         </div>
       )}
+      {log && <LogBlock label="Log of the install command" text={shownLog(log).text} />}
     </Callout>
   )
 }
@@ -117,12 +131,16 @@ function useSessionBody() {
 
 type RunProps = { attempt: WorkAttempt; run: AgentRun | undefined; session: AgentSession | null; SessionBody: typeof actions.SessionBody }
 
-function Run({ attempt: { id, state, target, summary }, run, session, SessionBody }: RunProps) {
+function Run({ attempt, run, session, SessionBody }: RunProps) {
+  const time = useTime()
+  const { id, state, target, summary } = attempt
   if (state === 'queued' && !hasSteps(session)) {
+    const hold = holdOf(attempt, run)
     return (
       <div className="fac-at-quiet">
-        <p>{run?.queuedReason ?? `Waiting for ${target.machineName} to be free.`}</p>
+        <p>{hold ? time(heldWords(hold)) : saidOf(run) ?? `Waiting for ${target.machineName} to be free.`}</p>
         <p>Nothing has started yet. What the agent does shows here as it works.</p>
+        {hold && <><p>Go on ends this wait for all builds. Another limit can still keep some waiting.</p><GoOn hold={hold.id} /></>}
       </div>
     )
   }

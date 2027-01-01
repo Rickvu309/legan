@@ -34,7 +34,7 @@ async function withSite(use) {
 }
 
 const driveResults = [
-  { step: 'sign-in', ok: true, ms: 2869, at: '/verifye8e6/workbench?x=1', out: { email: 'owner-a3ef72f2@verify-legan.test', slug: 'verifye8e6' }, calls: ['POST /api/auth/start 204', 'POST /api/runs/3f1c2b7a-9d4e-4b8a-8c11-0e2f3a4b5c6d/stop 200'], errors: [], failed: [] },
+  { step: 'sign-in', ok: true, ms: 2869, at: '/verifye8e6/work?x=1', out: { email: 'owner-a3ef72f2@verify-legan.test', slug: 'verifye8e6' }, calls: ['POST /api/auth/start 204', 'POST /api/runs/3f1c2b7a-9d4e-4b8a-8c11-0e2f3a4b5c6d/stop 200'], errors: [], failed: [] },
   { step: 'shot home', ok: true, ms: 111, out: { shot: '01-home.png' }, calls: [], errors: [], failed: [] },
   { step: 'click button Save', ok: false, ms: 8012, error: 'no button named "Save" on screen', near: ['button Save draft', 'button Cancel'], shot: 'failed-step-3.png', calls: [], errors: [], failed: [] },
 ]
@@ -121,6 +121,18 @@ test('a local stack whose site serves another commit than the tree says so', asy
   await writeDrive(dir, { results: passing, planned: [] })
   const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'))
   assert.match(readFileSync(join(dir, 'proof.md'), 'utf8').split('\n')[0], new RegExp(`On a local stack built from \`${meta.tree.commit.slice(0, 7)}\`( with uncommitted changes)?, though its site served \`a1b2c3d\`, stand-ins for mail, Telegram, inbound email, the agent\\.$`))
+})
+
+test('the proof keeps a six-digit Git prefix separate from a branch starting with code', async () => {
+  const dir = join(scratch, 'digits', '01-drive')
+  await writeDrive(dir, { results: passing, planned: [] })
+  const model = readEvidence(dir)
+  model.meta.tree = { commit: '561224be111be8a5404727e69c2a2b7298a1672f', branch: 'code-cleanup', dirty: true }
+  const lines = renderProof(model).split('\n')
+  assert.ok(lines.includes('- Tree: `561224b`, with uncommitted changes'))
+  assert.ok(lines.includes('- Branch: `code-cleanup`'))
+  assert.deepEqual(lines.flatMap(scanLine), [])
+  assert.ok(scanLine('Your code is 561224').length)
 })
 
 test('a passing folder passes --check and prints where it ran', async () => {

@@ -33,7 +33,8 @@ const startOn = (s: Awaited<ReturnType<typeof bench>>) => {
     return row
   }
   const jobs = async (...given: Parameters<typeof report>) => (await report(...given)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  return { ...s, rows, report, only, jobs }
+  const late = async (on: Paired, id: string, leaseToken: string) => (await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...GONE }])).status
+  return { ...s, rows, report, only, jobs, late }
 }
 
 test('a reported source is shown with its name and host, one that can’t be read is left out, and a poll without the field changes nothing', async () => {
@@ -68,6 +69,22 @@ test('nothing uses a source that costs money unless a person chose it', async ()
   assert.deepEqual([waiting.state, waiting.choice?.source], ['queued', null])
   assert.match(waiting.queuedReason ?? '', /“My gateway” costs money per use, so Legan uses it only when you choose it/)
   assert.deepEqual(await alone.jobs(lab, [KEY], { accounts: [], agents: OUT }), [])
+})
+
+test('work on an address of a Windows computer says to choose another AI, because the same address on a Mac never takes it', async () => {
+  const s = await start()
+  const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  await s.report(pc, [KEY])
+  const { source } = await s.only()
+  const waiting = [await s.start({ pick: { source } }), await s.start({ pick: { source, machine: pc.machineId } })]
+  for (const run of waiting) assert.equal(run.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again.')
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  assert.deepEqual(await s.jobs(desk, [KEY]), [])
+  await s.settled()
+  for (const { id } of waiting) assert.equal((await s.run(id)).state, 'queued')
+  const again = await s.start({ pick: { source: SIGN_IN, machine: desk.machineId } })
+  assert.deepEqual((await s.jobs(desk, [KEY])).map(run => run.id), [again.id])
 })
 
 test('choosing only a program never starts work on a source that costs money, and stays on one that the conversation uses', async () => {
@@ -149,7 +166,7 @@ test('a turn of the conversation runs on the address its setting names, and says
   assert.deepEqual([job?.sessionId, job?.prompt, job?.agent, job?.source, job?.model], ['turn_1', 'Answer this', 'claude', 'src-one', 'big-model'])
   await s.finish(desk, job!.id, job!.leaseToken, GONE)
   assert.deepEqual([(await s.only()).state, ended.length], ['key_refused', 1])
-  assert.deepEqual(await turns.queue(accountId, 'turn_2'), { state: 'key_refused', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(accountId, 'turn_2'), { agent: 'claude', state: 'key_refused', computer: 'Desk' })
   assert.deepEqual(await s.jobs(desk, [KEY]), [])
   assert.equal(await turns.waits(accountId).then(waits => waits?.state), 'key_refused')
   await s.report(desk, [{ ...KEY, rev: 2 }])
@@ -168,6 +185,7 @@ test('work bound to a source that is gone waits with its name, never runs on the
   assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).queuedReason], ['queued', '“My gateway” was removed from “Desk”. Add it there again, and the work begins.'])
   assert.deepEqual(await s.jobs(desk, []), [])
   assert.deepEqual((await s.jobs(desk, [KEY])).map(job => [job.id, job.source]), [[run.id, 'src-one']])
+  assert.deepEqual((await s.platform.db.query('select on_plan from runs_runs where id = $1', [run.id])).rows, [{ on_plan: false }])
 })
 
 test('a job on a source is not held to the account that is signed in on the computer, and a job on that account is, also when they are handed out again', async () => {
@@ -256,6 +274,49 @@ test('a refused key stops the source until the key is changed, and the sign-in g
   assert.equal((await s.only()).state, 'ready')
 })
 
+const handedOutAgain = async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const { id } = await s.start({ pick: { source } })
+  const [first] = await s.jobs(desk, [KEY])
+  s.platform.clock.advance(60_000)
+  const changed = { ...KEY, rev: 2 }
+  const [second] = await s.jobs(desk, [changed])
+  assert.ok(first && second)
+  assert.deepEqual([first.id, second.id, first.leaseToken === second.leaseToken], [id, id, false])
+  return { ...s, desk, id, first, second, changed }
+}
+
+test('a job that is handed out again keeps the version of the key it was given last', async () => {
+  const s = await handedOutAgain()
+  await s.finish(s.desk, s.id, s.second.leaseToken, GONE)
+  assert.equal((await s.only()).state, 'key_refused')
+  const waiting = await s.start({ pick: { source: (await s.only()).source } })
+  assert.match(waiting.queuedReason ?? '', /“My gateway” refused its key/)
+  assert.deepEqual(await s.jobs(s.desk, [s.changed]), [])
+})
+
+test('a refusal counts for the version of the key that the job was given', async () => {
+  const s = await handedOutAgain()
+  assert.notEqual(await s.late(s.desk, s.id, s.first.leaseToken), 200)
+  assert.deepEqual([(await s.only()).state, (await s.run(s.id)).state], ['ready', 'running'])
+})
+
+test('a job on a sign-in keeps the account that it was first handed out for when it is handed out again', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  const run = await s.start()
+  const signIn = async () => (await s.platform.db.query<{ sign_in: string | null }>('select sign_in from runs_runs where id = $1', [run.id])).rows[0]?.sign_in
+  assert.equal((await s.jobs(desk, []))[0]?.id, run.id)
+  const first = await signIn()
+  assert.ok(first)
+  s.platform.clock.advance(60_000)
+  assert.equal((await s.jobs(desk, []))[0]?.id, run.id)
+  assert.equal(await signIn(), first)
+})
+
 test('company settings, an older Legan and the switch on the page each stop a source', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
@@ -304,17 +365,17 @@ test('a build runs on a source, asks for no grant, and has no way through anothe
   const desk = await s.computer('Desk')
   await s.report(desk, [KEY], { agents: OUT })
   const { id, source } = await s.only()
-  const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
+  const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
   assert.deepEqual(target.target && [target.target.account, target.target.accountLabel, target.target.agent], [id, 'My gateway', 'claude'])
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const [job] = await s.jobs(desk, [KEY], { agents: OUT })
   assert.deepEqual([job?.id, job?.source, job?.work?.action === 'build' && job.work.proxy], [run.id, 'src-one', null])
   assert.deepEqual(asked, [])
   await s.report(desk, [])
-  const gone = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
+  const gone = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
   assert.match(gone.target === null ? gone.block.text : '', /“My gateway” is no longer on Desk/)
 })
 
@@ -325,7 +386,7 @@ test('a build is not offered on a source whose program can’t build on that com
     const desk = await s.computer('Desk')
     await s.report(desk, [{ ...KEY, agent }], { agents: [...agents], more })
     const { id, source } = await s.only()
-    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
     assert.ok(answer.target === null, agent)
     assert.match(answer.block.text, why)
     const { id: chat } = await s.start({ pick: { source } })
@@ -357,10 +418,10 @@ test('a build on an address uses the address’s own model, whatever model was s
   const desk = await s.computer('Desk')
   await s.report(desk, [KEY], { agents: OUT })
   const { id, source } = await s.only()
-  const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: 'opus' }))
+  const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: 'opus' }))
   assert.equal(target.target?.model, 'big-model')
   await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   assert.deepEqual((await s.jobs(desk, [KEY], { agents: OUT })).map(job => [job.source, job.model]), [['src-one', 'big-model']])
@@ -373,7 +434,7 @@ test('a build that waits for a source that is gone ends with its name, and holds
   assert.equal((await s.request('PUT', `/api/machines/${desk.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
   const { id, source } = await s.only()
   const build = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const usual = await s.start()
@@ -710,7 +771,7 @@ test('with ROUTER=off the Bot’s conversation waits for the address its setting
   const s = await benchUsing('a saved setting')
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   s.platform.config.router = false
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'sources_off', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'sources_off', computer: 'Desk' })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
   s.platform.config.router = true
   assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
@@ -721,10 +782,10 @@ test('with ROUTER=off a first build on an address is not offered, and one that i
   const s = await benchUsing('pick')
   const { id } = await s.only()
   s.platform.config.router = false
-  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.desk.machineId, account: id, repository: REPO, model: null }))
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.desk.machineId, account: id, repository: REPO, model: null }))
   assert.match(answer.target === null ? answer.block.text : '', /isn’t using AI addresses of your own at the moment/)
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
@@ -735,14 +796,14 @@ test('with ROUTER=off the answer to a build that ran on an address doesn’t go 
   const s = await benchUsing('pick')
   const { id } = await s.only()
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const [job] = await s.jobs(s.desk, [KEY])
   await s.finish(s.desk, run.id, job?.leaseToken ?? '', { type: 'question', question: 'Which one?' })
   assert.equal((await s.run(run.id)).state, 'waiting_input')
   s.platform.config.router = false
-  const next = await s.runs.answer(s.person.accountId, run.id, { text: 'The first.' })
+  const next = await s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'The first.' })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
   assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).reason], ['failed', 'account_disconnected'])
 })
@@ -775,7 +836,7 @@ async function benchBuilding() {
   await s.report(desk, [KEY], NEWER)
   const { id, source } = await s.only()
   const build = (repository = REPO) => s.runs.start(s.person.accountId, {
-    sessionId: `wo-${repository}`, requestId: repository, message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: `wo-${repository}`, requestId: repository, message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const why = async (run: Parameters<typeof s.run>[0]) => {
@@ -822,7 +883,7 @@ test('an address makes up for a program that is signed out, and for nothing else
   const s = await benchBuilding()
   const blocked = async (more: object, repository = REPO) => {
     await s.report(s.desk, [KEY], { accounts: [], agents: OUT, ...more })
-    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.desk.machineId, account: s.id, repository, model: null }))
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.desk.machineId, account: s.id, repository, model: null }))
     const targets = (await (await s.request('GET', `/api/machines/targets?repository=${encodeURIComponent(repository)}`, { headers: s.person.headers })).json()) as WorkTargets
     const shown = targets.computers.find(one => one.id === s.desk.machineId)?.accounts[s.id]?.block
     assert.deepEqual(shown, answer.target === null ? answer.block : null, 'the page and the start say the same')

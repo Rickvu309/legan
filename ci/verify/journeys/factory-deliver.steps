@@ -6,7 +6,7 @@ drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 repository add
 server computers has github.com/acme/stock-room
@@ -15,7 +15,7 @@ drawn
 click button Add computer
 find dialog Add computer
 connect-second-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 second-computer proxy-on
 click link ~Second computer
@@ -31,12 +31,12 @@ click menuitemradio ~Claude Code, p•••
 find button ~Model for Issues, chats and tools
 server settings has "source":"claude/mark/
 shot a-what-goes-where of region What goes where
-go /workbench
+go /work?home=work
 drawn
 click textbox Message Legan
 type [stand-in:report] Write a short note on stock counts
 press Enter
-url /workbench/
+url /work/
 wait run settled done
 server new agentRuns has "reason":"your_setting"
 note Router lists the job with its account, its computer and the reason
@@ -112,8 +112,7 @@ url /work-order/WO-1
 drawn
 click button Mark ready
 find button Build
-see Build needs an account.
-click button Account: Choose account
+click button Account: Claude Code Max
 click menuitemradio ~On Second computer
 find button ~on Second computer
 see The prompt and a copy of the files go from Verify computer to Second computer
@@ -177,8 +176,7 @@ go /work-order/WO-2
 drawn
 click button Mark ready
 find button Build
-see Build needs an account.
-click button Account: Choose account
+click button Account: Claude Code Max
 click menuitemradio ~On Second computer
 find button ~on Second computer
 second-computer proxy-off

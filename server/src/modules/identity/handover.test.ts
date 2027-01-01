@@ -452,6 +452,43 @@ test('a browser that loses what a hand-over gives it goes round three times and 
   assert.ok((await codes()).length <= 10)
 })
 
+for (const [name, leave] of [['the app', TASK], ['the site', HUB]] as const) {
+  test(`a person who signs out at ${name} and in again many times within two minutes reaches the app every time`, async t => {
+    const { browser } = await setup(t)
+    const person = browser()
+    for (let time = 0; time < 6; time++) {
+      const email = `ada${time}@example.com`
+      await person.signIn(HUB, email, { wait: 1 })
+      const { seen, end } = await person.follow(begin(TASK))
+      assert.deepEqual(seen, ['begin', 'issue', 'finish'], `time ${time}`)
+      assert.equal(end, TASK + NEXT, `time ${time}`)
+      assert.equal(await person.who(TASK), email, `time ${time}`)
+      assert.equal((await person.signOut(leave)).status, 204)
+      assert.equal(await person.who(TASK), null)
+    }
+  })
+}
+
+test('the count starts again only with a session that stands, and keeps the proof of the browser', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK))
+  const counted = person.jar(TASK).get(ROUND)
+  assert.match(counted ?? '', /\.1$/)
+  const session = person.jar(TASK).get(SESSION) ?? ''
+  for (const lost of [undefined, 'x'.repeat(43)]) {
+    if (lost) person.jar(TASK).set(SESSION, lost)
+    else person.jar(TASK).delete(SESSION)
+    assert.equal(await person.who(TASK), null)
+    assert.equal(person.jar(TASK).get(ROUND), counted)
+  }
+  person.jar(TASK).set(SESSION, session)
+  assert.equal(await person.who(TASK), 'ada@example.com')
+  assert.equal(person.jar(TASK).get(ROUND), `${secretOf(counted)}.0`)
+  assert.ok(!(await person.send(TASK + '/api/auth/session')).headers.getSetCookie().some(line => line.startsWith(ROUND)))
+})
+
 test('a count or a value the server did not write starts a new one, and nothing in an address changes the count', async t => {
   const { browser } = await setup(t)
   const person = browser()
@@ -738,6 +775,7 @@ test('using one app keeps the whole family alive, with one write an hour', async
   const now = platform.clock.now().getTime()
   assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
   later(1800)
+  person.jar(FACTORY).delete(ROUND)
   const quiet = await person.send(FACTORY + '/api/auth/session')
   assert.deepEqual(quiet.headers.getSetCookie(), [])
   assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
@@ -1608,3 +1646,96 @@ test('outside the split an extension still sends the session cookie again, for 4
     assert.deepEqual((await person.send(origin + '/api/auth/session')).headers.getSetCookie(), [])
   }
 })
+
+for (const next of ['ada@example.com', 'ben@example.com']) {
+  test(`sign-out follows the page's sign-in across addresses: ${next === 'ada@example.com' ? 'the same' : 'another'} account`, async t => {
+    const stage = await setup(t)
+    const person = await other(stage, 'ada@example.com')
+    const session = async (origin: string) => (await (await person.send(origin + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn: string }
+    const first = await session(TASK)
+    assert.equal(typeof first.signIn, 'string')
+    assert.equal((await session(HUB)).signIn, first.signIn)
+    const end = (name: string) => person.ask(TASK + '/api/auth/sign-out', { method: 'POST', headers: { origin: TASK, 'content-type': 'application/json', 'x-legan-account': first.account.id, 'x-legan-page-session': name }, body: '{}' })
+    for (const name of ['', 'unknown']) assert.equal((await end(name)).status, 412)
+    const late = await end(first.signIn)
+    assert.equal(late.status, 204)
+    assert.deepEqual(await peopleAt(person), [null, null, null])
+    assert.equal((await end(first.signIn)).status, 401)
+    await person.signIn(HUB, next)
+    await person.follow(begin(TASK))
+    person.take(TASK, late)
+    assert.equal((await end(first.signIn)).status, next === 'ada@example.com' ? 412 : 409)
+    assert.equal(await person.who(TASK), next)
+    assert.notEqual((await session(TASK)).signIn, first.signIn)
+  })
+}
+
+test('a page that names its login is asked to reload where each address has its own, and every login stays', async t => {
+  const stage = await setup(t)
+  const { state } = stage
+  const person = await other(stage, 'ada@example.com')
+  const session = async (origin: string) => (await (await person.ask(origin + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn?: string }
+  const opened = await session(TASK)
+  assert.equal(typeof opened.signIn, 'string')
+  state.said = 'anywhere'
+  for (const origin of ALL) {
+    const answer = await person.ask(origin + '/api/auth/sign-out', { method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-legan-account': opened.account.id, 'x-legan-page-session': opened.signIn! }, body: '{}' })
+    assert.deepEqual([answer.status, answer.headers.getSetCookie()], [412, []], origin)
+    assert.equal((await session(origin)).signIn, undefined, origin)
+  }
+  assert.deepEqual(await peopleAt(person), ALL.map(() => 'ada@example.com'))
+})
+
+test('after a logout every address refuses the session cookie the browser still holds', async t => {
+  const stage = await setup(t)
+  const { browser, state } = stage
+  const person = browser()
+  const apps = [...APPS, ['office', OFFICE, '/acme/inbox']] as const
+  const everywhere = [...ALL, OFFICE]
+  await person.signIn(HUB, 'ada@example.com')
+  for (const [, origin, next] of apps) await person.follow(begin(origin, next))
+  const held = everywhere.map(origin => person.jar(origin).get(SESSION))
+  assert.ok(held.every(Boolean))
+  const opened = (await (await person.send(TASK + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn: string }
+  assert.equal((await person.post(TASK, '/api/auth/sign-out', {}, { 'x-legan-account': opened.account.id, 'x-legan-page-session': opened.signIn })).status, 204)
+  assert.deepEqual(everywhere.map(origin => person.jar(origin).get(SESSION)), held)
+  for (const [, origin, next] of apps) assert.equal((await person.follow(begin(origin, next))).end.split('?')[0], `${HUB}/login`)
+  assert.deepEqual(everywhere.map(origin => person.jar(origin).get(SESSION)), held)
+  for (const said of [state.said, 'anywhere']) {
+    state.said = said
+    for (const origin of everywhere) {
+      for (const path of ['/api/auth/session', '/api/auth/sessions']) assert.equal((await person.ask(origin + path)).status, 401, origin + path)
+      assert.equal((await person.ask(origin + '/api/auth/workspace', { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New name' }) })).status, 401, origin)
+    }
+  }
+})
+
+for (const mode of ['linked', 'anywhere']) {
+  test(`a new setup page cannot end a later sign-in to the same account with ${mode} sessions`, async t => {
+    const { state, browser } = await setup(t)
+    if (mode === 'anywhere') state.said = mode
+    const person = browser()
+    const email = 'setup@example.test'
+    const headers = { 'x-legan-page-session': 'open' }
+    const verify = async () => (await (await person.signIn(HUB, email, { workspace: false, headers })).json()) as { account: { id: string }; signIn: string }
+    const first = await verify()
+    assert.equal(typeof first.signIn, 'string')
+    const session = await person.send(HUB + '/api/auth/session', { headers })
+    assert.equal((await session.json() as { signIn: string }).signIn, first.signIn)
+    const next = await verify()
+    assert.notEqual(first.signIn, next.signIn)
+    const leave = (signIn: string) => person.post(HUB, '/api/auth/sign-out', {}, { 'x-legan-page-session': signIn, 'x-legan-account': first.account.id })
+    assert.equal((await leave(first.signIn)).status, 412)
+    assert.equal(await person.who(HUB), email)
+    const ended = await person.ask(HUB + '/api/auth/sign-out', {
+      method: 'POST', headers: { origin: HUB, 'content-type': 'application/json', 'x-legan-page-session': next.signIn, 'x-legan-account': next.account.id }, body: '{}',
+    })
+    assert.equal(ended.status, 204)
+    assert.equal(await person.who(HUB), null)
+    const latest = await verify()
+    person.take(HUB, ended)
+    assert.equal(await person.who(HUB), email)
+    assert.deepEqual(ended.headers.getSetCookie(), [])
+    assert.equal((await leave(latest.signIn)).status, 204)
+  })
+}

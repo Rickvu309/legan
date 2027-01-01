@@ -158,7 +158,8 @@ export const PinnedCardsMatchHome = {
       const line = parseFloat(getComputedStyle(summary).lineHeight)
       await expect(getComputedStyle(summary).webkitLineClamp).toBe('3')
       await expect(getComputedStyle(summary).maskImage).toBe('none')
-      await expect(Math.abs(summary.clientHeight / line - Math.round(summary.clientHeight / line))).toBeLessThan(0.05)
+      const lines = (summary.clientHeight - parseFloat(getComputedStyle(summary).paddingTop)) / line
+      await expect(Math.abs(lines - Math.round(lines))).toBeLessThan(0.05)
       await expect(summary.getBoundingClientRect().bottom).toBeLessThanOrEqual(link.getBoundingClientRect().bottom)
     }
     await expect(documentsShape.height).toBeLessThanOrEqual(160)

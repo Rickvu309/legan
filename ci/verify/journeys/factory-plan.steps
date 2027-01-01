@@ -12,7 +12,7 @@ go /settings
 click link Software factory
 url /settings/factory
 drawn
-click switch Enable the software factory
+click switch Enable software factory
 server storeValues has "factory":{"enabled":true}
 shot a-switch
 reload
@@ -71,7 +71,7 @@ drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 repository add
 server computers has github.com/acme/stock-room
@@ -128,9 +128,9 @@ see Ready
 note 1.4: from the work order to the blueprint and the requirement it was built from, and back
 click button ~BP-1, revision 1
 url /blueprint/BP-1
-find dialog Revisions of BP-1
+find dialog History for BP-1
 press Escape
-find-no dialog Revisions of BP-1
+find-no dialog History for BP-1
 click link ~Add the low stock list
 url /work-order/WO-1
 go /requirement/REQ-1
@@ -150,10 +150,34 @@ find button Approve revision 2
 see Edited since revision 1
 shot b-blueprint-edited
 click button See changes
-find dialog ~Revisions of
+find dialog History for REQ-1
 see Items at or below their threshold are listed
 shot b-changes
 press Escape
+note a suggestion accepted after an edit can be put back from History
+go /requirement/REQ-1
+drawn
+click button Agent
+fill textbox Ask Legan, @ to mention a record = {stand-in:chat:suggest} By when does the list have to be there?
+press Enter
+wait run settled done
+see I suggested the time by which the list has to be there.
+in toolbar Suggestions: click button Review
+in toolbar Review suggestions: click button Accept
+server requirements has each morning before 8:00
+reload
+drawn
+click button History
+find button ~Legan’s suggestion
+click button ~Autosaved
+find dialog History for REQ-1
+in dialog History for REQ-1: click button ~Restore version, Autosaved
+find-no dialog History for REQ-1
+see Version restored
+server requirements has no before 8:00
+server requirements has Items below their threshold
+go /blueprint/BP-1
+drawn
 click button Approve revision 2
 see Approved revision 2
 server factoryRevisions has Items below their threshold

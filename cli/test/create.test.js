@@ -118,7 +118,9 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
   const found = rolled.findings.map(f => f.rule)
   assert.deepEqual(found.filter(rule => rule.startsWith('craft/hand-rolled')).sort(), ['craft/hand-rolled-confirm', 'craft/hand-rolled-menu'])
   assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-menu' && f.fix.includes('ActionMenu')))
-  assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-confirm' && f.fix.includes('confirmDialog')))
+  const confirmation = rolled.findings.find(f => f.rule === 'craft/hand-rolled-confirm')
+  assert.ok(confirmation.fix.includes('confirmDialog'))
+  assert.ok(confirmation.fix.includes("tone: 'danger'"))
   assert.ok(rolled.findings.filter(f => f.rule.startsWith('craft/hand-rolled')).every(f => f.severity === 'error'))
   assert.equal((await runHere(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json')).status, 1)
   const quiet = await runHere(root, 'audit', join(dir, 'Rolled.jsx'), '--quiet')
@@ -263,7 +265,7 @@ test('a racing creator keeps its files and an interrupted write leaves no partia
   assert.equal(existsSync(join(pages, 'partial-write')), false)
 })
 
-test('a comment masks copy only within its own span and preserves later line numbers', t => {
+test('a comment masks only its own span and preserves later copy and CSS declaration lines', t => {
   const { root, pages } = checkout(t)
   const file = join(pages, 'Copy.ts')
   writeFileSync(file, [
@@ -273,9 +275,26 @@ test('a comment masks copy only within its own span and preserves later line num
     "export const title = '&mdash;'",
     'export const detail = `/* &middot; */`',
   ].join('\r\n'))
-  const { findings } = JSON.parse(run(root, 'audit', file, '--json').stdout)
+  const css = join(pages, 'Spacing.css')
+  writeFileSync(css, [
+    '/* ignored',
+    '   font-size: 11px; */',
+    '.empty {}',
+    '@media (width < 600px) {',
+    '  .row { color: var(--body);',
+    '    font-size: 14px;',
+    '    padding: 8px; }',
+    '}',
+    '.next {',
+    '  font-size: 12px; padding: 8px;',
+    '}',
+  ].join('\r\n'))
+  const { findings } = JSON.parse(run(root, 'audit', file, css, '--json').stdout)
   assert.deepEqual(findings.filter(f => f.rule.startsWith('copy/')).map(f => [f.rule, f.line]), [
     ['copy/no-em-dash', 4],
     ['copy/no-middle-dot', 5],
   ])
+  const lines = rule => findings.filter(f => f.rule === rule).map(f => f.line)
+  assert.deepEqual(lines('css/raw-font-size'), [6, 10])
+  assert.deepEqual(lines('css/raw-spacing'), [7, 10])
 })

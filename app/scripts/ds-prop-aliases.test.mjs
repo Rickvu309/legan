@@ -127,3 +127,24 @@ test('a sidebar row keeps a space between its name and its count, so they read a
   const html = ds.routed('SidebarItem', { to: '/triage', count: 1, countLabel: 'waiting' }, 'Triage')
   assert.match(html, /Triage<\/span> <span class="count">1<span class="sr-only"> waiting</)
 })
+
+test('settings rows keep size and destructive tone independent', () => {
+  assert.match(ds.render('SettingsRow', {}), /^<div class="setlist-row">/)
+  assert.match(ds.render('SettingsRow', { size: 'md', tone: 'neutral' }), /^<div class="setlist-row">/)
+  assert.match(ds.render('SettingsRow', { size: 'sm', href: '/settings' }), /^<a class="setlist-row is-compact" href="\/settings">/)
+  assert.match(ds.render('SettingsRow', { tone: 'danger' }), /^<div class="setlist-row is-danger">/)
+  const row = ds.render('SettingsRow', { size: 'sm', tone: 'danger', disabled: true, onClick: () => {} })
+  assert.match(row, /^<button class="setlist-row is-disabled is-danger is-compact" aria-disabled="true" type="button" disabled="">/)
+})
+
+test('small banners omit the default icon and keep the announcement role', () => {
+  assert.match(ds.render('Banner', {}), /^<div class="banner tone-neutral " role="status"><span class="banner-icon">/)
+  for (const tone of ['neutral', 'accent', 'review', 'pending', 'error']) {
+    const role = tone === 'pending' || tone === 'error' ? 'alert' : 'status'
+    const small = ds.render('Banner', { tone, size: 'sm' }, 'Update')
+    assert.equal(small, `<div class="banner tone-${tone} compact " role="${role}"><span class="banner-text">Update</span></div>`)
+    assert.equal(ds.render('Banner', { tone, size: 'md' }), ds.render('Banner', { tone }))
+  }
+  assert.match(ds.render('Banner', { size: 'sm', icon: 'info' }), /class="banner-icon"/)
+  assert.doesNotMatch(ds.render('Banner', { icon: null }), /class="banner-icon"/)
+})

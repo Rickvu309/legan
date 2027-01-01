@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addressesOf, nameOf, readList } from '../../products.mjs'
+import { REST, addressesOf, nameOf, readList } from '../../products.mjs'
 import { REMOTE } from '../factory/bench.mjs'
 import { TOOLS } from '../factory/state.mjs'
 import { noteProblem } from './annotate.mjs'
@@ -8,14 +8,16 @@ import { ROLES } from './roles.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
-export const PLACES = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)]
+const { products: LISTED } = readList(join(import.meta.dirname, '../../..'))
+export const PLACES = ['site', ...LISTED.flatMap(addressesOf).map(nameOf)]
+const OPENS_LATER = LISTED.filter(product => (product.open || product.ready) && product.pages !== REST).map(product => product.key)
 const AT = PLACES.join('|')
 
 export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
   ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
   ['sign-in bot', 'the same, for a new account that is on the server’s list of workspaces that have the conversation in Bot'],
-  ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
+  ['open <path>', 'a path on the site, such as /login or /<slug>/work, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
   ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
@@ -23,35 +25,44 @@ export const GRAMMAR = [
   [`address ${AT}`, 'on a stack with every address, use that one from now on for open, go, sign-in and the server steps: site is legan.app, and the others go by the first word of the address, such as task, office or factory; the drive starts at site'],
   ['move on|split|off', 'on a stack with two addresses, turn the move from the site to the address of the main app on, split the apps so that each has its own address and the site offers them all, or turn it off, as node ci/ops.mjs move does, while everything keeps running; a journey with this step gets such a stack'],
   ['move next on|back|off', 'on such a stack in the split, lead the address of the main app to its next address, or undo that, as node ci/ops.mjs move next does; back before on is what next ready does, and off starts again from the addresses before the switch'],
+  ['move open|ready|hide <product>', 'on such a stack, serve the site as a release does whose product list has that product open, ready or neither; the server and the built app stay as they are'],
   ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
   ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
-  ['kept-page held|answers', 'on a stack with two addresses, hold back every answer of /kept, or let it answer again, for text that comes along late'],
+  ['kept-page held|answers', 'on a stack with two addresses, forget the copies this browser holds and hold back every answer of /kept, or let it answer again, for text that comes along late'],
+  ['signed-in', 'the person is signed in with the page’s own fields: wait until the app is open, and use its account and workspace for the steps after it'],
+  ['may-build', 'put the signed-in account on the server’s list of workspaces that may build and start the local server again, as Release does on the live site'],
   ['mail-later [email]', 'let the limits on sign-in mail to that address, or to the signed-in one, pass, as an hour later'],
   [`signed-out ${AT}`, 'the browser holds no session for that address, and the server refuses the last one it held there'],
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],
+  [`asks-first ${AT}`, 'wait until the app at the address in use has noted that its next start asks that address for text first, which it does a second after a start that found text to come along later'],
   [`unsent ${AT} has [no] <words>`, 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  ['snapshot-unchanged', 'check that this page start got a single 304 answer for the workspace snapshot on its own stack with two addresses'],
+  ['copy-number keep|same', 'keep the workspace number of the stored copy at the current address, or check that it is unchanged'],
   [`workspace-copy ${AT} has [no] <words>`, 'the same for the copy of the workspace that this browser stores for that address'],
   ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
   [`mail-link <subject> at ${AT}`, 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
   [`telegram-link <words> at ${AT}`, 'the same for a new bot message holding the words'],
-  ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
+  ['go <route>', 'a route in the workspace, such as /work or /settings/agents'],
   ['reload', 'reload the page'],
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
   ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
   ['online', "give the page its network back; server steps after it wait up to 45 seconds, because the app waits up to 37 between two tries"],
   ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
   ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
-  ['server-up', 'start the local server again on the same database'],
+  ['server-up grok on|off', 'start the local server again on the same database with Grok Build open or closed'],
+  ['server-up', 'start the local server again on the same database, keeping the last grok on or grok off setting'],
   ['feature <name> on|off', 'turn a feature on or off in the signed-in account, as its settings page does, then reload'],
   ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
-  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token and {email} the signed-in address'],
+  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token, {email} the signed-in address, {new-email} the address of an account that does not exist yet, {new-workspace} a workspace name that nobody has yet, and {code} the code from the newest sign-in mail to it, waits until the page takes it, and never records it'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
   ['twice <step>', 'do a click or press step twice with nothing in between, as an impatient person does'],
+  ['unless-seen <text> : <step>', 'wait until the page text holds that text or the control of that click or find step is on screen; run the step only when the page does not hold the text, for a question that the page asks only sometimes'],
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
+  ['find-later <role> <name>', 'wait up to a minute for that control without reloading the page'],
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
@@ -64,6 +75,12 @@ export const GRAMMAR = [
   ['server [new] <collection> has [no|once] <words>', "wait until the server copy has a live record in that collection holding the words, or none, or exactly one, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['account-ready', 'fail with what is not on for the signed-in account: the Factory in its settings, builds, Bot or hubs'],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
+  ['server-refuses {link}', 'wait until the server answers 404 when this browser asks for the workspace of {link} by its id; a server step on a page of that workspace comes earlier in the drive, while the person could still read it'],
+  ['invitations-open', 'this stack lets people invite others to their workspace; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --invitations'],
+  ['subagents-on', 'on this stack a chat may start sub-agents, and both computers have a stand-in Codex; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --on subagents'],
+  ['grok-on', 'on this stack Grok Build is open and the second computer has a stand-in Grok Build; it runs only in the real sandbox of this computer, so the step fails where that does not start, and sets it up first where LEGAN_CHECK_SUDO is 1; stacks start as for subagents-on, and stack up takes --on grok'],
+  ['woken', 'wait until the chat that last started sub-agents with {stand-in:team:all} or {stand-in:team:lost} had its next turn, and print the time from its call to the start of each sub-agent and from the end of the last one to the start of that turn'],
+  ['every-pair-talks', 'on a stack with subagents-on and grok-on, for each AI in AGENTS of the runner: a chat of it is told two things, and then a chat of each AI, also the same one, asks it two questions and has both answers in its own answer; beside them one chat asks a question that is answered only after its call has ended, and goes on by itself with the answer; fail with the first that has not'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
@@ -78,20 +95,23 @@ export const GRAMMAR = [
   ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a file with that extension that was not there at the last downloads or see-download step is in the drive folder'],
-  ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
+  ['connect-grok-computer', 'pair with the code in Add computer and report Claude Code and Grok Build once on the local stack'],
+  ['connect-computer [name]', 'read the code from the open Add computer dialog, or from the page when no dialog is open, and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
-  ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
-  ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off', 'kill the second computer, start it again, or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
+  ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in, and no repository until repository add there'],
+  ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose', 'kill the second computer, start it again, lose it (kill it and its agents at once, when the server has the answer of each agent that had ended there), or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
   ['hub-key-hidden', "check that the stand-in provider was asked with its made-up key, and that the key is in no log of the stack and not on the page"],
   ['hub-asked <n>', 'wait until the stand-in provider behind the hub has answered at least that many requests since the stack started, and the hub has saved their count'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
+  ['silence-over', 'let the minute be over now that the server waits for a sign of life from the second computer, after second-computer lose, so the server says it lost contact; a chat with sub-agents waits another minute by itself'],
+  ['agents-working <n> here, <n> there', 'wait until exactly that many stand-ins run at this moment on the connected computer and on the second one'],
   ['jobs-started <n> here, <n> there', 'the same count for every job of the stand-in: chats, work on issues, tools and builds'],
   ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
   ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
-  ['repository add|remove', 'on the connected computer, let Legan build in the stock-room repository with its two checks, or stop letting it'],
+  ['repository add|remove [there]', 'on the connected computer, or there on the second one, which has its own clone, let Legan build in the stock-room repository with its two checks, or stop letting it'],
   ['remote <action> [<branch>]', `change the stock-room repository's remote: ${Object.keys(REMOTE).join(', ')}`],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
@@ -107,7 +127,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -189,6 +209,12 @@ const oneOf = (verb, words) => rest => {
   return rest
 }
 
+function moveOf(rest) {
+  const [, state, app] = /^(open|ready|hide) (.+)$/.exec(rest) ?? []
+  if (state) return { app: oneOf(`move ${state}`, OPENS_LATER)(app), state }
+  return rest.startsWith('next ') ? { next: oneOf('move next', ['on', 'back', 'off'])(rest.slice('next '.length)) } : { to: oneOf('move', ['on', 'split', 'off'])(rest) }
+}
+
 const linkAt = verb => rest => {
   const found = new RegExp(`^(.+) at (${AT})$`).exec(rest)
   if (!found) refuse(`"${verb} ${rest}" reads as ${verb} <words> at ${AT}, such as ${verb} Sign in at task`)
@@ -210,7 +236,7 @@ const PARSERS = {
     return { path: rest }
   },
   go: rest => {
-    if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /workbench`)
+    if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /work`)
     return { route: rest }
   },
   tab: rest => {
@@ -222,12 +248,17 @@ const PARSERS = {
   'session-expires': bare('session-expires'),
   'kept-page': rest => ({ held: oneOf('kept-page', ['held', 'answers'])(rest) === 'held' }),
   address: rest => ({ at: oneOf('address', PLACES)(rest) }),
-  move: rest => (rest.startsWith('next ') ? { next: oneOf('move next', ['on', 'back', 'off'])(rest.slice('next '.length)) } : { to: oneOf('move', ['on', 'split', 'off'])(rest) }),
+  move: moveOf,
   'sign-in-here': rest => ({ email: rest || null }),
+  'signed-in': bare('signed-in'),
+  'may-build': bare('may-build'),
   'mail-later': rest => ({ email: rest || null }),
   'signed-out': rest => ({ at: oneOf('signed-out', PLACES)(rest) }),
   'asks-for-sign-in': rest => ({ at: oneOf('asks-for-sign-in', PLACES)(rest) }),
+  'asks-first': rest => ({ at: oneOf('asks-first', PLACES)(rest) }),
   unsent: storedAt('unsent'),
+  'snapshot-unchanged': bare('snapshot-unchanged'),
+  'copy-number': rest => ({ action: oneOf('copy-number', ['keep', 'same'])(rest) }),
   'workspace-copy': storedAt('workspace-copy'),
   'copy-link': bare('copy-link'),
   'mail-link': linkAt('mail-link'),
@@ -256,7 +287,7 @@ const PARSERS = {
     return { ms: Number(ms) }
   },
   'server-down': () => ({}),
-  'server-up': () => ({}),
+  'server-up': rest => rest ? { grokBuild: oneOf('server-up', ['grok on', 'grok off'])(rest).split(' ')[1] } : {},
   feature: rest => {
     const found = /^([a-z][a-zA-Z]*) (on|off)$/.exec(rest)
     if (!found) refuse(`"feature ${rest}" reads as feature <name> on|off, such as feature factory on`)
@@ -277,6 +308,7 @@ const PARSERS = {
   },
   click: rest => control('click', rest),
   find: rest => control('find', rest),
+  'find-later': rest => control('find-later', rest),
   'find-no': rest => control('find-no', rest),
   in: rest => {
     const colon = rest.indexOf(': ')
@@ -291,6 +323,13 @@ const PARSERS = {
     return { ...control('fill', target), text }
   },
   type: rest => ({ text: needs('type', rest, 'type <text>') }),
+  'unless-seen': rest => {
+    const at = rest.indexOf(' : ')
+    if (at < 1) refuse(`"unless-seen ${rest}" reads as unless-seen <text> : <step>, such as unless-seen Saved : click button Save anyway`)
+    const inner = parseStep(rest.slice(at + 3))
+    if (!['click', 'find'].includes(inner.verb)) refuse(`"unless-seen ${rest}" runs a click or a find step, not ${inner.verb}`)
+    return { text: rest.slice(0, at).trim(), inner }
+  },
   twice: rest => {
     const inner = parseStep(rest)
     if (!['click', 'press'].includes(inner.verb)) refuse(`"twice ${rest}" repeats a click or a press step, not ${inner.verb}`)
@@ -324,6 +363,16 @@ const PARSERS = {
     if (!found) refuse(`"server ${rest}" reads as server [new] <collection> has [no|once] <words>, such as server issues has Stock note`)
     return { collection: found[2], fresh: Boolean(found[1]), absent: found[3] === 'no ', ...(found[3] === 'once ' && { once: true }), words: found[4].trim() }
   },
+  'server-refuses': rest => {
+    if (rest !== '{link}') refuse(`"server-refuses ${rest}" reads as server-refuses {link}`)
+    return {}
+  },
+  'invitations-open': () => ({}),
+  'subagents-on': () => ({}),
+  'grok-on': () => ({}),
+  woken: () => ({}),
+  'every-pair-talks': () => ({}),
+  'silence-over': () => ({}),
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
     const ended = /^run settled (done|failed|stopped|lost|waiting_input)$/.exec(rest)
@@ -371,6 +420,7 @@ const PARSERS = {
   steady: rest => control('steady', rest),
   downloads: () => ({}),
   'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
+  'connect-grok-computer': bare('connect-grok-computer'),
   'connect-computer': rest => ({ name: rest || 'Verify computer' }),
   'stop-computer': () => ({}),
   'start-computer': () => ({}),
@@ -386,7 +436,7 @@ const PARSERS = {
   },
   'connect-second-computer': rest => ({ name: rest || 'Second computer' }),
   'second-computer': rest => {
-    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in', 'hub-on', 'hub-off'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off, sign-in, hub-on or hub-off`)
+    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in', 'hub-on', 'hub-off', 'lose'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off, sign-in, hub-on, hub-off or lose`)
     return { action: rest }
   },
   'hub-key-hidden': () => ({}),
@@ -395,6 +445,7 @@ const PARSERS = {
     return { n: Number(rest) }
   },
   'agents-ran': rest => startsIn('agents-ran', rest),
+  'agents-working': rest => startsIn('agents-working', rest),
   'jobs-started': rest => startsIn('jobs-started', rest),
   'pull-requests': rest => {
     const found = /^(\d+)(?: with (.+))?$/.exec(rest)
@@ -402,8 +453,9 @@ const PARSERS = {
     return { n: Number(found[1]), words: found[2] ?? null }
   },
   repository: rest => {
-    if (!['add', 'remove'].includes(rest)) refuse(`"repository ${rest}" reads as repository add or repository remove`)
-    return { action: rest }
+    const [action, there, ...more] = rest.split(' ')
+    if (more.length || (there !== undefined && there !== 'there') || !['add', 'remove'].includes(action)) refuse(`"repository ${rest}" reads as repository add or repository remove, with there for the second computer`)
+    return { action, ...(there && { second: true }) }
   },
   remote: rest => {
     const [action, branch = null, ...more] = rest.split(' ')
@@ -453,7 +505,11 @@ export function parseSteps(texts) {
   return steps
 }
 
-export const needsTwoAddresses = steps => steps.some(step => step.verb === 'move')
+const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
+
+const switchesFor = steps => ['subagents', 'grok'].filter(name => holds(steps, `${name}-on`))
+
+export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open'), ...(switchesFor(steps).length && { switches: switchesFor(steps) }) })
 
 export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
 

@@ -7,6 +7,7 @@ import { askLegan, keepAsking, saidOf } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
 import { hiding } from './redact.mjs'
+import { handingOver } from './hand-over.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, readJson, told } from './proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from './tailscale.mjs'
 import { ANYWHERE, leganHere } from './command.mjs'
@@ -16,7 +17,7 @@ export { createProxyHost } from './proxy-host.mjs'
 const ANSWER_MS = 90_000
 const WORK_FOLDER = /^\/[^\p{Cc}"\\]{1,1000}\/legan-proxy-\w+\/work$/u
 
-export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailscaleAddress, allowed = onTailnet, times = TIMES }) {
+export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailscaleAddress, allowed = onTailnet, times = TIMES, onAway }) {
   return async options => {
     const { signal } = options
     const local = proxy.address === null
@@ -49,46 +50,47 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
     if (!at || !allowed(at.host)) throw new ProxyFailure('proxy_unreachable', `Legan has no Tailscale address for ${computer}.`)
     const { socket, head } = await connect({ at, own, proof, computer, grant: proxy.grant, signal, secrets, connectMs: times.connectMs })
     const wire = createWire(socket, times)
-    const quit = () => wire.destroy()
-    signal?.addEventListener('abort', quit, { once: true })
-    if (signal?.aborted) quit()
-    const patch = await patchInto(cwd, packed.tree, LIMITS, secrets)
+    const hand = handingOver({ wire, signal, onAway, handMs: times.handMs })
     let stderr = ''
-    let sending = null
-    try {
-      sending = send().then(() => null, error => { if (!(error.reason === 'proxy_cut')) { wire.destroy(); throw error } })
-      sending.catch(() => {})
-      const ended = await receive()
-      await sending
-      await patch.apply()
-      return { ...ended, stderr }
-    } catch (error) {
-      wire.destroy()
-      signal?.throwIfAborted()
-      if (error.reason === 'proxy_cut') await sending
-      throw error
-    } finally {
-      signal?.removeEventListener('abort', quit)
-      wire.end()
-      await patch.drop()
+    return hand.during(talk)
+
+    async function talk() {
+      const patch = await patchInto(cwd, packed.tree, LIMITS, secrets)
+      let sending = null
+      try {
+        sending = send().then(() => null, error => { if (!(error.reason === 'proxy_cut')) { wire.destroy(); throw error } })
+        sending.catch(() => {})
+        const ended = await receive(patch)
+        await sending
+        await patch.apply(hand.over)
+        return { ...ended, stderr }
+      } catch (error) {
+        wire.destroy()
+        if (error.reason === 'proxy_cut') await sending
+        throw error
+      } finally {
+        wire.end()
+        await patch.drop()
+      }
     }
 
     async function send() {
-      await wire.put('settings', { model: model ?? null, tree: packed.tree })
+      await wire.put('settings', { model: model ?? null, tree: packed.tree, ...(onAway && { handsOver: true }) })
       await wire.putAll('prompt', [prompt])
       await wire.putAll('pack', packed.chunks)
       await wire.put('sent')
     }
 
-    async function receive() {
+    async function receive(patch) {
       const text = new StringDecoder('utf8')
       let dir = null
       let line = []
       let length = 0
-      const pass = line => onLine?.(dir ? line.replaceAll(dir, cwd) : line)
+      const pass = line => { if (!hand.stopped()) onLine?.(dir ? line.replaceAll(dir, cwd) : line) }
       for await (const { type, payload } of wire.frames(head)) {
         if (type === 'ready') {
-          const named = readJson(payload).dir
+          const { dir: named, handsOver } = readJson(payload)
+          hand.ready(handsOver === true)
           dir = typeof named === 'string' && WORK_FOLDER.test(named) ? named : null
         }
         else if (type === 'out') {
@@ -104,13 +106,13 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
         } else if (type === 'err') {
           const chunk = payload.toString('utf8')
           stderr = hiding(wire, secrets).tail(chunk, 2000)
-          onStderr?.(chunk)
+          if (!hand.stopped()) onStderr?.(chunk)
         } else if (type === 'patch') await patch.write(payload)
         else if (type === 'closed') {
           const rest = line.join('') + text.end()
           if (rest) pass(rest)
-          const { code, signal: by, limit } = readJson(payload)
-          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit) }
+          const { code, signal: by, limit, stopped } = readJson(payload)
+          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit), stopped: stopped === true }
         } else if (type === 'failed') {
           throw told(readJson(payload), 'proxy_cut', 'The run ended on the computer with the account.', secrets)
         } else throw cut('The computer with the account sent something out of order.')
@@ -125,11 +127,11 @@ const same = (a, b) => {
   return x.length > 0 && x.length === y.length && timingSafeEqual(x, y)
 }
 
-function connect({ at, own, proof, computer, grant, signal, secrets, connectMs }) {
+export function connect({ at, own, proof, computer, grant, signal, secrets, connectMs, path = '/run' }) {
   return new Promise((ok, no) => {
     const unreachable = () => new ProxyFailure('proxy_unreachable', `${computer} didn’t answer over Tailscale. Check that it is on and that Tailscale is running there, then run it again.`)
     const req = request({
-      host: at.host, port: at.port, localAddress: own, agent: false, signal, path: '/run', method: 'GET',
+      host: at.host, port: at.port, localAddress: own, agent: false, signal, path, method: 'GET',
       headers: { connection: 'Upgrade', upgrade: PROTOCOL, 'x-legan-proxy': String(PROXY_VERSION), authorization: `Bearer ${grant}` },
     })
     const reached = setTimeout(() => req.destroy(unreachable()), connectMs)
@@ -173,7 +175,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     for (const end = performance.now() + waitMs; turned.listening() && performance.now() < end;) await sleep(100)
     print(turned.listening()
       ? `The proxy takes no new runs, but one that was using an account on this computer is still ending. Check it with: ${leganHere()} proxy status`
-      : 'The proxy is off. Your other computers can’t use the accounts on this one, and any run that was using them has ended.')
+      : 'The proxy is off. Your other computers can’t use the accounts on this one or get the code of its builds, and any run that was using them has ended.')
     return turned.listening() ? 1 : 0
   }
   if (action === 'on') {
@@ -188,14 +190,14 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     turned.turn(true)
     for (const end = performance.now() + waitMs; !turned.listening() && performance.now() < end;) await sleep(250)
     print(turned.listening()
-      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. Your sign-ins stay on this computer.`
+      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. They can use the accounts here and get the code of its builds, finished or not. Your sign-ins aren’t copied to them.`
       : `The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: ${leganHere()} start`)
     return 0
   }
   if (action === 'status') {
     const listening = turned.listening()
     if (!turned.on() && listening) print('The proxy is turning off. A run that was using an account on this computer is still ending.')
-    else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one, run: ${leganHere()} proxy on`)
+    else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one and get the code of its builds, run: ${leganHere()} proxy on`)
     else if (listening) print(`The proxy is on at ${listening}.`)
     else if (!await address()) print('The proxy is turned on, but it is waiting for Tailscale, which isn’t running or signed in on this computer.')
     else print(`The proxy is turned on, but the runner isn’t running. Start it with: ${leganHere()} start`)

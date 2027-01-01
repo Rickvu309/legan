@@ -20,13 +20,13 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   await c.write('Write a memo on VAT. One page.')
   const turn = await c.turn()
   assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
-  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already.')
+  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already. If your answer ends with a question, nothing starts. So ask nothing more in this answer.')
   await c.settle()
   assert.deepEqual(await c.items(), [], 'nothing before the answer ends')
   assert.deepEqual([await turn.done('I’ll write it.'), await turn.done('I’ll write it.')], [200, 200])
   const said = await c.settle()
   assert.equal(said[0], 'I’ll write it.')
-  assert.match(said[1] ?? '', /new task, ISS-1 \(Write a memo on VAT\)/)
+  assert.match(said[1] ?? '', /new issue, ISS-1 \(Write a memo on VAT\)/)
   assert.equal(said.length, 2)
   assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Write a memo on VAT', description: 'Write a memo on VAT. One page.', outside: false }])
   const runs = await c.work()
@@ -43,7 +43,7 @@ test('a task that a message names has that name in its issue, its receipt, /now 
   const turn = await c.turn()
   assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
   await turn.done()
-  assert.match((await c.settle())[1] ?? '', /new task, ISS-1 \(Plan the summer party\)/)
+  assert.match((await c.settle())[1] ?? '', /new issue, ISS-1 \(Plan the summer party\)/)
   assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Plan the summer party', description: asked, outside: false }])
   const [run] = await c.work()
   assert.ok(run)
@@ -59,15 +59,15 @@ test('a task that a message names has that name in its issue, its receipt, /now 
 test('Legan knows its own receipt while its issue can be read', async t => {
   const c = await talking(t)
   await c.write('/new Write a memo on VAT')
-  assert.match((await c.settle()).join(), /new task, ISS-1/)
+  assert.match((await c.settle()).join(), /new issue, ISS-1/)
   const change = (data: object) => c.records.mutate(c.accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection: 'issues', id: 'ISS-1', op: 'patch', data }])
   const ask = async () => {
     await c.write('Which number did it get?')
     const one = await c.turn()
-    const found = await one.use('find_messages', { words: 'new task' })
+    const found = await one.use('find_messages', { words: 'new issue' })
     await one.done()
     await c.settle()
-    return [/Got it\. This is a new task, ISS-1/.test(one.run.prompt), /This is a new task, ISS-1/.test(found)]
+    return [/Got it\. This is a new issue, ISS-1/.test(one.run.prompt), /This is a new issue, ISS-1/.test(found)]
   }
   await change({ importedPrivate: true, project: 'p-1' })
   assert.deepEqual(await ask(), [true, true])
@@ -420,16 +420,24 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
   await c.settle()
   c.platform.clock.advance(1000)
   const { turn, told } = await agree(c)
-  assert.match(told, own ? /goes with it/ : /can’t go with it/)
+  assert.match(told, own ? /goes with it/ : /^REFUSED: The person’s short answer/)
   await turn.done('All right.')
   await c.settle()
+  if (!own) {
+    assert.deepEqual(await c.work(), [])
+    await c.write('Cut the memo to half a page.')
+    const whole = await c.turn()
+    assert.match(await whole.use('start_work', { messages: whole.ids.slice(-1) }), /^Noted/)
+    await whole.done()
+    await c.settle()
+  }
   let [run] = await c.work()
   for (let tries = 0; tries < 3; tries++) {
     assert.ok(run)
     assert.equal(run.prompt.split('What Legan proposed just before').length, own ? 2 : 1, `try ${tries}`)
     await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])
     await c.settle()
-    await c.runs.rerun(c.accountId, run.id, { requestId: `again-${tries}` })
+    await c.runs.rerun(c.accountId, run.id, { startedBy: c.accountId, requestId: `again-${tries}` })
     run = (await c.work())[0]
   }
 })
@@ -500,6 +508,15 @@ test('a reply to a failure starts work that knows the proposal, a second one get
   assert.doesNotMatch(last?.prompt ?? '', /What Legan proposed/)
 })
 
+test('Legan asks for the whole request when a person replies to a failure and the proposal is gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const proposal = (await c.entries()).find(entry => entry.kind === 'question')
+  assert.ok((await c.app.request(`/api/bot/entries/${proposal?.id}`, { method: 'DELETE', headers: c.headers })).ok)
+  assert.deepEqual(await replied(c, 'try again'), [])
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+})
+
 const NEXT = 'I would add:\n1. A summary'
 
 async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) {
@@ -511,6 +528,17 @@ async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) 
   await c.settle()
 }
 
+async function removeEntry(c: Awaited<ReturnType<typeof talking>>, words: string) {
+  const entry = (await c.entries()).findLast(one => one.text?.includes(words))
+  assert.ok(entry, words)
+  assert.ok((await c.app.request(`/api/bot/entries/${entry.id}`, { method: 'DELETE', headers: c.headers })).ok)
+}
+
+async function isUnsure(c: Awaited<ReturnType<typeof talking>>) {
+  assert.deepEqual(await c.work(), [], 'nothing goes to a computer')
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+}
+
 test('a yes to the next proposal starts only that one', async t => {
   const c = await talking(t)
   await agreedAndFailed(c)
@@ -518,6 +546,39 @@ test('a yes to the next proposal starts only that one', async t => {
   const [run] = await c.work()
   assert.match(run?.prompt ?? '', /1\. A summary/)
   assert.equal(run?.prompt.split('What Legan proposed just before').length, 2)
+})
+
+test('Legan asks for the whole request once the proposal a yes answered is gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  await removeEntry(c, '1. A summary')
+  await isUnsure(c)
+})
+
+test('Legan asks for the whole request once the proposal and the yes to it are gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  await removeEntry(c, '1. A summary')
+  await removeEntry(c, 'Yes, do that too')
+  await isUnsure(c)
+})
+
+for (const two of [false, true]) test(`Legan asks for the whole request when ${two ? 'two yeses wait for earlier work and one of their proposals' : 'a yes waits for earlier work and its proposal'} is gone`, async t => {
+  const c = await talking(t)
+  await propose(c)
+  const { turn } = await agree(c)
+  await turn.done('All right.')
+  await c.settle()
+  const [first] = await c.work()
+  await agreeToNext(c)
+  if (two) await agreeToNext(c, 'I would also add:\n1. A table')
+  await removeEntry(c, '1. A summary')
+  const [again] = await c.work()
+  assert.equal(again?.id, first?.id)
+  await runFails(c, again)
+  await isUnsure(c)
 })
 
 test('a mail to the issue after a failure gets the question, not the proposal', async t => {
@@ -889,12 +950,12 @@ test('a forward gets its question also when another server still holds it while 
   await c.settle()
   await c.write('Their words', { ...THEIRS, date: Math.floor(c.platform.clock.now().getTime() / 1000) - 2 })
   const { db } = c.platform
-  const { query } = db
+  const { query, tx: transact } = db
   let holding: Promise<void> | null = null
   let waited = false
-  db.query = (async (text: string, values?: unknown[]) => {
-    const result = await query(text, values)
-    if (holding || !text.startsWith('update channels_inbound set step = null where')) return result
+  const givenBack = /^update channels_inbound set step = null(, wordless = wordless or \$3)? where/
+  const hold = async () => {
+    if (holding) return
     await c.remove('Make it follow these')
     await new Promise<void>(marked => {
       holding = db.tx(async tx => {
@@ -906,10 +967,28 @@ test('a forward gets its question also when another server still holds it while 
         }
       })
     })
+  }
+  db.query = (async (text: string, values?: unknown[]) => {
+    const result = await query(text, values)
+    if (givenBack.test(text)) await hold()
     return result
   }) as typeof query
+  db.tx = async fn => {
+    let released = false
+    const result = await transact.call(db, inside => fn({
+      ...inside,
+      async query<R extends Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const done = await inside.query<R>(sql, params)
+        released ||= givenBack.test(sql)
+        return done
+      },
+    })) as Awaited<ReturnType<typeof fn>>
+    if (released) await hold()
+    return result
+  }
   const said = await c.settle()
   db.query = query
+  db.tx = transact
   await holding
   assert.ok(waited)
   assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))

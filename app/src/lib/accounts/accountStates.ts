@@ -1,11 +1,15 @@
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
-import { AGENTS, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
+import { howItUpdates } from '../updates/updates.ts'
 import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
 type Help = 'sign_in' | 'fix_agent' | null
 
 type AccountView = {
+  situation: Situation
+  why: string | null
+  byItself: string | null
   tone: Tone
   state: string
   plan: string | null
@@ -16,12 +20,12 @@ type AccountView = {
 
 type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
 
-type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'>
+type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>> & { onItsPage?: true }
 
-const PEOPLE = new Set(['claude.ai', 'chatgpt'])
+const SIGN_INS = AGENT_IDS.flatMap(id => AGENTS[id].planSignIn ?? [])
+const PEOPLE: ReadonlySet<string> = new Set(SIGN_INS.map(({ method }) => method))
 const METHODS: Record<string, string> = {
-  'claude.ai': 'Claude account',
-  chatgpt: 'ChatGPT account',
+  ...Object.fromEntries(SIGN_INS.map(({ method, label }) => [method, label])),
   oauth_token: 'Token set on this computer',
   api_key: 'API key',
   apikey: 'API key',
@@ -33,22 +37,30 @@ const METHODS: Record<string, string> = {
 
 type Situation = keyof typeof STATES
 
-const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder', 'missing', 'unchecked', 'not_found', 'offline']
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'not_on_mac', 'not_on_windows', 'not_ready', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder', 'missing', 'unnamed', 'unchecked', 'not_found', 'offline']
 
 const FIXED_ON_AGENT: readonly Situation[] = FAULTS
 
 const namesPerson = (account: AgentAccount): boolean => PEOPLE.has(account.method) && account.label.includes('@')
 
+const takesNoKey = ({ agent, method }: AgentAccount): boolean => AGENTS[agent].needsFingerprint && method === 'api_key'
+
 function situationOf(computer: Seen, id: AgentId, account: AgentAccount | null): Situation {
   if (computer.status !== 'online') return 'offline'
-  const fault = agentFault(computer.agents.find(a => a.id === id))
+  const agent = computer.agents.find(a => a.id === id)
+  const unsupported = AGENTS[id].on(computer).unsupported
+  if (unsupported) return unsupported
+  const fault = agentFault(agent)
+  if (fault === 'not_ready') return fault
+  if (account && takesNoKey(account)) return fault ?? 'unnamed'
   switch (account?.state) {
-    case undefined: return fault ?? 'not_found'
+    case undefined: return fault ?? (agent?.problem === 'unchecked' ? 'unchecked' : 'not_found')
     case 'ready': return fault ?? 'ready'
-    case 'signed_out': return fault === 'missing' ? fault : 'signed_out'
+    case 'signed_out': return fault === 'missing' ? fault : agent?.problem === 'unchecked' ? 'unchecked' : 'signed_out'
     case 'changed': return 'different_sign_in'
-    case 'expired': case 'disconnected': return account!.state as Situation
-    default: return 'unchecked'
+    case 'expired': return agent?.problem === 'unchecked' && !replacesKey(account!) ? 'unchecked' : 'expired'
+    case 'disconnected': return 'disconnected'
+    default: return AGENTS[id].needsFingerprint ? fault ?? (agent?.problem === 'unchecked' ? 'unchecked' : 'unnamed') : 'unchecked'
   }
 }
 
@@ -56,24 +68,38 @@ function planName(plan: string | null | undefined): string | null {
   return plan?.split(/[\s_-]+/).filter(Boolean).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || null
 }
 
-const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
+const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. ${howItUpdates(computer.onItsPage ? 'its_accounts_here' : 'its_accounts', computer)}`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
-function addressLine({ address }: AgentAccount, where?: string): string | null {
+function addressLine({ address, method }: AgentAccount, where?: string): string | null {
   if (!address) return null
+  if (method === 'own_provider') return `${where ? `On ${where}, ` : ''}Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.`
   if (where) return address.custom
-    ? `On ${where}, Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
-    : `On ${where}, this sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.`
+    ? `On ${where}, Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
+    : `On ${where}, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.`
   return address.custom
-    ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
-    : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
+    ? 'Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
+    : 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.'
 }
 
 const nameOf = (account: AgentAccount): string =>
   account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
 
-export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
+function unusedLine(account: AgentAccount, where: string, inList = false): string {
+  if (takesNoKey(account)) return `Legan uses ${AGENTS[account.agent].label} only with a ${AGENTS[account.agent].planSignIn!.label}.`
+  if (account.agent === 'grok') {
+    const place = inList ? where : 'this computer'
+    const signIn = inList ? 'Sign in there' : 'Sign in'
+    if (account.whose === 'team' || account.whose === 'organization') return `Grok Build on ${place} is signed in as a team or an organization. Legan doesn’t support that yet. ${signIn} with your own account, or choose another agent.`
+    if (account.whose === 'unclear') return `Legan can’t tell if Grok Build on ${place} is signed in with your own account, or as a team or an organization. ${signIn} again with your own account, or choose another agent.`
+  }
+  return `${AGENTS[account.agent].label} on ${where} doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.`
+}
+
+export function accountView(computer: Seen & { inList?: boolean }, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
+  const why = account && situation === 'unnamed' ? unusedLine(account, computer.name, computer.inList) : null
+  const byItself = situation === 'unchecked' ? `Legan checks the sign-in on ${computer.name} by itself.` : null
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
@@ -81,7 +107,10 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
     const through = addressLine(account)
     if (situation === 'different_sign_in') lines.push(namesPerson(account) ? `Now signed in as ${who}. Connect it if Legan may use it.` : `Now it uses this: ${who}. Connect it if Legan may use it.`)
     else lines.push(who)
-    if (!namesPerson(account) && !account.address?.custom) lines.push('If another one replaces it, Legan can’t see such a change.')
+    if (why) {
+      lines.push(why)
+      help = 'sign_in'
+    } else if (!namesPerson(account) && !account.address?.custom && !AGENTS[id].needsFingerprint) lines.push('If another one replaces it, Legan can’t see such a change.')
     if (account.method === 'own_provider') lines.push('Legan uses it for documents. To build with Codex, sign in to it.')
     if (through) lines.push(through)
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
@@ -97,7 +126,7 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
   }
   const connects = situation === 'different_sign_in' || situation === 'disconnected'
   const connected = !!account?.connectedAt && account.state !== 'disconnected'
-  return { ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
+  return { situation, why, byItself, ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
 }
 
 type Held = { computer: Computer; account: AgentAccount }
@@ -127,7 +156,7 @@ const PAID_BY_USE: ReadonlySet<string> = new Set(['api_key', 'apikey', 'api_key_
 function priceOf(account: AgentAccount): string | null {
   if (account.address?.custom) return null
   if (PAID_BY_USE.has(account.method)) return 'Your provider charges per use.'
-  if (!PEOPLE.has(account.method)) return 'Legan can’t see whether it costs money per use.'
+  if (!PEOPLE.has(account.method) || !can(account.agent, 'planShare')) return 'Legan can’t see whether it costs money per use.'
   const plan = planName(account.plan)
   return plan ? `Included in your ${plan} plan.` : 'Included in your plan.'
 }
@@ -173,6 +202,7 @@ function sourceOf(key: string, held: readonly Held[]): Source {
     lines: [
       [`${custom ? agent : name.replace(/ on this computer$/, '')} on ${listed(here)}.`, 'Only you.', priceOf(account)].filter(Boolean).join(' '),
       situation === 'different_sign_in' ? 'Connect it if Legan may use it.' : null,
+      situation === 'unnamed' ? unusedLine(account, listed(here), true) : null,
       ...others.map(group => group.situation === 'offline'
         ? `${listed(group.held)} ${group.held.length === 1 ? 'is' : 'are'} offline.`
         : `${STATES[group.situation].state} on ${listed(group.held)}.`),
@@ -192,7 +222,7 @@ export function sourcesOf(computers: readonly Computer[], accounts: readonly Age
   const groups = new Map<string, Held[]>()
   for (const computer of computers) {
     for (const account of accounts) {
-      if (account.machine !== computer.id) continue
+      if (account.machine !== computer.id || AGENTS[account.agent].on(computer).unsupported) continue
       const key = sourceKey(account)
       groups.set(key, [...groups.get(key) ?? [], { computer, account }])
     }
@@ -212,7 +242,8 @@ export function installedView(computer: Seen, id: AgentId, account: AgentAccount
   const online = computer.status === 'online'
   const agent = computer.agents.find(a => a.id === id)
   const version = `Version ${agent?.version}`
-  const stopped = signInFails(account) ? 'Its sign-in doesn’t work now. See Accounts, below.' : account && STOPPED[account.state]
+  const unused = account && situationOf(computer, id, account) === 'unnamed' ? 'Legan can’t use its sign-in. See Accounts, below.' : null
+  const stopped = unused ?? (signInFails(account) ? 'Its sign-in doesn’t work now. See Accounts, below.' : account && STOPPED[account.state])
   const stops = online && agent?.settings ? `Documents and chats don’t start, because its own settings add a folder. To see which, run ${leganCommand('status')} there.` : ''
   if (!builds && !stopped && stops) return { tone: 'neutral', state: 'Installed', note: `${version}. ${stops}` }
   if (!builds && !stopped) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
@@ -230,15 +261,20 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   const { name } = computer
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }
   if (computer.status !== 'online') return { line: `${name} is offline. Wake it, or start Legan on it again, and its accounts show here.`, agents: [] }
-  const agents = ids.map(id => ({ id, help: accountView(computer, id, null).help }))
-  if (agents.every(a => a.help === 'fix_agent')) return { line: `Get Claude Code or Codex working on ${name}, then sign in there.`, agents }
+  const helped = (id: AgentId) => ({ id, help: accountView(computer, id, null).help })
+  const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(helped)
+  if (agents.every(a => a.help === 'fix_agent')) {
+    const optional = computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice && !can(id, 'documents'))
+    const names = anyAgent({ ability: 'documents', computer, withoutChoice: optional ? 'an agent' : undefined })
+    return { line: `Get ${names} working on ${name}, then sign in there.`, agents: [...agents, ...AGENT_IDS.filter(id => !ids.includes(id) && can(id, 'documents') && AGENTS[id].on(computer).installable).map(helped)] }
+  }
   if (computer.updateAvailable) return { line: outOfDate(computer), agents: [] }
   return { line: signInThere(computer), agents }
 }
 
-type Failure = { code?: string; network?: boolean; message?: string } | null | undefined
+type Failure = { code?: string; network?: boolean; wordless?: boolean; message?: string } | null | undefined
 
-const said = (error: Failure): string | null => error?.message && error.message !== error.code ? error.message : null
+const said = (error: Failure): string | null => error?.message && !error.wordless ? error.message : null
 
 export const accountRefusal = {
   connect(error: Failure, computer: string): string {

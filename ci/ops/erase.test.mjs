@@ -74,6 +74,29 @@ test('it erases only after a rehearsal in the last 24 hours and with the address
   assert.doesNotMatch(`${w.text()}${JSON.stringify(listed())}`, /example\.com/i)
 })
 
+test('emptied rows are listed by table in every report and restart retention after a restore', async t => {
+  const { w, says, keep, listed } = setup(t)
+  const emptied = { identity_invitations: 2 }
+  for (const mode of ['count', 'rehearse', 'erase', 'again']) {
+    says(mode, { outcome: mode === 'count' ? 'counted' : 'erased', rows: {}, rawMails: 0, emptied })
+  }
+  assert.equal(await run([ID], w.io), 0)
+  assert.match(w.text(), /identity_invitations +2 rows to empty/)
+  for (const args of [[ID], [ID, '--rehearse'], [ID, '--confirm', ADDRESS], ['--again']]) {
+    const old = ago(100)
+    if (args[0] === '--again') keep({ [ID]: { startedAt: old, erasedAt: old } })
+    assert.equal(await run([...args, '--json'], w.io), 0)
+    const answer = JSON.parse(w.lines.at(-1))
+    assert.deepEqual(answer.emptied, emptied)
+    assert.match(answer.result, /2 (more rows|rows emptied)/)
+    if (args[0] === '--again') {
+      assert.match(answer.result, /0 rows found and deleted/)
+      assert.match(answer.result, /On .*run node/)
+      assert.notEqual(listed()[ID].erasedAt, old)
+    }
+  }
+})
+
 test('an old rehearsal does not count', async t => {
   const { w, keep, asked } = setup(t)
   keep({ [ID]: { rehearsedAt: ago(25) } })
@@ -124,6 +147,31 @@ test('after a restore it erases every listed account again, not one that was onl
   assert.equal(await run(['--again'], w.io), 0)
   assert.equal(listed()[ID].erasedAt, erasedAt)
   assert.equal(w.lines.at(-1), '1 erased account checked, 0 rows found and deleted.')
+})
+
+test('rows that stay and are emptied have a number of their own', async t => {
+  const { w, says } = setup(t)
+  const answer = { ...FOUND, emptied: { bot_entries: 3 } }
+  says('count', { outcome: 'counted', ...answer })
+  assert.equal(await run([ID], w.io), 0)
+  assert.match(w.text(), /found +bot_entries +3 rows to empty/)
+  assert.match(w.lines.at(-1), /has 41 rows in 2 tables\. 3 more rows name it and would stay\. Nothing was changed\.$/)
+  says('rehearse', { outcome: 'erased', ...answer })
+  assert.equal(await run([ID, '--rehearse'], w.io), 0)
+  assert.match(w.lines.at(-1), /every other account kept its rows\. 3 more rows stay and no longer name it\. The live account was not touched\.$/)
+  says('erase', { outcome: 'erased', ...answer })
+  assert.equal(await run([ID, '--confirm', ADDRESS], w.io), 0)
+  assert.match(w.lines.at(-1), /is erased: 41 rows and 2 raw mail files\. 3 more rows stay and no longer name it\. On /)
+})
+
+test('after a restore a row that was only emptied counts as found', async t => {
+  const { w, says, keep, listed } = setup(t)
+  const erasedAt = ago(100)
+  keep({ [ID]: { startedAt: erasedAt, erasedAt } })
+  says('again', { outcome: 'erased', rows: {}, rawMails: 0, emptied: { bot_entries: 3 } })
+  assert.equal(await run(['--again'], w.io), 0)
+  assert.equal(w.lines.at(-1), `1 erased account checked, 0 rows found and deleted, 3 rows emptied. On ${tomorrow()}, run node ci/ops.mjs erase --again: it must find 0 rows.`)
+  assert.ok(Date.now() - Date.parse(listed()[ID].erasedAt) < HOUR, 'the 30 days start again, because copies made since hold the id')
 })
 
 test('the list forgets an account once no copy can bring it back, but never one that is half erased', async t => {

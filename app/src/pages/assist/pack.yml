@@ -1,5 +1,5 @@
 metadata:
-  purpose: The agent pages, with the inbox, workbench, agent panel, search and command menu.
+  purpose: The agent pages, with the inbox, work, agent panel, search and command menu.
 layer: feature
 public: { runtime: [data.ts, demo.ts, index.tsx], testing: [testing/unsent.ts] }
 dependencies:
@@ -7,14 +7,24 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib#testing
+  - app/src/lib/rights
   - app/src/lib/accounts
   - app/src/lib/files
   - app/src/lib/firstPick
+  - app/src/lib/hiddenCharacters
   - app/src/lib/hubs
+  - app/src/lib/order
+  - app/src/lib/order#testing
   - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/remote#testing
+  - app/src/lib/stopping
+  - app/src/lib/subagents
   - app/src/lib/why
   - app/src/lib/titles
+  - app/src/lib/updates
+  - app/src/lib/undo
   - app/src/lib/uploads
   - app/src/lib/waiting
   - app/src/shell

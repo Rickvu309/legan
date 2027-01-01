@@ -1,5 +1,6 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
-import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { isLeft, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { keptAt } from './doors.ts'
 import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
 import { FORMAT, KEPT_PREFIX, SLICES, asideOf, isKept, isOwn, isUnread, putText } from './stored.ts'
@@ -27,8 +28,8 @@ export type TakeoverOptions = {
   pause?: (ms: number) => Promise<unknown>
 }
 
-const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
-const READ_ONCE = /^factory:new:(?!feedback)/
+const PLAIN = /^(?:work|bot|session:[^:]+|comment:[^:]+|activity:comment:(?:project|initiative):[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
+const READ_ONCE = /^(?:factory:new:(?!feedback)|activity:update:)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
 const LOOK_MS = 50
@@ -91,10 +92,10 @@ type Frame = { opened: Promise<{ apart: boolean }>; isReady(): boolean; post(que
 
 const shared = new WeakMap<Document, Map<string, Frame>>()
 
-function loadKept(origin: string, document: Document, window: Window, gone: () => void): Frame {
+function loadKept(origin: string, isAgain: boolean, document: Document, window: Window, gone: () => void): Frame {
   const frame = document.createElement('iframe')
   frame.hidden = true
-  frame.src = `${origin}/kept`
+  frame.src = keptAt(origin, isAgain)
   const hears = new Set<Said>()
   let isReady = false
   let ready = (_said: { apart: boolean }) => {}
@@ -137,8 +138,8 @@ export function openKept(origin: string, { asker, document = globalThis.document
     frame.hears.add(hear)
     return frame.opened.then(({ apart }) => ({ frame, apart }))
   }
-  const load = () => {
-    const frame = loadKept(origin, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
+  const load = (isAgain = false) => {
+    const frame = loadKept(origin, isAgain, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
     if (!frames.has(origin)) frames.set(origin, frame)
     return join(frame)
   }
@@ -171,7 +172,7 @@ export function openKept(origin: string, { asker, document = globalThis.document
     mustAnswer() {
       if (isAgain || [...mine].some(frame => frame.isReady())) return
       isAgain = true
-      chosen = Promise.race([chosen, load()]).then(first => {
+      chosen = Promise.race([chosen, load(true)]).then(first => {
         for (const frame of mine) if (frame !== first.frame) leave(frame)
         return first
       })
@@ -247,7 +248,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     return keep(key, { format: FORMAT, changes: [...changes, value] })
   }
 
-  const loggedOut = () => storage.getItem(LEFT_MARK + account) !== null
+  const loggedOut = () => isLeft(storage, account)
 
   async function confirm(): Promise<void> {
     const reply = await ask({ type: 'confirm', account, app, places: known, ...(look !== undefined && { look }) })
@@ -332,14 +333,23 @@ const BACK_WITHIN_MS = 1000
 export const putBackAlone = (storage: DraftStorage, account: string, tab: string, locks: TabLocks | null) => whenAlone(account, tab, locks, () => putBack(storage, account), AbortSignal.timeout(BACK_WITHIN_MS))
 
 export type Handover = {
-  left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]
+  left(except?: readonly string[]): { collection: string; id: string; stuck: boolean; at: string }[]
   took(at: string, place: string, text: string): Promise<boolean>
   bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'> & { only?: 'late' }): Promise<{ settled: Promise<unknown> }>
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
   forget(account: string, storage: DraftStorage | null): Promise<void>
 }
 
-export type Place = { at: string; ask: Ask; late?: boolean }
+export type Place = { at: string; ask: Ask; late?: boolean; closed?: boolean }
+
+const ASK_FIRST = 'legan.askFirst.'
+
+function askFirst(storage: DraftStorage, at: string, on: boolean): void {
+  try {
+    if (on) storage.setItem(ASK_FIRST + at, '1')
+    else storage.removeItem(ASK_FIRST + at)
+  } catch {}
+}
 
 export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
@@ -350,15 +360,17 @@ export function handover(others: readonly Place[], app = ''): Handover {
       const known = takenAt(at)?.print(place)
       return known !== undefined && known === await sha(text)
     },
-    left: (except = []) => [...left].flatMap(([at, ids]) => (except.includes(at) ? [] : ids)).map(id => ({ collection: 'other-address', id, stuck: true })),
+    left: (except = []) => [...left].flatMap(([at, ids]) => (except.includes(at) ? [] : ids.map(id => ({ collection: 'other-address', id, stuck: true, at })))),
     async bring(options) {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
-      for (const { at, ask, late = false } of others) {
-        if (late ? !options.running?.() : options.only === 'late') continue
+      for (const { at, ask, late = false, closed = false } of others) {
+        const isFirst = closed && options.storage.getItem(ASK_FIRST + at) !== null
+        if (late ? !options.running?.() && !isFirst : options.only === 'late') continue
         await takeOver({ ...options, app, at, ask }).then(taken => {
           left.set(at, taken.left)
+          if (closed) askFirst(options.storage, at, taken.left.length > 0)
           for (const place of taken.busy) busy.add(place)
           settling.push(taken.settle().catch(failed))
         }, failed)

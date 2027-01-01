@@ -4,7 +4,7 @@ import { NAMES, REST } from './owners.ts'
 import { itemsOrOne, tabOf, unnamed } from './onDevice.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
-import { joined } from './stored.ts'
+import { isStarted, joined } from './stored.ts'
 import { openKept } from './takeover.ts'
 import type { Kept } from './takeover.ts'
 import { createTabs } from './tabs.ts'
@@ -35,7 +35,7 @@ const ANSWERS_MS = 1000
 const FORGETS_MS = 5000
 
 export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
-  const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
+  const byKey = item.collection === 'unsent' || (item.collection === 'started' && isStarted('composerDrafts', item.id)) ? ownerOf(item.id) : REST
   const owner = byKey === REST ? app : byKey
   return owner === here ? item : { ...item, app: owner, where: NAMES[owner] ?? owner }
 }
@@ -85,10 +85,16 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   let unread = false
   let behind = false
   let stored: Stored[] = []
+  let version = ''
+  let number: number | undefined
+  let generation = 0
+  let agreed: { look: number | undefined; places: string[] } | undefined
   const inTime = <T>(answer: Promise<T>, within = ANSWERS_MS): Promise<T | null> => Promise.race([answer.catch(() => null), pause(within).then(() => null)])
   const keyOf = ({ collection, id }: Unsaved) => `${collection}\n${id}`
 
   async function look(type: 'all' | 'list' = 'all'): Promise<void> {
+    const current = ++generation
+    number = undefined
     const answer = await inTime(ask({ type }))
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return
     answered = true
@@ -105,6 +111,9 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       const [place, print] = [String(item['place']), String(item['print'])]
       found.push({ place, tab: tabOf(account, JSON.parse(place) as string[]), items: [unnamed(place, print)] })
     }
+    if (generation !== current) return
+    number = typeof answer['look'] === 'number' ? answer['look'] : undefined
+    version = JSON.stringify([answer['drafts'], unreadable])
     stored = found
     for (const fn of listeners) fn()
   }
@@ -120,11 +129,16 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       places.push(place)
       for (const item of items) if (!all.has(keyOf(item))) all.set(keyOf(item), item)
     }
-    return { left: [...all.values()].map(item => labelled(item, app, here)), places }
+    return { left: [...all.values()].map(item => labelled(item.collection === 'started' ? { ...item, at: origin } : item, app, here)), places }
   }
 
   return {
     at: origin,
+    review: (freeze: boolean) => {
+      const { places } = split()
+      if (freeze) agreed = { look: number, places }
+      return [origin, version, places]
+    },
     warm: () => void kept(),
     cameBack: () => void ask({ type: 'came-back' }).catch(() => {}),
     onChange(fn: () => void) {
@@ -133,6 +147,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       return () => { listeners.delete(fn); off() }
     },
     async begin() {
+      agreed = undefined
       answered = unread = behind = false
       kept().mustAnswer()
       there = !!(await inTime(ask({ type: 'visit', tab })))
@@ -153,7 +168,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
     alone: () => !there || tabs.alone(),
     leads: () => !there || tabs.leads(),
     async close() {
-      if (!there) return
+      if (!there) return lies && agreed ? look('list') : undefined
       await tabs.close()
       await look()
     },
@@ -164,12 +179,13 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       void ask({ type: 'leave' }).catch(() => {})
       there = false
     },
-    mark: async (on: boolean) => { if (there) await inTime(ask({ type: 'mark', on, places: split().places })) },
-    async forget() {
+    mark: async (on: boolean) => { if (there) await inTime(ask({ type: 'mark', on, look: number, places: split().places })) },
+    async forget(exact = false) {
       if (!there && !lies && !(old && answered)) return
-      const { places } = split()
+      const { places, look } = exact && agreed ? agreed : { places: split().places, look: number }
       if (there) tabs.over()
-      const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)), FORGETS_MS)
+      if (exact && (!agreed || look === undefined)) { behind = true; return }
+      const said = await inTime(ask({ type: 'forget', places, look }).then(async gone => (there && !exact ? ask({ type: 'mark', on: null, look: number }) : gone)), FORGETS_MS)
       behind = !isData(said) || said['left'] !== false
     },
   }

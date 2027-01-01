@@ -142,13 +142,13 @@ export function DataTable<T extends object>({
       </td>
     ))
     return rowActions
-      ? <ContextMenu key={key} as="tr" {...props} items={() => rowActions(row)}>{cells}</ContextMenu>
+      ? <ContextMenu key={key} as="tr" {...props} getItems={() => rowActions(row)}>{cells}</ContextMenu>
       : <tr key={key} {...props}>{cells()}</tr>
   }
 
   const tableStyle: TableStyle = { '--table-min': fit ? undefined : typeof minWidth === 'number' ? minWidth + 'px' : minWidth }
   return (
-    <div className={['dtable', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
+    <div className={['dtable table-fade', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
       <table className="dtable-table" aria-label={label} style={tableStyle}>
         <colgroup>{columns.map(c => <col key={c.key} style={{ width: columnWidth(c.width) }} />)}</colgroup>
         <thead>

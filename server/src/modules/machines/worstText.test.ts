@@ -87,12 +87,15 @@ const REPORTS: Record<string, (v: string) => object> = {
   'left.resetsAt': v => ({ accounts: [ACCOUNT], left: [{ ...WINDOW, resetsAt: v }] }),
   'network.keyExpiresAt': v => ({ network: { ...FINE.network, keyExpiresAt: v } }),
   'network.mark': v => ({ network: { ...FINE.network, mark: v } }),
+  'staysOn.why': v => ({ staysOn: { sleep: { state: 'no', why: v, fix: v }, restart: { state: v, why: null, fix: null }, power: { state: 'yes', why: null, fix: null }, battery: null } }),
   'network.addresses': v => ({ network: { ...FINE.network, addresses: [{ id: v, rev: 1, on: 'this', open: null }] } }),
   'hub.rev': v => ({ hub: { rev: v, state: null } }),
   'hub.address': v => ({ hub: { rev: null, state: { address: v, version: null, accounts: [], callers: [] } } }),
   'hub.version': v => ({ hub: { rev: null, state: { address: HUB_AT, version: v, accounts: [], callers: [] } } }),
   'hub.accounts': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: 'acc', label: v, kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
   'hub.accounts.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: v, label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
+  'hub.allowed': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], allowed: [{ id: 'c1', name: v }] } } }),
+  'hub.allowed.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], allowed: [{ id: v, name: 'mini' }] } } }),
   'hub.guests': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: v, computer: v, lastUsedAt: v }] } } }),
   'hub.guests.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: v, name: 'An', computer: 'Laptop', lastUsedAt: null }] } } }),
   'hub.guests.by': v => guestOf({ by: v }),
@@ -142,7 +145,7 @@ async function setup(t: TestContext) {
   const well = (v: string) => path(v.toWellFormed().slice(0, 2_000).toWellFormed())
   const redeem = (over: object) => send('POST', '/runner/grants/redeem', by(desk), { grant: `lgg_${'a'.repeat(43)}`, session: randomUUID(), address: '100.64.0.7', signedIn: [], ...over })
   const steady = async () => {
-    const got = await send('POST', '/runner/poll', by(desk), { ...FINE, repos: [REPO], accounts: [ACCOUNT], sources: [SOURCE], hub: { rev: null, state: { address: HUB_AT, version: '0.2.40', accounts: [], callers: [] } }, network: { ...FINE.network, addresses: [{ id: 'src-one', rev: 1, on: 'device', open: null }] } })
+    const got = await send('POST', '/runner/poll', by(desk), { ...FINE, repos: [REPO], accounts: [ACCOUNT], sources: [SOURCE], hub: { rev: null, state: { address: HUB_AT, version: '0.2.40', accounts: [], callers: [], guests: [] } }, network: { ...FINE.network, addresses: [{ id: 'src-one', rev: 1, on: 'device', open: null }] } })
     assert.equal(got.status, 200, JSON.stringify(got.body))
     await send('POST', '/runner/poll', by(laptop), FINE)
   }
@@ -189,6 +192,7 @@ async function setup(t: TestContext) {
     'stop caller': v => send('DELETE', `/machines/${well(v)}/hub`, person.headers),
     'read usage': v => send('GET', `/machines/${well(v)}/hub/usage?from=${today}`, person.headers),
     'read usage from': v => send('GET', `/machines/${desk.machineId}/hub/usage?from=${well(v)}`, person.headers),
+    'read stays on': v => send('GET', `/machines/${well(v)}/stays-on`, person.headers),
     'read others': v => send('GET', `/machines/${well(v)}/others`, person.headers),
     'read addresses': v => send('GET', `/machines/${well(v)}/addresses`, person.headers),
     'read targets': v => send('GET', `/machines/targets?repository=${well(v)}`, person.headers),
@@ -196,6 +200,26 @@ async function setup(t: TestContext) {
     'turn source machine': v => send('PUT', `/machines/${well(v)}/sources/asrc_1`, person.headers, { on: true }),
     'check source': v => send('POST', `/machines/${desk.machineId}/sources/${well(v)}/check`, person.headers),
     'check answer': v => send('POST', '/runner/checks', by(desk), { check: v, result: 'answers' }),
+    'hub request machine': v => send('POST', `/machines/${well(v)}/hub/requests`, person.headers, { action: 'hub_on' }),
+    'hub request action': v => send('POST', `/machines/${desk.machineId}/hub/requests`, person.headers, { action: v }),
+    'read hub requests': v => send('GET', `/machines/${well(v)}/hub/requests`, person.headers),
+    'hub request start': v => send('POST', '/runner/hub/requests/start', by(desk), { request: v }),
+    'hub request answer': v => send('POST', '/runner/hub/requests/answer', by(desk), { request: v, done: true }),
+    'hub request reason': v => send('POST', '/runner/hub/requests/answer', by(desk), { request: `hrq_${randomUUID()}`, failed: v }),
+    'tailscale machine': v => send('GET', `/machines/${well(v)}/tailscale`, person.headers),
+    'tailscale hub': v => send('GET', `/machines/${desk.machineId}/tailscale?hub=${well(v)}`, person.headers),
+    'tailscale sign-in machine': v => send('POST', `/machines/${well(v)}/tailscale/sign-in`, person.headers),
+    'tailscale link machine': v => send('POST', `/machines/${well(v)}/tailscale/link`, person.headers),
+    'tailscale told request': v => send('POST', '/runner/hub/tailscale', by(desk), { request: v, step: 'joined' }),
+    'tailscale told step': v => send('POST', '/runner/hub/tailscale', by(desk), { request: `hrq_${randomUUID()}`, step: v }),
+    'tailscale told link': v => send('POST', '/runner/hub/tailscale', by(desk), { request: `hrq_${randomUUID()}`, step: 'link', link: v }),
+    'tailscale told reason': v => send('POST', '/runner/hub/tailscale', by(desk), { request: `hrq_${randomUUID()}`, step: 'failed', reason: v }),
+    'plan before': v => send('GET', `/machines/${well(v)}/hub/plan`, person.headers),
+    'plan hub': v => send('PUT', '/hub-plan', person.headers, { hub: v, computers: [] }),
+    'plan computer': v => send('PUT', '/hub-plan', person.headers, { hub: desk.machineId, computers: [v] }),
+    'plan again': v => send('POST', `/hub-plan/${well(v)}/again`, person.headers, {}),
+    'plan again computer': v => send('POST', `/hub-plan/hpl_${randomUUID()}/again`, person.headers, { machine: v }),
+    'plan cancel': v => send('DELETE', `/hub-plan/${well(v)}`, person.headers),
     'connection caller': v => send('POST', `/machines/${well(v)}/connections/${desk.machineId}/check`, person.headers, { way: 'accounts' }),
     'connection holder': v => send('POST', `/machines/${laptop.machineId}/connections/${well(v)}/check`, person.headers, { way: 'accounts' }),
     'connection way': v => send('POST', `/machines/${laptop.machineId}/connections/${desk.machineId}/check`, person.headers, { way: v }),
@@ -218,6 +242,7 @@ async function setup(t: TestContext) {
     'grant redeem method': v => redeem({ signedIn: [{ agent: 'claude', method: v, fingerprint: HEX, expiresAt: null }] }),
     'grant redeem fingerprint': v => redeem({ signedIn: [{ agent: 'claude', method: 'claude.ai', fingerprint: v, expiresAt: null }] }),
     'grant redeem expiresAt': v => redeem({ signedIn: [{ agent: 'claude', method: 'claude.ai', fingerprint: HEX, expiresAt: v }] }),
+    'grant handover': v => send('POST', '/runner/grants/handover', by(desk), { session: v }),
     'grant beat': v => send('POST', '/runner/grants/beat', by(desk), { session: v }),
     'remove': v => send('DELETE', `/machines/${well(v)}`, person.headers),
     'pause': v => send('PUT', `/machines/${well(v)}/paused`, person.headers, { paused: false }),
@@ -262,7 +287,7 @@ const CHECK_IDS: Record<string, { prefix: string; status: number }> = {
 }
 
 const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
-const TOO_LARGE = { status: 413, code: 'too_large', message: 'This request is too large.', body: null }
+const TOO_LARGE = { status: 413, code: 'too_large', message: 'This is too large to send. Make it smaller, then try again.', body: null }
 const isTooLarge = (kind: Kind) => Buffer.byteLength(TEXTS[kind]) > 256 * 1024
 const NO_SUCH_ADDRESS = { status: 404, code: 'not_found', message: 'Nothing is here.', body: null }
 

@@ -13,8 +13,18 @@ const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'deskto
 const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }], ...more })
 const ofMira = (more: Partial<HubUse> = {}) => hubPlaces([], [inUse(more)], COMPUTERS)[0]!
 
+const OPENAI: HubAccount = { ...KEY, id: 'o', label: 'OpenAI key', form: 'responses' }
+const claudes = (...at: Parameters<typeof hubPlaces>) => hubPlaces(...at).filter(({ agent }) => agent === 'claude')
+
+test('a hub has a place for each agent that can go through it, and each says only what its own accounts give', () => {
+  const said = (...accounts: HubAccount[]) => hubPlaces([hub({ accounts })], [], COMPUTERS).map(({ source, agent, serves, cost }) => [source, agent, serves, cost])
+  assert.deepEqual(said(LOCAL, OPENAI), [['claude/hub/desktop', 'claude', true, null], ['codex/hub/desktop', 'codex', true, 'Charged per use']])
+  assert.deepEqual(said(KEY, { ...OPENAI, on: false }), [['claude/hub/desktop', 'claude', true, 'Charged per use'], ['codex/hub/desktop', 'codex', false, null]])
+  assert.deepEqual(hubPlaces([], [inUse({ forms: [{ form: 'responses', kind: 'key' }, { form: 'chat', kind: 'local' }] })], COMPUTERS).map(({ source, serves, cost }) => [source, serves, cost]), [['claude/hub/guest_1', false, null], ['codex/hub/guest_1', true, 'Its owner pays']])
+})
+
 test('a hub is saved under the key the server gives it, and a sign-in is never taken for one', () => {
-  assert.deepEqual(hubPlaces([hub()], [inUse({ machine: 'studio' })], COMPUTERS).map(({ source }) => source), ['claude/hub/desktop', 'claude/hub/guest_1'])
+  assert.deepEqual(claudes([hub()], [inUse({ machine: 'studio' })], COMPUTERS).map(({ source }) => source), ['claude/hub/desktop', 'claude/hub/guest_1'])
   assert.deepEqual(['claude/hub/mach_1', 'claude/mark/one', 'claude/hub/', 'agac_1/3', null].map(source => isHubSource(source)), [true, false, false, false, false])
   assert.deepEqual(['claude/hub/guest_1', 'claude/hub/mach_1', null].map(source => isHubSource(source, 'guest')), [true, false, false])
 })
@@ -54,7 +64,7 @@ test('a hub of another person is named after them, and its owner pays', () => {
 })
 
 test('who can use a hub follows what each side said last', () => {
-  const users = (...at: Parameters<typeof hubPlaces>) => hubPlaces(...at).map(({ source, users }) => [source, ...users])
+  const users = (...at: Parameters<typeof hubPlaces>) => claudes(...at).map(({ source, users }) => [source, ...users])
   assert.deepEqual(users([hub()], [], COMPUTERS), [['claude/hub/desktop', 'laptop']])
   assert.deepEqual(users([hub({ callers: [joined({ refusal: { by: 'hub', reason: 'tagged' } })] })], [], COMPUTERS), [['claude/hub/desktop']])
   assert.deepEqual(users([], [inUse({ state: 'silent' })], COMPUTERS), [['claude/hub/guest_1', 'laptop']])
@@ -69,6 +79,9 @@ test('when the hub of another person ends a job, the way on goes through its own
   assert.deepEqual(said('hub_refused'), { title: 'Mira’s hub refused Laptop', text: 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again. Anything it had written is kept on Laptop.' })
   for (const reason of ['hub_off', 'hub_no_account', 'hub_account_refused']) assert.match(said(reason).text, /^Ask its owner .* then try again\./)
   assert.equal(said('hub_left').text, 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again.')
+  const gone = (more: Parameters<typeof ended>[1]) => ended('hub_left', { source: 'claude/hub/guest_1', label: 'Mira’s hub', ...more })!.text
+  assert.equal(gone({ sendsOn: true }), 'Legan doesn’t move this to your own account by itself. Send this to another account, or ask the hub’s owner for a new code and choose the hub again.')
+  assert.equal(gone({ kind: 'build' }), 'Legan doesn’t move this to your own account by itself. Choose another account on the work order, or ask the hub’s owner for a new code and choose the hub again.')
   assert.match(ended('account_changed', { source: 'claude/hub/guest_1', label: 'Mira’s hub' })!.text, /settings on Laptop and remove it/)
 })
 
@@ -104,7 +117,7 @@ test('a hub job that found another key names the hub and the settings to look in
 })
 
 test('the limit of a hub is not the limit of a plan, and any other end is not about a hub', () => {
-  assert.deepEqual(ended('plan_limit'), { title: 'Every account on the hub on Desktop is at its limit', text: 'Wait until one resets, then try again. Anything it had written is kept on Laptop.' })
+  assert.deepEqual(ended('plan_limit'), { title: 'Limit reached on the hub on Desktop', text: 'Wait until it resets, then try again. Anything it had written is kept on Laptop.' })
   assert.equal(ended('plan_limit', { source: 'claude/mark/one' }), null)
   assert.deepEqual([ended(null), ended('sandbox'), ended('constructor')], [null, null, null])
 })
@@ -114,7 +127,7 @@ test('a job whose computer and hub are not known still says what happened', () =
 })
 
 test('what is kept is said only where something may have been written, and never for a chat about drafts', () => {
-  const says = (reason: string, more = {}) => / is kept on Laptop\.$/.test(ended(reason, more)!.text)
+  const says = (reason: string, more = {}) => ended(reason, more)!.text.endsWith(' is kept on Laptop.')
   assert.deepEqual([says('hub_off', { kind: 'factory_chat' }), says('hub_off', { computer: null })], [false, false])
 })
 
@@ -143,7 +156,7 @@ test('where a job can be sent to another account, its end names that and never a
   for (const [place, facts] of PLACES.filter(([, { kind }]) => kind !== 'build')) {
     assert.equal(says('hub_left', facts), `Connect it again in Router, then try again. Or ${SEND}`, place)
     assert.equal(says('plan_limit', facts, LATER), `Try again then, or ${SEND}`, place)
-    assert.equal(says('plan_limit', facts), `Wait until one resets, or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts), `Wait until it resets, or ${SEND}`, place)
     for (const reason of ['hub_off', 'hub_refused', 'hub_left', 'hub_no_account', 'hub_account_refused', 'account_changed', 'plan_limit']) assert.doesNotMatch(says(reason, facts), /new chat/, `${place} ${reason}`)
   }
   for (const issue of ['LEG-1', null]) assert.ok(says('hub_no_account', { kind: 'chat', issue, document: null }).endsWith(`Or ${SEND}`))
@@ -159,7 +172,7 @@ for (const [place, facts, other] of PLACES) {
     assert.equal(says('hub_left'), `Connect it again in Router, then ${again}.${or(other)}`)
     assert.equal(says('plan_limit', LATER), `${capital(again)} then${rest}`)
     assert.equal(says('plan_limit', PAST), `You can ${again} now${rest}`)
-    assert.equal(says('plan_limit'), other ? `Wait until one resets, or ${other}` : `Wait until one resets, then ${again}.`)
+    assert.equal(says('plan_limit'), other ? `Wait until it resets, or ${other}` : `Wait until it resets, then ${again}.`)
     assert.equal(says('hub_no_account'), `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again}.${or(other)}`)
     for (const reason of ['hub_off', 'hub_refused', 'hub_account_refused', 'account_changed']) {
       assert.ok(says(reason).endsWith(`then ${again}.`) && !/another account/.test(says(reason)), reason)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, canUseTools, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
+import { canStartWork, canUseTools, hostedRuns, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
@@ -8,7 +8,7 @@ import { useHotkey } from '../../design-system/index.ts'
 import './icons.ts'
 import './assist.css'
 import { Inbox } from './Inbox.tsx'
-import { Workbench } from './Workbench.tsx'
+import { Work } from './Work.tsx'
 import { Agent } from './Agent.tsx'
 import { Search } from './Search.tsx'
 import { AgentPanel, ProjectChat, openAgentPanel } from './AgentPanel.tsx'
@@ -20,13 +20,14 @@ import { PromptExtras } from './PromptExtras.tsx'
 import { IssueResults } from './IssueResults.tsx'
 import { issueResults } from './issueResults.ts'
 import { BuildSends } from './SentWith.tsx'
+import { assigneeInputs } from './buildInputs.ts'
 import { SessionBody } from './SessionView.tsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
   { path: '/inbox/:id', area: 'inbox', layout: 'rail', Component: Inbox },
-  { path: '/workbench', area: 'workbench', layout: 'rail', Component: Workbench },
-  { path: '/workbench/:id', area: 'workbench', layout: 'rail', Component: Workbench },
+  { path: '/work', area: 'work', layout: 'home', Component: Work },
+  { path: '/work/:id', area: 'work', layout: 'rail', Component: Work },
   { path: '/agent', area: 'agent', layout: 'home', Component: Agent },
   { path: '/search', area: 'search', layout: 'rail', Component: Search },
 ]
@@ -47,6 +48,7 @@ actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
 actions.AccountLine = PickAccountLine as NonNullable<typeof actions.AccountLine>
 actions.PromptExtras = PromptExtras
 actions.BuildSends = BuildSends
+actions.assigneeInputs = (state, ids) => hostedRuns() ? assigneeInputs(state, ids) : ''
 actions.IssueResults = IssueResults
 actions.resultsOf = issueResults
 actions.SessionBody = SessionBody
@@ -61,7 +63,7 @@ export function Host() {
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
-  useHotkey('c', () => (path.startsWith('/workbench') ? openNewChat() : actions.newIssue?.()))
+  useHotkey('c', () => (path === '/work' || path.startsWith('/work/') ? openNewChat() : actions.newIssue?.()))
   return (
     <>
       <AgentPanel path={path} />

@@ -71,6 +71,7 @@ test('a change to many entries at once tells the page one time to read again', a
   const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
   await page.until(() => page.count('read') === 1)
   await s.db.query('delete from bot_entries where account_id = $1', [s.accountId])
+  await page.until(() => page.count('read') === 2)
   await s.write('After it')
   await page.until(() => page.changes().length === 1)
   assert.equal(page.count('read'), 2)
@@ -99,12 +100,50 @@ test('a page of one account opens no stream under another session', async t => {
 test('the state says if the conversation is on and what an answer waits for', async t => {
   const s = await chat(t)
   const state = async () => (await s.app.request('/api/bot/state', { headers: s.headers })).json()
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'a computer with Claude Code is connected in Router', answering: null, linesUp: true })
   const office = await s.computer('Office Mac', undefined, '1.0.0')
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: null, answering: null, linesUp: true })
   s.at(60 * 60_000)
-  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'Office Mac is on', answering: null })
+  assert.deepEqual(await state(), { account: s.accountId, on: true, until: 'Office Mac is on', answering: null, linesUp: true })
   await office.beat()
   const off = await chat(t, { bot: { thread: 'off' } })
-  assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null })
+  assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null, linesUp: true })
+})
+
+test('the state says that a workspace has sub-agents only where they and Router are on', async t => {
+  const s = await chat(t)
+  const { config } = s.platform
+  const told = async () => ((await (await s.app.request('/api/bot/state', { headers: s.headers })).json()) as { subagents?: boolean }).subagents
+  assert.equal(await told(), undefined)
+  config.subagents = { ...config.subagents, on: id => id === s.accountId }
+  const before = config.router
+  t.after(() => { config.router = before })
+  config.router = true
+  assert.equal(await told(), true)
+  config.router = false
+  assert.equal(await told(), undefined)
+})
+
+test('an open page hears a line of Legan without the ids of documents', async t => {
+  const s = await chat(t)
+  await s.records.mutate(s.accountId, 'browser', [{ mutationId: 'd', op: 'put', collection: 'documents', id: 'doc-adss7zcu88o0n4', data: { title: 'Office rules', issue: null, owner: null, body: [] } }])
+  const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
+  await page.until(() => page.count('read') === 1)
+  await s.handle.record(s.db, s.accountId, { key: 'l', kind: 'message', author: 'legan', origin: 'legan', channel: 'app', text: 'I would cut Rule 3 in doc-adss7zcu88o0n4.', content: { files: [] }, at: s.platform.clock.now() })
+  await page.until(() => page.changes().length === 1)
+  assert.equal(page.changes()[0]?.entry?.text, 'I would cut Rule 3 in Office rules.')
+  await page.close()
+})
+
+test('a new answer on the open page shows only the name of a file nothing holds', async t => {
+  const s = await chat(t)
+  const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
+  t.after(page.close)
+  await page.until(() => page.count('read') === 1)
+  await s.handle.record(s.db, s.accountId, {
+    key: 'report', channel: 'app', kind: 'message', author: 'legan', origin: 'legan', itemId: 'ISS-1',
+    text: 'Report', content: { files: [{ name: 'Report.pdf', fileId: 'file_report' }] }, at: s.platform.clock.now(),
+  })
+  await page.until(() => page.changes().length === 1)
+  assert.deepEqual(page.changes()[0]?.entry?.content['files'], [{ name: 'Report.pdf' }])
 })

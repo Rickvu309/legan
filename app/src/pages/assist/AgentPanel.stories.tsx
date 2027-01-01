@@ -1,12 +1,15 @@
 import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
+import type { Computer } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { expectNoEntranceOnLoad, watchEntrances } from '../../design-system/testing/motion.ts'
+import { scriptRuns } from './replies.ts'
+import { scriptWillRun } from './workTarget.ts'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.ts'
 
 export default {
@@ -223,10 +226,10 @@ export const AgentPanelOpenInWork: Story = {
   play: async () => {
     const root = await panel()
     const link = within(root).getByRole('link', { name: 'Open in Work' })
-    expect(link.getAttribute('href')).toContain('/workbench/run-panel-story')
+    expect(link.getAttribute('href')).toContain('/work/run-panel-story')
     await userEvent.click(link)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
-    await waitFor(() => expect(location.hash + location.pathname).toContain('/workbench/run-panel-story'))
+    await waitFor(() => expect(location.hash + location.pathname).toContain('/work/run-panel-story'))
   },
 }
 
@@ -407,7 +410,7 @@ export const AgentPanelTeamNoSuggestions: Story = {
     const root = await panel()
     await expectHeader(root)
     expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
-    expect(within(root).getByText('Ask about anything in this workspace.')).toBeInTheDocument()
+    expect(within(root).queryByText('Ask about anything in this workspace.')).toBeNull()
   },
 }
 
@@ -448,7 +451,7 @@ export const AgentPanelRemoveContext: Story = {
     await userEvent.click(within(chips).getByRole('button', { name: /^Remove/ }))
     await waitFor(() => expect(within(root).queryByRole('group', { name: 'Context' })).toBeNull())
     expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
-    expect(within(root).getByText('Ask about anything in this workspace.')).toBeInTheDocument()
+    expect(within(root).queryByText('Ask about anything in this workspace.')).toBeNull()
     const box = within(root).getByRole('textbox')
     await waitFor(() => expect(box).toHaveFocus())
     await userEvent.type(box, 'What is due this week?{Enter}')
@@ -514,6 +517,43 @@ export const AgentPanelHistory: Story = {
 }
 
 export const AgentPanelHistoryDark: Story = { ...AgentPanelHistory, name: 'Agent panel history, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelHistorySearch: Story = {
+  ...page(PATH, { now: atClock(STORY_NOW), setup: () => {
+    const runs = Array.from({ length: 13 }, (_, i) => {
+      const title = i === 12 ? 'Báo cáo kho' : 'Bao cao ' + (i + 1)
+      const at = day(i, 9)
+      return { ...chatRun('history-' + i, title, answered), createdAt: at, updatedAt: at }
+    })
+    return openWith(PATH, { issue: ISSUE }, { runs, agentSessions: [] })()
+  } }),
+  name: 'Find a chat reaches the oldest title and Enter respects typed accents',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Chat history' }))
+    const field = screen.getByRole('textbox', { name: 'Find a chat…' })
+    expect(menu.queryByRole('menuitem', { name: /Báo cáo kho/ })).toBeNull()
+    await userEvent.type(field, 'kho')
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /Báo cáo kho/ })).toBeVisible())
+    await userEvent.clear(field)
+    expect(menu.queryByRole('menuitem', { name: /Báo cáo kho/ })).toBeNull()
+    await userEvent.type(field, 'báo{Enter}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Báo cáo kho, chat history' })).toBeVisible())
+  },
+}
+
+export const AgentPanelHistoryFound: Story = {
+  ...AgentPanelHistorySearch,
+  name: 'Find a chat with typed accents, open',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Chat history' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find a chat…' }), 'báo')
+    await waitFor(() => expect(menu.getAllByRole('menuitem')[0]).toHaveTextContent('Báo cáo kho'))
+  },
+}
 
 const until = async <T,>(find: () => T | null | undefined): Promise<T | null> => {
   for (let i = 0; i < 400; i++) {
@@ -781,6 +821,101 @@ export const AgentPanelChatModel: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
     await waitFor(() => expect(getState().agentModel).toBe('Claude Haiku'))
     expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
+  },
+}
+
+const CLAUDE_THERE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null } as const
+const CODEX_THERE = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] }
+const GROK_THERE = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one'] }
+const computerWith = (id: string, name: string, ...agents: Computer['agents']): Computer => ({ id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-18T09:40:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents })
+let asked: string[] = []
+
+const without = (agent: 'codex' | 'grok', model: string, picked: Computer) => page(PATH, {
+  setup: () => {
+    const computers = [picked, computerWith('mach_desk', 'Office desktop', CLAUDE_THERE, CODEX_THERE)]
+    update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent, model, machine: picked.id, pickedAgent: true } } }))
+    return openWith(PATH, {})()
+  },
+  beforeEach: () => {
+    asked = []
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: ({ agent: given }) => { asked.push(String(given)); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => pick?.agent === agent
+      ? { chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }
+      : { chosen: { agent: 'claude', source: null, label: null, model: null, machine: picked.id, account: null, reason: 'picked', because: 'picked' }, waiting: null, refused: null })
+    return () => { scriptRuns(null); scriptWillRun(null) }
+  },
+})
+const withoutCodex = (picked: Computer) => without('codex', 'gpt-6-luna', picked)
+
+export const AgentPanelAgentNotThere: Story = {
+  ...withoutCodex(computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE)),
+  name: 'Agent panel says that the picked computer doesn’t have the picked agent',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Codex isn’t installed on “Studio Mac”.')).toBeVisible())
+    await expect(root.getByRole('button', { name: 'Choose Claude Code' })).toBeVisible()
+  },
+}
+
+export const AgentPanelAgentNotThereDark: Story = { ...AgentPanelAgentNotThere, name: 'Agent panel, the picked agent is missing, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelAnotherAgentThere: Story = {
+  ...AgentPanelAgentNotThere,
+  name: 'Agent panel sends with another agent only after it is chosen',
+  play: async () => {
+    const root = within(await panel())
+    const box = await root.findByRole('textbox', { name: 'Ask Legan' })
+    await root.findByRole('button', { name: 'Choose Claude Code' })
+    await userEvent.type(box, 'Summarize the client call{Enter}')
+    await expect(asked).toEqual([])
+    await expect(box).toHaveValue('Summarize the client call')
+    await userEvent.click(root.getByRole('button', { name: 'Choose Claude Code' }))
+    await waitFor(() => expect(root.queryByText('Codex isn’t installed on “Studio Mac”.')).toBeNull())
+    await expect(getState().workView?.runWith).toMatchObject({ agent: 'claude', machine: 'mach_studio', pickedAgent: true })
+    await waitFor(() => expect(box).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(asked).toEqual(['claude']))
+  },
+}
+
+export const AgentPanelTwoOtherAgents: Story = {
+  ...withoutCodex({ ...computerWith('mach_mini', 'Workshop mini', CLAUDE_THERE, GROK_THERE), os: 'Ubuntu 24.04' }),
+  name: 'Agent panel offers each agent that is ready on the picked computer',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Codex isn’t installed on “Workshop mini”.')).toBeVisible())
+    await expect(root.getAllByRole('button', { name: /^Choose / }).map(button => button.textContent)).toEqual(['Choose Claude Code', 'Choose Grok Build'])
+  },
+}
+
+export const AgentPanelTwoOtherAgentsAt360: Story = {
+  ...inFrame('pages--agent-panel-two-other-agents', 360, 'Agent panel on a phone'),
+  name: 'Agent panel offers two other agents at 360px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--agent-panel-two-other-agents', found => found.body.textContent!.includes('Choose Grok Build'))
+    const foot = doc.querySelector('.ap-foot')!
+    await expect(foot.scrollWidth).toBeLessThanOrEqual(foot.clientWidth)
+    const { left, right } = foot.getBoundingClientRect()
+    for (const button of [...foot.querySelectorAll('button')].filter(one => one.textContent.startsWith('Choose '))) {
+      const box = button.getBoundingClientRect()
+      await expect(box.left).toBeGreaterThanOrEqual(left)
+      await expect(box.right).toBeLessThanOrEqual(right)
+      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth)
+    }
+  },
+}
+
+export const AgentPanelAgentOnlyOnLinux: Story = {
+  ...without('grok', 'model-one', computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE, { ...GROK_THERE, problem: 'not_on_mac' })),
+  name: 'Agent panel says that the picked agent works only on Linux, and offers one that is ready there',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Legan works with Grok Build only on Linux.')).toBeVisible())
+    await expect(root.queryByText(/isn’t installed on|can’t use this account/)).toBeNull()
+    await expect(root.getAllByRole('button', { name: /^Choose / }).map(button => button.textContent)).toEqual(['Choose Claude Code'])
+    await userEvent.type(await root.findByRole('textbox', { name: 'Ask Legan' }), 'Summarize the client call{Enter}')
+    await expect(asked).toEqual([])
   },
 }
 

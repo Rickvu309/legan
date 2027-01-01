@@ -1,4 +1,4 @@
-import type { BulletBlock, CalloutBlock, CheckBlock, HeadingBlock, NumberedBlock, ParagraphBlock, QuoteBlock } from '../../../../../shared/index.ts'
+import type { BulletBlock, CalloutBlock, CheckBlock, HeadingBlock, NumberedBlock, ParagraphBlock, PictureBlock, QuoteBlock } from '../../../../../shared/index.ts'
 
 export type MarkKey = 'href' | 'code' | 'b' | 'i' | 'u' | 's'
 type Flag = number | boolean
@@ -9,7 +9,8 @@ type TagToken = { text?: undefined; tag: string; close: boolean; attrs: Attrs; s
 type Token = TagToken | { text: string }
 type Kind = { type: 'code' } | Pick<HeadingBlock, 'type' | 'level'> | Pick<CheckBlock, 'type' | 'done'> | { type: (BulletBlock | NumberedBlock | QuoteBlock | CalloutBlock | ParagraphBlock)['type'] }
 export type Table = { rows: string[][]; cellHtml?: (string | null)[][] }
-export type PastedBlock = { type: 'code'; text: string } | ({ type: 'table' } & Table) | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
+type PastedPicture = Omit<PictureBlock, 'id' | 'by'>
+export type PastedBlock = { type: 'code'; text: string } | ({ type: 'table' } & Table) | PastedPicture | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
 
 export const ZWSP = '​'
 const ORDER: MarkKey[] = ['href', 'code', 'b', 'i', 'u', 's']
@@ -21,7 +22,7 @@ const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul
 const NAMED: Record<string, number> = { amp: 38, lt: 60, gt: 62, quot: 34, apos: 39, nbsp: 32, ensp: 32, emsp: 32, thinsp: 32, ndash: 8211, mdash: 8212, hellip: 8230, lsquo: 8216, rsquo: 8217, ldquo: 8220, rdquo: 8221, bull: 8226, middot: 183, copy: 169, reg: 174, trade: 8482, shy: 0 }
 export function decode(s: string) {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) => {
-    if (e[0] !== '#') return e in NAMED ? (NAMED[e] ? String.fromCodePoint(NAMED[e]) : '') : m
+    if (e[0] !== '#') return Object.hasOwn(NAMED, e) ? (NAMED[e] ? String.fromCodePoint(NAMED[e]) : '') : m
     const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
     if (!n || n > 0x10FFFF) return m
     return n === 0xA0 ? ' ' : String.fromCodePoint(n)
@@ -29,6 +30,12 @@ export function decode(s: string) {
 }
 export const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+export const pictureHtml = ({ file, alt, width, height }: PastedPicture) => `<img data-picture="${escapeAttr(file)}" alt="${escapeAttr(alt)}" width="${width}" height="${height}">`
+function pictureIn({ tag, attrs }: TagToken): PastedPicture | null {
+  const file = tag === 'img' && attrs['data-picture']
+  return file ? { type: 'picture', file, alt: attrs['alt'] ?? '', width: Number(attrs['width']) || 1, height: Number(attrs['height']) || 1 } : null
+}
 
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 const NAME_END = /[\s/>]/
@@ -53,7 +60,7 @@ function tagReader(html: string) {
   }
 }
 
-function* tokens(source: string | null | undefined): Generator<Token> {
+export function* tokens(source: string | null | undefined): Generator<Token> {
   const html = String(source || '')
   const tagAt = html.includes('<') ? tagReader(html) : () => null
   const lastEnd = html.lastIndexOf('>')
@@ -284,15 +291,31 @@ export function inlineRule(runs: Run[], caret: number) {
 }
 
 const INLINE = /`([^`]+)`|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|(\[)|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?!\*)|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])|(?<!~)~([^~\s](?:[^~]*?[^~\s])?)~(?!~)/g
+function linkEnds(md: string) {
+  const ends = new Map<number, number>(), opens: number[] = []
+  for (const match of md.matchAll(/[()\s]/g)) {
+    if (match[0] === '(') opens.push(match.index)
+    else if (match[0] === ')') {
+      const open = opens.pop()
+      if (open !== undefined) ends.set(open, match.index)
+    } else opens.length = 0
+  }
+  return ends
+}
+
 function linkReader(md: string) {
-  let close = -1, stop = -1
-  const next = (from: number, end: RegExp) => { end.lastIndex = from; return end.exec(md)?.index ?? md.length }
+  let close = -1
+  let ends: Map<number, number> | undefined
   return (at: number) => {
-    if (close <= at) close = next(at + 1, /\]/g)
+    if (close <= at) {
+      close = md.indexOf(']', at + 1)
+      if (close < 0) close = md.length
+    }
     const from = close + 2
     if (close === at + 1 || md[close + 1] !== '(') return null
-    if (stop < from) stop = next(from, /[)\s]/g)
-    return stop > from && md[stop] === ')' ? { label: md.slice(at + 1, close), href: md.slice(from, stop), end: stop + 1 } : null
+    ends ??= linkEnds(md)
+    const stop = ends.get(close + 1)
+    return stop !== undefined && stop > from ? { label: md.slice(at + 1, close), href: md.slice(from, stop), end: stop + 1 } : null
   }
 }
 export function inlineMarkdown(md: string): Run[] {
@@ -316,7 +339,7 @@ export function inlineMarkdown(md: string): Run[] {
 }
 
 const pastedTable = (cells: Run[][][], width: number): PastedBlock => ({ type: 'table', ...tableOf(cells.map(row => Array.from({ length: width }, (_, i) => row[i] ?? []))) })
-const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replaceAll('\\|', '|'))
 export function markdownToBlocks(text: string) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
   const out: PastedBlock[] = []
@@ -330,7 +353,12 @@ export function markdownToBlocks(text: string) {
     }
     if (/^\s*\|.*\|\s*$/.test(line)) {
       const rows: Run[][][] = []
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i]!)) rows.push(tableCells(lines[i]!).map(inlineMarkdown))
+      const header = i
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) {
+        const cells = tableCells(lines[i]!)
+        if (i === header + 1 && cells.length === rows[0]!.length && cells.every(cell => /^:?-+:?$/.test(cell))) continue
+        rows.push(cells.map(inlineMarkdown))
+      }
       i--
       const width = Math.max(...rows.map(r => r.length))
       out.push(pastedTable(rows, width))
@@ -373,8 +401,21 @@ function classStyles(html: string) {
   }
   return (names: string | undefined) => (names ?? '').split(/\s+/).map(name => styles.get(name) ?? '').join(';')
 }
+const DOT = 2
+const UNSEEN = /(?:^|[;\s])(?:display:\s*none|(?:width|height):\s*[0-2](?:\.\d+)?(?:px)?\s*(?:;|$))/i
+export function holdsOtherPictures(html: string) {
+  let skip = 0
+  for (const t of tokens(html)) {
+    if (t.text != null) continue
+    if (SKIP.has(t.tag)) { if (t.close) skip = Math.max(0, skip - 1); else if (!t.selfClosing) skip++; continue }
+    if (skip || t.close || t.tag !== 'img' || pictureIn(t)) continue
+    const dot = [t.attrs['width'], t.attrs['height']].some(side => side && Number.parseFloat(side) <= DOT)
+    if (!dot && !UNSEEN.test(t.attrs['style'] ?? '')) return true
+  }
+  return false
+}
 export function htmlToBlocks(html: string) {
-  const out: PastedBlock[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
+  const out: PastedBlock[] = [], beside: PastedPicture[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
   let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null, ended = ''
   const near = (): Near => open.stack.at(-1)?.near ?? {}
   const enter = ({ tag, attrs }: TagToken, marks: Marks) => {
@@ -434,6 +475,12 @@ export function htmlToBlocks(html: string) {
       if (li) li.check = 'checked' in t.attrs
       continue
     }
+    const picture = t.close ? null : pictureIn(t)
+    if (picture) {
+      if (table) beside.push(picture)
+      else { flush(); out.push(picture) }
+      continue
+    }
     if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [], until: [] }; enter(t, {}); continue }
     if (table) {
       const marks = t.close ? {} : tagMarks({ ...t, attrs: { ...t.attrs, style: [classed(t.attrs['class']), t.attrs['style']].join(';') } })
@@ -457,6 +504,7 @@ export function htmlToBlocks(html: string) {
         const rows = table.rows.filter(r => r.length).map(r => r.map(runs => sliceRuns(runs, 0, textOf(runs).trimEnd().length)))
         const width = Math.max(0, ...rows.map(r => r.length))
         if (width) out.push(pastedTable(rows, width))
+        out.push(...beside.splice(0))
         table = cell = null
         open.cutTo(Math.max(0, open.lastOf('table')))
       } else if (t.close) {

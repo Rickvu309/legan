@@ -17,6 +17,9 @@ async function list(print) {
 const [command, ...argv] = process.argv.slice(2)
 if (!command || command === '--help' || command === '-h') {
   await list(io.out)
+} else if (['deploy', 'rollback'].includes(command) && 'LEGAN_SITE_PREVIEW' in io.env) {
+  io.err('Unset LEGAN_SITE_PREVIEW before a deployment or rollback.')
+  process.exitCode = 2
 } else if (!names.includes(command)) {
   io.err(`No command ${command}.`)
   await list(io.err)
