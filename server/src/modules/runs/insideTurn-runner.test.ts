@@ -45,6 +45,31 @@ test('the real runner gives an agent each message while it works, soon after the
   assert.ok(median < SOON_MS, `${median} ms`)
 })
 
+const SILENT = `
+let count = 0
+hears((text, read) => {
+  note({ text })
+  if (!count++) { begin('b5a0c2d4-0000-4000-8000-000000000002'); read() }
+})`
+
+test('the real runner gives its agent a message once, however often the server says it', async t => {
+  const { platform, me, post, lines, said, records } = await realRunner<{ text: string }>(t, { script: SILENT })
+  const sends = (message: string, n: number) => post<{ run?: RunView; waiting?: WaitingAnswer }>('/api/runs', { sessionId: 'ses-once', requestId: `once-${n}`, message, waits: true, now: true })
+  const { run } = await sends('Go', 0)
+  await until(async () => (await records.get(me, 'agentRuns', run!.id))?.data?.['takesMessages'], said('the turn to take messages'))
+  const { waiting } = await sends('One', 1)
+  const isTaken = async () => (await platform.db.query('select 1 from runs_waiting where id = $1 and taken_at is not null', [waiting!.id])).rowCount
+  await until(isTaken, said('the runner to confirm the message'))
+  const before = platform.clock.now()
+  await platform.db.query('update runs_waiting set taken_at = null where id = $1', [waiting!.id])
+  platform.clock.advance(2000)
+  await sends('Two', 2)
+  await until(() => lines().some(({ text }) => text.endsWith('Two')), said('the agent to hear the second message'))
+  const { rows: [told] } = await platform.db.query<{ at: Date }>('select told_at as at from runs_waiting where id = $1', [waiting!.id])
+  assert.ok(told!.at > before)
+  assert.deepEqual(lines().map(({ text }) => text.split('\n').at(-1)), ['Go', 'One', 'Two'])
+})
+
 const KEEPS = `
 const keeps = uuid => {
   const folder = require('node:path').dirname(process.argv[1]) + '/.claude/projects/folder'

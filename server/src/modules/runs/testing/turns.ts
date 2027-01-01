@@ -234,7 +234,7 @@ export function checkFailsOnce(db: Db, error?: Error): () => number {
 }
 
 export const GIVES_INSIDE = /set state = 'handed'/
-export const LOOKS_INSIDE = /select w\.run_id as run, bool_or\(w\.told_at is null/
+export const LOOKS_INSIDE = /select w\.run_id as run, bool_or\(/
 export const SAYS_INSIDE = /update runs_waiting set told_at/
 export const CHECKS_INSIDE = /told_at is null as "isNew" from runs_waiting/
 export const TAKES_TURNS = /from runs_runs[^]*for update/
