@@ -11,4 +11,4 @@ import type { Store } from './store.ts'
 type Deps = { work: RunsHandle; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; records: Pick<WorkspaceHandle, 'get'>; given: Store['given']; db: Db; clock: Clock; questionFor: QuestionFor; toChat: ToChat }
 
 export const startTools = ({ records, ...deps }: Deps, holder: () => Holding): readonly Tool[] =>
-  [...runTools(deps, holder), listComputers(deps.work, deps.clock, holder, workspace => settingOf(records, workspace))]
+  [...runTools({ ...deps, records }, holder), listComputers(deps.work, deps.clock, holder, workspace => settingOf(records, workspace))]

@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import type { AgentSession, SourcePick } from '../../../../shared/index.ts'
+import type { AgentSession, MoveSuggestion } from '../../../../shared/index.ts'
 import { Button, Callout, Dialog, Field, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
-import { modelsOf, recordAgents } from '../../lib/agent/computer.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { keepFocus } from './keepFocus.ts'
-import { mayHaveActed, movePlaces, subagentsLine, whyNoPlace, type MovePlace } from './movePlaces.ts'
+import { atComputer, destinationOf, firstDestination, mayHaveActed, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
 import { canMove, cancelMove, moveWork } from './sessions.ts'
 import { stillWorks, subagentsOf } from './subagents.ts'
 
@@ -19,7 +18,7 @@ function usePlaces(run: string) {
   const computers = useStore(s => s.computers)
   const agentAccounts = useStore(s => s.agentAccounts)
   const aiSources = useStore(s => s.aiSources)
-  return { record, places: movePlaces(record, accounts, { computers, agentAccounts, aiSources }), from: computers?.find(({ id }) => id === record?.machine) }
+  return { record, computers, aiSources, places: movePlaces(record, accounts, { computers, agentAccounts, aiSources }), from: computers?.find(({ id }) => id === record?.machine) }
 }
 
 export function MoveWork({ session, run, activities }: Asked) {
@@ -32,43 +31,37 @@ export function MoveWork({ session, run, activities }: Asked) {
   }}>Move to another computer</Button>
 }
 
-const pickOf = (place: MovePlace | undefined, source: string | null | undefined) => place?.accounts.find(({ value }) => value === source) ?? place?.accounts[0]
-
-function MoveDialog({ session, run, activities, close, onMoved }: Asked & { close: () => void; onMoved: () => void }) {
-  const { record, places, from } = usePlaces(run)
+export function MoveDialog({ session, run, activities, suggestion, close, onMoved }: Asked & { suggestion?: MoveSuggestion; close: () => void; onMoved: () => void }) {
+  const { record, computers, aiSources, places, from } = usePlaces(run)
   const stored = useStore(s => s.agentSessions.find(({ id }) => id === session)?.activities)
   const working = useStore(s => subagentsOf(s.agentSessions, session).filter(one => stillWorks(one)).length)
-  const setting = useStore(s => s.computer)
-  const computers = useStore(s => s.computers)
-  const [machine, setMachine] = useState(places[0]?.id)
-  const [source, setSource] = useState(record?.choice?.source)
-  const [model, setModel] = useState('')
+  const [choice, setChoice] = useState(firstDestination(places, record?.choice?.source, suggestion))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const place = places.find(({ id }) => id === machine) ?? places[0]
-  const account = pickOf(place, source)
-  const models = account ? modelsOf({ ...setting, agents: recordAgents(computers?.find(({ id }) => id === place!.id)) }, account.agent).filter(({ value }) => value !== 'default') : []
+  const destination = destinationOf(places, choice, { computers, aiSources })
+  const { place, account, models } = destination ?? {}
+  const options = places.map(({ id, name }) => ({ value: id, label: name }))
+  const choose = (value: string) => setChoice(atComputer(places.find(one => one.id === value), choice?.preferred))
   const old = from?.name ?? 'its computer'
   const isGone = record?.state === 'lost'
   const send = () => {
-    if (!place || !account) return
+    if (!destination) return
     setBusy(true)
     setError('')
-    const pick: SourcePick = { source: account.value, machine: place.id, ...(model && { model }) }
-    moveWork(run, pick).then(() => { onMoved(); close() }, (problem: { message?: string }) => {
+    moveWork(run, destination.pick).then(() => { onMoved(); close() }, (problem: { message?: string }) => {
       setBusy(false)
       setError(problem.message ?? 'Legan couldn’t move this. Try again.')
     })
   }
   return (
     <Dialog title="Move to another computer" width={520} onClose={close}
-      footer={place ? <><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" disabled={busy} onClick={send}>{busy ? 'Moving…' : `Move to ${place.name}`}</Button></> : <Button onClick={close}>Close</Button>}>
+      footer={places.length ? <><Button kind="ghost" onClick={close}>{suggestion ? 'Cancel' : 'Not now'}</Button><Button kind="primary" disabled={busy || !place} onClick={send}>{busy ? 'Moving…' : place ? `Move to ${place.name}` : 'Move'}</Button></> : <Button onClick={close}>Close</Button>}>
       <div className="dialog-body ses-move">
-        {place && account ? <>
+        {choice && place && account && models ? <>
           <div className="ses-move-to">
-            <Field label="Computer"><Select variant="field" value={place.id} onChange={value => { setMachine(value); setModel('') }} options={places.map(({ id, name }) => ({ value: id, label: name }))} /></Field>
-            <Field label="Agent and account"><Select variant="field" value={account.value} onChange={value => { setSource(value); setModel('') }} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
-            {models.length > 0 && <Field label="Model"><Select variant="field" value={model} onChange={setModel} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
+            <Field label="Computer"><Select variant="field" value={place.id} onChange={choose} options={options} /></Field>
+            <Field label="Agent and account"><Select variant="field" value={account.value} onChange={value => setChoice(atComputer(place, value))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
+            {models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false })} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
           </div>
           <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now. If the agent on ${old} is still working, Legan doesn’t use what it does, and stops it when ${old} is back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>
           {working > 0 && <p>{subagentsLine(working, place.name)}</p>}
@@ -77,6 +70,9 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
             <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
           </dl>
           {(isGone || mayHaveActed(activities ?? stored ?? [], run)) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>{isGone ? 'Legan can’t see what it did after contact was lost.' : 'It ran commands or used connected tools.'} If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
+        </> : places.length ? <>
+          <p role="status">{choice?.suggested ? 'What the agent suggested isn’t available now.' : 'Your choice isn’t available any more.'} Choose where this goes on.</p>
+          <Field label="Computer"><Select variant="field" value="" onChange={choose} options={[{ value: '', label: 'Choose a computer' }, ...options]} /></Field>
         </> : <p role="status">{whyNoPlace(record)}</p>}
         {error && <p className="ses-end-refused" role="alert">{error}</p>}
       </div>
