@@ -23,7 +23,7 @@ export const workTools = ({ targets, identity: { canBeSeen }, runs: { chats: { m
   }
 
   const startInput = {
-    kind: kind.describe('What to start.'),
+    kind,
     ids: z.array(id).min(1).max(MOST_IDS).describe('One issue id, such as LEG-12.'),
     agent: z.enum(AGENT_IDS).optional().describe('Left out: as the person set it.'),
     model: z.string().trim().min(1).max(100).optional().describe('Only with agent.'),
@@ -36,9 +36,9 @@ export const workTools = ({ targets, identity: { canBeSeen }, runs: { chats: { m
   }
 
   const answerInput = {
-    kind: kind.describe('What asked. Leave it out for a run.'),
-    id: id.describe('Id of the run that asked, also of the run of a build.'),
-    text: z.string().max(messageLimit).refine(canBeSeen, 'Write an answer.').describe('The answer to its question. Legan is told that you wrote it, not the person.'),
+    kind,
+    id: id.describe('Id of the run that asked, also of a build.'),
+    text: z.string().max(messageLimit).refine(canBeSeen, 'Write an answer.').describe('Legan is told that you wrote it, not the person.'),
   }
   const answer: WriteTool<typeof answerInput> = {
     ...labels, name: 'answer_question', title: 'Answer a question', destructive: false, input: answerInput, answer: tells('answer'),
@@ -46,7 +46,7 @@ export const workTools = ({ targets, identity: { canBeSeen }, runs: { chats: { m
     write: ({ kind: asked, id: asks, text }, call) => targetOf(asked).answer({ id: asks, text }, call),
   }
 
-  const stopInput = { kind: kind.describe('What to stop. Leave it out for a run.'), id: id.describe('Id of the run.') }
+  const stopInput = { kind, id: id.describe('Id of the run.') }
   const stop: WriteTool<typeof stopInput> = {
     ...labels, name: 'stop_work', title: 'Stop work', destructive: true, input: stopInput, answer: tells('stop'),
     words: 'Stop work of the person, also what you started for them. What is not finished is lost. Of work that has ended you hear how it ended.',
