@@ -37,8 +37,9 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
   const together = []
   const groups = []
   for (const name of journeys) {
-    const needs = stackNeeds(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false)))
-    if (needs.twoAddresses || needs.invitations || needs.switches) groups.push({ names: [name], ...needs })
+    const steps = parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false))
+    const needs = stackNeeds(steps)
+    if (needs.twoAddresses || needs.invitations || needs.switches || steps.some(step => step.verb === 'pull-requests')) groups.push({ names: [name], ...needs })
     else together.push(name)
   }
   if (together.length) groups.unshift({ names: together, twoAddresses: false, invitations: false })

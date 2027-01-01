@@ -58,12 +58,14 @@ test('every journey runs in the lane, or is the start of one that does', () => {
   assert.ok(LANE.includes('pages-draw'))
 })
 
-test('the lane gives moves, invitations and sub-agents their own stacks, stops every stack even when a journey fails, and exits 1', async () => {
+test('the lane isolates pull requests, moves, invitations and sub-agents, and stops every stack even on failure', async () => {
   const { lines, io } = capture()
   const downs = []
   const ups = []
   const ran = {}
-  const isolated = LANE.filter(name => name.startsWith('move-') || ['stored-copy', 'invitations', 'subagents', 'chats-ask-each-other', 'chats-review', 'messages-now'].includes(name)).map(name => [name])
+  const pulls = ['factory-deliver', 'factory-build']
+  const chats = ['subagents', 'chats-ask-each-other', 'chats-review']
+  const isolated = LANE.filter(name => name.startsWith('move-') || ['stored-copy', 'invitations', 'messages-now', ...pulls, ...chats].includes(name)).map(name => [name])
   assert.ok(LANE.includes('stored-copy') && LANE.includes('invitations') && LANE.includes('subagents'))
   const code = await runLane({
     io,
@@ -80,7 +82,12 @@ test('the lane gives moves, invitations and sub-agents their own stacks, stops e
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => name === 'messages-now' ? [false, false, false, name] : ['subagents', 'chats-ask-each-other', 'chats-review'].includes(name) ? [false, false, false, 'subagents', 'grok'] : [false, true, name === 'invitations'])])
+  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => {
+    if (name === 'messages-now') return [false, false, false, name]
+    if (pulls.includes(name)) return [false, false, false]
+    if (chats.includes(name)) return [false, false, false, 'subagents', 'grok']
+    return [false, true, name === 'invitations']
+  })])
   assert.deepEqual(downs, Object.keys(ran))
   assert.deepEqual(Object.values(ran).slice(1), isolated)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))

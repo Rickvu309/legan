@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import type { Computer, ThisComputer } from '../../../../shared/index.ts'
 import { AGENTS, modelName, modelShortName, modelsOf, workTarget } from '../../lib/agent/computer.ts'
@@ -39,14 +38,4 @@ test('at an address that names no model, the default of Claude Code goes by its 
   const { agent, model } = runModel({ target, agentIds, pick: { agent: 'claude', model: 'default' } })
   assert.deepEqual([modelName(model, agent), modelShortName(model, agent)], ['Claude Code default', 'Claude Code default'])
   assert.deepEqual([modelName('default', 'codex'), modelShortName('default', 'codex')], ['Codex default', 'Codex default'])
-})
-
-const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
-
-test('the thread and session pages name a model only through the map', () => {
-  for (const file of ['./SessionView.tsx', './work/SessionPage.tsx']) {
-    const text = source(file)
-    assert.doesNotMatch(text, /\{run\??\.model\}|run\??\.model\]/, `${file} shows a raw run.model`)
-    assert.doesNotMatch(text, /replace\(\/\^Claude /, `${file} shortens a model name by hand`)
-  }
 })

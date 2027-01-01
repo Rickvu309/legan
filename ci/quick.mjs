@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
-import { isRunnerTest } from './changes.mjs'
+import { SERVER_TIMES, isRunnerTest } from './changes.mjs'
 import { scan } from './stories.mjs'
 
 const MODULES = 'server/src/modules/'
@@ -53,9 +53,9 @@ const nextTo = (files, path) => {
 }
 
 function serverSelection(paths, files, packs, skipped) {
-  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p) && !(isRunnerTest(p) && files.includes(p)))
+  const related = paths.filter(p => p !== SERVER_TIMES && /^(?:server|shared|runner)\//.test(p) && !(isRunnerTest(p) && files.includes(p)))
   if (related.length && related.every(p => p.startsWith('server/src/') && p.endsWith('.test.ts') && files.includes(p))) {
-    skipped.push('other server tests: only test files changed in the server')
+    skipped.push('other server tests: no server code changed outside tests')
     return new Set(related)
   }
   const touched = [...new Set(paths.map(packOf).filter(p => p && p !== 'server/src/platform'))]
@@ -105,6 +105,7 @@ export function quickPlan(paths, { files, packs, read = readTest, fresh = false 
 
   for (const pkg of PACKAGES) {
     const tests = new Set()
+    if (pkg === 'ci' && paths.includes(SERVER_TIMES)) tests.add('ci/server-parts.test.mjs')
     for (const path of paths.filter(p => p.startsWith(`${pkg}/`) && CODE.test(p))) {
       const near = nextTo(files, path)
       if (near.length) near.forEach(f => tests.add(f))
