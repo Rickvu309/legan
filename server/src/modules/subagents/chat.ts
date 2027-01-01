@@ -7,6 +7,7 @@ import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
+import { messagesOf } from './next.ts'
 import { requestIn } from './request.ts'
 import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
@@ -20,7 +21,7 @@ type Deps = {
   platform: Pick<Platform, 'db'>
   accounts: Pick<IdentityHandle, 'requireReader'>
   store: Store
-  runs: Pick<RunsHandle, 'chats'>
+  runs: Pick<RunsHandle, 'chats' | 'line'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'> & Pick<ReturnType<typeof createTalkStop>, 'stopTalk'>
@@ -49,7 +50,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const last = (await runs.chats.newest(db, workspace, [session])).get(session)
     if (!last) return null
     const { run: request } = await firstRequest(db, runs.chats, workspace, last.runId)
-    return await store.ofRequest(db, workspace, request, true) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
+    return await messagesOf(db, { store, runs }, workspace, request) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
   }
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)

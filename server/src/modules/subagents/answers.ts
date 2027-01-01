@@ -7,7 +7,7 @@ export type Who = { name: string; title: string | null }
 export type StartedPart = Who & { ai: string; computer: string | null; waits: string | null; note: string | null }
 export type KnownPart = Who & { state: RunState }
 export type RefusedPart = { title: string; refused: string; choices?: readonly string[] }
-export type Checked = Who & { titleOutside: string | null; state: RunState; ai: string; computer: string | null; minutes: number; waits: string | null; step: string | null; asks: 'main' | 'person' | null; question: string | null; ended: { reason: string | null; resetsAt: string | null }; said: string | null; isReadable: boolean }
+export type Checked = Who & { titleOutside: string | null; state: RunState; ai: string; computer: string | null; minutes: number; waits: string | null; step: string | null; asks: 'main' | 'person' | null; question: string | null; ended: { reason: string | null; resetsAt: string | null }; said: string | null; isReadable: boolean; waiting: number }
 
 const ROOM = 8_000
 const STEP = 200
@@ -68,12 +68,19 @@ function stateLine(one: Checked): string {
   return [state === 'failed' ? endInChat(ended) : `${ENDED[state]}.`, said && `It said: ${quoted(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
 }
 
-const checkedLine = (one: Checked): string => [`${headOf(one)}: ${stateLine(one)}`, one.titleOutside !== null && `Title: ${shortTitle(one.titleOutside)}`].filter(Boolean).join(' ')
+const waitingLine = ({ waiting, state }: Checked): string | false => {
+  if (!waiting) return false
+  const many = waiting > 1 ? `${waiting} messages of yours wait for it and start` : 'Your next message waits for it and starts'
+  if (state === 'done' || state === 'failed' || state === 'stopped') return waiting > 1 ? `${waiting} messages of yours wait for it. The first starts now.` : 'Your next message to it starts now.'
+  return `${many} by ${waiting > 1 ? 'themselves, one after the other' : 'itself'}, when ${state === 'waiting_input' ? 'the question is answered and this turn is done' : 'this turn is done'}.`
+}
+
+const checkedLine = (one: Checked): string => [`${headOf(one)}: ${stateLine(one)}`, waitingLine(one), one.titleOutside !== null && `Title: ${shortTitle(one.titleOutside)}`].filter(Boolean).join(' ')
 
 export function checkedText(all: readonly Checked[], left = 0): string {
   if (!all.length) return 'This chat has no sub-agent.'
   const total = all.length + left
-  const going = all.filter(({ state }) => state === 'queued' || state === 'running' || state === 'stopping').length
+  const going = all.filter(({ state, waiting }) => state === 'queued' || state === 'running' || state === 'stopping' || (waiting > 0 && state !== 'waiting_input' && state !== 'lost')).length
   const quotes = all.some(({ titleOutside, state, step, asks, question, said, isReadable }) => titleOutside !== null || said || (state === 'running' && step) || (state === 'waiting_input' && asks === 'main' && question && isReadable))
   const end = going ? `${going} of ${total} still ${going === 1 ? 'goes' : 'go'} on. ${END} Legan starts the next one.` : 'None of them works now.'
   const tail = [quotes && FROM_A_SUBAGENT, end].filter(Boolean).join('\n\n')
@@ -85,13 +92,17 @@ export function checkedText(all: readonly Checked[], left = 0): string {
   return [...(from > 0 || left ? [older] : []), lines.slice(from).join('\n'), tail].join('\n\n')
 }
 
-export const stoppedText = (one: Who, isStopped: boolean): string => (isStopped ? `${headOf(one)} is stopped. What it has done so far stays in its chat.` : `${headOf(one)} had ended before, so there was nothing to stop.`)
+export const stoppedText = (one: Who, waiting: number, isStopped: boolean): string => (isStopped ? [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, waiting > 0 && `It didn’t read ${waiting === 1 ? 'your message that waited for it' : `your ${waiting} messages that waited for it`}.`].filter(Boolean).join(' ') : `${headOf(one)} had ended before, so there was nothing to stop.`)
 
 export const messagedText = (one: Who, note: string | null = null): string => [`${headOf(one)} has its next task.`, note, END, `Legan starts your next turn ${wait(1)}.`].filter(Boolean).join(' ')
 
 export const messagedAgainText = (one: Who): string => `${headOf(one)} has this message already, so nothing was sent twice. ${END} Legan starts your next turn ${wait(1)}.`
 
-export const stillWorks = (one: Who): string => `${headOf(one)} still works, so it can’t take a message now. Legan starts your next turn when it is done. Send it then, or stop ${one.name} first.`
+const IN_LINE = `Your message starts by itself as its next turn, and Legan starts your next turn with the result. You also get what it wrote in the turn before. If it fails or is stopped first, Legan tells you that the message wasn’t read. ${END} Don’t send the message again.`
+
+export const waitsText = (one: Who): string => `${headOf(one)} still works, so your message waits for it. ${IN_LINE}`
+
+export const waitsAgainText = (one: Who): string => `This message waits for ${headOf(one)} already, so nothing was sent twice. ${IN_LINE}`
 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`
 

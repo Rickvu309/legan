@@ -12,7 +12,7 @@ export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; note?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; isUnread?: true; note?: string }
 
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
 
@@ -30,8 +30,8 @@ const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: bo
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview }: Part): string => {
-  if (isWish) return run.waits ?? ''
+const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview, isUnread }: Part): string => {
+  if (isWish || isUnread) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
   const mayWrite = hears !== 'closed' && hears !== 'other'

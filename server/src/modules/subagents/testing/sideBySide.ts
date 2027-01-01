@@ -18,7 +18,7 @@ export async function beside(s: Bench): Promise<Other> {
   return other
 }
 
-export const lookerOf = ({ platform, records, machines, runs }: Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>) => createWakeUp({ platform, store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {} }).look
+export const lookerOf = ({ platform, records, machines, runs }: Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>) => createWakeUp({ platform, store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {} }).look
 
 const holdOf = ({ platform, me }: Bench, session: string) => (tx: Tx) => createStore(platform).hold(tx, me, session)
 

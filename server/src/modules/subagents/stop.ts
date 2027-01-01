@@ -3,22 +3,36 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Asking } from './ask.ts'
 import { once } from './calls.ts'
 import type { Holding } from './keys.ts'
+import type { Next } from './next.ts'
 import type { StartRow, StoppedBy, Store } from './store.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'>; others: readonly Pick<Asking, 'stop'>[] }
+type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'line' | 'stopTogether'>; next: Pick<Next, 'waiting' | 'stop'>; others: readonly Pick<Asking, 'stop'>[] }
 type Which = (rows: readonly StartRow[], tx: Tx) => readonly StartRow[] | Promise<readonly StartRow[]>
 
 type More = { main?: boolean; also?: (tx: Tx) => Promise<void> }
 
-export function createStop({ platform, store, runs, others }: Deps) {
+export function createStop({ platform, store, runs, next, others }: Deps) {
   async function stopIn(tx: Tx, accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, also }: More = {}): Promise<number> {
     await store.hold(tx, accountId, mainSession)
-    const rows = await which(await store.latest(tx, accountId, mainSession), tx)
+    const found = async () => which(await store.latest(tx, accountId, mainSession), tx)
+    let rows = await found()
     if (!rows.length && !also) return 0
+    const waiting = await next.waiting(tx, { accountId, main: mainSession }, rows.map(row => row.session))
+    if (waiting.size) {
+      await runs.line.lockChats(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
+      rows = await found()
+    }
     const newest = await runs.chats.newest(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
     const goes = [...newest.values()].filter(run => run.goesOn && !(run.sessionId === mainSession && run.state === 'waiting_input'))
-    await runs.stopTogether(tx, accountId, goes.map(run => run.runId), () => true)
     const stopped = new Set(goes.map(run => run.sessionId))
+    const endWaiting = async (session: string) => {
+      if ((await next.stop(tx, accountId, waiting.get(session) ?? [], by)).length) stopped.add(session)
+    }
+    await runs.stopTogether(tx, accountId, goes.map(run => run.runId), async ({ asked }) => {
+      await endWaiting(goes.find(run => run.runId === asked)!.sessionId)
+      return true
+    })
+    for (const session of waiting.keys()) await endWaiting(session)
     await store.stopped(tx, accountId, rows.filter(row => by === 'with_main' || stopped.has(row.session)).map(row => row.run), by)
     await also?.(tx)
     return rows.filter(row => stopped.has(row.session)).length

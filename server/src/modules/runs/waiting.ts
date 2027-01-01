@@ -23,6 +23,8 @@ export type Line = {
   mayStart(check: MayStart): void
   of(q: Queryable, accountId: AccountId, from: string): Promise<WaitingMessage[]>
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
+  notStarted(q: Queryable, accountId: AccountId, countsFor: string): Promise<WaitingMessage[]>
+  lockChats(tx: Tx, accountId: AccountId, sessions: readonly string[]): Promise<void>
   begin(next: StartNext): Promise<void>
   startsLeft(): Promise<number>
 }
@@ -196,6 +198,15 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
 
     async of(q, accountId, from) {
       return (await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and from_session = $2 order by n`, [accountId, from])).rows
+    },
+
+    async notStarted(q, accountId, countsFor) {
+      return (await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and counts_for = $2 and state <> 'started' order by n`, [accountId, countsFor])).rows
+    },
+
+    async lockChats(tx, accountId, sessions) {
+      const { rows } = await tx.query<{ session: string }>('select distinct session from unnest($1::text[]) as chat(session) order by session', [sessions])
+      for (const { session } of rows) await lock(tx, accountId, session)
     },
 
     async stop(tx, accountId, ids, reason) {

@@ -214,19 +214,17 @@ test('a sub-agent is stopped by its name, once', async () => {
   assert.deepEqual(rows.map(row => row.stopped_by), [null, 'main_agent'])
 })
 
-test('a message goes to a sub-agent that has ended, once, and not to one that works', async () => {
+test('a message goes to a sub-agent that has ended, once', async () => {
   const s = await bench()
   const main = await s.main()
   const { begin, says, refuses, use } = await toolsOf(s, main.id)
   await begin({ title: 'One' })
   const next = { messages: [{ chat: 'A1', message: 'Now the second offer' }] }
-  assert.match(await refuses('message_chat', next), /^A1 “One” still works, so it can’t take a message now\./)
   const [first] = await subs(s, main.id)
   await s.done(await s.works(first!.run))
   const both = await Promise.all([use('message_chat', next), use('message_chat', next)])
   assert.ok(both.some(({ isError }) => !isError), JSON.stringify(both))
   assert.match(await says('message_chat', next), /^A1 “One” has this message already, so nothing was sent twice\./)
-  assert.match(await refuses('message_chat', { messages: [{ chat: 'A1', message: 'Now the third offer' }] }), /still works/)
   const [now] = await subs(s, main.id)
   assert.equal(now?.session, first?.session)
   assert.notEqual(now?.run, first?.run)
@@ -242,16 +240,18 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   assert.match(await refuses('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Hello' }] }), /“ask” for a question .*, or “work” for a task .*This message was not sent/)
 })
 
-test('two different messages at once: one is sent, and the other is refused', async () => {
+test('two different messages at once: one is sent, and the other waits behind it', async () => {
   const s = await bench()
   const main = await s.main()
   const { begin, use } = await toolsOf(s, main.id)
   await begin({})
   await s.done(await s.works((await subs(s, main.id))[0]!.run))
   const both = await Promise.all(['First', 'Second'].map(message => use('message_chat', { messages: [{ chat: 'A1', message }] })))
-  assert.deepEqual(both.map(({ isError }) => isError).toSorted(), [false, true], JSON.stringify(both))
-  const sent = both.findIndex(({ isError }) => !isError)
-  assert.equal((await s.run((await subs(s, main.id))[0]!.run)).message, ['First', 'Second'][sent])
+  assert.deepEqual(both.map(({ isError }) => isError), [false, false], JSON.stringify(both))
+  const sent = both.findIndex(({ text }) => /has its next task/.test(text))
+  assert.match(both[1 - sent]!.text, /your message waits for it/)
+  const [now] = await subs(s, main.id)
+  assert.deepEqual([(await s.run(now!.run)).message, now!.waiting], [['First', 'Second'][sent], 1])
 })
 
 test('a question for the main chat can be answered, and one for the person can’t', async () => {
