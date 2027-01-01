@@ -21,14 +21,15 @@ const affected = `account_id = $1 and (
 )`
 
 async function scope(tx: Tx, machines: Machines, workspace: AccountId, person: AccountId) {
-  const ids = (await machines.computers(tx, person, workspace)).map(row => row.id)
+  const owned = await machines.computers(tx, person, workspace)
+  const ids = owned.filter(row => !row.shared).map(row => row.id)
   const { accounts, sources, grants } = await machines.local(tx, workspace, ids)
   const marks = accounts.flatMap(({ agent, detected_mark, connected_mark }) => [detected_mark, connected_mark].flatMap(mark => mark ? [`${agent}/mark/${mark}`] : []))
   const shared = new Set(await machines.sharedMarks(tx, workspace, person, marks))
   const keys = [...ids.flatMap(id => AGENT_IDS.map(agent => `${agent}/hub/${id}`)), ...marks.filter(mark => !shared.has(mark))]
   const args = [workspace, person, ids, grants.map(row => row.run_id), [...accounts, ...sources].map(row => row.id), keys]
   const { rows } = await tx.query<Placement>(`select session_id, claimed_by, machine_id, bound->>'only' as only from runs_runs r where ${affected}`, args)
-  return { args, computers: [...ids, ...rows.flatMap(targets)], sessions: new Set(rows.map(row => row.session_id)) }
+  return { args, computers: [...owned.map(row => row.id), ...rows.flatMap(targets)], sessions: new Set(rows.map(row => row.session_id)) }
 }
 
 async function checkUnrelated(tx: Tx, workspace: AccountId, affectedIds: readonly string[]) {

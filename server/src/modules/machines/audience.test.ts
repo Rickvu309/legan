@@ -6,9 +6,40 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { seedWorkspaceRecord } from '../workspace/testing/queries.ts'
-import { audienceFactsSql, mayUseComputer, mayUseComputerSql, workView } from './audience.ts'
+import { audienceFactsSql, mayManageComputer, mayUseComputer, mayUseComputerSql, workView } from './audience.ts'
 import { machines, type MachinesHandle } from './index.ts'
 import type { ComputerAudienceFacts } from '../../../../shared/index.ts'
+
+test('computer management follows the audience, the connector, and the workspace role', () => {
+  const actions = ['share', 'pause', 'limit', 'remove', 'answer'] as const
+  const all = ['share', 'pause', 'limit', 'remove'] as const
+  const connector = ['share', 'pause', 'remove'] as const
+  const actors = [
+    { person: 'owner', role: 'Owner' },
+    { person: 'admin', role: 'Admin' },
+    { person: 'other-admin', role: 'Admin' },
+    { person: 'member', role: 'Member' },
+    { person: 'teammate', role: 'Member' },
+    { person: 'colleague', role: 'Member' },
+    { person: 'guest', role: 'Guest' },
+    { person: 'departed', role: null },
+  ] as const
+  for (const [owner, kind, requested, expected] of [
+    ['owner', 'person', false, [all, [], [], [], [], [], [], []]],
+    ['admin', 'person', false, [[], all, [], [], [], [], [], []]],
+    ['member', 'person', false, [[], [], [], all, [], [], [], []]],
+    ['member', 'person', true, [['answer'], ['answer'], ['answer'], all, [], [], [], []]],
+    ['member', 'team', false, [all, all, all, connector, [], [], [], []]],
+    ['admin', 'workspace', false, [all, all, all, [], [], [], [], []]],
+    ['guest', 'workspace', false, [all, all, all, [], [], [], [], []]],
+    ['departed', 'person', false, [[], [], [], [], [], [], [], []]],
+  ] as const) {
+    const computer = { owner, kind, requested }
+    for (const [i, reader] of actors.entries()) {
+      assert.deepEqual(actions.filter(action => mayManageComputer(computer, reader, action)), expected[i], `${kind} / ${owner} / ${reader.person}`)
+    }
+  }
+})
 
 test('the in-memory and SQL rules admit the same people to a computer', async t => {
   let handle: { records: WorkspaceHandle; computers: MachinesHandle } | undefined
@@ -83,14 +114,19 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
 })
 
 test('new computer fields stay private until the work view names them', () => {
-  const result = workView({
+  const details = {
     name: 'Workbench', status: 'online', commands: true, agents: [
       { id: 'claude', name: 'Claude Code', models: ['sonnet'], future: 'private' },
       { id: 'codex', name: 'Codex', problem: 'signed_out' },
     ],
-    future: 'private', lastSeenAt: 'private', proxy: { address: 'private' }, atOnce: 3,
-  })
-  assert.deepEqual(result, {
+    future: 'private', lastSeenAt: 'private', proxy: { address: 'private' }, atOnce: 3, audience: { team: 'private-id' },
+  }
+  const publicDetails = {
     name: 'Workbench', status: 'online', commands: true, agents: [{ id: 'claude', name: 'Claude Code', models: ['sonnet'] }],
-  })
+  }
+  for (const [kind, teamName] of [['person', null], ['workspace', null], ['team', 'Workbench']] as const) {
+    const scope = { kind, teamName, team: 'private-id' }
+    const audience = kind !== 'person' ? { audience: { kind, teamName } } : {}
+    assert.deepEqual(workView(details, scope), { ...publicDetails, ...audience })
+  }
 })

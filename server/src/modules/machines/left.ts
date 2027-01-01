@@ -7,6 +7,7 @@ import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
 import { PLAN_SIGN_INS, sourceKey } from './sources.ts'
+import { privatePersonSql } from './management.ts'
 
 const SAVE_AGAIN_MS = 5 * 60_000
 const OLDEST_MS = 30 * 86_400_000
@@ -60,7 +61,7 @@ export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =
     const { rows } = await q.query<Row>(
       `select a.id, a.version, a.agent, coalesce(a.detected, a.connected) as facts, w.source, w.window_name, w.used, w.resets_at, w.reported_at, w.reached
        from machines_plan_windows w join machines_accounts a on a.id = w.sign_in_id join machines_computers c on c.id = a.machine_id
-       where w.account_id = $1 and coalesce(c.owner_id, c.account_id) = $3 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
+       where w.account_id = $1 and ${privatePersonSql('c')} = $3 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
        order by w.reported_at desc, a.id`,
       [accountId, new Date(clock.now().getTime() - LISTED_MS), person],
     )

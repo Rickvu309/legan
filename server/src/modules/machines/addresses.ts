@@ -6,6 +6,7 @@ import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
 import { CHECK, ownComputer, REVOKED_CHANNEL } from './store.ts'
+import { privatePersonSql } from './management.ts'
 
 const SEND_WITHIN_MS = 30_000
 const ANSWER_WITHIN_MS = 45_000
@@ -82,7 +83,7 @@ export function createAddressing({ platform, requireReader, requireMachine }: Pa
     `select s.id, s.host, s.kind, s.local_id, s.rev, c.name, c.last_seen_at, n.facts, k.rev as check_rev, k.asked_at, k.result, k.checked_at
      from machines_sources s join machines_computers c on c.id = s.machine_id and c.revoked_at is null
        left join machines_networks n on n.machine_id = c.id left join machines_address_checks k on k.source_id = s.id
-     where s.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and s.machine_id = $2 and s.gone_at is null order by s.id`,
+     where s.account_id = $1 and ${privatePersonSql('c')} = $1 and s.machine_id = $2 and s.gone_at is null order by s.id`,
     [accountId, machineId],
   )).rows)
 

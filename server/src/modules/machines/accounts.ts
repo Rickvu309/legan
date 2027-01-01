@@ -15,6 +15,7 @@ import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, holds, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
 import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
+import { privatePersonSql } from './management.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
@@ -191,7 +192,7 @@ type Row = {
 type LockedRow = Row & { was_offline: boolean }
 type Shown = Omit<AgentAccount, 'id'>
 
-const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner, c.audience
+const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, ${privatePersonSql('c')} as owner, c.audience
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
 const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off' || !detected || !isUnclear(detected) ? null : detected.method === API_KEY ? 'key' : detected.whose ?? 'account')
