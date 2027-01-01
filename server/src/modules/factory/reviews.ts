@@ -103,7 +103,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const findings = findingsOf(input)
     if (input.decision === 'changes_requested' && !findings.some(finding => finding !== 'lesson')) throw new HttpError(422, 'change_required', 'Say what should change, or mark a criterion that isn’t met.')
     const unproved = gapsOf(attempt, input.criteria, input.changesShown)
-    if (by.agent && input.decision === 'accepted' && unproved.length) {
+    if (by.agent && !input.acceptUnproved && input.decision === 'accepted' && unproved.length) {
       const missing = unproved.map(gap => {
         if (gap.kind === 'criterion') return gapWords({ ...gap, text: `criterion ${attempt.criteria.findIndex(one => one.id === gap.id) + 1}` })
         if (gap.kind === 'check' || gap.kind === 'check_doubt') return gapWords({ ...gap, name: 'on this attempt' })
