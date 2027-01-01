@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import type { Grant, Level } from '../grants/index.ts'
+import { goesAlong, isLetGo } from './leaving.ts'
 import { linksIn, shown, strangeFieldIn, type Collection, type Link, type Shown } from './links.ts'
 import type { AgentTool, Parts } from './types.ts'
 
@@ -267,9 +268,10 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       if (typeof project !== 'string') throw new Error(`A change of an agent wrote to ${collection}, which has no place that a connection could be asked about.`)
       return { projects: [project] }
     }
+    const letGo = new Set(rest.flatMap(one => (isLetGo(one, gone) ? [keyOf(one.collection, one.id)] : [])))
     const names: Named[] = [...named].flatMap(key => {
       const [kind, id] = key.split('\0') as [Kind, string]
-      return !PLACED.includes(kind) || gone.has(key) ? [] : [{ [kind]: [id] }]
+      return !PLACED.includes(kind) || gone.has(key) || letGo.has(key) ? [] : [{ [kind]: [id] }]
     })
     const links: Link[] = []
     for (const { collection, id, data, before, isNew, byPerson, deleted } of rest) {
@@ -282,6 +284,8 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       if (isWork) {
         if (!deleted && !named.has(keyOf(collection, id))) names.push({ [collection]: [id] })
         links.push(...newLinks(collection, data, before))
+      } else if (goesAlong({ collection, id, data, before }, gone)) {
+        continue
       } else if (ALONGSIDE.has(collection) && !byPerson) {
         if (collection === 'agentRuns' && isNew) names.push({ runs: [id] })
       } else {
