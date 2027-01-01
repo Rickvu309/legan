@@ -38,12 +38,13 @@ export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => {
 export const startsToWait = (before: WorkOrderStage, after: WorkOrderStage, delivery: Merged): boolean => !OPEN.has(before) && staysOpen(after, delivery)
 
 export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, accountId: AccountId, repository: string): Promise<OpenResult[]> {
-  const orders = (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'key', 'stage', 'archivedAt', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'fits'] })).flatMap(({ id, data }) => {
+  const listed = await records.list(accountId, 'workOrders', { tx, fields: ['project', 'key', 'stage', 'archivedAt', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'fits'] })
+  const orders = listed.flatMap(({ id, data }) => {
     const current = data?.acceptedAttempt ?? data?.latestAttempt
     return data && !data.archivedAt && OPEN.has(data.stage) && current ? [{ ...data, id, current }] : []
   })
   if (!orders.length) return []
-  const projects = new Map(orders.map(one => [one.id, one.project]))
+  const projects = new Map(listed.map(({ id, data }) => [id, data?.project]))
   const deliveries = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: orders.flatMap(one => one.latestDelivery ?? []), fields: ['attempt', 'head', 'branch', 'pullRequest'] })).map(({ id, data }) => [id, data]))
   const deliveryOf = ({ latestDelivery, current }: (typeof orders)[number]) => {
     const found = latestDelivery ? deliveries.get(latestDelivery) : null

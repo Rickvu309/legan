@@ -305,6 +305,7 @@ export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
 export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null; converts?: boolean }
+const SOURCE_CLOSED = { reason: 'source_closed', error: 'A source is no longer available.' } as const
 export const FACTORY_ACCESS_LOST = { reason: 'factory_access_lost', error: 'The person who started this work can’t use Factory in this project any more.' } as const
 const FACTORY_ACCESS_TOPIC = 'runs.factory_access_lost'
 export const WORK_TOPIC = 'runs.changed.factory'
@@ -4596,7 +4597,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         lookAgain ||= queued.rows.length < here.length
         for (const row of queued.rows) {
           row.started_by = legacy.get(row.id) ?? row.started_by
-          if ((await stoppedBySwitch(tx, row)) || (await checkAtTake(tx, row, poll.machineId, left)) || (await stoppedByAccess(tx, row))) continue
+          if ((await stoppedBySwitch(tx, row)) || (await checkAtTake(tx, row, poll.machineId, left)) || (await stoppedByAccess(tx, row)) || (await stoppedBeforeEarlierCode(tx, row))) continue
           if (checksFactoryAccess(row) && !isAtLeast(poll.version, FACTORY_ACCESS_FROM)) {
             const text = 'Legan on this computer needs to update before this work can start.'
             if (row.queued_reason !== text) await show(tx, Object.assign(row, { queued_reason: text, queued_cause: 'chosen_not_ready' }), true)
@@ -5280,9 +5281,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function stoppedByAccess(tx: Tx, row: RunRow) {
-    const closed = row.work || row.factory ? await factoryRunClosed(tx, row, true) : await sourceClosed(tx, row)
-    if (!closed && !(row.started_by === row.account_id && usesEarlier(row.work) && await earlierClosed(tx, row))) return false
-    await endAccess(tx, row, closed && (row.factory || row.work) ? FACTORY_ACCESS_LOST : { reason: 'source_closed', error: 'A source is no longer available.' })
+    const factory = !!(row.work || row.factory)
+    if (!(factory ? await factoryRunClosed(tx, row, true) : await sourceClosed(tx, row))) return false
+    await endAccess(tx, row, factory ? FACTORY_ACCESS_LOST : SOURCE_CLOSED)
+    return true
+  }
+
+  async function stoppedBeforeEarlierCode(tx: Tx, row: RunRow) {
+    if (!await earlierClosed(tx, row)) return false
+    await endAccess(tx, row, SOURCE_CLOSED)
     return true
   }
 
