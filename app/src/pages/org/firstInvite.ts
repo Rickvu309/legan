@@ -11,7 +11,7 @@ export function ownerAlone(workspace: { role?: string }, roster: Roster) {
 export const saysWhatTheySee = (roster: Roster & { role: PersonRole }): boolean =>
   roster.role !== 'Guest' && alone(roster)
 
-export const invitationWarning = 'They’ll see past work and your chats about it, except in'
+export const invitationWarning = 'They’ll see past work and your chats about it, except'
 
 export function invitationName(name: string, email?: string) {
   const fold = (value: string) => value.normalize('NFC').toLowerCase().replace(/[\s._-]/g, '')

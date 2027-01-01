@@ -51,15 +51,14 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const list = addresses(text)
   const sent = results.some(r => r.sent)
   const done = sent && !list.length && results.every(r => r.sent)
-  const first = !sent && needsName(checkName, pending)
-  const askName = !!nameRequest || (first && !chosen)
+  const askName = !!nameRequest || (!sent && !chosen && needsName(checkName, pending))
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
     if (disabled || batch.current) return
     const controller = new AbortController()
     batch.current = controller
     setBusy(true)
-    const next = await sendInvitations(list, role, api().members.invite, askName || first ? proposed.trim() : undefined, controller.signal)
+    const next = await sendInvitations(list, role, api().members.invite, askName || (checkName && !sent) ? proposed.trim() || undefined : undefined, controller.signal)
     batch.current = null
     refresh()
     if (next.nameError) setNameRequest({ error: next.nameError })
@@ -71,7 +70,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const note = allowed && !sent && saysWhatTheySee({ people, me, role }) && warning
   return <Dialog onClose={dismiss} title="Invite people" footer={<>
     {note && <div className="invitation-note">{note}</div>}
-    {done ? <Button key="done" kind="primary" autoFocus onClick={dismiss}>Done</Button>
+    {sent && !list.length ? <Button key="done" kind="primary" autoFocus={done} onClick={dismiss}>Done</Button>
       : <Button key="invite" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Inviting…' : list.length > 1 ? `Invite ${list.length} people` : 'Invite'}</Button>}
   </>}>
     <div className="dialog-body invitation-body">
@@ -128,20 +127,21 @@ export function usePendingInvitations(id?: string) {
   const people = useStore(s => s.people)
   const [list, setList] = useState<Pending | 'loading' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
+  const reload = () => setAttempt(n => n + 1)
   const retry = () => {
     setList('loading')
-    setAttempt(n => n + 1)
+    reload()
   }
   useEffect(() => {
     if (!enabled) return setList('loading')
     let current = true
-    const onReturn = () => { if (!document.hidden) setAttempt(n => n + 1) }
+    const onReturn = () => { if (!document.hidden) reload() }
     document.addEventListener('visibilitychange', onReturn)
-    listeners.add(retry)
+    listeners.add(reload)
     void api().members.pending().then(items => { if (current) setList(items) }, () => { if (current) setList('failed') })
     return () => {
       current = false
-      listeners.delete(retry)
+      listeners.delete(reload)
       document.removeEventListener('visibilitychange', onReturn)
     }
   }, [attempt, enabled, id, people])
@@ -158,17 +158,23 @@ const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pend
   </div>
 })
 
+function matching(list: ReturnType<typeof usePendingInvitations>['list'], search: string, role: string) {
+  const query = search.toLowerCase()
+  return Array.isArray(list) ? list.filter(i => (role === 'all' || role === 'Pending' || role === i.role) && (!query || i.address.toLowerCase().includes(query))) : []
+}
+
+export const showsInvitations = (list: ReturnType<typeof usePendingInvitations>['list'], search: string, role: string) =>
+  role === 'Pending' || list === 'failed' || matching(list, search, role).length > 0
+
 export function PendingInvitations({ list, retry, id, search = '', role = 'all' }: ReturnType<typeof usePendingInvitations> & { id?: string; search?: string; role?: string }) {
   const [open, setOpen] = useState(true)
   const detail = id !== undefined
-  const query = search.toLowerCase()
-  const items = Array.isArray(list) ? list.filter(i => detail ? id === i.id : (role === 'all' || role === 'Pending' || role === i.role) && (!query || i.address.toLowerCase().includes(query))) : []
-  if (!detail && !items.length && list !== 'failed' && role === 'all' && !query) return null
+  const items = matching(list, search, role).filter(i => !detail || i.id === id)
   const content = <section className={detail ? 'invitation-list' : 'invitation-list grouped'} aria-label={detail ? 'Invitation' : 'Pending'}>
-    {!detail && <div role="heading" aria-level={2} aria-label="Pending"><GroupHead label="Pending" count={items.length} open={open} onToggle={() => setOpen(!open)} /></div>}
+    {!detail && <div role="heading" aria-level={2} aria-label="Pending"><GroupHead label="Pending" count={Array.isArray(list) ? items.length : undefined} open={open} onToggle={() => setOpen(!open)} /></div>}
     {!open ? null : list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
-      : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
+      : !items.length ? <p>{detail ? 'This invitation is closed.' : search ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content

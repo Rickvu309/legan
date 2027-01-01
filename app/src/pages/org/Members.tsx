@@ -1,7 +1,7 @@
 import { memberItems, revisionOf, roleItems, roleNotice } from './MemberActions.tsx'
 import { canInvite, hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
-import { InvitePeople, PendingInvitations, usePendingInvitations } from './Invitations.tsx'
+import { InvitePeople, PendingInvitations, showsInvitations, usePendingInvitations } from './Invitations.tsx'
 import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
@@ -180,7 +180,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Button onClick={exportCsv}>Export CSV</Button>
     {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
   </>
-  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && <PendingInvitations {...invitations} search={t} role={role} />
+  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && showsInvitations(invitations.list, t, role) && <PendingInvitations {...invitations} search={t} role={role} />
   const actionsFor = (item: MemberRow) => [
     ...(rowActions?.(item) ?? [{ id: 'profile', label: 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) }]),
     ...(item.person ? memberItems(item.person) : []),
@@ -369,7 +369,7 @@ export function Person({ params }: { params: { id: string } }) {
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">private teams</a>.
+            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">what’s private</a>.
           </p>
   )
 }

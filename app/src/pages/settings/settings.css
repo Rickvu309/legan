@@ -98,10 +98,10 @@
 .s-table .badge.s-role { height: 19px; border-radius: var(--r-xs); }
 .s-table .dtable-td:last-child { padding-right: var(--space-10); }
 .s-table .dtable-td .dtable-more { right: var(--space-3); }
-:is(.s-table, .s-table + .invitation-list) .list-head { background: var(--pressed); height: 31px; padding-inline: var(--space-3); font-size: var(--text-xs); color: var(--muted); }
-:is(.s-table, .s-table + .invitation-list) .list-head .count { color: var(--caption); }
+:is(.s-table, .s-page .invitation-list) .list-head { background: var(--pressed); height: 31px; padding-inline: var(--space-3); font-size: var(--text-xs); color: var(--muted); }
+:is(.s-table, .s-page .invitation-list) .list-head .count { color: var(--caption); }
 .s-table.s-members .dtable-td { height: 50px; }
-.s-table + .invitation-list { margin-inline: var(--space-1) var(--space-4); }
+.s-page .invitation-list { margin-inline: var(--space-1) var(--space-4); }
 .s-cell-title, .s-cell-person { display: inline-flex; max-width: 100%; align-items: center; gap: var(--space-2-5); vertical-align: middle; text-align: left; }
 .s-cell-title { color: var(--heading); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .s-cell-title .ico, .s-team-key { color: var(--muted); }
@@ -272,9 +272,9 @@
   .s-alert { padding-block: var(--space-3); }
   .s-alert .t { flex-wrap: wrap; gap: var(--space-1); overflow-wrap: anywhere; }
   .s-table { width: calc(100% + var(--space-4)); margin-inline: calc(-1 * var(--space-2)); }
-  :is(.s-table, .s-table + .invitation-list) .list-head { padding-inline: var(--space-2); }
+  :is(.s-table, .s-page .invitation-list) .list-head { padding-inline: var(--space-2); }
   .s-table { margin-top: var(--space-4); }
-  .s-table + .invitation-list { margin-inline: calc(-1 * var(--space-2)); }
+  .s-page .invitation-list { margin-inline: calc(-1 * var(--space-2)); }
   .s-note { padding-inline: 0; }
   .s-editor { padding-right: 16px; }
 }

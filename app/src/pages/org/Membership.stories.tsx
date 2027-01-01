@@ -103,6 +103,22 @@ export const ChosenName: Story = {
   },
 }
 
+export const ChosenNameWithoutList: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: () => {
+    const restore = emptyList()
+    api().members.pending = async () => { throw new Error('offline') }
+    return restore
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.type(await screen.findByLabelText('Email addresses'), 'new@example.test')
+    await waitFor(() => expect(inDialog(screen, 'Invite')).toBeEnabled())
+    await userEvent.click(inDialog(screen, 'Invite'))
+    await waitFor(() => expect(screen.getByText(canJoin)).toBeVisible())
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+  },
+}
+
 export const ConfirmedName: Story = {
   ...page('/members?invite=1', { setup: first('Studio Lead'), beforeEach: emptyList }),
   play: async ({ canvasElement }) => {
@@ -247,6 +263,12 @@ export const NothingPending: Story = {
     await screen.findByRole('button', { name: 'Invite' })
     await expect(screen.queryByRole('heading', { name: 'Pending' })).toBeNull()
     await expect(screen.queryByText('No pending invitations.')).toBeNull()
+    const search = screen.getByRole('textbox', { name: 'Search by name or email' })
+    await userEvent.type(search, 'tuan')
+    await expect(screen.queryByRole('heading', { name: 'Pending' })).toBeNull()
+    await userEvent.type(search, 'nobody')
+    await waitFor(() => expect(screen.getByText(/^No members match/)).toBeVisible())
+    await userEvent.clear(search)
     await userEvent.click(screen.getByRole('button', { name: /^Filter by role/ }))
     await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('menuitemradio', { name: 'Pending invitations' }))
     await waitFor(() => expect(screen.getByText('No pending invitations.')).toBeVisible())
@@ -318,7 +340,8 @@ export const ClearedFailures: Story = {
     const screen = within(context.canvasElement.ownerDocument.body)
     const field = screen.getByLabelText('Email addresses')
     await userEvent.clear(field)
-    await expect(field).toBeVisible()
+    await expect(field).toHaveFocus()
+    await expect(inDialog(screen, 'Done')).toBeEnabled()
     await userEvent.type(field, 'next@example.test')
     await userEvent.click(inDialog(screen, 'Invite'))
     await waitFor(() => expect(screen.queryByLabelText('Email addresses')).toBeNull())
