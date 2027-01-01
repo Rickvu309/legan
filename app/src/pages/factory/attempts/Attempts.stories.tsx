@@ -725,11 +725,9 @@ export const MoveAfterCancel: Story = {
         const button = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
         await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
         await userEvent.click(button)
-        return dialog
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       }
-      const first = await press()
-      await first.findByRole('alert')
-      await userEvent.click(first.getByRole('button', { name: 'Not now' }))
+      await press()
       await userEvent.click(await next.findByRole('button', { name: 'Cancel the move' }))
       await waitFor(() => expect(attempts()[0]!.state).toBe('running'))
       await press()
