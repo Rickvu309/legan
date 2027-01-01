@@ -164,7 +164,7 @@ async function replaces(tx: Tx, accountId: AccountId, person: AccountId, session
 }
 
 const STAYS = "state = 'handed' and exists (select 1 from runs_runs r where r.id = runs_waiting.run_id and r.messages_stay)"
-const staysWithAgent = () => new HttpError(409, 'already_given', 'Legan has already read this message.')
+const staysWithAgent = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be taken back.')
 const alreadyGiven = () => new HttpError(409, 'already_given', 'Legan’s agent already has this message, so it can’t be changed. Take it back first, or write a new one.')
 
 async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, requestId, insteadOf }: Placed): Promise<void> {

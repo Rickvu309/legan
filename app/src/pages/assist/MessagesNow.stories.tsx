@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, NotNow, RunState, SessionActivity, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
+import { ApiError } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { replyDraftKey, scriptRuns } from './replies.ts'
@@ -11,7 +12,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string }
-type Options = { stays?: boolean; read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
+type Options = { refused?: boolean; stays?: boolean; read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
 type Sent = { requestId: string; message: string; waits?: true; now?: true }
 
 const ID = 'ses-trip'
@@ -39,7 +40,7 @@ let removals = 0
 const change = (next: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, ...next(one) } : one)) }))
 const isRead = () => change(({ activities }) => ({ line: [], activities: [...activities, readNow] }))
 
-function open(messages: readonly Message[] = [], state: RunState = 'running', { stays = false, read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
+function open(messages: readonly Message[] = [], state: RunState = 'running', { refused = false, stays = false, read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
   const line = messages.map(({ text: _text, ...more }, i): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more }))
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -66,6 +67,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
       }
       const remove = async (id: string): Promise<WaitingText> => {
         asked.push(['remove', id])
+        if (refused) throw new ApiError({ code: 'already_given', status: 409, message: '' })
         const isHanded = line.find(one => one.id === id)?.state === 'handed'
         if (isHanded && removals++ === 0) {
           change(chat => ({ line: (chat.line ?? []).map(one => (one.id === id ? { ...one, leaving: true as const } : one)) }))
@@ -211,6 +213,17 @@ export const TakenBack: Story = {
     await waitFor(() => expect(screen.getByText('Message removed')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
     await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
+  },
+}
+
+export const Refused: Story = {
+  ...open([HANDED], 'running', { refused: true }),
+  name: 'The agent has the message when an older page asks to take it back',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await named(c, `Remove: ${TRAIN}`))
+    await expect(await screen.findByText('Legan’s agent already has this message, so it can’t be taken back.')).toBeVisible()
+    await expect(c.getByText(TRAIN)).toBeVisible()
   },
 }
 

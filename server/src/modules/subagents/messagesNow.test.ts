@@ -205,7 +205,7 @@ test('a handed message stays with the agent when the run says so, even if a late
   const s = await open({ agents: TAKING.map(agent => ({ ...agent, messagesStay: true })) })
   const spec = await s.begin()
   const first = await s.writes('One')
-  const refused = { code: 'already_given', message: 'Legan has already read this message.' }
+  const refused = { code: 'already_given', message: 'Legan’s agent already has this message, so it can’t be taken back.' }
   assert.deepEqual((await s.press('remove', first.id)).error, refused)
   assert.deepEqual((await s.send('Changed', { insteadOf: [first.requestId] })).error, refused)
   await s.poll(s.desk, { agents: TAKING, running: [spec.id] })

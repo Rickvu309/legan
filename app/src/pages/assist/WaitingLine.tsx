@@ -18,6 +18,7 @@ type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'> & { line?: WaitingI
 
 const FAILED = 'Legan can’t be reached. Check your connection and try again.'
 const STARTED = 'Legan has already started this message.'
+const STAYS = 'Legan’s agent already has this message, so it can’t be taken back.'
 const READ = 'Legan has already read this message.'
 const NOT_YET = 'Legan couldn’t take this message back yet.'
 const SEND: Record<SendWay, string> = { now: 'Send now', again: 'Send again' }
@@ -58,7 +59,7 @@ async function takeBack(session: string, { id, requestId, state }: Shown, isEdit
   }
   if (back?.state === 'removed') return { ...back, insteadOf: [...before, requestId] }
   setTaken(requestId, false)
-  const late = refused || back?.state === 'read' ? READ : back?.run ? STARTED : null
+  const late = refused ? STAYS : back?.state === 'read' ? READ : back?.run ? STARTED : null
   toast(late ?? FAILED, late ? {} : { tone: 'error', replaceKey: 'waiting-failed' })
   return null
 }
