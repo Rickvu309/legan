@@ -11,7 +11,7 @@ import { asker, office, wakesOf } from './testing/asks.ts'
 import { sourceOf, turn } from './testing/bench.ts'
 import { makes } from './testing/makes.ts'
 import { wakeUpOf } from './testing/sideBySide.ts'
-import { count, soon, staying, waits, type Staying } from './testing/stays.ts'
+import { arrives, count, soon, staying, waits, type Staying } from './testing/stays.ts'
 import { sayAs } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
 
@@ -30,6 +30,7 @@ for (const [what, { says, later, end }] of Object.entries(ENDS)) test(`a call af
   await c.begins(['price'], { wait: false })
   const first = await c.work()
   const call = c.tells('And with tax?')
+  await arrives(c.s, c.main)
   await waits(call)
   await c.s.done(first, { text: 'First.' })
   await calm(c.s)
@@ -47,6 +48,7 @@ test('when no words can be given the call speaks about the newest turn that was 
   await c.begins(['price'], { wait: false })
   const first = await c.work()
   const call = c.tells('And with tax?')
+  await arrives(c.s, c.main)
   await waits(call)
   await c.s.done(first, { text: 'First.', files: [await makes(c.s, first, 'first.csv')] })
   await calm(c.s)

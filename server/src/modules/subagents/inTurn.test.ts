@@ -5,7 +5,7 @@ import { askRowOf, change, markWaiting } from '../runs/testing/turns.ts'
 import { createStore } from './store.ts'
 import { PROGRAMS, sourceOf, turn } from './testing/bench.ts'
 import { makes } from './testing/makes.ts'
-import { count, soon, staying, waits } from './testing/stays.ts'
+import { arrives, count, soon, staying, waits } from './testing/stays.ts'
 import { send } from './testing/asks.ts'
 import { sayAs } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
@@ -60,6 +60,7 @@ test('a message to a sub-agent that still works waits for both of its turns', as
   await c.begins(['price'], { wait: false })
   const sub = await c.work()
   const told = c.tells('And with tax?')
+  await arrives(c.s, c.main)
   await waits(told)
   await c.s.done(sub, { text: 'First.' })
   await calm(c.s)
@@ -98,6 +99,7 @@ test('a failure and a question for the main chat end the call early, and the que
   await c.s.report(one!, [{ type: 'failed', error: 'The file is broken.' }])
   assert.match(await told, /The file is broken\.[\s\S]*Not done yet: A\d “/)
   const other = c.tells('Go on', { chat: two!.prompt.includes('Do one') ? 'A1' : 'A2' })
+  await arrives(c.s, c.main)
   await c.s.report(two!, [{ type: 'question', text: 'Which year?' }])
   await calm(c.s)
   const asked = await other
@@ -105,6 +107,23 @@ test('a failure and a question for the main chat end the call early, and the que
   await c.ends()
   const wakes = await c.wakes()
   assert.equal(wakes.reduce((sum, prompt) => sum + count(prompt, 'The file is broken.'), 0), 0)
+})
+
+for (const wait of [true, false]) test(`a message that comes after a question is its answer, and ${wait ? 'the call waits for' : 'without wait the next turn brings'} what comes of it`, async () => {
+  const c = await staying()
+  await c.begins(['price'], { wait: false })
+  await c.s.report(await c.work(), [{ type: 'question', text: 'Which year?' }])
+  const call = c.tells('Go on', { wait })
+  const sub = await c.work()
+  assert.match(sub.prompt, /Go on/)
+  if (wait) await waits(call)
+  else await call
+  await c.s.done(sub, { text: ANSWER })
+  const text = await call
+  await c.ends()
+  const wakes = (await c.wakes()).join('\n')
+  assert.deepEqual([count(text, ANSWER), count(wakes, ANSWER)], wait ? [1, 0] : [0, 1])
+  assert.equal(count(text + wakes, 'Which year?'), 0)
 })
 
 test('a question that only the person can answer is not told as the agent’s to answer, and ends the call', async () => {

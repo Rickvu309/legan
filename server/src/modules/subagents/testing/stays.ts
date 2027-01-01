@@ -14,6 +14,14 @@ export const soon = (told: Promise<string>): Promise<string | typeof STILL> => P
 export const waits = async (told: Promise<string>): Promise<void> => assert.equal(await soon(told), STILL)
 export const count = (text: string, words: string): number => text.split(words).length - 1
 
+export async function arrives(s: Bench, main: RunSpec): Promise<void> {
+  for (let i = 0; i < 1_000; i++) {
+    if ((await s.runs.line.of(s.platform.db, s.me, main.sessionId)).some(({ state }) => state === 'waiting' || state === 'handed')) return
+    await sleep(10)
+  }
+  throw new Error('The message did not reach the sub-agent.')
+}
+
 type Server = Pick<Other, 'app'>
 type Saying = { wait?: boolean; each?: boolean; on?: Server }
 

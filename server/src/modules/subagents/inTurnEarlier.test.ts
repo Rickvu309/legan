@@ -6,7 +6,7 @@ import type { RunSpec } from '../machines/index.ts'
 import type { SubRun } from './decide.ts'
 import { makes } from './testing/makes.ts'
 import { beside, wakeUpOf } from './testing/sideBySide.ts'
-import { count, staying, waits, type Staying } from './testing/stays.ts'
+import { arrives, count, staying, waits, type Staying } from './testing/stays.ts'
 import { asker, office, wakesOf } from './testing/asks.ts'
 import { sayAs } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
@@ -64,6 +64,7 @@ for (const [what, { newest, end }] of Object.entries(HELD)) test(`an earlier ans
   await c.begins(['price'], { wait: false })
   const first = await c.work()
   const call = c.tells('And with tax?')
+  await arrives(c.s, c.main)
   await waits(call)
   await end(c, first)
   await calm(c.s)
@@ -90,6 +91,7 @@ for (const isClosed of [false, true]) test(`an earlier answer whose document ${i
   await sayAs(s, main, 'a', 'start_subagent', { subagents: [{ key: 'price', title: 'price', task: 'Read it', documents: ['PLAN'] }] })
   const first = await work()
   const call = sayAs(s, main, 'b', 'message_chat', { messages: [{ chat: 'A1', message: 'And with tax?' }], wait: true })
+  await arrives(s, main)
   await waits(call)
   await s.done(first, { text: 'First.', files: [await makes(s, first, 'first.csv')] })
   await calm(s)
