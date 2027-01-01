@@ -147,7 +147,7 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
          join workspace_changes a on a.account_id = $1 and a.collection = r.collection and a.id = r.id and a.rev = wanted.now
          left join workspace_changes b on b.account_id = $1 and b.collection = r.collection and b.id = r.id and b.rev = wanted.was
          where (b.data is not null or r.collection = 'deletedDocuments')
-           and (r.rev = wanted.now or (wanted.n > 1 and not r.deleted and a.data is not null and b.data is not null
+           and (r.rev >= wanted.now or (wanted.n > 1 and not r.deleted and a.data is not null and b.data is not null
              and not exists (select 1 from workspace_changes d where d.account_id = $1 and d.collection = r.collection and d.id = r.id and d.rev > a.rev and d.op = 'delete')))
          order by wanted.n`,
         [workspace, changes.map(row => row.collection), ids, changes.map(row => row.before), changes.map(row => row.after)],
