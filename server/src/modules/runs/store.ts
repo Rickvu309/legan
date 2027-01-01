@@ -3057,7 +3057,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...(carries && { carries }), sources, inputs, chosen, quote, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
       wasBrought: !!latest && await rules.brings?.concerns(db, accountId, latest.session_id) === 'main',
     }
-    const [gathered, pages] = await Promise.all([gather(accountId, await withQuoted(db, accountId, about)), quotedPages(accountId, quote)])
+    const asked = await withQuoted(db, accountId, about)
+    const [gathered, pages] = await Promise.all([gather(accountId, asked), quotedPages(accountId, quote)])
     if (gathered.denied) throw gathered.denied
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
   }
