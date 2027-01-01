@@ -10,7 +10,7 @@ import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
+import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
@@ -110,6 +110,7 @@ export type MachinesHandle = {
   target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk, entries?: ReturnType<typeof buildEntries>): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
+  tooOldToFollow: typeof tooOldToFollow
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
   onJoining(handler: JoiningHandler): void
@@ -541,6 +542,7 @@ export const machines: Module<MachinesHandle> = {
         return checksBlock(computer ?? null, repository, built)
       },
       tooOldFor,
+      tooOldToFollow,
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
       onJoining: joining => void joiningHandlers.push(joining),

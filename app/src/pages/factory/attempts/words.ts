@@ -50,7 +50,12 @@ export function gist(attempt: WorkAttempt): string {
 
 type Verdicts = Pick<WorkReview, 'note' | 'criteria'>
 
-export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
+export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null, onto?: number): string {
+  const base = noteOf(n, latest, computer, review)
+  return onto ? `${base} The folder holds the files of pull request #${onto}, including changes other people made.` : base
+}
+
+function noteOf(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
   if (!latest) return `Starts attempt ${n} on ${computer}.`
   const open = review && sentBack(review.criteria)
   const gets = [...(review?.note.trim() ? ['your note'] : []), ...(open ? [open] : [])]

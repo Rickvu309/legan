@@ -15,7 +15,7 @@ export function initialCode({ code, from }: Initial, { builtOn }: Pick<WorkAttem
 export function checkCode(expected: MoveCode | null, work: WorkSpec | null): void {
   if (work?.action === 'build') {
     const { code, from } = work
-    if (!code && !expected?.unfinished && from === (expected?.commit ?? null)) return
+    if (!code && !expected?.unfinished && (from ?? null) === (expected?.commit ?? null)) return
     if (expected && code && expected.attempt === code.attempt && expected.commit === code.commit && expected.unfinished === code.unfinished && (!from || from === expected.commit)) return
   }
   throw new HttpError(409, 'commit_missing', 'The starting code of this build is no longer available.')
