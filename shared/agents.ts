@@ -362,6 +362,7 @@ export type Computer = {
   github?: MachineGitHub | null
   runnerVersion: string | null
   pullOptions?: true
+  readsGithub?: true
   updateAvailable: boolean
   notTaken?: { version: string; why: 'went_back' | 'not_started' | 'needs_command' }
   updateCommand?: string

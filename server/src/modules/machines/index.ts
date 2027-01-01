@@ -37,7 +37,7 @@ import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { createOnTimes } from './on-times.ts'
 import { createStaysOn } from './stays-on.ts'
-import { neverOn, noFollowers, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { neverOn, noFollowers, type AudienceHandler, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
@@ -119,6 +119,7 @@ export type MachinesHandle = {
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   tooOldToFollow: typeof tooOldToFollow
   onChange(handler: ChangeHandler): void
+  onAudienceChange(handler: AudienceHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
   onJoining(handler: JoiningHandler): void
   hubFollowers(read: HubFollowers): void
@@ -235,6 +236,7 @@ export const machines: Module<MachinesHandle> = {
     records.policy('hubPlans', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
+    const audienceHandlers: AudienceHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
     const joiningHandlers: JoiningHandler[] = []
     let followers = noFollowers
@@ -309,6 +311,7 @@ export const machines: Module<MachinesHandle> = {
         await records.wakeReaders(tx, workspaceId)
       },
       ownSources.sharing,
+      async (...args) => { for (const handler of audienceHandlers) await handler(...args) },
     )
     platform.every(SWEEP_EVERY_MS, () => {
       sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
@@ -605,6 +608,7 @@ export const machines: Module<MachinesHandle> = {
       tooOldFor,
       tooOldToFollow,
       onChange: changed => void changeHandlers.push(changed),
+      onAudienceChange: changed => void audienceHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
       onJoining: joining => void joiningHandlers.push(joining),
       hubFollowers(read) {

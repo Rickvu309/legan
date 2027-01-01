@@ -16,7 +16,7 @@ export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
 export type Known = SourceFacts & Awaited<ReturnType<MachinesHandle['hubs']['others']>>['state'] & OrderFacts & { sharedAddresses?: boolean; orderOf?: string; settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; holds: Holds; gaps: ReadonlyMap<string, Gap>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => TooOld | null }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean; spread?: boolean; mark?: Mark; online?: boolean; install?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean; spread?: boolean; mark?: Mark; action?: WorkSpec['action']; online?: boolean; install?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -69,7 +69,7 @@ function refusingShared(asked: Asked, known: Known) {
   if (!computer?.audience || computer.audience.kind === 'person') return null
   const places = known.places.filter(place => place.machine === machine && (!asked.pick?.source || [place.source, place.own].includes(asked.pick.source)) && (!asked.pick?.agent || place.agent === asked.pick.agent))
   const checks = { ...(asked.online !== undefined && { online: asked.online }), ...(asked.install !== undefined && { install: asked.install }) }
-  const question = { kind: asked.kind, addresses: known.sharedAddresses === true, ...checks }
+  const question = { kind: asked.kind, addresses: known.sharedAddresses === true, ...(asked.action && { action: asked.action }), ...checks }
   if (!places.length) return sharedRuns.sharedWorkBlock(computer, question)
   const blocked = places.map(place => sharedRuns.sharedWorkBlock(computer, { ...question, source: sharedRuns.sharedSource(place) }))
   return blocked.some(one => !one) ? null : blocked[0] ?? null

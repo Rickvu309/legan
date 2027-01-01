@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir, hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { AGENTS } from './agents.mjs'
 import { holds, nameProblem, real } from './reach.mjs'
@@ -19,6 +20,18 @@ const STARTUP = /^(?:LD_.*|DYLD_.*|BASH_ENV|ENV|NODE_OPTIONS|PYTHONPATH|PYTHONHO
 export const SHARED_HOME = '/run/legan-home'
 export const SHARED_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 export const sharedStarter = job => typeof job?.shared?.starter === 'string' && SCOPE.test(job.shared.starter) ? job.shared.starter : null
+
+export function sharedComputerNames() {
+  const host = hostname()
+  const names = [host, host.split('.')[0], homedir()]
+  try {
+    const user = userInfo()
+    names.push(user.username, user.homedir)
+    const account = readFileSync('/etc/passwd', 'utf8').split('\n').map(line => line.split(':')).find(fields => fields[0] === user.username && fields[2] === String(user.uid))
+    if (account?.[4]) names.push(account[4].split(',')[0])
+  } catch {}
+  return [...new Set(names.filter(Boolean))]
+}
 
 const refusal = (reason, error) => ({ reason, error })
 

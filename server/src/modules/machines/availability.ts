@@ -2,7 +2,7 @@ import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, Targe
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
-import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FOLLOWS_FROM, PULL_OPTIONS_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CARRIES_ONTO_FROM, CHECKS_BUILDS_FROM, COMPARES_FROM, FEEDBACK_FROM, FOLLOWS_FROM, PULL_OPTIONS_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
@@ -48,6 +48,7 @@ export function holdsWork(computer: Partial<Pick<Computer, 'repos' | 'runnerVers
     if (work.onto && isBehind(version, followMinimum(work.action === 'build' && !!(work.from || work.code)))) return true
     return work.action === 'build' && holdsBuild(computer, work.repository)
   }
+  if (work.action === 'feedback') return isBehind(version, FEEDBACK_FROM)
   return isBehind(version, work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 }
 

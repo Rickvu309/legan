@@ -5,6 +5,7 @@ export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothin
 
 type RecordRef = readonly [collection: string, id: string | null | undefined]
 export type Scope = {
+  liveAttempt?: string
   projects?: readonly string[]
   records?: readonly RecordRef[]
   linked?: readonly RecordRef[]

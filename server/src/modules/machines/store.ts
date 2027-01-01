@@ -7,7 +7,7 @@ import { presentEntry } from './entries.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, isInstalled, shownComputer, type ComputerAgent, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
-import { holdLater, type ChangeHandler, type JoiningHandler, type MachineRef, type Part } from './parts.ts'
+import { holdLater, type AudienceHandler, type ChangeHandler, type JoiningHandler, type MachineRef, type Part } from './parts.ts'
 import type { Report } from './poll.ts'
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
@@ -112,7 +112,7 @@ async function laterThan(tx: Tx, earlier: MachineId, pairedBefore: Date | null =
   return rows.map(({ id }) => id)
 }
 
-export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: Tx, machineId: MachineId) => Promise<void>, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>, settled: NonNullable<Part['settled']>, joining: JoiningHandler, audienceMoved: (tx: Tx, workspace: AccountId) => Promise<void>, mayShare: (tx: Tx, workspace: AccountId, computer: Computer) => Promise<WorkBlock | null>): Store {
+export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: Tx, machineId: MachineId) => Promise<void>, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>, settled: NonNullable<Part['settled']>, joining: JoiningHandler, audienceMoved: (tx: Tx, workspace: AccountId) => Promise<void>, mayShare: (tx: Tx, workspace: AccountId, computer: Computer) => Promise<WorkBlock | null>, announceAudience: AudienceHandler): Store {
   const { db, clock } = platform
 
   const toComputer = ({ id, owner, audience_facts: audience, ...row }: ListedRow): Computer => {
@@ -313,6 +313,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
         if (!rowCount) return false
         await mirror.reconcile(tx, machineId, true)
         await audienceMoved(tx, accountId)
+        await announceAudience(tx, accountId, machineId, audience)
         return true
       })
     },

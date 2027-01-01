@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
@@ -165,8 +166,8 @@ function aroundMissing(hidden, room) {
   return { args }
 }
 
-function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online, shared, sharedFiles }) {
-  if (shared) return sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles })
+function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online, shared, sharedFiles, nested }) {
+  if (shared) return sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles, nested })
   const system = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL', ...systemFolders()]
   const rest = [
     ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
@@ -179,16 +180,32 @@ function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online, share
 }
 
 const SHARED_SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64']
-const SHARED_ETC = ['/etc/passwd', '/etc/group', '/etc/nsswitch.conf', '/etc/localtime', '/etc/ld.so.cache', '/etc/ssl/certs', '/etc/pki']
+const SHARED_ETC = ['/etc/nsswitch.conf', '/etc/localtime', '/etc/ld.so.cache', '/etc/ssl/certs', '/etc/pki']
+let canDisableUserns
+function withoutUserns() {
+  canDisableUserns ??= /--disable-userns\b/.test(spawnSync(BWRAP, ['--help'], { encoding: 'utf8', timeout: 2000 }).stdout ?? '')
+  return canDisableUserns ? ['--disable-userns'] : []
+}
 
-function sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles }) {
+function sharedIdentity() {
+  const uid = process.getuid()
+  const gid = process.getgid()
+  return `exec /usr/bin/bwrap "$@" 3<<'PASSWD' 4<<'GROUP'
+legan:x:${uid}:${gid}:Legan:${SHARED_HOME}:/bin/sh
+PASSWD
+legan:x:${gid}:
+GROUP`
+}
+
+function sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles, nested }) {
   const show = paths => paths.filter(real).flatMap(path => ['--ro-bind', real(path), path])
   return [
-    '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-net', '--unshare-uts', '--cap-drop', 'ALL',
-    ...show(SHARED_SYSTEM), ...show(SHARED_ETC), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--perms', '0700', '--dir', '/run/legan-user',
+    '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-net', '--unshare-uts', '--hostname', 'legan', '--cap-drop', 'ALL',
+    ...(nested ? [] : withoutUserns()), ...show(SHARED_SYSTEM), ...show(SHARED_ETC), '--ro-bind-data', '3', '/etc/passwd', '--ro-bind-data', '4', '/etc/group',
+    '--dev', '/dev', ...(nested ? ['--proc', '/proc'] : ['--dir', '/proc']), '--tmpfs', '/run', '--perms', '0700', '--dir', '/run/legan-user',
     '--bind', temp, '/tmp', '--symlink', '/tmp', '/var/tmp', '--bind', ownHome, SHARED_HOME,
     ...sharedFiles.flatMap(([source, target]) => ['--ro-bind', realpathSync(source), target]),
-    ...show(reads), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
+    ...show(reads), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--remount-ro', '/', '--chdir', folder,
   ]
 }
 
@@ -220,15 +237,15 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {}, shared = false, sharedFiles = [] }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {}, shared = false, sharedFiles = [], nested = false }) {
   const refused = folderProblem()
   if (refused) throw new Error(refused.error)
   if (shared && (process.platform !== 'linux' || online)) throw new NotArranged('A shared computer needs a working Linux sandbox without direct internet access.')
-  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports, shared, sharedFiles }
+  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports, shared, sharedFiles, nested }
   const shell = ['/bin/sh', '-c', command, ...(words.length ? ['sh', ...words] : [])]
   if (shared) {
     const env = Object.entries({ ...sharedEnv(names), ...given }).flatMap(([name, value]) => ['--setenv', name, value])
-    return { file: '/usr/bin/bwrap', args: [...linuxArgs(place), '--clearenv', ...env, ...shell], cwd: place.folder, env: {} }
+    return { file: '/bin/sh', args: ['-c', sharedIdentity(), 'sh', ...linuxArgs(place), '--clearenv', ...env, ...shell], cwd: place.folder, env: {} }
   }
   const mac = process.platform === 'darwin'
   const closed = closedWithin()

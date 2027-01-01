@@ -8,9 +8,11 @@ import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
+import { codexSignInNow } from './codex-sign-in.mjs'
 import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
+import { untilStopped } from './left-programs.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, programFile, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE, aroundProxies, hasProxies, settingsOfPerson } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
@@ -104,7 +106,7 @@ function serverNames(listed) {
 async function codexReach({ command, cwd, signal, prompt, noSkills = null }) {
   const task = await realpath(cwd)
   const without = noSkills && await skillsOff(task, prompt, { named: noSkills, signal })
-  const { failed, stdout } = await quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
+  const { failed, stdout } = await untilStopped(command, signal, () => quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000))
   return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], request: without.prompt + without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
@@ -186,7 +188,7 @@ const FORKS_FROM = { codex: '0.177.3' }
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN, sharedBuild: { from: '2.1.358', path: '/v1/messages', source: sharedClaudeSource, env: { CLAUDE_CODE_SAFE_MODE: '1' } } },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true, sharedBuild: { from: '0.180.0', path: '/responses', source: sharedCodexSource, env: {} } },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], signInNow: codexSignInNow, modelList: ['debug', 'models'], outsideByVersion: true, sharedBuild: { from: '0.180.0', path: '/responses', source: sharedCodexSource, env: {} } },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -354,9 +356,9 @@ function sharedClaudeSource(source, address) {
   return {
     env: source.env,
     settings: own => JSON.stringify({
-      ...own, apiKeyHelper: `cat ${SHARED_KEY}`, env: { ANTHROPIC_BASE_URL: address, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
-      permissions: { ...own.permissions, deny: [...own.permissions.deny ?? [], `Read(//${SHARED_KEY.slice(1)})`] },
-      sandbox: { ...own.sandbox, filesystem: { ...own.sandbox.filesystem, denyRead: [...own.sandbox.filesystem.denyRead, SHARED_KEY] } },
+      ...own, apiKeyHelper: `/usr/bin/cat ${SHARED_KEY}`, env: { ANTHROPIC_BASE_URL: address, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
+      permissions: { ...own.permissions, deny: [...own.permissions.deny ?? [], `Read(//${SHARED_KEY.slice(1)})`, 'Read(//proc/**)'] },
+      sandbox: { ...own.sandbox, filesystem: { ...own.sandbox.filesystem, denyRead: [...own.sandbox.filesystem.denyRead, SHARED_KEY, '/proc'] } },
     }),
   }
 }
@@ -397,7 +399,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const { settings: skills = [], prompt: request = prompt, missed } = (shared ? { settings: ['skills.config=[]', 'features.multi_agent=false'] } : await AGENTS[agent].leaveSkills?.(folder, prompt, { signal })) ?? {}
+    const { settings: skills = [], prompt: request = prompt, missed } = (shared ? { settings: ['skills.config=[]', 'features.multi_agent=false', 'features.shell_snapshot=false'] } : await AGENTS[agent].leaveSkills?.(folder, prompt, { signal })) ?? {}
     if (missed) onStderr(`Not every folder with Codex skills could be read: ${missed}\n`)
     const buildReads = shared || agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads
     const common = { agent, model, skills, commands: sandboxed, names, packages, reads: buildReads, source, folder, temp }
@@ -415,7 +417,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
         signal.throwIfAborted()
         const args = buildArgs({ ...common, shared: true, source: supports.source(source, door.address) })
         start = contained(`${door.start}exec "$@"`, {
-          folder, temp, ownHome: sharedHome(shared.home, shared.starter), reads: [...buildReads, program, process.execPath], writes: [temp], shared: true, sharedFiles: [[keyFile, SHARED_KEY]],
+          folder, temp, ownHome: sharedHome(shared.home, shared.starter), reads: [...buildReads, program, process.execPath], writes: [temp], shared: true, nested: true, sharedFiles: [[keyFile, SHARED_KEY]],
           words: [program, ...found.prefix, ...args], names, env: { ...packageEnv(packages), ...supports.env, PATH: `${dirname(process.execPath)}:${SHARED_PATH}` },
         })
       } else {

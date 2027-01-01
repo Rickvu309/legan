@@ -14,13 +14,14 @@ import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
+import { copies } from './githubReviews.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { followOnto, followsPull, reading, startsOn, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
-import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
+import { bodiesOf, buildPrompt, promptIfFits, tooLong, withGithub, type Earlier } from './prompt.ts'
 import { idIn, notFound } from './store.ts'
 import { checkCode, type MoveCode } from './moveCode.ts'
 import { isOnTheMove } from './moving.ts'
@@ -231,7 +232,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (followsPull(knownPull, lastDelivery, latestAttempt) && knownPull?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${knownPull.number} was merged. Make a new work order for more changes.`)
     const onto = followOnto(knownPull, lastDelivery, latestAttempt)
     if (onto && stillReading(latestAttempt, lastDelivery, knownPull, await pullOf(tx, accountId, id))) throw new HttpError(409, 'pull_request_moved', reading(onto.number))
-    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
+    const { asked: feedback, open, github: requested = [] } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
     const fresh = asked.from === 'default_branch'
@@ -254,13 +255,18 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const leftBehind = goesOn?.attempt.n ?? previous
     const fallback = onto ? { onto, ...(leftBehind && { leftBehind }) } : {}
     const kept = onto ? { keeps: onto.number } : {}
-    const prompt = buildPrompt({ ...told, earlier, ...(from ? kept : fallback) }, written.texts)
+    const basePrompt = buildPrompt({ ...told, earlier, ...(from ? kept : fallback) }, written.texts)
     const reviewed = !following && before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
     const code = following ? null : goesOn ? { attempt: goesOn.attempt.n, commit: goesOn.kept.commit, branch: branchFor(order.key, goesOn.attempt.n, id), machine: goesOn.machine, computer: goesOn.computer, unfinished: true as const, ...(!goesOn.here && { other: true as const }) } : reviewed
     const other = following ? null : goesOn
       ? { prompt: buildPrompt({ ...told, ...kept, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
       : earlier && code && promptIfFits({ ...told, ...(from ? fallback : kept), earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
-    const otherPrompt = other?.prompt ?? null
+    const saved = await copies(tx, accountId, requested, { person, legacy: requested.length > 0 && person === accountId && await records.isAlone(tx, { workspace: accountId, person }) })
+    const ordered = new Map(requested.flatMap(reviewId => {
+      const copy = saved.get(reviewId)
+      return copy ? [[reviewId, copy] as const] : []
+    }))
+    const { prompt, otherPrompt, github } = withGithub(basePrompt, other?.prompt ?? null, ordered)
     const missing = previous ? { attempt: previous, how: 'summary' as const } : null
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const run = await builds.start({
@@ -274,6 +280,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (asked.moveCode !== undefined) checkCode(asked.moveCode, run.work)
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
+      ...(github && { github }),
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       ...(onto && { onto }),
       builtOn, review: null, startedAt: run.createdAt, ...outcomeOf(run),
@@ -293,6 +300,15 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
   const run = await runs.buildOf(tx, accountId, { order, attempt: n })
   if (!attempt || !run) return null
   const { said: _earlier, unfinished: _before, resumed: _resumed, moving: _moving, hold, ...facts } = attempt
+  const kept = run.work?.action === 'build' ? run.work.resumed?.githubKept : undefined
+  if (kept !== undefined && facts.github) {
+    let remaining = kept
+    facts.github = facts.github.map(item => {
+      const count = Math.min(remaining, item.count + item.left)
+      remaining -= count
+      return { ...item, count, left: item.count + item.left - count }
+    })
+  }
   const builtOn = builtOnNow(attempt.builtOn, run)
   await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
   return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null

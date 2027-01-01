@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
@@ -45,6 +45,40 @@ test('a delivery whose person loses Factory access before the push leaves GitHub
     },
   }), { type: 'stopped' })
   assert.ok(asked)
+  untouched(hub)
+})
+
+for (const change of ['rename in', 'rename out', 'symlink', 'submodule']) test(`a shared delivery keeps GitHub untouched for a workflow ${change}`, only, async t => {
+  const hub = fakeGitHub(t)
+  const protectedPath = '.github/workflows/build.yml'
+  const ordinaryPath = 'build.yml'
+  const before = change === 'rename out' ? protectedPath : ordinaryPath
+  if (change !== 'symlink') mkdirSync(join(hub.path, '.github', 'workflows'), { recursive: true })
+  writeFileSync(join(hub.path, before), 'name: Build\n')
+  hub.git('add', before)
+  const base = hub.commit('Keep a file', hub.base)
+  if (change === 'rename in') hub.git('mv', ordinaryPath, protectedPath)
+  if (change === 'rename out') hub.git('mv', protectedPath, ordinaryPath)
+  if (change === 'symlink') {
+    symlinkSync('build.yml', join(hub.path, '.github'))
+    hub.git('add', '.github')
+  }
+  if (change === 'submodule') hub.git('update-index', '--add', '--cacheinfo', `160000,${base},.github/tool`)
+  const head = hub.commit('Change a file', base)
+  hub.git('update-ref', `refs/heads/${hub.branch}`, head)
+  assert.equal(await refused(hub, 'shared_workflows', { base, head, shared: { starter: 'a'.repeat(64) }, requestedBy: 'Member' }), 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.')
+  untouched(hub)
+})
+
+test('a shared delivery checks the target branch before publishing a workflow change', only, async t => {
+  const hub = fakeGitHub(t)
+  mkdirSync(join(hub.path, '.github'), { recursive: true })
+  writeFileSync(join(hub.path, '.github', 'settings.yml'), 'name: Repo\n')
+  hub.git('add', '.github/settings.yml')
+  const givenBase = hub.commit('Add settings', hub.base)
+  const head = hub.commit('Build result', givenBase)
+  hub.git('update-ref', `refs/heads/${hub.branch}`, head)
+  await refused(hub, 'shared_workflows', { base: givenBase, head, shared: { starter: 'a'.repeat(64) }, requestedBy: 'Member' })
   untouched(hub)
 })
 

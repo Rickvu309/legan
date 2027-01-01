@@ -106,7 +106,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.deepEqual((await target(member))?.block, { reason: 'machine_paused', about: 'computer', text: 'This computer is not ready for work.' })
   const build = async (who: typeof owner, attempt = 1) => runs.start(workspace, {
     startedBy: who.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(),
-    machineId: machine, message: 'Add the release note', pick: { source: String(source), machine },
+    machineId: machine, message: 'Add the release note', prompt: 'Add the release note', pick: { source: String(source), machine },
     work: {
       action: 'build', order: 'order', key: 'WO-1', attempt, title: 'Release note', repository: REPO, account, proxy: null,
     },
@@ -137,6 +137,15 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.equal(opened.work?.shared?.starter, memberScope)
   assert.equal(opened.work?.requestedBy, 'member')
   await mine.report(opened, { type: 'done', text: 'Opened.' })
+  for (const [from, path] of [
+    ['build.yml', '.github/workflows/build.yml'],
+    ['.github/workflows/build.yml', 'build.yml'],
+    [undefined, '.github'],
+    [undefined, '.github/tool'],
+  ]) {
+    await runsOn(member, 2, { repository: REPO, base, head, branch, files: [{ path, ...(from && { from }), change: from ? 'renamed' : 'added', added: null, removed: null }], patch: null, patchTruncated: false, redacted: false, checks: [] })
+    await assert.rejects(deliver(member), { code: 'shared_workflows', message: 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.' })
+  }
   await assert.rejects(runs.start(workspace, {
     startedBy: member.accountId, sessionId: fresh(), requestId: fresh(), message: 'Draft a short update', pick,
   }), { code: 'shared_work' })

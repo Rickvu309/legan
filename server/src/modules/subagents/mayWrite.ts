@@ -21,10 +21,12 @@ async function reachOf(tx: Tx, deps: Ways, { accountId, main, person, asked }: O
   return !only || only.chats.includes(asked) ? 'open' : only.asks ? 'asks' : 'only_named'
 }
 
-export async function closedByNo(q: Queryable, { db, ...deps }: Ways & { db: Pick<Db, 'tx'> }, about: About, tx?: Tx): Promise<boolean> {
-  if (!await saidNo(q, deps.runs.chats, about)) return false
-  const isShut = async (at: Tx): Promise<boolean> => await reachOf(at, deps, about) !== 'open'
-  return tx ? isShut(tx) : db.tx(isShut)
+export type Shut = 'no' | 'only_named'
+
+export async function shutBy(q: Queryable, { db, ...deps }: Ways & { db: Pick<Db, 'tx'> }, about: About, tx?: Tx): Promise<Shut | null> {
+  const reach = await (tx ? reachOf(tx, deps, about) : db.tx(at => reachOf(at, deps, about)))
+  if (reach === 'open') return null
+  return await saidNo(q, deps.runs.chats, about) ? 'no' : reach === 'only_named' ? reach : null
 }
 
 export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; files?: readonly Going[]; sentAt?: Date } }): Promise<WhyNot | null> {

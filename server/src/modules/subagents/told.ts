@@ -2,7 +2,7 @@ import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { What } from './decide.ts'
 
 export type Brought = What | 'held'
-export type ToldRow = { run: RunId; what: Brought | 'asked_person' | 'waits' | 'reported' | 'long_wait'; at: Date; times: number; toldIn: RunId | null; hasWords: boolean }
+export type ToldRow = { run: RunId; what: Brought | 'asked_person' | 'waits' | 'reported' | 'long_wait' | 'had_text'; at: Date; times: number; toldIn: RunId | null; hasWords: boolean }
 
 export async function toldOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<ToldRow[]> {
   const { rows } = await q.query<ToldRow>('select sub_run as run, what, told_in as "toldIn", has_words as "hasWords", told_at as at, times from subagents_told where account_id = $1 and main_session = $2', [accountId, mainSession])
@@ -11,6 +11,11 @@ export async function toldOf(q: Queryable, accountId: AccountId, mainSession: st
 
 export async function leaveOut(tx: Tx, accountId: AccountId, mainSession: string, toldIn: RunId, runs: readonly string[]): Promise<void> {
   await tx.query('update subagents_told set has_words = false where account_id = $1 and main_session = $2 and told_in = $3 and sub_run = any($4)', [accountId, mainSession, toldIn, runs])
+}
+
+export async function dropHad(tx: Tx, accountId: AccountId, mainSession: string, toldIn: readonly RunId[], runs: readonly string[] | null = null): Promise<RunId[]> {
+  const { rows } = await tx.query<{ run: RunId }>("delete from subagents_told where account_id = $1 and main_session = $2 and told_in = any($3) and ($4::text[] is null or sub_run = any($4)) and what = 'had_text' returning sub_run as run", [accountId, mainSession, toldIn, runs])
+  return rows.map(({ run }) => run)
 }
 
 export async function tellAnew(tx: Tx, accountId: AccountId, mainSession: string, run: RunId, what: What): Promise<void> {

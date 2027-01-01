@@ -51,7 +51,7 @@ export async function work(s: Lone, { name, n, pick }: Asked, kind: 'build' | 't
   if (!chosen?.account) throw new HttpError(409, refused?.reason ?? 'none', refused?.text ?? '')
   const about = { order: name, key: 'WO-1', attempt: n, repository: REPO, account: chosen.account, proxy: null }
   const spec: WorkSpec = kind === 'build' ? { action: 'build', title: 'x', branch: `legan/${n}`, from: null, ...about } : { action: 'test', testRun: 'one', commit: 'c'.repeat(40), cases: ['one'], ...about }
-  return (await s.runs.start(me, { sessionId: name, requestId: `${name}-${n}`, message: 'Go', startedBy: me, machineId: s.laptop.machineId as MachineId, pick, work: spec })).id
+  return (await s.runs.start(me, { sessionId: name, requestId: `${name}-${n}`, message: 'Go', prompt: 'Go', startedBy: me, machineId: s.laptop.machineId as MachineId, pick, work: spec })).id
 }
 
 const build = (s: Lone, asked: Asked) => work(s, asked, 'build')

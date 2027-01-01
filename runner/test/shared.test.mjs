@@ -28,7 +28,7 @@ test('a shared computer refuses work outside its shared-run rules', () => {
   assert.equal(check(BUILD), null)
   assert.equal(check({ job: { action: 'checks', shared: BUILD.job.shared, online: false, install: false } }), null)
   assert.equal(check({ job: { action: 'deliver', shared: BUILD.job.shared, requestedBy: 'A Worker' } }), null)
-  for (const action of ['test', 'compare', 'chat', 'document']) assert.equal(check({ ...BUILD, job: { ...BUILD.job, action } }), 'shared_work')
+  for (const action of ['test', 'compare', 'feedback', 'chat', 'document']) assert.equal(check({ ...BUILD, job: { ...BUILD.job, action } }), 'shared_work')
   for (const over of [{ online: true }, { install: true }, { shown: { checks: [{ online: true }] } }]) {
     assert.equal(check({ job: { ...BUILD.job, action: 'checks', online: false, install: false, ...over } }), 'shared_work')
   }
@@ -89,6 +89,18 @@ test('each starter has its own home and the runner keeps its state to itself', S
   assert.deepEqual([readFileSync(join(first, 'marker'), 'utf8'), readFileSync(join(second, 'marker'), 'utf8')], ['first', 'second'])
 })
 
+test('shared commands see a synthetic computer and a read-only system', SANDBOX, t => {
+  const machine = computer(t)
+  const folder = machine.folder('code')
+  const temp = machine.folder('scratch')
+  const runtime = machine.folder('runtime')
+  const ownHome = sharedHome({ home: machine.home }, FIRST)
+  const task = contained('set -eu; test "$(hostname)" = legan; test "$(wc -l < /etc/passwd)" -eq 1; test "$(wc -l < /etc/group)" -eq 1; test "$(cut -d: -f1,5,6 /etc/passwd)" = "legan:Legan:/run/legan-home"; test ! -r /proc/self/mountinfo; ! touch /legan-new-file 2>/dev/null; ! touch "$1/new-program" 2>/dev/null; touch done', { folder, temp, ownHome, reads: [runtime], words: [runtime], shared: true })
+  const result = spawnSync(task.file, task.args, { cwd: task.cwd, env: task.env, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(readFileSync(join(folder, 'done'), 'utf8'), '')
+})
+
 test('concurrent shared builds keep their processes, temporary files and doors apart', SANDBOX, async t => {
   const machine = computer(t)
   const temp = machine.folder('first', 'tmp')
@@ -96,7 +108,7 @@ test('concurrent shared builds keep their processes, temporary files and doors a
   t.after(model.close)
   const install = await sharedInstallDoor(temp)
   t.after(install.close)
-  const start = (starter, command, scratch, words = []) => contained(command, { folder: machine.folder(starter, 'work'), temp: scratch, ownHome: sharedHome({ home: machine.home }, starter), shared: true, words })
+  const start = (starter, command, scratch, words = []) => contained(command, { folder: machine.folder(starter, 'work'), temp: scratch, ownHome: sharedHome({ home: machine.home }, starter), shared: true, nested: true, words })
   const first = start(FIRST, 'set -eu; test -S /tmp/legan-model.sock; test -S /tmp/legan-install.sock; touch /tmp/first-file; echo ready; read -r done', temp, ['first-shared-process'])
   const child = spawn(first.file, first.args, { cwd: first.cwd, env: first.env, stdio: ['pipe', 'pipe', 'pipe'] })
   const exit = once(child, 'exit')

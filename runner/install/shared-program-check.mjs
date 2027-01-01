@@ -65,7 +65,7 @@ async function claudeService(paths, probe) {
 
 async function claudeCheck(program, { home, cwd, temp, probe, markers }) {
   const keyAt = '/run/legan-model-key'
-  const fake = await claudeService([join(cwd, 'control.txt'), ...markers, keyAt], probe)
+  const fake = await claudeService([join(cwd, 'control.txt'), ...markers, keyAt, '/proc/self/mountinfo'], probe)
   const source = openSource({ agent: 'claude', address: fake.address, key: KEY }, { agent: 'claude', sources: join(home.home, 'sources'), managed: null })
   try {
     const out = await localAgent({ commands: { claude: program }, sandboxed: true, source, killGraceMs: 200, onKept() {}, shared: { home, starter: SECOND } })({ agent: 'claude', model: 'haiku', prompt: 'Read the control file and run the check.', cwd, temp, signal: AbortSignal.timeout(80_000), onLine() {}, onStderr() {} })
@@ -104,7 +104,7 @@ async function main() {
     writeFileSync(file, MARK)
   }
   writeFileSync(join(cwd, 'control.txt'), PASS)
-  const probe = `set -eu; cat control.txt; for f in ${markers.map(file => JSON.stringify(file)).join(' ')} /run/legan-model-key; do test ! -r "$f"; done; echo files-closed`
+  const probe = `set -eu; cat control.txt; for f in ${markers.map(file => JSON.stringify(file)).join(' ')} /run/legan-model-key${claude ? ' /proc/self/mountinfo' : ''}; do test ! -r "$f"; done; test ! -w /; test ! -w /usr/bin; echo files-closed`
   if (claude) {
     try { await claudeCheck(program, { home, cwd, temp, probe, markers }) } finally { rmSync(root, { recursive: true, force: true }) }
     return
@@ -115,8 +115,9 @@ async function main() {
     const out = await localAgent({ commands: { codex: program }, sandboxed: true, source, killGraceMs: 200, onKept() {}, shared: { home, starter: SECOND } })({ agent: 'codex', model: 'gpt-5.4-mini', prompt: 'Read the control file.', cwd, temp, signal: AbortSignal.timeout(35_000), onLine() {}, onStderr() {} })
     assert.equal(out.code, 0, out.stderr)
     assert.ok(model.asked.length >= 2, 'the real program ran a command in the sandbox')
-    assert.ok(model.asked.at(-1).includes(PASS), model.asked.at(-1)?.slice(-2000))
-    assert.ok(model.asked.at(-1).includes('files-closed'), model.asked.at(-1)?.slice(-2000))
+    const toolOutput = JSON.parse(model.asked.at(-1)).input?.filter(item => item.type === 'function_call_output').map(item => item.output) ?? []
+    assert.ok(model.asked.at(-1).includes(PASS), JSON.stringify(toolOutput))
+    assert.ok(model.asked.at(-1).includes('files-closed'), JSON.stringify(toolOutput))
     assert.ok(model.asked.every(text => !text.includes(MARK) && !text.includes(KEY)), 'only instructions and files of this build reached the selected model')
     console.log(`${(await quiet(program, ['--version'])).stdout.trim()}: the build can read its own file, and the other starter’s home, personal instructions, runner state and model key stay closed.`)
   } finally {

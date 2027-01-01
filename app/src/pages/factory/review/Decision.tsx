@@ -5,6 +5,7 @@ import { mayDeliver } from '../kit/mayDeliver.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { onGitHub } from '../kit/repository.ts'
+import { GithubPicker } from './Github.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
@@ -55,16 +56,17 @@ function RequestStep({ review }: { review: ReviewState }) {
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus({ preventScroll: true }), [])
   const sent = sentBack(verdictsOf(attempt.criteria, draft))
-  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change ? null : 'Say what should change, or mark a criterion not met.'
+  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change || review.github.pick ? null : review.changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.'
   return (
     <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
       event.preventDefault()
       confirm()
     }}>
       <div className="fac-rv-step-fields">
-        <Field label="What should change?" description={sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
+        <Field label="What should change?" description={review.changesOnly ? 'Your note comes first and appears on the pull request. It’s optional if you choose GitHub items.' : sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
           <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
         </Field>
+        {review.changesOnly && <GithubPicker github={review.github} />}
         <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
@@ -111,6 +113,8 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
   return (
     <div className="fac-rv-decided">
       <DecidedHead decided={decided} overtaken={overtaken} />
+      {review.problem && <Problem text={review.problem} />}
+      {decided.githubCount && <p className="fac-rv-hint">You chose {decided.githubCount} GitHub {decided.githubCount === 1 ? 'item' : 'items'} for the next attempt.</p>}
       {decided.note && <p className="fac-rv-note">{decided.note}</p>}
       {accepted && decided.unproved.length > 0 && (
         <div className="fac-rv-unproved">

@@ -10,12 +10,13 @@ function saysOf(run: Run, computer: Pick<Computer, 'name' | 'status'>): string {
   const { state, agent, work } = run
   if (computer.status !== 'online') return stopsWhenBack(run, computer) ?? `Waiting for ${computer.name} to come back.`
   if (state === 'stopping') return 'Stopping…'
+  if (work?.action === 'feedback') return 'Reading comments and failed checks, with no agent.'
   if (work?.action === 'checks') return 'Running the checks, with no agent.'
   return work?.action === 'deliver' ? 'Opening the pull request.' : said(`Running with ${AGENTS[agent].label}.`)
 }
 
 export const jobTitle = ({ choice, work }: Pick<AgentRun, 'choice' | 'work'>, session: string | undefined, otherwise = 'Untitled job'): string =>
-  choice?.kind === 'thread' ? 'Conversation with Legan' : session?.trim() || work?.key || otherwise
+  work?.action === 'feedback' ? `GitHub feedback for ${work.key}` : choice?.kind === 'thread' ? 'Conversation with Legan' : session?.trim() || work?.key || otherwise
 
 const triedIn = (work: Run['work']): string | undefined => work?.action === 'checks' ? `Checks of ${work.repository ?? 'a repository'}` : undefined
 

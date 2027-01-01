@@ -7,17 +7,18 @@ import { isBehind, SHARED_FROM } from './install.ts'
 
 export type SharedComputer = { audience?: Pick<ComputerAudienceFacts, 'kind'>; os?: string | null; commands?: boolean | null; runnerVersion?: string | null; sharedLinux?: boolean | null; agents?: readonly { id: string; version: string | null }[]; sharedAgentVersions?: Readonly<Record<string, string | null>> }
 type Source = { agent: AgentId; credential: CredentialKind; ready: boolean }
-type Asked = { kind: WorkKind | 'sharing'; online?: boolean; install?: boolean; session?: boolean; addresses: boolean; source?: Source | null }
+type Asked = { kind: WorkKind | 'sharing'; action?: WorkSpec['action']; online?: boolean; install?: boolean; session?: boolean; addresses: boolean; source?: Source | null }
 
 export const sharedComputer = ({ audience }: SharedComputer): boolean => audience?.kind === 'team' || audience?.kind === 'workspace'
 
 const WORK = { reason: 'shared_work', about: 'computer', text: 'A shared computer runs builds, checks without the internet, and deliveries only.' } as const
 const ACCOUNT = { reason: 'shared_account', about: 'account', text: 'A shared computer needs an AI address with a key or a local model. An Admin can run ~/.legan/bin/legan source add on this computer.' } as const
 const AGENT = { reason: 'shared_agent', about: 'account', text: 'Use Claude Code or Codex for builds on a shared computer.' } as const
+const ACTIONS: ReadonlySet<WorkSpec['action']> = new Set(['build', 'checks', 'deliver'])
 
 export function sharedWorkBlock(computer: SharedComputer, asked: Asked): WorkBlock | null {
   if (asked.kind !== 'sharing' && !sharedComputer(computer)) return null
-  if (!['sharing', 'build', 'checks', 'delivery'].includes(asked.kind) || (asked.kind === 'checks' && (asked.online !== false || asked.install !== false))) return WORK
+  if ((asked.action && !ACTIONS.has(asked.action)) || !['sharing', 'build', 'checks', 'delivery'].includes(asked.kind) || (asked.kind === 'checks' && (asked.online !== false || asked.install !== false))) return WORK
   const badPlatform = { reason: 'shared_platform', about: 'computer', text: 'Only Linux computers can be shared.' } as const
   if (computer.sharedLinux === false || /^(?:macOS|Windows)\b/i.test(computer.os ?? '')) return badPlatform
   if (isBehind(computer.runnerVersion ?? null, SHARED_FROM)) return { reason: 'shared_update', about: 'computer', text: 'Update Legan on this computer first.' }
@@ -37,7 +38,8 @@ export function sharedWorkBlock(computer: SharedComputer, asked: Asked): WorkBlo
   return null
 }
 
-export const sharedJob = (work: WorkSpec | null): Pick<Asked, 'online' | 'install'> => work?.action === 'checks' ? { online: work.online, install: work.install } : {}
+export const sharedJob = (work: WorkSpec | null): Pick<Asked, 'action' | 'online' | 'install'> =>
+  work ? { action: work.action, ...(work.action === 'checks' && { online: work.online || work.shown?.checks.some(check => check.online) === true, install: work.install }) } : {}
 
 export const sharedSource = (place: SourcePlace | undefined): Source | null => place?.custom ? { agent: place.agent, credential: place.custom.kind, ready: place.on && place.buildState === 'ready' } : null
 
