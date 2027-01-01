@@ -3390,7 +3390,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const fromWeb = carried.usedWeb || earlier.some(run => run.marked) || ((revisions.size || shown.issues.size) && await rules.webBehind?.(tx, accountId, revisions, [...shown.issues])) || await markedResults(tx, accountId, quotedRuns, results)
       return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
-    const places = [...(quotes.length > 0 ? from : []), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const })), ...(written ? [written] : [])]
+    const places = [...(quotes.length > 0 ? from : from.filter(place => place.run)), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const })), ...(written ? [written] : [])]
     return { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places }
   }
 
