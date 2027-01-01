@@ -34,7 +34,7 @@ async function holding({ on = true, atOnce = 1 } = {}) {
     return s.desk.claim(running)
   }
   const inMs = (ms: number) => new Date(clock.now().getTime() + ms).toISOString()
-  const stops = (spec: RunSpec, resetsAt?: string) => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', ...(resetsAt && { resetsAt }) } }])
+  const stops = (spec: RunSpec, resetsAt?: string, window = 'five_hour') => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window, ...(resetsAt && { resetsAt }) } }])
   const first = async (): Promise<RunSpec> => {
     const [spec] = await claim()
     assert.ok(spec)
@@ -66,7 +66,25 @@ async function holding({ on = true, atOnce = 1 } = {}) {
     assert.equal(await stops(spec, resetsAt), 200)
     return { stopped, rest }
   }
-  return { ...s, clock, limitHold, allow, pressed, sweep, claim, inMs, stops, first, run, said, holdOf, waits, pass, goOn, openHolds, limited }
+  const mixed = async (models: readonly (string | null)[]) => {
+    const ids: string[] = []
+    for (const model of models) {
+      const id = await s.add()
+      ids.push(id)
+      assert.equal((await s.post(`/factory/work-orders/${id}/attempts`, { pick: { ...s.pick, model } })).status, 200)
+      await s.desk.report(await first(), [{ seq: 1, type: 'failed', error: 'It broke.' }])
+    }
+    const made = await s.pressAll(ids, { anyway: true, pick: undefined })
+    assert.deepEqual(made.body.press?.started, ids, JSON.stringify(made.body))
+    return ids
+  }
+  const modelOf = async (id: string) => (await s.attemptOf(id, 2))?.target.model
+  const waitsNow = (ids: readonly string[]) => Promise.all(ids.map(async id => (await s.attemptOf(id, 2))?.hold?.waits ?? null))
+  const saidNow = async (ids: readonly string[]) => {
+    await sweep()
+    return Promise.all(ids.map(async id => (await s.runs.get(s.person.accountId, (await s.attemptOf(id, 2))!.run as RunSpec['id']))?.queuedReason))
+  }
+  return { ...s, mixed, modelOf, waitsNow, saidNow, clock, limitHold, allow, pressed, sweep, claim, inMs, stops, first, run, said, holdOf, waits, pass, goOn, openHolds, limited }
 }
 
 test('one of four builds stops at the limit: the three others wait, say why, and one starts two minutes after the reset', async () => {
@@ -330,4 +348,95 @@ test('Go on keeps a held press on the presser’s own computers', async () => {
   assert.deepEqual(await s.claim(), [])
   const run = await s.run(waiting)
   assert.deepEqual([run.state, run.reason], ['failed', 'machine_revoked'])
+})
+
+test('a limit of one model keeps only the builds on that model, and the others of the press go on', async () => {
+  const s = await holding()
+  const ids = await s.mixed(['opus', 'sonnet', 'opus', 'sonnet'])
+  assert.deepEqual(await Promise.all(ids.map(s.modelOf)), ['opus', 'sonnet', 'opus', 'sonnet'])
+  await s.stops(await s.first(), s.inMs(HOUR), 'seven_day_opus')
+  assert.deepEqual(await s.waitsNow(ids), [null, null, 'reset', null])
+  for (const id of [ids[1], ids[3]]) {
+    const spec = await s.first()
+    assert.equal(orderIn(spec), id)
+    await s.done(spec)
+  }
+  assert.deepEqual([await s.claim(), await s.openHolds()], [[], 1])
+  await s.pass(HOUR + 2 * MINUTE)
+  assert.deepEqual(ordersOf(await s.claim()), [ids[2]])
+})
+
+test('a limit of the whole account behind a limit of one model keeps every build, and each ends by itself', async () => {
+  const s = await holding({ atOnce: 2 })
+  const ids = await s.mixed(['opus', 'sonnet', 'opus', 'sonnet', 'sonnet'])
+  const [opus, sonnet] = await s.claim()
+  await s.stops(opus!, s.inMs(3 * HOUR), 'seven_day_opus')
+  await s.stops(sonnet!, s.inMs(HOUR))
+  assert.deepEqual([await s.claim(), await s.waitsNow(ids.slice(2)), await s.openHolds()], [[], ['reset', 'reset', 'reset'], 2])
+  await s.pass(HOUR + 2 * MINUTE)
+  const given = await s.claim()
+  assert.deepEqual([ordersOf(given), await s.waitsNow(ids.slice(2))], [[ids[3]], ['trial', null, 'trial']], 'the build that tries is one that the other limit doesn’t keep')
+  await s.done(given[0]!)
+  assert.deepEqual([ordersOf(await s.claim()), await s.waitsNow([ids[2]!]), await s.openHolds()], [[ids[4]], ['reset'], 1])
+})
+
+test('two limits that end at the same time free a build, also when every build waits for both', async () => {
+  const s = await holding({ atOnce: 2 })
+  const ids = await s.mixed(['opus', 'opus', 'opus', 'opus'])
+  const [a, b] = await s.claim()
+  await s.stops(a!, s.inMs(HOUR), 'seven_day_opus')
+  await s.stops(b!, s.inMs(HOUR))
+  await s.pass(HOUR + 2 * MINUTE)
+  const given = await s.claim()
+  assert.deepEqual(ordersOf(given), [ids[2]])
+  await s.done(given[0]!)
+  assert.deepEqual([ordersOf(await s.claim()), await s.openHolds()], [[ids[3]], 0])
+})
+
+test('a build that tries for the account and meets the limit of its model lets a build on another model try', async () => {
+  const s = await holding()
+  const ids = await s.mixed(['sonnet', 'opus', 'opus', 'sonnet'])
+  await s.stops(await s.first(), s.inMs(HOUR))
+  await s.pass(HOUR + 2 * MINUTE)
+  const trying = await s.first()
+  assert.equal(orderIn(trying), ids[1])
+  await s.stops(trying, s.inMs(HOUR), 'seven_day_opus')
+  assert.deepEqual(await s.waitsNow(ids.slice(2)), ['trial', null])
+  assert.deepEqual(ordersOf(await s.claim()), [ids[3]])
+})
+
+test('a hold from before the limits of one model still keeps every build and ends at its time', async () => {
+  const s = await holding()
+  const ids = await s.mixed(['opus', 'sonnet', 'opus'])
+  await s.stops(await s.first(), s.inMs(HOUR))
+  const { rows } = await s.platform.db.query<{ window_name: string | null }>('select window_name from factory_holds')
+  assert.deepEqual([rows, await s.waitsNow(ids.slice(1))], [[{ window_name: null }], ['reset', 'reset']])
+  await s.pass(HOUR + 2 * MINUTE)
+  assert.deepEqual(ordersOf(await s.claim()), [ids[1]])
+})
+
+test('a build without a named model waits for every limit', async () => {
+  const s = await holding()
+  const ids = await s.mixed(['opus', null])
+  assert.equal(await s.modelOf(ids[1]!), null)
+  await s.stops(await s.first(), s.inMs(HOUR), 'seven_day_opus')
+  assert.deepEqual([await s.claim(), await s.waitsNow(ids)], [[], [null, 'reset']])
+})
+
+test('when the limit of the account is over and the limit of the model is not, the builds offer Go on, and a look writes nothing', async () => {
+  const s = await holding({ atOnce: 2 })
+  const ids = await s.mixed(['opus', 'opus', 'opus', 'opus'])
+  const [a, b] = await s.claim()
+  await s.stops(a!, s.inMs(5 * 24 * HOUR), 'seven_day_opus')
+  await s.stops(b!, s.inMs(HOUR))
+  const rest = ids.slice(2)
+  assert.deepEqual(await s.waitsNow(rest), ['reset', 'reset'])
+  await s.pass(HOUR + 2 * MINUTE)
+  const revs = () => Promise.all(rest.map(async id => (await s.record(s.person, 'workAttempts', `${id}:2`))?.rev))
+  const before = await revs()
+  assert.deepEqual([await s.claim(), await s.waitsNow(rest), await s.saidNow(rest)], [[], ['go_on', 'go_on'], [GO_ON, GO_ON]])
+  await s.pass(HOUR)
+  assert.deepEqual([await revs(), await s.openHolds()], [before, 2])
+  await s.goOn((await s.attemptOf(rest[0]!, 2))!.hold!.id)
+  assert.deepEqual([ordersOf(await s.claim()), await s.waitsNow(rest)], [[rest[0]], [null, 'trial']])
 })

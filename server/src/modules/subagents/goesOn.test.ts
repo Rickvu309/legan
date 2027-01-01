@@ -101,12 +101,6 @@ const NOT: Record<string, { before?: (s: Bench, f: Case) => Promise<unknown>; en
   'a message of the person waits for its chat': { before: async (s, f) => assert.ok((await (await press(s, '/api/runs', { sessionId: f.sub.session, requestId: 'mine', message: 'Use the blue one', waits: true })).json() as { waiting?: object }).waiting) },
   'it failed for another reason': { end: { type: 'failed', error: 'No network' } },
   'its computer was away for more than a day': { before: async s => s.platform.clock.advance(LONGEST_AWAY_MS + 1) },
-  'its account is at its limit': {
-    before: async (s, f) => {
-      const other = await s.main({ pick: { source: (await s.run(f.spec.id)).choice!.source!, chosen: true } })
-      await s.report(other, [{ type: 'failed', error: 'Limit', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: new Date(s.platform.clock.now().getTime() + HOUR).toISOString() } }])
-    },
-  },
   'its account was turned off': { before: async (s, f) => s.write('settings', 'computer', { ...(await s.records.get(s.me, 'settings', 'computer'))!.data, subagents: { on: true, not: [(await s.run(f.spec.id)).choice!.source!] } }) },
 }
 
@@ -118,8 +112,23 @@ for (const [why, { before, end, hears = true }] of Object.entries(NOT)) test(`it
   await f.ends(end)
   await s.drain()
   assert.equal((await f.again()).length, 0)
-  if (hears && why !== 'its account is at its limit') assert.equal((await f.told()).length, 1)
-  if (why === 'its account is at its limit') assert.deepEqual((await s.subagents.waits(s.me, s.me, f.session))?.ready, 1)
+  if (hears) assert.equal((await f.told()).length, 1)
+})
+
+for (const [window, model, goes] of [['five_hour', 'sonnet', false], ['seven_day_opus', 'opus', false], ['seven_day_opus', 'sonnet', true]] as const) test(`with the limit ${window} reached, a sub-agent on ${model} ${goes ? 'goes on by itself' : 'does not go on, and its end is kept for the main chat'}`, async () => {
+  const s = await bench({ on: { agent: 'claude', source: sourceOf('claude'), model } })
+  const { main, session, spec, again, told } = await one(s)
+  await s.done(main)
+  await s.drain()
+  s.platform.clock.advance(1000)
+  const other = await s.main({ pick: { source: sourceOf('claude'), model: 'opus', chosen: true } })
+  await s.report(other, [{ type: 'failed', error: 'Limit', reason: 'plan_limit', limit: { window, resetsAt: new Date(s.platform.clock.now().getTime() + HOUR).toISOString() } }])
+  s.platform.clock.advance(1000)
+  await s.report(await s.works(spec.id), [RESTARTED])
+  await s.drain()
+  assert.equal((await again()).length, goes ? 1 : 0)
+  const isHeard = (await told()).length === 1 || (await s.subagents.waits(s.me, s.me, session))?.ready === 1
+  assert.equal(isHeard, !goes)
 })
 
 test('two servers that look at the same moment start one turn, and the main chat hears nothing yet', async () => {
@@ -205,7 +214,7 @@ for (const agent of ['claude', 'codex', 'grok'] as const) test(`a sub-agent of $
 })
 
 const WORKS = ['queued', 'running']
-const ready = async (s: Bench) => {
+const restarted = async (s: Bench) => {
   const f = await one(s)
   await s.done(f.main)
   await s.drain()
@@ -215,7 +224,7 @@ const ready = async (s: Bench) => {
 
 test('a stop at the moment the new turn is written: no turn works afterwards', async t => {
   await sideBySide(t, ['stopped first', 'stopped after it was written'], async (s, other, want) => {
-    const { session, sub, again, turns } = await ready(s)
+    const { session, sub, again, turns } = await restarted(s)
     const stop = () => s.subagents.stopAll(s.me, s.me, session)
     if (want === 'stopped first') await firstThen(s, holdsIt(s, session), stop, () => other.platform.outbox.drain())
     else await firstThen(other, await writesTurn(s, sub.session), () => other.platform.outbox.drain(), stop)
@@ -229,7 +238,7 @@ test('a stop at the moment the new turn is written: no turn works afterwards', a
 
 test('a message of the person to its chat at the moment the new turn is written: one turn works, it is the person’s, and the main chat hears the end once', async t => {
   await sideBySide(t, ['the person first', 'the new turn first'], async (s, other, want) => {
-    const { session, sub, chat, wakes } = await ready(s)
+    const { session, sub, chat, wakes } = await restarted(s)
     const write = () => s.runs.start(s.me, { sessionId: sub.session, requestId: `mine-${sub.session}`, message: 'Use the blue one', startedBy: s.me })
     const look = () => other.platform.outbox.drain()
     const [by, [first, second]] = want === 'the person first' ? [s, [write, look]] as const : [other, [look, write]] as const
@@ -248,7 +257,7 @@ test('a message of the person to its chat at the moment the new turn is written:
 
 test('a message of the person to the main chat at the moment the new turn is written: the main chat hears the end, or the sub-agent works, never both and never neither', async t => {
   await sideBySide(t, ['the person first', 'the new turn first'], async (s, other, want) => {
-    const { session, sub, again, turns, write } = await ready(s)
+    const { session, sub, again, turns, write } = await restarted(s)
     const look = () => other.platform.outbox.drain()
     if (want === 'the person first') await firstThen(s, await writesTurn(s, session), () => write(), look)
     else await firstThen(other, await writesTurn(s, sub.session), look, () => write())
