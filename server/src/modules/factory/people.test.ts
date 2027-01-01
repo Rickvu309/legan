@@ -183,7 +183,7 @@ for (const name of HANDED) {
 
   test(`${name}: a job that Legan sends again after its computer was lost keeps its starter`, async () => {
     const { s, last, id } = await waiting()
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague)
     for (let i = 0; i < 2; i++) {
@@ -208,7 +208,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: without a person of its own it counts as the starter’s of the attempt’s build`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague, { build: true })
     const id = (await jobsOf(s, action)).at(-1)!.id
@@ -229,7 +229,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: a job for which no starter is known writes one line in the log`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    await giveDeskTo(s, somebodyElse())
+    await giveDeskTo(s, await factoryMember(s))
     await setStarter(s.platform.db, s.person.accountId, null)
     const id = (await jobsOf(s, action)).at(-1)!.id
     assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
