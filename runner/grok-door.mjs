@@ -3,6 +3,7 @@ import { closeSync, openSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { request as secureRequest } from 'node:https'
 import { BlockList, connect, createServer as createRelay, isIP } from 'node:net'
+import { closeResponse } from './close-response.mjs'
 
 export const HOSTS = ['cli-chat-proxy.grok.com']
 export const UNREACHED = 'Grok Build couldn’t reach its service from this computer. Check that the computer is connected to the internet, then try again. If it is, wait a few minutes first.'
@@ -102,7 +103,7 @@ export async function openGrokDoor({ folder, ports = [], tools, serves = true, e
     socket.on('error', () => socket.destroy())
     socket.on('close', () => held.delete(socket))
   }
-  const door = createServer((_, response) => response.writeHead(403, { Connection: 'close' }).end())
+  const door = createServer((_, response) => closeResponse(response, 403))
   door.maxConnections = MOST_OPEN
   door.on('connection', hold)
   door.on('clientError', (_, socket) => socket.destroy())
