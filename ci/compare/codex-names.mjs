@@ -11,8 +11,8 @@ const codex = resolve(process.argv[2])
 const own = mkdtempSync(join(homedir(), 'codex-names-'))
 mkdirSync(join(own, 'work'))
 const account = { id: 'made-up', account_id: 'made-up', account_user_id: 'made-up', user_id: 'made-up', name: null, structure: 'personal', plan_type: 'pro', is_default: true, role: 'account-owner', profile_picture_url: null, email: 'person@example.com' }
-const withOrigin = workspace_backend_origin => ({ accounts: [{ ...account, workspace_backend_origin }], account_ordering: ['made-up'], default_account_id: 'made-up' })
-const ANSWERS = { usual: () => withOrigin('https://chatgpt.com'), own: origin => withOrigin(origin), slash: origin => withOrigin(`${origin}/`), path: origin => withOrigin(`${origin}/backend-api`) }
+const placed = more => ({ accounts: [{ ...account, workspace_backend_origin: 'https://localhost:9', account_routing_override: 'NO_CONSTRAINT', ...more }], account_ordering: ['made-up'], default_account_id: 'made-up' })
+const ANSWERS = { nowhere: () => placed(), none: () => placed({ account_routing_override: null }), small: () => placed({ account_routing_override: 'no_constraint' }) }
 let now
 let seen = []
 const server = createServer((req, res) => {
