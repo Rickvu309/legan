@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { asker } from './testing/asks.ts'
 import { signIn, sourceOf } from './testing/bench.ts'
-import { CHAT, own } from './testing/ownLine.ts'
+import { CHAT, own, type Said } from './testing/ownLine.ts'
 import { beside, firstThen, meetAtWrite, writesTurn } from './testing/sideBySide.ts'
 import { turnsIn, WRITES_LINE } from '../runs/testing/turns.ts'
 
@@ -129,6 +129,54 @@ test('an edited message sent while the agent asks starts at once, and the one it
   await s.ends()
   assert.deepEqual(await s.messages(), ['Go', 'One, better', 'Two'])
   assert.equal((await s.send('One', { requestId: 'one' })).waiting?.state, 'removed')
+})
+
+async function asks() {
+  const s = await own()
+  const works = await s.working()
+  await s.waits('One', { requestId: 'one' })
+  await s.waits('Two')
+  await s.report(works, [{ type: 'question', text: 'Which one?' }])
+  await s.drain()
+  const answer = (text: string, more: object = {}) => s.request<Said>(`/api/runs/${works.id}/answer`, { text, ...more })
+  return { s, answer }
+}
+
+test('an edited message sent as the answer takes the place of the old one once, and the other messages keep their turn', async () => {
+  const { s, answer } = await asks()
+  const better = { requestId: 'better', insteadOf: ['one'] }
+  const both = await Promise.all([answer('One, better', better), answer('One, better', better)])
+  const again = await answer('One, better', better)
+  assert.equal(new Set([...both, again].map(({ run }) => run?.id)).size, 1)
+  assert.ok(again.run)
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One, better'], ['waiting']])
+  assert.equal((await s.send('One', { requestId: 'one' })).waiting?.state, 'removed')
+  await s.ends()
+  await s.ends()
+  assert.deepEqual(await s.messages(), ['Go', 'One, better', 'Two'])
+})
+
+test('a message that another window changed first is not the answer, and nothing changes', async () => {
+  const { s, answer } = await asks()
+  await s.send('One, other', { requestId: 'other', insteadOf: ['one'] })
+  await s.report(await s.newest(), [{ type: 'question', text: 'And when?' }])
+  await s.drain()
+  const { id } = await s.newest()
+  const said = await s.request<Said>(`/api/runs/${id}/answer`, { text: 'One, better', requestId: 'better', insteadOf: ['one'] })
+  assert.deepEqual([said.status, said.error?.code], [409, 'edited_elsewhere'])
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One, other'], ['waiting']])
+  assert.equal((await answer('One, better', { requestId: 'better', insteadOf: ['one'] })).error?.code, 'run_superseded')
+})
+
+test('an edited answer to a question that was answered elsewhere changes nothing, and then waits its turn in place of the old one', async () => {
+  const { s, answer } = await asks()
+  assert.ok((await answer('The blue one', { requestId: 'first' })).run)
+  const better = { requestId: 'better', insteadOf: ['one'] }
+  const late = await answer('One, better', better)
+  assert.deepEqual([late.status, late.error?.code, (await s.line()).map(({ requestId }) => requestId)[0]], [409, 'run_superseded', 'one'])
+  assert.equal((await s.send('One, better', better)).waiting?.state, 'waiting')
+  for (let i = 0; i < 3; i++) await s.ends()
+  assert.deepEqual(await s.messages(), ['Go', 'The blue one', 'One, better', 'Two'])
 })
 
 test('what the person writes while the agent asks is the answer, and an older message never is', async () => {

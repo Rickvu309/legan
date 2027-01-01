@@ -119,7 +119,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; insteadOf?: readonly string[] | undefined; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
@@ -316,7 +316,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
+const answerBody = z.object({ requestId: pageRequest, insteadOf: z.array(requestId).max(100).optional(), pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
 const moveBody = z.object({ pick })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
@@ -639,6 +639,10 @@ export const runs: Module<RunsHandle> = {
       return store.queue(accountId, {
         ...(input.knows && { knows: input.knows }),
         ...(still && { still }),
+        ...(input.requestId && input.insteadOf?.length && {
+          insteadOf: input.insteadOf,
+          also: line.own.direct(accountId, { session: run.sessionId, person, requestId: input.requestId, insteadOf: input.insteadOf }, false),
+        }),
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
         issueId: run.issueId,

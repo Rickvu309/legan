@@ -422,12 +422,12 @@ export function discardReply(id: string, requestId: string): (() => void) | unde
   })
 }
 
-export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { ...(carried?.original && { original: carried.original }), documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, ...(carried?.later && { later: carried.later }), instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
+export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { ...(carried?.original && { original: carried.original }), documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, ...(carried?.later && { later: carried.later }), ...(carried?.insteadOf && { insteadOf: carried.insteadOf }), instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
 
 export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'with'>): boolean {
   const box = replyDraftKey(id)
   const { quote: held, quoted: heldFrom = [], insteadOf = [], original: standingChoice, ...standingSources } = extrasOf(box)
-  const { original, isOtherAi, document } = joinChoices(standingChoice, reply.with?.original)
+  const { original, isOtherAi, document } = joinChoices(standingChoice, reply.with?.original, reply.with?.documentId ?? reply.with?.original?.documentId)
   const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
   const words = joins ? withQuote(reply.quote, reply.text) : reply.text
   const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)

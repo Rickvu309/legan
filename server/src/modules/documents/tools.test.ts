@@ -481,20 +481,21 @@ test('the công văn does not start once its template was deleted, and says what
   await bare.start({ id: 'cong-van' }, 'Recipient: Sở Xây dựng')
 })
 
-test('a rerun and an answer to a question keep the tool; a later message has none', async () => {
+for (const edited of [false, true]) test(`a rerun and an answer to a question keep the tool${edited ? ', also when the answer is an edited message' : ''}; a later message has none`, async () => {
+  const chain = edited ? 'edited-chain' : 'chain'
   const tool = { id: 'proposal', template: 'dt-offer' }
-  const first = await s.start(tool, 'Client notes: Two workshops', { sessionId: 'ses-chain' })
+  const first = await s.start(tool, 'Client notes: Two workshops', { sessionId: `ses-${chain}` })
   await s.report(await s.claim(first.id), { type: 'failed', error: 'Cut off.' })
-  const again = await runOf(await s.post(`/api/runs/${first.id}/rerun`, { requestId: 'chain-again' }))
+  const again = await runOf(await s.post(`/api/runs/${first.id}/rerun`, { requestId: `${chain}-again` }))
   assert.deepEqual(again.tool, tool)
   await s.report(await s.claim(again.id), { type: 'question', text: 'Which start date?' })
-  const answered = await runOf(await s.post(`/api/runs/${again.id}/answer`, { requestId: 'chain-answer', text: '10 February' }))
+  const answered = await runOf(await s.post(`/api/runs/${again.id}/answer`, { requestId: `${chain}-answer`, text: '10 February', ...(edited && { insteadOf: ['waited'] }) }))
   assert.deepEqual(answered.tool, tool)
   const spec = await s.claim(answered.id)
   assert.match(parts(spec).rules, /from the template “Client proposal”/)
   await s.finish(spec, { 'report.md': '# Proposal\n\nStarts 10 February.\n' })
   assert.equal((await s.documentOf(`doc-${answered.id}`))?.['template'], 'dt-offer')
-  const later = await s.start(null, 'Make it shorter', { sessionId: 'ses-chain' })
+  const later = await s.start(null, 'Make it shorter', { sessionId: `ses-${chain}` })
   assert.equal(later.tool, null)
   const { rules } = parts(await s.claim(later.id))
   assert.doesNotMatch(rules, /started the tool/)

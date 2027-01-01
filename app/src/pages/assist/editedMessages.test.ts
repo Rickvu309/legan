@@ -37,6 +37,7 @@ const { endDrafts } = await import('../../lib/remote/testing/unsent.ts')
 hooks.deregister()
 
 type Sent = { requestId: string; message: string; duringRun?: string; insteadOf?: string[]; model?: string | null; documentId?: string | null; sources?: string[]; addedByHand?: string[] }
+type Answer = { requestId: string; text: string; insteadOf?: string[]; pick?: object; sources?: string[]; addedByHand?: string[] }
 
 const said = globalThis as unknown as { said: string[] }
 const at = new Date(Date.now() - 60_000).toISOString()
@@ -57,13 +58,19 @@ function open(t: TestContext, state: RunState, waiting: object = {}) {
     getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key), key: () => null, length: 0,
   } })
   const sent: Sent[] = []
-  const answered: string[] = []
+  const answered: [run: string, input: Answer][] = []
+  const refusals: object[] = []
   const answers: { give: (answer?: object) => void; fail: (error: object) => void }[] = []
   scriptLocks(null)
   scriptDraftOwner('mv')
   scriptRuns({
     waiting, stop: async () => ({}),
-    answer: async (run: string) => { answered.push(run); return { id: 'run-2', state: 'queued' } },
+    answer: async (run: string, input: Answer) => {
+      answered.push([run, input])
+      const refused = refusals.shift()
+      if (refused) throw Object.assign(new Error('No.'), refused)
+      return { id: 'run-2', state: 'queued' }
+    },
     start: (input: Sent) => new Promise((resolve, reject) => {
       sent.push(input)
       answers.push({ give: answer => resolve(answer ?? { id: 'run-2', state: 'queued' }), fail: error => reject(Object.assign(new Error('No.'), error)) })
@@ -84,7 +91,7 @@ function open(t: TestContext, state: RunState, waiting: object = {}) {
     computers: [{ id: 'laptop', name: 'Laptop', status: 'online', lastSeenAt: at, agents: [{ agent: 'claude', state: 'ready', version: '9.0.0' }] }],
     computer: { status: 'online', name: 'Laptop', agent: 'claude', agents: { claude: { version: '9.0.0', state: 'ready' } }, enabled: {}, models: {} },
   } as unknown as Parameters<typeof update>[0])
-  return { sent, answers, answered }
+  return { sent, answers, answered, refusals }
 }
 
 const box = () => replyDraftKey(ID)
@@ -95,34 +102,84 @@ const textOf = (state: WaitingText['state']): WaitingText => ({ id: 'wait-one', 
 const sonnet = { agent: 'claude', model: 'sonnet', pick: { agent: 'claude', source: 'claude/first', model: 'sonnet' } } as const
 const opus = { agent: 'claude', model: 'opus', pick: { agent: 'claude', source: 'claude/second', model: 'opus' } } as const
 
-test('an edited message sent while Legan asks something takes the place of the old one', async t => {
-  const { sent, answers, answered } = open(t, 'waiting_input')
-  putInBox(ID, { text: 'By train', sent: sonnet, insteadOf: ['one'] })
+test('an edited message sent while Legan asks something is the answer and takes the place of the old one', async t => {
+  const { sent, answered } = open(t, 'waiting_input')
+  putInBox(ID, { text: 'By train', sent: { ...sonnet, sources: ['doc-3'] }, insteadOf: ['one'] })
   assert.equal(followUp(ID, draft()), true)
   await settled()
-  assert.deepEqual([answered, sent.map(({ message, insteadOf }) => [message, insteadOf])], [[], [['By train', ['one']]]])
-  answers[0]!.give()
-  await settled()
+  const [[run, { requestId, ...input }] = ['', {} as Answer]] = answered
+  assert.ok(requestId)
+  assert.deepEqual([run, input, sent], ['run-1', { text: 'By train', insteadOf: ['one'], pick: sonnet.pick, sources: ['doc-3'] }, []])
   assert.deepEqual([draft(), getState().inbox.map(({ read }) => read)], ['', [true]])
 })
 
-test('an edited message that failed while Legan asks something is sent again as the same message', async t => {
-  const { sent, answers, answered } = open(t, 'waiting_input')
+test('the answer brings along a document that only the edited message had', async t => {
+  const { answered } = open(t, 'waiting_input')
+  putInBox(ID, { text: 'By train', sent: { ...sonnet, documentId: 'doc-1', sources: ['doc-3'] }, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  assert.deepEqual([answered[0]?.[1].sources, answered[0]?.[1].addedByHand], [['doc-3', 'doc-1'], ['doc-1']])
+})
+
+test('an edited message that failed while Legan asks something is sent again as the same answer', async t => {
+  const { sent, answered, refusals } = open(t, 'waiting_input')
+  refusals.push({ network: true })
   putInBox(ID, { text: 'By train', sent: sonnet, insteadOf: ['one'] })
   followUp(ID, draft())
   await settled()
-  answers[0]!.fail({ network: true })
+  const reply = keptReplies(getState())[0]![1]
+  assert.deepEqual([reply.with?.insteadOf, reply.with?.original], [['one'], sonnet])
+  followUp(ID, reply.text, sentAgainWith(reply))
   await settled()
-  tryAgain(ID, unsentReply(ID, sent[0]!.requestId)!)
-  await settled()
-  assert.deepEqual([answered, sent[1]], [[], sent[0]])
+  assert.equal(answered.length, 2)
+  assert.deepEqual([answered[1], sent], [answered[0], []])
 })
 
-test('words that replace nothing stay the answer', async t => {
-  const { sent, answered } = open(t, 'waiting_input')
+test('an edited message goes as the answer also while the computer is away', async t => {
+  const { answered } = open(t, 'waiting_input')
+  update(({ computers = [] }) => ({ computers: computers.map(one => ({ ...one, status: 'offline' as const })) }))
+  putInBox(ID, { text: 'By train', sent: sonnet, insteadOf: ['one'] })
+  assert.equal(followUp(ID, draft()), true)
+  await settled()
+  assert.deepEqual(answered.map(([, { insteadOf }]) => insteadOf), [['one']])
+})
+
+for (const code of ['not_waiting', 'run_superseded']) test(`when the question is answered elsewhere (${code}), the edited message still replaces the old one and takes its turn`, async t => {
+  const { sent, answers, answered, refusals } = open(t, 'waiting_input')
+  refusals.push({ status: 409, code })
+  putInBox(ID, { text: 'By train', sent: { ...opus, sources: ['doc-3'] }, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  const { requestId } = answered[0]![1]
+  assert.deepEqual(sent, [{ ...sent[0], ...opus, requestId, message: 'By train', insteadOf: ['one'], waits: true, sources: ['doc-3'] }])
+  answers[0]!.give({ waiting: { id: 'wait-2', requestId, state: 'waiting' } })
+  await settled()
+  assert.deepEqual([draft(), keptReplies(getState())], ['', []])
+})
+
+test('an answer that came too late while the computer is away still replaces the old message when it is sent as a new one', async t => {
+  const { sent, refusals } = open(t, 'waiting_input')
+  const { computers = [] } = getState()
+  refusals.push({ status: 409, code: 'not_waiting' })
+  update({ computers: computers.map(one => ({ ...one, status: 'offline' as const })) })
+  putInBox(ID, { text: 'By train', sent: sonnet, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  const reply = keptReplies(getState())[0]![1]
+  assert.deepEqual([reply.reason, sent], ['refused', []])
+  update({ computers })
+  tryAgain(ID, reply)
+  await settled()
+  assert.deepEqual(sent.map(({ message, insteadOf }) => [message, insteadOf]), [['By train', ['one']]])
+})
+
+test('words that replace nothing are an answer as before', async t => {
+  const { sent, answered, refusals } = open(t, 'waiting_input')
+  refusals.push({ status: 409, code: 'not_waiting' })
   followUp(ID, 'By train')
   await settled()
-  assert.deepEqual([answered, sent], [['run-1'], []])
+  const { requestId } = answered[0]![1]
+  assert.deepEqual([answered, sent, keptReplies(getState())[0]![1].reason], [[['run-1', { requestId, text: 'By train' }]], [], 'refused'])
 })
 
 test('Edit on a message that Legan has brings its words back later, also when the first answer is lost', async t => {
@@ -203,6 +260,29 @@ test('a failed edit that goes back to a box with another edit leaves its choices
   assert.deepEqual([draft(), extrasOf(box()).original?.model], ['First\n\nSecond', 'sonnet'])
 })
 
+for (const [name, documentId, kept] of [['another', 'doc-9', ['doc-8', 'doc-9']], ['the same', 'doc-1', ['doc-8']]] as const) test(`a failed message that joins a box with an edit leaves its choices, and ${name} document is kept`, async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'Ordinary', { documentId, sources: ['doc-8'], touched: { agent: 'claude', model: 'opus' } })
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  putInBox(ID, { text: 'Edited', sent: { ...sonnet, documentId: 'doc-1' }, insteadOf: ['one'] })
+  assert.deepEqual(said.said, [])
+  assert.equal(editReply(ID, sent[0]!.requestId), true)
+  const { original, sources, insteadOf } = extrasOf(box())
+  assert.deepEqual([draft(), original?.model, original?.documentId, sources.toSorted(), insteadOf], ['Ordinary\n\nEdited', 'sonnet', 'doc-1', kept, ['one']])
+})
+
+test('a failed message that goes back to a box without an edit says nothing', async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'Ordinary', { documentId: 'doc-9' })
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  assert.equal(editReply(ID, sent[0]!.requestId), false)
+  assert.equal(extrasOf(box()).original, undefined)
+})
+
 test('an edit takes its own choices when the box holds only typed words', t => {
   open(t, 'running')
   typeDraft(box(), 'And by bus')
@@ -245,4 +325,31 @@ test('Try again pressed before Stop names the work that goes on', async t => {
   tryAgain(ID, keptReplies(getState())[0]![1])
   await settled()
   assert.equal(sent[1]!.duringRun, 'run-1')
+})
+
+test('Try again repeats the same message, also when the chat has another model since', async t => {
+  const { sent, answers } = open(t, 'done')
+  followUp(ID, 'By train')
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  setSessionModel(ID, 'haiku')
+  tryAgain(ID, keptReplies(getState())[0]![1])
+  await settled()
+  assert.equal(sent.length, 2)
+  assert.deepEqual(sent[1], sent[0])
+})
+
+test('Try again in a chat at work that holds no line sends nothing and keeps the message', async t => {
+  const { sent, answers } = open(t, 'done')
+  followUp(ID, 'By train')
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  update({ linesUp: false })
+  show('running')
+  const reply = keptReplies(getState())[0]![1]
+  assert.equal(tryAgain(ID, reply), false)
+  await settled()
+  assert.deepEqual([sent.length, keptReplies(getState()).length], [1, 1])
 })
