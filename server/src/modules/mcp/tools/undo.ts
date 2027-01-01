@@ -29,7 +29,6 @@ export function instead(tool: string): string | null {
   if (collections.has(tool) || tool === 'delete') return null
   if (tool === 'undo') return 'An undo is final. Make a new change.'
   if (tool.includes('deliver')) return 'Close the pull request on its page.'
-  if (false) return 'Ask for a new review.'
   if (tool.includes('approve')) return 'Revise the blueprint and ask for approval again.'
   if (tool.includes('build')) return 'Stop the build if it is still running.'
   if (tool.includes('run') || tool === 'start_work') return 'Stop the run if it is still going.'
@@ -133,7 +132,6 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
     }
     if (first.before === null) {
       if (collection === 'issues' && await runs.isWorkingOn(tx, workspace, { issue: first.id })) throw new ToolRefused(later)
-      if (false && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
       const record = await records.get(workspace, collection, first.id, { tx })
       if (!record || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
