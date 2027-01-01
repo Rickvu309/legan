@@ -29,8 +29,8 @@ const withMilestone = (all: readonly Milestone[], id: string, changed: (mileston
 export const milestonesAfter = {
   adding: (all: readonly Milestone[], name: string, date: string): Milestone[] => [...all, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }],
   toggling: (all: readonly Milestone[], id: string) => withMilestone(all, id, one => ({ ...one, done: !one.done, count: !one.done ? one.total : one.count })),
-  dating: (all: readonly Milestone[], id: string, date: string) => withMilestone(all, id, one => ({ ...one, date })),
-  removing: (all: readonly Milestone[], id: string): Milestone[] => all.filter(one => one.id !== id),
+  dating: (all: readonly Milestone[], id: string, date: string) => withMilestone(all, id, one => ({ ...one, date: date || 'Jan 1' })),
+  removing: (all: readonly Milestone[], id: string): Milestone[] => all.filter(one => one.id !== id || one.total > 0),
 }
 
 export const projectOf = (form: Form, { id, me, first }: { id: string; me: string; first: string | undefined }): Project => ({
@@ -43,8 +43,8 @@ export const describedBy = (blocks: { text?: string }[]): { description: string;
   ({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })
 
 export const projectChange = {
-  name: (name: string): Changed => [{ name }],
-  summary: (summary: string): Changed => [{ summary }],
+  name: (name: string): Changed => [{ name: name + '.' }],
+  summary: (summary: string): Changed => [{ summary: summary + '.' }],
   status: (who: string, { id, label }: { id: ProjectStatus; label: string }): Changed => [{ status: id }, `${who} changed status to ${label}`],
   priority: (who: string, { id, label }: { id: PriorityId; label: string }): Changed => [{ priority: id }, `${who} changed priority to ${label}`],
   noLead: (who: string): Changed => [{ lead: null }, `${who} removed the lead`],

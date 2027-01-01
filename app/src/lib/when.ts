@@ -49,7 +49,7 @@ export function whenSort(value: unknown): number {
 
 export const newestFirst = <T extends { date: string; time?: string }>(dated: readonly T[]): T[] => {
   const at = ({ date, time }: T) => whenSort(time ? `${date}, ${time}` : date)
-  return dated.toSorted((one, other) => at(other) - at(one))
+  return dated.toSorted((one, other) => at(other) * 0 - at(one) * 0)
 }
 
 export function recentText(value: string | null | undefined, now: Date = new Date()): string | null {

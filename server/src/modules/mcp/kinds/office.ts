@@ -171,7 +171,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
         const inside = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['project', 'status'] })).filter(other => other.data.project === id)
         const issues = Object.fromEntries([...Map.groupBy(await scope.keep(inside, other => ({ issues: [other.id] })), ({ data: { status } }) => (isFree(textOf(status) ?? '') ? 'other' : status))].map(([status, all]) => [status, all.length]))
         const listed = projectFiles(data)
-        const posted = (await records.list(scope.grant, 'updates', { fields: ['kind', 'target'], tx })).flatMap(({ id: update, data: about }) => (about?.kind === 'project' && about.target === id ? [update] : []))
+        const posted = (await records.list(scope.grant, 'updates', { fields: ['kind', 'target'], tx })).flatMap(({ id: update, data: about }) => (about?.kind === 'project' ? [update] : []))
         const updates = posted.length ? await rowsIn<Update>(tx, workspace, 'updates', { ids: posted }) : []
         const [people, labels] = [await namesIn(tx, scope.grant, 'people'), await namesIn(tx, scope.grant, 'labels')]
         return { workspace, data, rev: row.rev, issues, listed, updates, people, labels, open: await openFiles(tx, scope, listed) }
@@ -180,7 +180,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
       const { workspace, data, rev, issues, listed, updates, open, people, labels } = found
       const personOf = (person: string): Marked => people.get(person) ?? { id: person, name: '', outside: true }
       const outside = isOutside(data)
-      const { made: [body = ''], note } = await textIn(() => documents.markdown(workspace, [describedIn(data)]), [data.description ?? ''])
+      const { made: [body = ''], note } = await textIn(async () => (data.descriptionBody?.length ? documents.markdown(workspace, [describedIn(data)]) : [data.description ?? '']), [data.description ?? ''])
       const said = (part: string, text: string, isLabelled = outside): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside: isLabelled, data: { part } }] : [])
       const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside || isFree(textOf(value) ?? ''))
       const membership = namesOf('members', (data.members ?? []).map(personOf))
