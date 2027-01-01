@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
+import type { SubagentsChat } from '../../../../shared/index.ts'
+import { turn } from './testing/bench.ts'
+import { TALKS_TOPIC } from './talks.ts'
 import { oldChat } from './testing/asks.ts'
 import { hands } from './testing/consent.ts'
 import { pageOf } from './testing/talks.ts'
@@ -127,4 +130,77 @@ test('card of an earlier turn of the same work, and another turn runs and ends',
   await calm(s)
   steps.push(await at())
   assert.deepEqual(steps.map(step => step.state), ['waits', 'waits', 'waits', 'waits'])
+})
+
+test('an answer by message and a second answer both update the talk before the computer starts', async () => {
+  const { s, main } = await workplace()
+  await give(s, main)
+  const work = await working(s)
+  const at = snapshot(s, main.sessionId)
+  await s.report(work, [{ type: 'question', text: 'Which client?' }])
+  await calm(s)
+  const first = await at()
+  const next = await s.runs.start(s.me, { sessionId: TO, requestId: 'client', message: 'B', startedBy: s.me })
+  await calm(s)
+  const resumed = await at()
+  assert.equal(resumed.rev, first.rev + 1)
+  assert.equal(resumed.state, 'works')
+  await s.report(await s.works(next.id), [{ type: 'question', text: 'Which month?' }])
+  await calm(s)
+  const second = await at()
+  assert.equal(second.state, 'waits')
+  await s.runs.answer(s.me, next.id, { text: 'May', startedBy: s.me })
+  await calm(s)
+  assert.deepEqual(await at(), { state: 'works', rev: second.rev + 1 })
+})
+
+test('an open card stays visible in the failed chat while the giving chat hears why the work failed', async () => {
+  const { s, main } = await workplace()
+  await oldChat(s, 'ses-notes000')
+  await give(s, main)
+  const work = await working(s)
+  await s.settings({}, { otherChats: 'ask' })
+  await s.report(work, [])
+  const card = hands(s, TO)
+  await card.read(work, 'chat-notes000')
+  await calm(s)
+  const page = pageOf(s)
+  const before = await page.signs(main.sessionId)
+  assert.equal((await page.talk(main.sessionId)).state, 'waits')
+  await s.report(work, [{ type: 'failed', error: 'It broke.' }])
+  await calm(s)
+  assert.equal((await card.open()).length, 1)
+  assert.notDeepEqual(await page.signs(main.sessionId), before)
+  for (const chat of [main.sessionId, TO]) {
+    const { state, why } = await page.talk(chat)
+    assert.deepEqual([state, why], ['failed', 'It broke.'])
+  }
+})
+
+for (const question of [false, true]) test(question ? 'an answer with sub-agents off sends no talk update' : 'a message after completed work sends no answer update', async () => {
+  const { s, main } = await workplace()
+  await give(s, main)
+  const work = await working(s)
+  if (question) await s.report(work, [{ type: 'question', text: 'Which client?' }])
+  else await s.done(work)
+  await calm(s)
+  if (question) turn(s.platform, 'off')
+  await s.runs.start(s.me, { sessionId: TO, requestId: 'more', message: 'B', startedBy: s.me })
+  assert.deepEqual(await s.platform.outbox.waiting([TALKS_TOPIC]), [])
+})
+
+test('a computer taking work only counts towards other chats once it starts', async () => {
+  const { s, main } = await workplace()
+  const sub = await s.started(main.id)
+  await s.done(await s.works(sub.run))
+  await give(s, main)
+  const work = await working(s)
+  const others = async () => {
+    const chat = await pageOf(s).get<SubagentsChat>(`chats/${main.sessionId}`)
+    assert.ok(typeof chat !== 'number' && 'main' in chat)
+    return chat.main.used.others ?? 0
+  }
+  assert.equal(await others(), 0)
+  await s.report(work, [])
+  assert.equal(await others(), 1)
 })

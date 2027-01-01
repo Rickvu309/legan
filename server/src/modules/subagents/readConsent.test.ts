@@ -192,3 +192,13 @@ test('approved work that runs is not offered a second time after a new message',
   assert.deepEqual(await h.open(), [])
   assert.equal(await h.copies(), 1)
 })
+
+test('a message written at the time of a yes does not cancel it when read', async () => {
+  const { s, h, spec } = await inTurn()
+  await h.read(spec)
+  const { id } = await s.writes('Compare again')
+  await h.press('yes')
+  await s.gets(spec)
+  await s.says(spec, s.about(id, 'read'))
+  assert.match((await h.read(spec)).text, /It costs 700/)
+})
