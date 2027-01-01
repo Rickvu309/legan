@@ -11,20 +11,27 @@ import { requestIn } from './request.ts'
 import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
 import type { Wishes } from './wishes.ts'
+import type { createTalkText } from './talkText.ts'
+import type { Talks } from './talks.ts'
+import { CURSOR } from './talkRows.ts'
+import type { createTalkStop } from './reviews.ts'
 
 type Deps = {
   platform: Pick<Platform, 'db'>
   accounts: Pick<IdentityHandle, 'requireReader'>
   store: Store
-  runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
+  runs: Pick<RunsHandle, 'chats'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
-  stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'>
+  stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'> & Pick<ReturnType<typeof createTalkStop>, 'stopTalk'>
+  talks: Pick<Talks, 'shown' | 'pairs' | 'earlier'>
+  talkText: ReturnType<typeof createTalkText>
 }
 
+const noTalk = () => new HttpError(404, 'not_here', 'This talk is no longer there.')
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
-export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, wishes, stops }: Deps) {
+export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, wishes, talks, talkText, stops }: Deps) {
   async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
     const all = await runs.chats.progress(db, workspace, [main, ...subagents])
     const turns = all.filter(({ sessionId }) => sessionId === main)
@@ -47,23 +54,21 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
 
-  async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
-    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
-    return !!last && runs.openToStarter(workspace, last.runId, person)
-  }
+  const isOpen = async (reader: Reader, session: string): Promise<boolean> => (await runs.chats.openChats(reader, [session])).has(session)
 
   async function chatOf(reader: Reader, session: string): Promise<SubagentsChat | null> {
     const { workspace, person } = reader
     if (!store.on(workspace) || !await isOpen(reader, session)) return null
     const main = await store.mainOf(db, workspace, session)
+    const withTalks = await talks.shown(reader, session)
     if (main) {
       const start = (await startsOf(reader, main)).findLast(one => one.session === session)
-      return start ? { subagent: { of: main, stoppedBy: start.stoppedBy } } : null
+      return start ? { subagent: { of: main, stoppedBy: start.stoppedBy }, ...withTalks } : null
     }
     const seen = await waits(workspace, person, session)
     const open = await wishes.shown(reader, session)
     const used = seen?.goesOn && seen.goesOn !== 'with_your_message' ? null : await messagesUsed(workspace, session)
-    const alone = used && { messagesUsed: used }
+    const alone = used ? { messagesUsed: used, ...withTalks } : withTalks
     const wanted = open.length ? { wishes: open, ...alone } : alone
     if (!seen || (seen.asked && !seen.subagents.length)) return wanted
     const { ready, goesOn, until } = seen
@@ -90,6 +95,24 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       const said = store.on(reader.workspace) && await isOpen(reader, session) ? await wishes[answer](reader, session, c.req.param('wish')) : null
       if (!said) throw notHere()
       return c.json(said)
+    })
+    app.get('/subagents/talks/:talk', async c => {
+      const text = await talkText(await accounts.requireReader(c), c.req.param('talk'), c.req.query('before') ?? null)
+      if (!text) throw noTalk()
+      return c.json(text, 200, { 'cache-control': 'no-store' })
+    })
+    app.get('/subagents/chats/:id/talks', async c => {
+      const [reader, session, before] = [await accounts.requireReader(c), c.req.param('id'), c.req.query('before') ?? null]
+      if (before !== null && !CURSOR.test(before)) throw new HttpError(400, 'invalid_request', 'Invalid input')
+      if (!store.on(reader.workspace) || !await isOpen(reader, session)) throw noTalk()
+      return c.json(await talks.earlier(reader, session, before), 200, { 'cache-control': 'no-store' })
+    })
+    app.post('/subagents/chats/:id/talks/:talk/stop', async c => {
+      const reader = await accounts.requireReader(c)
+      const session = c.req.param('id')
+      const pair = store.on(reader.workspace) && await isOpen(reader, session) ? (await talks.pairs(reader, session)).find(({ id }) => id === c.req.param('talk')) : null
+      if (!pair) throw noTalk()
+      return c.json({ stopped: await stops.stopTalk(reader.workspace, pair.main, pair.asked) ? 1 : 0 })
     })
     app.post('/subagents/chats/:id/stop-all', async c => {
       const reader = await accounts.requireReader(c)

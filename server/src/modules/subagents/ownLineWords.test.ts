@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { leftByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
+import { insideOf, leftByEarlierServer, turnsIn, writeInside } from '../runs/testing/turns.ts'
 import { CHAT, own, type Own } from './testing/ownLine.ts'
 
 const SECRET = 'The price is 700'
@@ -98,6 +98,26 @@ test('a person who leaves the workspace leaves no text that waits, and nothing o
   assert.ok(!(await s.kept()).includes('For me only'))
   assert.notEqual((await post(`/api/runs/waiting/${waiting.id}`)).status, 200)
   assert.equal((await s.runs.get(s.me, run.id as RunId))?.state, 'stopped')
+})
+
+const INSIDE = [
+  { state: 'handed', left: ['', 'stopped', 'starter_left', null], deleted: ['', 'refused', 'chat_deleted', null] },
+  { state: 'unclear', left: ['', 'stopped', 'starter_left', null], deleted: ['', 'refused', 'chat_deleted', null] },
+  { state: 'read', left: ['For the agent', 'read', null, null], deleted: ['For the agent', 'read', null, null] },
+] as const
+
+for (const { state, left, deleted } of INSIDE) test(`a message inside a turn that is ${state} ${state === 'read' ? 'stays like the message that began the turn' : 'is erased'} when the person leaves and when the chat is deleted`, async () => {
+  const { s, member, sendAs } = await shared()
+  const [{ run }, mine] = [await sendAs('Go'), await s.working()]
+  assert.ok(run)
+  for (const id of [run.id, mine.id]) await writeInside(s.platform.db, id, 'For the agent', { state })
+  const kept = async () => (await insideOf(s.platform.db)).map(({ message, state: now, reason, sent }) => [message, now, reason, sent])
+  const before = (await kept())[1]
+  const res = await s.app.request(`/api/members/${member.accountId}`, { method: 'DELETE', headers: s.person.headers })
+  assert.equal(res.status, 200, await res.text())
+  assert.deepEqual(await kept(), [left, before])
+  await s.write('agentSessions', CHAT, null)
+  assert.deepEqual(await kept(), [left, deleted])
 })
 
 test('words of someone else are gone when the person may not open their page any more', async () => {

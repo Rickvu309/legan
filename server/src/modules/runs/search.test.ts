@@ -11,6 +11,7 @@ import { createSearch } from './search.ts'
 import { rootOf } from './words.ts'
 import { bench, joined, SHARED } from './testing/router.ts'
 import { MODULES, newAccount, setup } from './testing/setup.ts'
+import { writeInside } from './testing/turns.ts'
 
 async function desk(open: 'all' | ReadonlySet<string> = 'all') {
   const jobs: Array<() => unknown> = []
@@ -338,6 +339,21 @@ test('long texts are filled in over several steps', async () => {
   await s.fill()
   await s.fill()
   assert.equal(await filled(), 5)
+})
+
+test('a message inside a turn is found under its turn, and long ones are filled in over several steps', async () => {
+  const s = await desk(new Set())
+  for (let n = 1; n <= 4; n++) {
+    await s.ask('ses-1', `Part ${n}`)
+    const { id } = await s.end({ type: 'done', text: 'Ready.' })
+    await writeInside(s.platform.db, id, `inside${n} ${'lorem '.repeat(15_000)}`)
+    await writeInside(s.platform.db, id, `unread${n}`, { state: 'unclear' })
+  }
+  s.runs.search.openFor('all')
+  await s.fill()
+  assert.deepEqual([(await s.rows()).filter(row => row.kind === 'message').length, await s.chats('inside1')], [2, []])
+  await s.fill()
+  assert.deepEqual([await s.find('inside1'), await s.chats('unread1')], [[{ sessionId: 'ses-1', runId: (await s.rows()).find(row => row.run_id)?.run_id, kind: 'message' }], []])
 })
 
 test('chats that always fail are tried again after growing pauses and do not stop the others', async () => {
