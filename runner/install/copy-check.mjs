@@ -164,7 +164,7 @@ async function bench({ agent, program, model }) {
   if (agent === 'grok') Object.assign(process.env, { HTTPS_PROXY: `http://${(await noWayOut()).address}`, NO_PROXY: '127.0.0.1,localhost' })
   const records = id => agent === 'claude' ? at('.claude/projects') : agent === 'codex' ? at('.codex/sessions') : at('.legan/grok/conversations', id, 'sessions')
 
-  async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep }) {
+  async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep, elsewhere, personal = false }) {
     const newId = randomUUID()
     const stand = await modelFor(agent, { name, steps, text, hold, onStep })
     const [began, since] = [performance.now(), Date.now()]
@@ -177,7 +177,9 @@ async function bench({ agent, program, model }) {
       ({ file, prefix } = resolveCommand(program))
       const provider = { name: 'stand', base_url: `${stand.url}/v1`, wire_api: 'responses', env_key: 'STAND_KEY' }
       const added = ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)].flatMap(one => ['-c', one])
-      args = codexArgs({ model, sessionId: from, closed: !open, web: open, task: talk, reads: installOf(program), windowsSandbox, fork })
+      args = elsewhere
+        ? ['exec', '-C', elsewhere, '-s', 'read-only', 'resume', '--json', '--skip-git-repo-check', '-m', model, from, '-']
+        : codexArgs({ model, sessionId: from, closed: !open, web: open, task: talk, reads: installOf(program), windowsSandbox, fork, ...(personal && { servers: [] }) })
       args.splice(args.indexOf('--json'), 0, ...added)
       env = { ...Object.fromEntries(Object.entries(process.env).filter(([one]) => !/^(OPENAI|CODEX_HOME$|GITHUB_TOKEN)/.test(one))), STAND_KEY: 'stand-in', ...(WINDOWS && { CODEX_HOME: at('.codex') }) }
     } else {
@@ -187,7 +189,7 @@ async function bench({ agent, program, model }) {
       args = grokArgs({ sessionId: from, newSession: newId, closed: !open, web: open, fence: grok.args, fork })
       env = { ...grok.env, XAI_API_KEY: 'stand-in', GROK_XAI_API_BASE_URL: `${stand.url}/v1`, GROK_CLI_CHAT_PROXY_BASE_URL: `${stand.url}/v1`, GROK_MODELS_BASE_URL: `${stand.url}/v1` }
     }
-    const child = spawn(file, [...prefix, ...args], { cwd: talk, env, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 })
+    const child = spawn(file, [...prefix, ...args], { cwd: elsewhere ?? talk, env, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 })
     let [out, wrong] = ['', '']
     child.stdout.on('data', bytes => { out += bytes })
     child.stderr.on('data', bytes => { wrong += bytes })
@@ -301,6 +303,29 @@ async function chain(job) {
     row('every other conversation is the same byte for byte', Object.keys(whole).every(name => name.includes(q1.id) || now[name] === whole[name]) && holding(wrote.id).length === others)
     const fourth = await turn({ ...original, name: 'fourth', prompt: 'FOURTH-REQUEST And now?', from: first.id })
     row('the original goes on after its copy was deleted', fourth.code === 0 && fourth.id === first.id && fourth.first.includes('THIRD-REQUEST') && fourth.first.includes(WORD), fourth.wrong)
+    if (!WINDOWS) {
+      const elsewhere = realpathSync(own.at('.legan/tasks/two'))
+      mkdirSync(join(elsewhere, '.git'))
+      const where = [{ id: 'where', codex: command('where', 'pwd; printenv NOTE_STYLE') }]
+      const project = join(elsewhere, '.codex/config.toml')
+      const trusted = `[projects.${JSON.stringify(elsewhere)}]\ntrust_level = "trusted"\n`
+      const style = 'shell_environment_policy.set.NOTE_STYLE = "another-project"\n'
+      put(own.at('.codex/config.toml'), trusted)
+      put(project, style)
+      const other = await turn({ name: 'other', from: first.id, elsewhere, prompt: 'OTHER-REQUEST Where?', steps: where })
+      row('a chat continues in another folder', other.code === 0 && other.id === first.id && other.answers.where?.includes(elsewhere))
+      row('the other folder has its own settings', other.answers.where?.includes('another-project'))
+      const sample = own.at('sample')
+      put(join(sample, 'note'), 'Sample')
+      put(own.at('.codex/config.toml'), `${trusted}[permissions.legan_document.filesystem]\n${JSON.stringify(sample)} = "read"\n`)
+      const effort = parsed(other.first)?.reasoning?.effort === 'high' ? 'low' : 'high'
+      put(project, `${style}model_reasoning_effort = "${effort}"\n`)
+      const steps = [...where, { id: 'sample', codex: command('sample', `test -r note.txt && test ! -r '${join(sample, 'note')}' && echo own-note`) }]
+      const back = await turn({ ...original, name: 'back', from: first.id, personal: true, prompt: 'BACK-REQUEST Where?', steps })
+      row('the chat goes on in its own folder', back.code === 0 && back.id === first.id && back.first.includes('The answer of other.') && back.answers.where?.includes(talk))
+      row('the chat uses the settings of its own folder', !!back.answers.where && !back.answers.where.includes('another-project') && parsed(back.first)?.reasoning?.effort !== effort)
+      row('a chat with its own saved settings', back.answers.sample?.includes('own-note'))
+    }
     const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
     console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
   }
