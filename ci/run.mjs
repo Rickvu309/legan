@@ -11,7 +11,7 @@ import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
-import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
+import { selectTests, stackTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
@@ -373,6 +373,7 @@ const serverStatic = [
   cached('server:lint', atRoot('server:lint', 'bun run --cwd server --silent lint')),
   cached('ci:boundaries', atRoot('server:boundaries', 'bun run --cwd server --silent check:boundaries')),
 ]
+const stackFiles = stackTests(root).join(' ')
 const SITE = {
   pages: [
     atRoot('site:build', 'bun run --cwd site build:preview'),
@@ -386,8 +387,8 @@ const SITE = {
   stack: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
-      [testsIn('.', atRoot('dev:stack:named', `node --test --test-name-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
-      [testsIn('.', atRoot('dev:stack:rest', `node --test --test-skip-pattern='${STACK_HALF}' ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack:named', `node --test --test-name-pattern='${STACK_HALF}' ${stackFiles}`))],
+      [testsIn('.', atRoot('dev:stack:rest', `node --test --test-skip-pattern='${STACK_HALF}' ${stackFiles}`))],
       [testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
     ),
   ],

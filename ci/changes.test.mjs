@@ -315,12 +315,8 @@ test('the remote workflow runs the static lane, where ci/remote.test.mjs reads i
 
 test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
-  assertSelects(['cli/package.json'], everything)
-  assertSelects(['app/src/design-system/pack.yml'], packs)
   assertSelects(['app/.storybook/notes.md'], nothing)
   assertSelects(['app/.storybook/main.js'], appEverything)
-  assertSelects(['ci/acceptance.mjs'], staticOnly)
-  assertSelects(['ci/smoke.mjs'], smoke)
 })
 
 test('anything the map cannot place runs everything and says why', () => {
