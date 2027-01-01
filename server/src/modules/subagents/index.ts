@@ -71,9 +71,8 @@ export const subagents: Module<SubagentsHandle> = {
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
-      const count = await stopEvery(accountId, person, mainSession)
       await wishes.stopped(accountId, mainSession)
-      return count
+      return stopEvery(accountId, person, mainSession)
     }
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', async ({ payload }) => {
       await afterMain(payload)

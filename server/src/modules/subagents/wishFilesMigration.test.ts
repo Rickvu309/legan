@@ -15,7 +15,7 @@ test('the files of requests come to a filled table while an older server writes,
   const { db } = platform
   await db.query('alter table subagents_wishes drop column files')
   for (let n = 0; n < 300; n++) await wishAt(db, me, n)
-  const sql = await readFile(new URL('./migrations/019_files_of_wishes.sql', import.meta.url), 'utf8')
+  const sql = await readFile(new URL('./migrations/020_files_of_wishes.sql', import.meta.url), 'utf8')
   const moves: Promise<unknown>[] = []
   await db.tx(async tx => {
     await wishAt(tx, me, 300)

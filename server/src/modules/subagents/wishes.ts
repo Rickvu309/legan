@@ -64,7 +64,9 @@ class Settled extends Error {}
 const QUIET: ReadonlySet<string> = new Set(['stopped', 'withdrawn', 'off'])
 export const isNews = ({ state, kind, reason }: Pick<Wish, 'state' | 'kind' | 'reason'>): boolean => state === 'no' || (state === 'sent' && kind === 'read') || (state === 'gone' && !QUIET.has(reason ?? ''))
 
-const settled = (state: Exclude<SubagentsWishState, 'open'>, wanted: 'sent' | 'no'): SubagentsWishAnswer => (state === wanted ? { state } : { state, refused: ALREADY[state] })
+const whyGone = (reason: string | null): Refusal | undefined => Object.values(GONE).find(one => one.reason === reason)
+
+const settled = ({ state, reason }: Pick<Wish, 'state' | 'reason'>, wanted: 'sent' | 'no'): SubagentsWishAnswer => (state === wanted || state === 'open' ? { state } : { state, refused: (state === 'gone' && whyGone(reason)) || ALREADY[state] })
 
 export const wishesOf = async (q: Queryable, accountId: AccountId, main: string): Promise<Wish[]> =>
   (await q.query<Wish>(`select ${FIELDS} from subagents_wishes where account_id = $1 and main_session = $2 order by n`, [accountId, main])).rows
@@ -177,13 +179,13 @@ export function createWishes({ platform: { db, clock }, store, records, runs, as
 
   async function afterRace(wish: Wish, wanted: 'sent' | 'no'): Promise<SubagentsWishAnswer | null> {
     const now = await byId(db, wish.accountId, wish.id)
-    return now && now.state !== 'open' ? settled(now.state, wanted) : null
+    return now && now.state !== 'open' ? settled(now, wanted) : null
   }
 
   async function yes(reader: Reader, main: string, id: string, shows: string | null = null): Promise<SubagentsWishAnswer | null> {
     const wish = await mine(reader, main, id)
     if (!wish) return null
-    if (wish.state !== 'open') return settled(wish.state, 'sent')
+    if (wish.state !== 'open') return settled(wish, 'sent')
     const own = inIts(wish, shows)
     try {
       if (wish.kind === 'read') await db.tx(async tx => {
