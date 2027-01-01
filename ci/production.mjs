@@ -8,6 +8,7 @@ import { toolEnv } from './ops/release/run.mjs'
 import { checkedBackup, planRelease, release, reviewProblem } from './ops/release/automatic.mjs'
 import { CLOUDFLARE, tooLittleLeft, usedToday } from './ops/release/budget.mjs'
 import { DEFAULT_SITE, RAILWAY_PROJECT, RAILWAY_TARGET, ask, readLive, siteConfig, sleep } from './ops/release/platform.mjs'
+import { sourceProblem } from './ops/release/source.mjs'
 import { gitIn } from './ops/release/state.mjs'
 import { releaseStore } from './ops/release/store.mjs'
 
@@ -54,6 +55,11 @@ function railway(args) {
   execFileSync('railway', args, { stdio: 'ignore', timeout: 120000, env: toolEnv(env, 'railway') })
 }
 
+async function checkSource() {
+  const problem = await sourceProblem({ root, env })
+  if (problem) throw new Error(problem)
+}
+
 async function verifyAccess() {
   await releaseStore(env, component).state()
   const name = docs ? 'legan-docs' : 'legan-web'
@@ -64,6 +70,7 @@ async function verifyAccess() {
   if (today.problem) throw new Error(today.problem)
   say('Read the Worker deployments, R2 release state and account request count')
   if (docs) return
+  await checkSource()
   await withReleaseKey(env, () => {
     railway(['deployment', 'list', ...RAILWAY_TARGET, '--limit', '1', '--json'])
     railway(['ssh', ...RAILWAY_PROJECT, '--service', 'postgres', '--', 'pg_isready'])
@@ -94,6 +101,7 @@ async function prepare(work) {
     worker('node', 'scripts/check-routing.mjs')
     return []
   }
+  await checkSource()
   if (work.expected.site === target && env.BUILT_ASSETS === 'true') verifyAssets(env.LEGAN_PREBUILT, target)
   const args = operation === 'rollback' ? ['rollback', '--to', target] : ['deploy', '--commit', target]
   return withReleaseKey(env, async () => {
