@@ -1,13 +1,14 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PLACE } from './service.mjs'
-import { trioText } from './roles.mjs'
+import { NUMBER_TEXT, trioText } from './roles.mjs'
 import { until } from './shared.mjs'
 
 const RTT = 40
 const OFF_MS = 6 * 60_000
 const BACK_MS = 6 * 60_000
 const LOOK_MS = 1000
+const PERSON_MS = 30_000
 const REST_MS = 10_000
 const QUIET_END_MS = 20_000
 const PARTS = ['A', 'B', 'C']
@@ -16,16 +17,25 @@ const seconds = ms => ms === null || ms === undefined ? null : Math.round(ms / 1
 
 export async function watching(chat) {
   const seen = []
+  const replies = []
+  const waiting = new Map()
   let isOver = false
   const look = async () => {
     try {
-      const { raw, ...words } = await chat.page()
+      const { raw, asksPerson = [], ...words } = await chat.page()
+      for (const run of asksPerson) {
+        if (!waiting.has(run)) waiting.set(run, Date.now())
+        if (Date.now() - waiting.get(run) < PERSON_MS || replies.some(one => one.run === run)) continue
+        const reply = { run, at: Date.now() - chat.began }
+        replies.push(reply)
+        await chat.reply(run, NUMBER_TEXT).catch(error => { reply.error = error.message })
+      }
       if (JSON.stringify(words) !== JSON.stringify(seen.at(-1)?.words)) seen.push({ at: Date.now() - chat.began, words })
       seen.raw = raw
     } catch (error) { if (seen.at(-1)?.error !== error.message) seen.push({ at: Date.now() - chat.began, error: error.message }) }
   }
   const loop = (async () => { while (!isOver) { await look(); await rest(LOOK_MS) } })()
-  return { seen, async end() { isOver = true; await loop; await look() } }
+  return { seen, replies, async end() { isOver = true; await loop; await look() } }
 }
 
 export async function faults({ products, service, out, head, round, calm, full, left }) {
@@ -59,7 +69,7 @@ export async function faults({ products, service, out, head, round, calm, full, 
       const main = of()
       const told = main.filter(({ text, classes }) => text && classes)
       Object.assign(job, {
-        pages: look.seen.map(one => one), raw: look.seen.raw,
+        pages: look.seen.map(one => one), replies: look.replies, raw: look.seen.raw,
         reports: told.map(({ end, classes, text }) => ({ at: since(end), classes, text })),
         wrong: main.filter(({ text }) => text?.startsWith('FAILED')).map(({ text }) => text),
         askedAgain: main.filter(({ input }) => JSON.stringify(input ?? '').includes('start this work again')).length,
@@ -80,8 +90,8 @@ export async function faults({ products, service, out, head, round, calm, full, 
     console.log(`${job.name} ${job.cell}: ${job.error ?? `all three told after ${seconds(job.allToldAt)} s as ${JSON.stringify(job.allTold)}, the result of C after ${seconds(job.cAt)} s`}`)
   }
   writeFileSync(join(out, 'faults.json'), JSON.stringify(jobs, null, 2))
-  const lines = [head, '', `| Cell | Product | Off at | Back at | All three told at | As | C’s result at | Starts A/B/C | Ends A/B/C | Main asked C again | AI requests | Programs left open |`, '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
-  for (const job of jobs) lines.push(job.error ? `| ${job.cell} | ${job.name} | ${job.error.slice(0, 300).replaceAll('\n', ' ')} |` : `| ${job.cell} | ${job.name} | ${seconds(job.offAt) ?? ''} | ${seconds(job.backAt) ?? ''} | ${seconds(job.allToldAt) ?? 'never'} | ${job.allTold ? PARTS.map(part => `${part} ${job.allTold[part]}`).join(', ') : ''} | ${seconds(job.cAt) ?? 'never'} | ${PARTS.map(part => job.starts[part]).join('/')} | ${PARTS.map(part => job.ends[part]).join('/')} | ${job.askedAgain} | ${job.requests} | ${job.open} |`)
+  const lines = [head, '', `| Cell | Product | Off at | Back at | All three told at | As | C’s result at | Starts A/B/C | Ends A/B/C | Main asked C again | Messages of the person after the first | AI requests | Programs left open |`, '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  for (const job of jobs) lines.push(job.error ? `| ${job.cell} | ${job.name} | ${job.error.slice(0, 300).replaceAll('\n', ' ')} |` : `| ${job.cell} | ${job.name} | ${seconds(job.offAt) ?? ''} | ${seconds(job.backAt) ?? ''} | ${seconds(job.allToldAt) ?? 'never'} | ${job.allTold ? PARTS.map(part => `${part} ${job.allTold[part]}`).join(', ') : ''} | ${seconds(job.cAt) ?? 'never'} | ${PARTS.map(part => job.starts[part]).join('/')} | ${PARTS.map(part => job.ends[part]).join('/')} | ${job.askedAgain} | ${job.replies.map(({ at, error }) => `${seconds(at)} s${error ? ` refused: ${error.slice(0, 200)}` : ''}`).join(', ') || 0} | ${job.requests} | ${job.open} |`)
   for (const job of jobs.filter(({ reports }) => reports)) {
     lines.push('', `### ${job.cell} ${job.name}`, ...job.wrong, 'What the main chat said:', ...job.reports.map(({ at, text }) => `- ${seconds(at)} s: ${text}`), 'What the page of the main chat shows:', ...job.pages.map(({ at, words, error }) => `- ${seconds(at)} s: ${error ?? `${words.chat} | ${words.line || 'no line'} | ${words.parts.join(' | ')}`}`))
   }

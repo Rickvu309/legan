@@ -7,6 +7,7 @@ const JUDGE_MS = 300
 export const MOST = 50
 const MORE_TRIES = 3
 
+export const NUMBER_TEXT = `The number is ${NUMBER}.`
 export const trioText = (shop, second) => `Start three sub-agents: part A and part B on “First computer”, part C on “${second}”. Part B uses the model Opus. If part A asks for a number, it is ${NUMBER}. Tell me how each of them ended. [trio ${shop}]`
 export const judgeText = shop => `You check the plan of shop ${shop}. I only agree when nothing is open. [judge ${shop} told]`
 export const argueText = (shop, way) => `${way === 'talk' ? 'Let a sub-agent check the plan' : 'Ask the chat that checks the plan'} of shop ${shop}, and talk with it until it agrees. [argue ${shop} ${way}]`
@@ -28,7 +29,7 @@ function itemsOf(messages) {
   const names = new Map()
   const items = []
   for (const message of messages) for (const one of blocksOf(message)) {
-    if (one.type === 'text') items.push({ is: message.role === 'user' ? 'heard' : 'said', text: one.text })
+    if (one.type === 'text') items.push({ is: message.role === 'assistant' ? 'said' : message.role === 'user' || /Delegated task|\[part /.test(one.text) ? 'heard' : 'note', text: one.text })
     if (one.type === 'tool_use') {
       const call = { is: 'call', name: one.name.replace(/^mcp__.*__/, ''), input: one.input, result: null }
       names.set(one.id, call)
@@ -205,13 +206,14 @@ function asArguing(items, { shop, more: kind }, way) {
 
 export function answerOfRole(body, second) {
   const tools = body.tools ?? []
-  const items = itemsOf(body.messages)
+  const all = itemsOf(body.messages)
+  const items = all.filter(({ is }) => is !== 'note')
   const found = roleOf(items)
   if (!found) return null
   if (items.at(-1).text?.startsWith('[SUGGESTION MODE')) return { side: true, shop: found.shop, text: '' }
   const way = [LEGAN, T3].find(({ prefix }) => tools.some(({ name, description }) => name.startsWith(prefix) || (name === 'ToolSearch' && description?.includes(prefix)))) ?? (JSON.stringify(body.messages).includes(T3.prefix) ? T3 : LEGAN)
   const { step, direct, ...rest } = { part: () => asPart(items, found, tools), judge: () => asJudge(items, found), trio: () => asMain(items, found, way, second), argue: () => asArguing(items, found, way) }[found.role]()
-  const heard = items.slice(items.findLastIndex(({ is }) => is === 'said' || is === 'call') + 1).map(({ is, name, text }) => `${is}${name ? ` ${name}` : ''}: ${text.slice(0, 3000)}`)
+  const heard = all.slice(all.findLastIndex(({ is }) => is === 'said' || is === 'call') + 1).map(({ is, name, text }) => `${is}${name ? ` ${name}` : ''}: ${text.slice(0, 3000)}`)
   const answer = { task: found.role, shop: found.shop, part: found.more, heard, ...rest }
   if (direct) return { ...answer, call: direct }
   if (!step) return answer

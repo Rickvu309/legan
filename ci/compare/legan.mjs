@@ -116,13 +116,14 @@ export async function openLegan({ work, real, service, stops }) {
         const read = answer && 'main' in answer ? answer.main : null
         const waits = waitsFor(main, parts)
         const line = goesOnLine(read, waits, parts.filter(one => read?.subagents.find(({ session }) => session === one.id)?.state === 'asks_you').map(one => ({ id: one.id, name: one.title })))
-        return { chat: sessionState(main), line: [line?.lead, line?.text, answer?.messagesUsed && messagesUsedLine(answer.messagesUsed)].filter(Boolean).join(' '), parts: parts.map(one => `${one.title}: ${stateWords(one, null, read?.subagents.find(({ session }) => session === one.id))}`).concat(talksOf(answer).map(talk => `Talk: ${talkFacts(talk, 'Claude Code', talk.needsYou).join(' · ')}`)), raw: { main, parts, answer } }
+        return { chat: sessionState(main), line: [line?.lead, line?.text, answer?.messagesUsed && messagesUsedLine(answer.messagesUsed)].filter(Boolean).join(' '), parts: parts.map(one => `${one.title}: ${stateWords(one, null, read?.subagents.find(({ session }) => session === one.id))}`).concat(talksOf(answer).map(talk => `Talk: ${talkFacts(talk, 'Claude Code', talk.needsYou).join(' · ')}`)), asksPerson: parts.filter(one => read?.subagents.find(({ session }) => session === one.id)?.state === 'asks_you').map(one => latestRun(one).id), raw: { main, parts, answer } }
       }
       const stop = async () => {
         const main = (await sessions()).find(one => one.id === sessionId)
         return call('POST', `/runs/${latestRun(main).id}/stop`)
       }
-      return { began, shown, page, stop, more: text => send(call, text), async isDone() {
+      const reply = (run, text) => call('POST', `/runs/${run}/answer`, { requestId: id(), text })
+      return { began, shown, page, stop, reply, more: text => send(call, text), async isDone() {
         const { run: now } = await call('GET', `/runs/${run.id}`)
         if (['failed', 'stopped', 'lost', 'waiting_input'].includes(now.state)) throw new Error(`Legan: ${now.state} ${now.error}`)
         return now.state === 'done'

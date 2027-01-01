@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: faults, try: 1, more: 1, legan: cb4ea6757129770952044015a88023f48b9dea74 }
+          - { row: faults, try: 1, more: 1, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
           - { row: disagree, try: 1, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
