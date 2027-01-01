@@ -27,11 +27,30 @@ export const comparingWrites = (): ComparingWrites => ({
   async hasWork(tx, workspace, collection, id) {
     const { rowCount } = await tx.query(
       `select 1 from workspace_records where account_id = $1 and not deleted and (
-         ($2 = 'issues' and ((collection = 'activity' and id = $3) or (data ->> 'issue' = $3 and collection <> 'activity') or (collection = 'issues' and data ->> 'parent' = $3)))
-         or ($2 = 'documents' and (data ->> 'document' = $3 and collection <> 'documentVersions' or collection = 'documents' and data ->> 'parent' = $3))
-         or ($2 = 'projects' and (data ->> 'project' = $3 or collection = 'updates' and data ->> 'target' = $3))
+         data ->> $2::text = $3 and collection not in ('activity', 'documentVersions')
+         or collection = 'activity' and (id = $3 or $2 = 'document' and data ->> 'document' = $3)
+         or collection = $2 || 's' and data ->> 'parent' = $3
+         or collection in ('runs', 'agentSessions') and (data -> 'sources' ? $3 or data @> jsonb_build_object('messages', jsonb_build_array(jsonb_build_object('cites', jsonb_build_array(jsonb_build_object('kind', $4::text, 'id', $3::text))))))
+         or collection = 'updates' and data -> 'links' @> jsonb_build_array(jsonb_build_object('type', $4, 'id', $3))
+         or collection in ('projects', 'documents') and coalesce(data -> 'descriptionBody', data -> 'body') @> jsonb_build_array(jsonb_build_object('type', $4, 'ref', $3))
+         or ($2 = 'issue' and (
+           collection = 'documents' and data -> 'copiedFor' ? $3
+           or collection = 'storeValues' and split_part(id, chr(31), 1) = 'favorites' and data -> 'value' @> jsonb_build_array(jsonb_build_object('kind', 'issue', 'id', $3))
+         ))
+         or ($2 = 'document' and (
+           collection = 'projects' and data -> 'resources' ? $3
+           or collection = 'issues' and data -> 'links' ? $3
+           or collection = 'library' and data ->> 'doc' = $3
+           or collection = 'agentSessions' and data -> 'documents' ? $3
+           or collection = 'storeValues' and id = 'pins' and data -> 'value' ? $3
+         ))
+         or ($2 = 'project' and (
+           collection = 'initiatives' and data -> 'projects' ? $3
+           or collection = 'updates' and data ->> 'target' = $3
+           or collection = 'drafts' and split_part(id, chr(31), 1) = $3
+         ))
        ) limit 1`,
-      [workspace, collection, id],
+      [workspace, collection.slice(0, -1), id, collection === 'documents' ? 'doc' : collection.slice(0, -1)],
     )
     return rowCount > 0
   },

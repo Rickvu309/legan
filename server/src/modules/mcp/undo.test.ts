@@ -184,6 +184,7 @@ test('a project used by an initiative stays', async t => {
   const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
   await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
   const result = await b.undo('plan')
+  assert.match(result.content[0].text, /new work/)
   assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
 })
 
