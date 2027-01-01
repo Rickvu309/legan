@@ -21,6 +21,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   const keeping = new Map()
   const waited = new Set()
   const ending = new Set()
+  const coming = new Map()
 
   function readNote(id) {
     try {
@@ -66,7 +67,30 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
     if (note) write({ ...note, commit, finished: true })
   }
 
+  function away(id, { came, cut }) {
+    const note = readNote(id)
+    if (!note) return
+    write({ ...note, away: 'not_brought' })
+    const quit = () => { if (ending.has(id)) cut() }
+    lifetime.addEventListener('abort', quit, { once: true })
+    const settle = async () => {
+      const why = await came
+      const { away: _before, ...now } = readNote(id) ?? {}
+      if (now.run) write(why ? { ...now, away: why } : now)
+    }
+    const done = settle().catch(error => log(`run ${id}: couldn’t note what came of its files: ${error.message}`)).finally(() => {
+      lifetime.removeEventListener('abort', quit)
+      coming.delete(id)
+    })
+    coming.set(id, { cut, done, order: note.order })
+  }
+
+  function instead(order) {
+    for (const [id, one] of coming) if (ending.has(id) && one.order === order) one.cut()
+  }
+
   async function save(note, contextOf, signal) {
+    if (note.away) return { why: note.away }
     const { repo, contain, secrets, identity } = await contextOf(note)
     if (!repo) return { why: 'repo_missing' }
     if (note.finished) return await builtHere(repo.path, note.commit, { signal }) ? note : { why: 'commit_missing' }
@@ -104,7 +128,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
         return { why: reason === 'proxy_cut' ? 'failed' : reason }
       })
       const { commit, files, left, why, finished } = found
-      const answer = commit ? { commit, ...(files && { files }), ...(finished && { finished }) } : { why: why ?? 'failed' }
+      const answer = commit ? { commit, ...(files && { files }), ...(finished && { finished }) } : { why: why ?? 'failed', ...(note.apart && (note.away || why === 'nothing') && { there: true }) }
       await api.unfinished(id, { leaseToken: note.lease, ...answer, ...(left && { left }) }, AbortSignal.any([lifetime, AbortSignal.timeout(saveMs)]))
       log(`run ${id}: ${commit ? `kept its unfinished code as ${commit.slice(0, 10)}` : `kept no unfinished code (${answer.why})`}.`)
       forget(id)
@@ -126,6 +150,8 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
 
   return {
     begin,
+    away,
+    instead,
     saved,
     forget,
     take: ({ id, ended, release, contextOf }) => track((async () => {
@@ -133,6 +159,8 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
       try {
         if (readNote(id)) {
           await ended
+          if (lifetime.aborted) coming.get(id)?.cut()
+          await coming.get(id)?.done
           if (!lifetime.aborted) await keep(id, contextOf)
         }
       } finally {
@@ -144,7 +172,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
         const id = name.replace(/\.json$/, '')
         const note = readNote(id)
         if (lifetime.aborted) return
-        if (active(id) || !validFolder(id)) continue
+        if (active(id) || ending.has(id) || !validFolder(id)) continue
         const dir = note && folderOf(note)
         if (!note || (!dir && !note.finished)) forget(id)
         else if (!dir) await keep(id, contextOf)

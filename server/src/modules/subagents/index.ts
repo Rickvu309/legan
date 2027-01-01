@@ -9,7 +9,7 @@ import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
-import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
+import { createStart, type Call, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
@@ -24,7 +24,7 @@ import { createTalkText } from './talkText.ts'
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
 export type SubagentsHandle = {
-  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>): Promise<StartAnswer>
+  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>, call?: Call): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
   stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent', held?: Holding): Promise<boolean>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>

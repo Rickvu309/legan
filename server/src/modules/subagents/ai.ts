@@ -16,7 +16,7 @@ type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: str
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
 type About = Pick<For, 'main' | 'usual' | 'message'>
-type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
+export type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
 
 const OFF: ReadonlySet<SourcePlace['state']> = new Set(['disconnected', 'source_off', 'sources_off'])
 const ASKS_FOR_ANOTHER: ReadonlySet<string> = new Set(['turned_off', 'only_named', 'costs', 'plan_limit', 'not_ready', 'not_held'])
@@ -202,8 +202,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     return ready.filter((_, i) => able[i]).map(({ agent, source, label }) => ({ agent, name: nameOf(agent), source, label }))
   }
 
-  async function choose(accountId: AccountId, asked: AskedAi | null, about: For): Promise<ChosenAi> {
-    const facts = await known(platform.db, accountId)
+  async function choose(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     const own = asked && (pickOf(asked) || asked.machine) ? asked : null
     const label = own?.source ? facts.places.find(place => at(place, own.source ?? '')) : undefined
     const named = !!own && isNamed(about.message, { ...own, ...(label && { agent: label.agent }) }, label?.label)
@@ -227,7 +226,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     }
   }
 
-  return { choose, check, checkAsked, checkCosts }
+  return { known, choose, check, checkAsked, checkCosts }
 }
 
 export type Ai = ReturnType<typeof createAi>

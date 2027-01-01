@@ -289,7 +289,7 @@ export const GoOnRefused: Story = {
     standIn.reachable = false
     await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
-    await expect(screen.queryByText('Legan goes on with the waiting builds')).toBeNull()
+    await expect(screen.queryByText('This wait is over')).toBeNull()
     await expect(one.getByText(words)).toBeVisible()
     await expect(attempts()[0]!.hold).toMatchObject({ id: 'hld_1', waits: 'go_on' })
     standIn.reachable = true
@@ -641,6 +641,17 @@ export const StoppedWithUnfinishedCode: Story = {
 }
 export const StoppedWithUnfinishedCodeStill: Story = scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: LEFT })] })
 
+const lostOnTheWay = (why: string) => scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { target: THERE, unfinished: { why, there: true } })] })
+export const StoppedFilesDidNotComeBack: Story = {
+  ...lostOnTheWay('proxy_cut'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('You stopped this build. The agent worked on Workstation, and its files couldn’t be brought back from there, so the next build can’t go on from them.')).toBeVisible()
+    await expect(within(canvasElement).queryByRole('button', { name: 'Go on from the unfinished code' })).toBeNull()
+  },
+}
+export const StoppedFilesHeldAKey: Story = lostOnTheWay('change_holds_key')
+
 const ON_WORKSTATION = { ...THERE, machine: THERE.accountMachine, machineName: THERE.accountMachineName }
 const NOT_HERE: Scene = {
   stage: 'failed',
@@ -702,12 +713,23 @@ export const MoveDialog: Story = {
   },
 }
 
-export const MoveWithoutTheFiles: Story = {
+export const MoveWithFilesFromThere: Story = {
   ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE })] }),
   play: async ({ canvasElement }) => {
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
-    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes\./)).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Legan stops this build, brings what the agent has written back from Workstation to Studio Mac, and saves it. Then attempt 2 goes on from it on Workstation.')).toBeVisible())
+    await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation' })).not.toHaveAttribute('aria-disabled'))
+    await expect(dialog.queryByText('What the agent has written can be lost')).toBeNull()
+  },
+}
+
+export const MoveWithoutTheFiles: Story = {
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE })], computers: { runnerVersion: '0.2.255' } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
+    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes, because Legan on one of the two computers is too old\./)).toBeVisible())
     await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).not.toHaveAttribute('aria-disabled'))
   },
 }
