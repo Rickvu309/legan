@@ -11,13 +11,7 @@ test('in the demo a record made now is from the demo’s own day, after everythi
   assert.match(whenText(nowISO()), /^Today, 5:3\d PM$/)
 })
 
-test('time still passes', async () => {
-  const before = nowMs()
-  await new Promise(resolve => setTimeout(resolve, 15))
-  assert.ok(nowMs() - before >= 10)
-})
-
-test('a clock that is set for the whole page is followed', () => {
+test('a clock that is set for the whole page is followed', t => {
   const set = MachineDate.parse('2026-12-18T03:30:00.000Z')
   globalThis.Date = class extends MachineDate { static override now() { return set } } as DateConstructor
   try {
@@ -25,5 +19,9 @@ test('a clock that is set for the whole page is followed', () => {
   } finally {
     globalThis.Date = MachineDate
   }
-  assert.ok(nowMs() > set)
+  let real = MachineDate.now()
+  t.mock.method(MachineDate, 'now', () => real)
+  const before = nowMs()
+  real += 1000
+  assert.equal(nowMs(), before + 1000)
 })
