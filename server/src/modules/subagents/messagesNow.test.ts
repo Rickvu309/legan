@@ -516,6 +516,18 @@ test('a message the agent has cannot be changed, and one that is not known can',
   assert.deepEqual(await s.rows(), ['One read', '- stopped'])
 })
 
+test('a message the agent has read is not replaced by the answer to its question', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [one] = await s.handed(spec, 'One')
+  const [item] = await s.line()
+  await s.says(spec, s.about(one!, 'read'))
+  await s.says(spec, { type: 'question', text: 'Which one?' })
+  const before = await s.messages()
+  const said = await s.request<{ error?: { code: string } }>(`/api/runs/${spec.id}/answer`, { text: 'Changed', requestId: 'changed', insteadOf: [item!.requestId] })
+  assert.deepEqual([said.status, said.error?.code, await s.messages()], [409, 'already_given', before])
+})
+
 test('a message from an agent is never given into work that goes on', async () => {
   const s = await open()
   const spec = await s.begin()
