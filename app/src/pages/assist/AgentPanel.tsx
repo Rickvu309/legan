@@ -731,7 +731,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     field.focus({ preventScroll: true })
     field.setSelectionRange(prompt.length, prompt.length)
   }
-  const send = useSendWhenChecked(runChoice.edit, text, (later?: true) => {
+  const send = useSendWhenChecked(session?.id, runChoice.edit, [text, quote, dropped, st.document, attach.pill.uploads?.files.map(({ key }) => key)], (later?: true) => {
     const q = text.trim()
     if (!q || runChoice.unable.length) return
     if (runChoice.unready?.blocked) return

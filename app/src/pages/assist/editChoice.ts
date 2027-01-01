@@ -48,7 +48,7 @@ export function forSending(original: Original, chosen: SourceAnswer['chosen']): 
   return { ...original, pick: next, ...(next.machine !== pick.machine && { machineId: next.machine }), ...(next.model !== pick.model && { model: next.model }) }
 }
 
-export type EditPreview = { original: Original; problem: string | null; isChecking?: true; retry?: () => void }
+export type EditPreview = { original: Original; problem: string | null; isChecking?: true; asksAgain?: string | null; retry?: () => void }
 
 export function previewOf(original: Original, { chosen, refused }: SourceAnswer, target: Parameters<typeof modelStill>[0], known: boolean, retry?: () => void): EditPreview {
   const sent = !original.pick && known && chosen ? { ...original, model: chosen.model } : forSending(original, chosen)

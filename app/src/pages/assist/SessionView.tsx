@@ -977,7 +977,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const field = useRef<HTMLTextAreaElement>(null)
   const mention = useMentions(field, text, setText, useChatMentions(session.id))
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
-  const send = useSendWhenChecked(edit, text, (body?: string) => {
+  const send = useSendWhenChecked(session.id, edit, [text, quote, uploads?.files.map(({ key }) => key)], (body?: string) => {
     if (reason) return
     if (!followUp(session.id, body ?? text, { preview: edit, documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()

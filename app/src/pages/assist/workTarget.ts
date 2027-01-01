@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
-import { isAddress } from '../../lib/accounts/accounts.ts'
+import { isAddress, useAccounts } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
 import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import { asksAgain } from './confirmEdit.ts'
 import { editPick, previewOf, resolveEdit } from './editChoice.ts'
 import type { Original } from './keptExtras.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, standsInFor, workPick, type RunRecord } from './runModel.ts'
@@ -171,6 +172,7 @@ export function useWorkTarget(ask: RunsAsk, original?: Original) {
   const listed = useStore(s => s.computers)
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
+  const accounts = useAccounts()
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
   const pick = original && editPick(original)
   const editing = !!(pick || original?.agent || original?.model || original?.machineId)
@@ -188,7 +190,9 @@ export function useWorkTarget(ask: RunsAsk, original?: Original) {
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, ready: agentIds, agentIds: agentsWith({ ...target, agentIds }, agent, known ? chosen?.agent : null) }
   }, [computer, listed, chosen, known, machine, agent, places])
-  const edit = editing && original ? previewOf(original, resolution, found.target, known, retry) : undefined
+  const preview = editing && original ? previewOf(original, resolution, found.target, known, retry) : undefined
+  const place = { account: accounts.find(({ source }) => source === chosen?.source), computer: listed?.find(({ id }) => id === chosen?.machine)?.name }
+  const edit = preview && original && { ...preview, asksAgain: known ? asksAgain(original, preview.original, chosen, place) : null }
   const label = edit && found.chosen && chosen?.label ? chosen.label + ' on ' + found.chosen.name : chosen?.label
   const uses: WillUse | null = known && label ? { label, several: editing || several || goesOnThroughHub(chosen), why: editing ? null : hubWhy(chosen, places, found.list) } : null
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds

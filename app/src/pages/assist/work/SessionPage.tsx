@@ -262,7 +262,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
-  const send = useSendWhenChecked(edit, text, (later?: true) => {
+  const send = useSendWhenChecked(session.id, edit, [text, quote, pane.document, attach.pill.uploads?.files.map(({ key }) => key)], (later?: true) => {
     if (followUp(session.id, text, { later, preview: edit, documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
       if (quote) setQuote(null)
