@@ -120,11 +120,10 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
       const machine = computer === null ? null : await computerNamed(call.actor, computer)
       const pick = program && { agent: program, model, machine }
       const batch = await db.tx(async tx => {
-        const scope = await call.scopeIn(tx)
+        await call.scopeIn(tx)
         const found = await read.idsOf(tx, call.actor, 'work_order', ids)
         const orders = found.filter(one => one !== null)
         if (orders.length !== ids.length) throw new ToolRefused(MISSING)
-        await scope.require({ workOrders: orders })
         if (new Set(orders).size !== orders.length) throw new ToolRefused('Give each work order once.')
         const project = (await records.get(call.actor.workspace, 'workOrders', orders[0]!, { tx }))?.data?.project
         if (!project) throw new ToolRefused(MISSING)
