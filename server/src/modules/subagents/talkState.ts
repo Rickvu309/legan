@@ -25,9 +25,10 @@ export function workEnd(item: WorkItem | undefined, isClosed: boolean): RowEnd {
   if (!item) return { state: 'done', why: null }
   const { progress: { runId, state, goesOn, reason, error } } = item
   if (runId === item.line && state === 'queued') return { state: 'waits_for_chat', why: null }
+  if (state === 'stopped' || state === 'failed') return { state, why: whyFor(item.refusal ?? reason, isClosed ? null : error) }
   if (state === 'waiting_input' || item.waitsForConsent) return { state: 'waits', why: null }
   if (goesOn || ON_ITS_WAY.has(state)) return { state: 'works', why: null }
-  if (state === 'done' || state === 'stopped') return { state, why: null }
+  if (state === 'done') return { state, why: null }
   return { state: 'failed', why: whyFor(item.refusal ?? reason, isClosed ? null : error) }
 }
 
@@ -53,6 +54,6 @@ export function shownOf({ latest, review, messages }: Talk, ends: ReadonlyMap<st
   return {
     kind: isReview ? 'review' : row.kind === 'work' ? 'work' : 'question', state, round: isReview ? standing.round + Number(isUnanswered) : 0, mostRounds: MOST_ROUNDS,
     openPoints: isReview && (state === 'open' || state === 'undecided' || state === 'left') ? standing.open?.points.length ?? 0 : 0, messages,
-    needsYou: state === 'undecided' && asking.isSameRequest, mayStop: state === 'open' || latest.some(one => one.kind !== 'work' ? STOPS.has(ends.get(one.run)!.state) : ends.get(one.run)!.state === 'waits_for_chat'), why: state === 'failed' ? end.why : isReview && state === 'stopped' && asking.shutBy && !isStopped && end.state === 'done' ? WHY_SHUT[asking.shutBy] : null,
+    needsYou: state === 'undecided' && asking.isSameRequest, mayStop: state === 'open' || latest.some(one => one.kind !== 'work' ? STOPS.has(ends.get(one.run)!.state) : ends.get(one.run)!.state === 'waits_for_chat'), why: state === 'failed' || (state === 'stopped' && row.kind === 'work') ? end.why : isReview && state === 'stopped' && asking.shutBy && !isStopped && end.state === 'done' ? WHY_SHUT[asking.shutBy] : null,
   }
 }

@@ -84,7 +84,7 @@ const filesAgreed = (rows: readonly Wish[], asked: string): WishFile[] => rows.f
 type Use = { accountId: AccountId; main: string; run: RunId; kind: SubagentsWishKind; files?: readonly Going[]; sentAt?: Date }
 export type Agreement = 'agreed' | 'said_no' | 'mark_unseen'
 
-const current = (row: Wish, read: Date | null): boolean => !read || !!row.endedAt && row.endedAt > read
+const current = (row: Wish, read: Date | null): boolean => !read || !!row.endedAt && row.endedAt >= read
 
 export async function agreements(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker' | 'lastRead'>, { accountId, main, run, kind, files = [], sentAt }: Use): Promise<ReadonlyMap<string, Agreement>> {
   const all = (await wishesOf(q, accountId, main)).filter(({ state }) => state === 'sent' || state === 'no')

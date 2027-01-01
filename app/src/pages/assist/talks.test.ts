@@ -53,6 +53,7 @@ test('questions and work have their own words', () => {
   assert.equal(talkMark(talk('waits', { kind: 'work' }), false).status, 'waiting')
   assert.equal(work('done'), 'Codex | Work | Done')
   assert.equal(work('stopped'), 'Codex | Work | Stopped')
+  assert.equal(work('stopped', { why: 'That chat was deleted.' }), 'Codex | Work | Stopped. That chat was deleted.')
   assert.equal(work('failed', { why: 'Its plan limit is used up.' }), 'Codex | Work | Failed. Its plan limit is used up.')
 })
 

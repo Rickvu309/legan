@@ -15,16 +15,23 @@ const WHAT: Record<Choice, string> = {
   named: 'An agent uses only the chats that you name with @ in your message, and the sub-agents it started.',
 }
 
+const READ_ONLY: Record<Choice, string> = {
+  any: 'When your request needs it, an agent reads your other chats. What it reads goes to the company of its AI.',
+  ask: 'Legan asks you before an agent reads another chat. Until you say yes, it sees only titles and times. Chats you name with @ need no question.',
+  named: WHAT.named,
+}
+
 const choiceOf = (stored: string | undefined): Choice => (stored === undefined ? 'any' : stored === 'ask' ? 'ask' : 'named')
 
 export function OtherChatsSetting() {
   const here = useSubagentsHere()
+  const on = useStore(s => s.computer.subagents?.on)
   const chosen = useStore(s => choiceOf(s.computer.otherChats))
   if (!here) return null
   return (
     <SettingsSection className="s-section" title="Your other chats">
       <SettingsCard flush>
-        <SettingsRow label="Your other chats that agents may use" description={WHAT[chosen]}>
+        <SettingsRow label="Your other chats that agents may use" description={(on ? WHAT : READ_ONLY)[chosen]}>
           <Select {...fieldPick} value={chosen} ariaLabel="Your other chats that agents may use" width={200} options={CHOICES}
             onChange={value => setComputer({ otherChats: value === 'any' ? undefined : value as OtherChats })} />
         </SettingsRow>

@@ -12,7 +12,7 @@ type Story = StoryObj<typeof meta>
 
 const SETTINGS = '/settings/agents'
 const LABEL = 'Your other chats that agents may use'
-const set = (otherChats: string | undefined, here = true) => ({ setup: () => update(s => ({ subagentsHere: here, computer: { ...s.computer, otherChats: otherChats as OtherChats | undefined } })) })
+const set = (otherChats: string | undefined, here = true, on = true) => ({ setup: () => update(s => ({ subagentsHere: here, computer: { ...s.computer, subagents: { on }, otherChats: otherChats as OtherChats | undefined } })) })
 const choice = (canvasElement: HTMLElement, value: string) => within(canvasElement).findByRole('button', { name: `${LABEL}: ${value}` })
 const choose = async (canvasElement: HTMLElement, from: string, to: string) => {
   await userEvent.click(await choice(canvasElement, from))
@@ -29,7 +29,23 @@ export const Any: Story = {
     await expect(c.getByText(/^An agent uses only the chats that you name with @/)).toBeVisible()
     await choose(canvasElement, 'Only chats I name', 'Any of my chats')
     await expect(getState().computer.otherChats).toBeUndefined()
-    await expect(c.getByText(/^When your request needs it, an agent reads your other chats/)).toBeVisible()
+    await expect(c.getByText(/^When your request needs it, an agent reads your other chats, asks them questions/)).toBeVisible()
+  },
+}
+
+export const ReadingOnly: Story = {
+  ...page(SETTINGS, set(undefined, true, false)),
+  name: 'Any of my chats with sub-agents off',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^When your request needs it, an agent reads your other chats\. What it reads/)).toBeVisible()
+  },
+}
+
+export const AskReadingOnly: Story = {
+  ...page(SETTINGS, set('ask', true, false)),
+  name: 'Ask me first with sub-agents off',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^Legan asks you before an agent reads another chat\. Until you say yes/)).toBeVisible()
   },
 }
 

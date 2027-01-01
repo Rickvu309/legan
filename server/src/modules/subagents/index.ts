@@ -22,6 +22,7 @@ import { createTalkStop } from './reviews.ts'
 import { createStillGoes } from './stillGoes.ts'
 import { createMoveSuggestions } from './moveSuggestions.ts'
 import { createWishes } from './wishes.ts'
+import { chatsWaitingOn } from './workConsent.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
 
@@ -60,7 +61,13 @@ export const subagents: Module<SubagentsHandle> = {
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
-    work.brings(wakeUp.brings)
+    work.brings({
+      ...wakeUp.brings,
+      async answered(tx, accountId, session) {
+        if (!store.on(accountId)) return
+        for (const main of await chatsWaitingOn(tx, accountId, session)) await talks.changed(tx, accountId, main)
+      },
+    })
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)

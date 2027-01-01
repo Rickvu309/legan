@@ -75,14 +75,14 @@ const block = async (canvasElement: HTMLElement) => within(await within(canvasEl
 const fits = (el: HTMLElement) => expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth)
 
 export const Waiting: Story = {
-  ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1, used: { all: 1_240_000, cached: 900_000, notCounted: 1 } }),
+  ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1, used: { all: 1_240_000, cached: 900_000, notCounted: 0, others: 1 } }),
   name: 'A chat waits for its sub-agents, and one can be stopped',
   play: async ({ canvasElement }) => {
     const c = await block(canvasElement)
     await expect(await c.findByText('Waiting for 2 sub-agents.', { selector: 'strong' })).toBeVisible()
     for (const fact of [/^Codex, /, 'Working', 'Waiting for its turn']) await expect(c.getByText(fact)).toBeVisible()
     await expect(c.getAllByText('Studio')).toHaveLength(3)
-    await expect(c.getByText('This request used 1,240,000 tokens so far, 900,000 of them from the cache. Not all are counted.')).toBeVisible()
+    await expect(c.getByText('This request used 1,240,000 tokens so far, 900,000 of them from the cache. Other chats are not counted.')).toBeVisible()
     await expect(c.getByRole('link', { name: 'Compare the hotel offers' })).toHaveAttribute('href', expect.stringContaining('/work/sub-hotels'))
     await expect(c.queryByRole('button', { name: 'Stop “Compare the hotel offers”' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Stop all sub-agents' })).toBeVisible()

@@ -210,11 +210,12 @@ export const QuestionsAndWork: Story = {
     talk('waits_for_chat', { id: 'talk-3', chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
     talk('waits', { id: 'talk-4', mayStop: false, chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
     talk('done', { id: 'talk-5', chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
+    talk('stopped', { id: 'talk-6', chat: SLIDES, kind: 'work', round: 0, messages: 1, why: 'The agent took the work back.' }),
   ]),
   name: 'Talks without a review: questions and work',
   play: async ({ canvasElement }) => {
     const c = await section(canvasElement)
-    for (const words of ['1 question', 'Answered', '3 messages', 'Waits until that chat is free', 'Waits for your answer', 'Done']) await expect(c.getByText(words)).toBeVisible()
+    for (const words of ['1 question', 'Answered', '3 messages', 'Waits until that chat is free', 'Waits for your answer', 'Done', 'Stopped. The agent took the work back.']) await expect(c.getByText(words)).toBeVisible()
   },
 }
 
