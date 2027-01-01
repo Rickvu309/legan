@@ -3535,7 +3535,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       const byPerson = input.chosen === 'by the person in the app' || !!input.repeats || !!input.previous
       if (byPerson && await sourceClosed(tx, inserted)) throw notFound()
-      await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
+      await passOnChats(tx, accountId, id, { carries: input.carries ?? [], quotes: (input.quote ?? []).map(place => place.run) })
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
       await requireSwitchedOn()
