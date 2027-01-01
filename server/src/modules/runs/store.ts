@@ -1359,6 +1359,8 @@ export type QueueInput = {
 
 const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.' }
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
+export type WorkAbout = { issue: string; project?: never } | { project: string; issue?: never }
+
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
 const endedByIssue = (row: Pick<RunRow, 'state' | 'reason'>): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
@@ -1525,6 +1527,7 @@ export type Store = {
   sourceMoved(move: SourceMoved): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
   issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void>
+  isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean>
   issuesGone(gone: IssuesGone): Promise<void>
   filesLooked(looked: FilesLooked): Promise<void>
 }
@@ -3406,6 +3409,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
+      if (input.issueId && issue && !(await records.get(accountId, 'issues', input.issueId, { tx }))?.data) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
       await requireSwitchedOn()
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
       if (reach.mode === 'outside' && !input.issueId) {
@@ -5251,6 +5255,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (issues.length) await platform.outbox.add(tx, ISSUES_GONE_TOPIC, newId('gone', clock.now().getTime()), { order: 'none', owner: accountId, issues } satisfies IssuesGone & { order: 'none' })
   }
 
+  async function isWorkingOn(tx: Tx, accountId: AccountId, { issue = null, project = null }: WorkAbout): Promise<boolean> {
+    const { rows } = await tx.query<{ works: boolean }>(
+      `select exists (select 1 from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
+         and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2))) as works`,
+      [accountId, issue, project],
+    )
+    return !!rows[0]?.works
+  }
+
   async function issuesGone({ owner, issues }: IssuesGone): Promise<void> {
     const { rows } = await db.query<{ id: string }>(
       `select distinct session_id as id from runs_runs r where account_id = $1 and turn is null and ${UNFINISHED}
@@ -5680,6 +5693,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     sourceMoved,
     accountEnded,
     issuesDeleted,
+    isWorkingOn,
     issuesGone,
     filesLooked,
   }
