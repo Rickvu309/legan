@@ -16,6 +16,7 @@ import { pickDefault } from '../../lib/defaultAgent/pickDefault.ts'
 import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
+import { detailsMine, isShared } from './sharingFacts.ts'
 import './computer.css'
 import { savedComputer } from './workRoutes.ts'
 
@@ -26,7 +27,7 @@ export const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'>
 export function ComputerRows() {
   const list = useStore(s => s.computers) ?? NONE
   const { one, jobs } = use(ComputersPlace)
-  return list.map(computer => (
+  return list.filter(computer => detailsMine(computer) && !isShared(computer)).map(computer => (
     <Fragment key={computer.id}>
       <Readable computer={computer} instead={<UnreadableRow computer={computer} />}><SeenRow computer={computer} to={one(computer.id)} /></Readable>
       {jobs?.(computer.id)}

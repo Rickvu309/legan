@@ -324,6 +324,12 @@ export function createApi({
         await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
       },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
+      setAudience: async (machineId: string, audience: { kind: 'person' | 'workspace' } | { kind: 'team'; team: string }) => {
+        await request('PUT', `/machines/${segment(machineId)}/audience`, { json: audience })
+      },
+      answerAudience: async (machineId: string, yes: boolean, requestedAt: string) => {
+        await request('POST', `/machines/${segment(machineId)}/audience/answer`, { json: { yes, requestedAt } })
+      },
       setSource: async (machineId: string, sourceId: string, on: boolean) => {
         await request('PUT', `/machines/${segment(machineId)}/sources/${segment(sourceId)}`, { json: { on } })
       },

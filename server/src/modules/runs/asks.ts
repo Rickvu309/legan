@@ -7,7 +7,7 @@ import { notedWith } from './watched.ts'
 import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
-import { withUsual } from './chosenModel.ts'
+import { modelLabel, withUsual } from './chosenModel.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
@@ -183,6 +183,9 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       }
       const chosen = can(agent, 'botConversation') ? (last.source && !notOn ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
       if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen, nextModel: modelOf(chosen, last) }
+      const lost = last.bound?.model
+      const isReady = (model: string | null) => !!placed({ agent, model }, outside, { bound: model === null ? null : last.bound, picked_account: null })
+      if (lost !== undefined && !isReady(lost) && isReady(null)) return refusal('not_ready', `That chat uses ${modelLabel(lost)}, and no computer that can answer now has this model. Read the chat with read_chat.`)
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },
 

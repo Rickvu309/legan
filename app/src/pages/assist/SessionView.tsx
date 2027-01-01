@@ -1,4 +1,4 @@
-import { FACTORY_ACCESS_WORDS } from '../../lib/presentation.ts'
+import { stopWords } from '../../lib/presentation.ts'
 import { Fragment, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
@@ -493,7 +493,7 @@ function endLine(run: Run, last: Shown | undefined) {
   if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
   if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
   if (run.moving?.state === 'refused') return notMoved(run.moving)
-  if (run.state === 'stopped' && run.reason === 'factory_access_lost') return FACTORY_ACCESS_WORDS
+  if (run.state === 'stopped' && stopWords(run.reason)) return stopWords(run.reason)!
   if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped Legan.'
   return 'Legan finished.'
 }
@@ -574,7 +574,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
-      {noneWith && <p className="ses-note">No other account has {noneWith}. To go on now, choose another model for your next message.</p>}
+      {noneWith && <p className="ses-note">No other account in your order has {noneWith}. To go on now, choose another model for your next message.</p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           <GoOn session={session} next={next} onSent={keepFocus} />

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, ComputerSharing, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import { listed } from '../../platform/agents/agentList.ts'
 import { gapAt, holdsFor } from '../../platform/holders/holders.ts'
@@ -12,7 +12,7 @@ export const COLLECTION = 'computers'
 
 export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null; forks?: true; takesMessages?: true; messagesStay?: true }
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs'>
+export type Shown = Required<Omit<SharedComputer, keyof ComputerSharing | 'id' | 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'pullOptions' | 'readsGithub' | 'readsIssues' | 'notTaken' | 'updateCommand' | 'sameAs'>
 
 export type ComputerRow = {
   name: string

@@ -104,12 +104,12 @@ export function checkedText(all: readonly Checked[], left = 0): string {
   return [...(from > 0 || left ? [older] : []), lines.slice(from).join('\n'), tail].join('\n\n')
 }
 
-export const stoppedText = (one: Who, { isStopped, unread, mayHaveRead = false, isPersons = false, goesOn = false }: { isStopped: boolean; unread: number; mayHaveRead?: boolean; isPersons?: boolean; goesOn?: boolean }): string => {
+export const stoppedText = (one: Who, { isStopped, stopping = false, unread, mayHaveRead = false, isPersons = false, goesOn = false }: { isStopped: boolean; stopping?: boolean; unread: number; mayHaveRead?: boolean; isPersons?: boolean; goesOn?: boolean }): string => {
   const its = unread === 1 ? 'your message that waited for it' : `your ${unread} messages that waited for it`
   if (isPersons) return [`The person works with ${headOf(one)} in its own chat now, so you can’t stop it.`, unread > 0 && `But ${its} ${unread === 1 ? 'was' : 'were'} taken back, and it won’t read ${unread === 1 ? 'it' : 'them'}.`].filter(Boolean).join(' ')
   if (goesOn) return `${unread === 1 ? 'Your message' : `Your ${unread} messages`} for ${headOf(one)} ${unread === 1 ? 'was' : 'were'} taken back, and it won’t read ${unread === 1 ? 'it' : 'them'}. It isn’t stopped: it goes on with a message of the person.`
-  if (!isStopped) return `${headOf(one)} had ended before, so there was nothing to stop.`
-  return [`${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${its}.`, mayHaveRead && 'It may already have read your last message.'].filter(Boolean).join(' ')
+  if (!isStopped && !stopping) return `${headOf(one)} had ended before, so there was nothing to stop.`
+  return [stopping ? `${headOf(one)} is already being stopped.` : `${headOf(one)} is stopped. What it has done so far stays in its chat.`, unread > 0 && `It didn’t read ${its}.`, mayHaveRead && 'It may already have read your last message.'].filter(Boolean).join(' ')
 }
 
 const HAS_TASK = ' has its next task.'

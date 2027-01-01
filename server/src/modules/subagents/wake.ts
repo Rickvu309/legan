@@ -9,6 +9,7 @@ import { AFTER_A_RESTART, createGoesOn, endedBefore, endedByItsComputer, type Fa
 import type { Ai } from './ai.ts'
 import { deletedOf, deletedProgress, goneRun, goneSession, isDeleted, keepDeleted } from './deleted.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
+import { mainStopped } from './mainStop.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { shownEnd } from './askEnds.ts'
@@ -219,13 +220,15 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       const own = mine.filter(one => !(run.lostAt && one.at < run.lostAt && (one.what === 'lost' || one.what === 'reported')) && !(work?.heldSince && one.at < work.heldSince && one.what === 'cant_start'))
       const lost = mine.find(({ what }) => what === 'lost')
       const askRow = askByRun.get(run.runId)
+      const start = byRun.get(run.runId) ?? byRun.get(endedBefore(run)!)
       const from = askRow ? { each: true } : work ? { each: false } : asked.get(run.runId)
       const isByMain = !!run.writtenBy?.chat
       const earlier = every.slice(0, i).flatMap(({ sessionId, question }) => (sessionId === run.sessionId && question ? [question] : []))
       return {
+        ...(start?.mainStop && { mainStop: start.mainStop }),
         run: run.runId, session: run.sessionId, state: run.state, isNewest: !!askRow || (work ? work.isNewest : newest.get(run.sessionId) === run.runId && !startsNext.has(run.sessionId)), ...(work?.dueAt !== undefined && { dueAt: work.dueAt }), isAsked: !!from || (!work && newest.get(run.sessionId) === run.runId && !!messages?.goes.has(run.sessionId) && !ENDED.has(run.state)), ...(wentOn.has(run.runId) && { wentOn: true }), each: !!from?.each && (!!askRow || !!work || !isFollowed(run, i)), cause: askRow ? 'agent_not_ready' : run.cause, createdAt: run.createdAt, lostAt: run.lostAt, losses: lost ? lost.times - Number(own.includes(lost)) : 0,
         waitsSince: own.find(({ what }) => what === 'waits')?.at ?? null,
-        stoppedBy: askRow ? askRow.stoppedBy ?? (run.reason === 'ask_too_late' ? 'main_agent' : null) : work?.stoppedBy ?? (byRun.get(run.runId) ?? byRun.get(endedBefore(run)!))?.stoppedBy ?? null,
+        stoppedBy: askRow ? askRow.stoppedBy ?? (run.reason === 'ask_too_late' ? 'main_agent' : null) : work?.stoppedBy ?? start?.stoppedBy ?? null,
         question: run.state !== 'waiting_input' ? null : isByMain && !work ? hears({ question: run.question ?? '', isByLegan: run.asksWhat, earlier }) : 'person',
         ...(work && { tellsQuestion: true }), askedPerson: !isByMain || own.some(({ what }) => what === 'asked_person'),
         endedAt: run.endedAt,
@@ -477,8 +480,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!seen || seen.person !== person) return null
     const { decision: { ready, goesOn, until } } = seen
     const all = seen.subs.filter(sub => sub.isNewest && !seen.names.get(sub.session)?.isWish && !isDeleted(sub.run)).map((sub): Waiting => {
+      const stoppedBy = sub.stoppedBy === 'with_main' && sub.mainStop && sub.mainStop !== seen.turns.at(-1)?.runId ? null : sub.stoppedBy
       const { state, waits: why, resetsAt, person: its } = seen.at.get(sub.run)!
-      return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && its === person && { until: resetsAt }), ...(sub.stoppedBy && { stoppedBy: sub.stoppedBy }) }
+      return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && its === person && { until: resetsAt }), ...(stoppedBy && { stoppedBy }) }
     })
     if (!all.length) return null
     const isAsked = ({ session }: Waiting) => !!seen.names.get(session)?.isAsked
@@ -500,7 +504,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const inTurn = new Map(seen.told.flatMap(one => (turn && one.toldIn === turn.runId ? [[one.run, one] as const] : [])))
     const isBrought = (run: RunId) => inTurn.has(run)
     const isAwaited = (sub: SubRun) => ready.has(sub.run) || (sub.isNewest && !ENDED.has(sub.state))
-    const its = seen.subs.filter(sub => sub.session === session && sub.isAsked && sub.stoppedBy !== 'with_main' && (isAwaited(sub) || isBrought(sub.run)))
+    const its = seen.subs.filter(sub => sub.session === session && sub.isAsked && !mainStopped(sub) && (isAwaited(sub) || isBrought(sub.run)))
     const start = (await store.latest(tx, accountId, main)).find(row => row.session === session)
     const hadMessage = seen.gone.has(session)
     if ((!its.length && !hadMessage) || !start) return

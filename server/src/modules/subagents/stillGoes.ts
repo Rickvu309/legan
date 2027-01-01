@@ -1,6 +1,7 @@
 import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { SubRun } from './decide.ts'
+import { mainStopped } from './mainStop.ts'
 import { firstRequest } from './mayWrite.ts'
 import type { WakeUp } from './wake.ts'
 
@@ -18,7 +19,7 @@ export function createStillGoes({ read, runs: { chats } }: Deps): StillGoes {
     const last = (await chats.newest(tx, accountId, [main])).get(main)
     if (!last || (await firstRequest(tx, chats, accountId, last.runId)).run !== request) return false
     if (last.goesOn || !seen) return last.goesOn
-    const isUntold = ({ run, what }: (typeof seen.decision.ready)[number]) => (what !== 'stopped' && !run.startsWith(IN_LINE)) || seen.subs.find(sub => sub.run === run)?.stoppedBy !== 'with_main'
+    const isUntold = ({ run, what }: (typeof seen.decision.ready)[number]) => (what !== 'stopped' && !run.startsWith(IN_LINE)) || !seen.subs.some(sub => sub.run === run && mainStopped(sub))
     return seen.wants.length > 0 || seen.subs.some(isUnfinished) || seen.decision.ready.some(isUntold)
   }
 

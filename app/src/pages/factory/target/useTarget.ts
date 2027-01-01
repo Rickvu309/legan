@@ -13,7 +13,7 @@ import { useFleet } from '../kit/fleet.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
-import { clickOn, heardPick, sourceOf } from './clicks.ts'
+import { clickOn, heardModel, heardPick, isModelClicked, sourceOf } from './clicks.ts'
 import { standIn } from './standIn.ts'
 import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
@@ -88,6 +88,7 @@ export type Target = {
   choice: Choice
   touched: boolean
   clicked: Clicked | null
+  modelClicked: boolean
   state: TargetState
   ready: boolean
   about: string | null
@@ -122,6 +123,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   const pick = (next: Partial<Choice>) => {
     const full = picked(facts, order.repository, choice, next)
     if (next.account) heardPick(order.id, sourceOf(readTarget(facts, order.repository, full), full))
+    if (next.model !== undefined) heardModel(order.id, next.model)
     const { machine, account, model } = full
     if (!machine || !account || order.stage === 'delivered') return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
@@ -142,5 +144,5 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
   const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
-  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: clickOn(order.id), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
+  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: clickOn(order.id), modelClicked: isModelClicked(order.id, choice.model), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }

@@ -204,7 +204,8 @@ test('a chat at its limit ends its work when Legan gives up, and not before', as
 
 test('“Stop all” in the chat ends the work with its last answer', async () => {
   const { s, main, its, sub } = await waiting()
-  await s.subagents.stopAll(s.me, s.me, its.sessionId)
+  assert.equal(await s.subagents.stopAll(s.me, s.me, its.sessionId), 1)
+  assert.equal(await s.subagents.stopAll(s.me, s.me, its.sessionId), 0)
   await s.report(sub, [{ type: 'stopped' }])
   assert.match(await heard(s, main), new RegExp(BETWEEN))
 })
