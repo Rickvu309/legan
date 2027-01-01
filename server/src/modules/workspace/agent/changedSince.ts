@@ -21,7 +21,7 @@ export const comparingWrites = (): ComparingWrites => ({
   async hasWork(tx, workspace, collection, id) {
     const { rowCount } = await tx.query(
       `select 1 from workspace_records where account_id = $1 and not deleted and (
-         ($2 = 'issues' and ((data ->> 'issue' = $3 and collection <> 'activity') or (collection = 'issues' and data ->> 'parent' = $3)))
+         ($2 = 'issues' and ((collection = 'activity' and id = $3) or (data ->> 'issue' = $3 and collection <> 'activity') or (collection = 'issues' and data ->> 'parent' = $3)))
          or ($2 = 'documents' and (data ->> 'document' = $3 and collection <> 'documentVersions' or collection = 'documents' and data ->> 'parent' = $3))
          or ($2 = 'projects' and (data ->> 'project' = $3 or collection = 'updates' and data ->> 'target' = $3))
        ) limit 1`,

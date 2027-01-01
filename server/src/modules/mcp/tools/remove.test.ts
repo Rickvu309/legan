@@ -66,7 +66,7 @@ for (const { name, shared, delete: { collection, id }, rows, gone, changed, bin 
     if (shared) await b.c.join(owner, await b.c.person('Workshop'))
     const { use, id: connection } = await b.connect(owner)
     const before = await storedRows(b.c, owner.workspace)
-    const answer = factOf(await use('delete', ask(KIND_OF[collection] as Kind, id, before.get(`${collection}/${id}`)?.rev)))
+    const answer = factOf(await use('delete', { ...ask(KIND_OF[collection] as Kind, id, before.get(`${collection}/${id}`)?.rev), request_id: 'remove' }))
     const after = await storedRows(b.c, owner.workspace)
     const { [`${BIN}/${id}`]: kept, ...others } = movedIn(before, after).changed
     assert.deepEqual(movedIn(before, after).gone.toSorted(), gone.toSorted())
@@ -75,6 +75,13 @@ for (const { name, shared, delete: { collection, id }, rows, gone, changed, bin 
     const { records } = await loggedIn(b, connection)
     assert.deepEqual(inOrder(records), inOrder(movedIn(before, after).records))
     assert.deepEqual([records[0]?.id, answer['in_bin'], answer['others']], [id, !!bin, records.length - 1])
+    factOf(await use('undo', { target: 'remove' }))
+    const back = await storedRows(b.c, owner.workspace)
+    for (const key of gone) assert.equal(back.get(key)?.deleted, false, key)
+    for (const [key, fields] of Object.entries(changed)) {
+      for (const field of Object.keys(fields)) assert.deepEqual(back.get(key)?.data?.[field], before.get(key)?.data?.[field], key)
+    }
+    if (bin) assert.equal(back.get(`${BIN}/${id}`)?.deleted, true)
   })
 }
 
