@@ -1,6 +1,6 @@
 import { navigate } from '../../../lib/router.ts'
 import { modulePath } from '../frame/paths.ts'
-import { whenThere } from '../frame/whenThere.ts'
+import { whenThere } from '../../../lib/whenThere.ts'
 
 export const NEEDS_YOU = 'factory-needs-you'
 
