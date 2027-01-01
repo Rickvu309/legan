@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { AGENT_IDS } from '../../../platform/agents/agentList.ts'
-import { ToolRefused } from '../../../platform/index.ts'
+import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import { NAMES } from '../kinds/factory.ts'
 import { MISSING } from '../scope.ts'
 import type { JudgedActor, Outcome, Parts, WorkTarget, WriteCall, WriteTool } from '../types.ts'
@@ -12,6 +12,16 @@ const checks = { id: attemptId, install: z.string().trim().min(1).max(2000).opti
 const resume = { id: attemptId }
 
 type OrderParts = Pick<Parts, 'factory' | 'platform' | 'records' | 'runs' | 'machines'>
+
+function checkedBy(actor: JudgedActor, check: (tx: Tx) => Promise<void>): JudgedActor {
+  return {
+    ...actor,
+    async still(tx, about) {
+      await actor.still(tx, about)
+      await check(tx)
+    },
+  }
+}
 
 export function orderTargets({ factory: { builds, read }, platform: { db }, records, runs, machines }: OrderParts): readonly WorkTarget[] {
   const { computerNamed, requireModel } = choices(machines)
@@ -26,7 +36,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     await scope.require({ workOrders: [order] })
     const current = (await records.get(workspace, 'workOrders', order, { tx }))?.data
     const attempt = explicit ? found : current?.latestAttempt
-    const line = !explicit && current?.line && !current.line.left
+    const line = !explicit && current?.line && !current.line.left ? current.line.press : null
     const before = { workOrders: [order], ...(attempt && { workAttempts: [attempt] }) }
     await scope.require(before)
     const data = attempt ? (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data : null
@@ -34,22 +44,49 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
   })
 
   const runChecks: WriteTool<typeof checks> = {
-    ...labels, name: 'run_checks', title: 'Run checks', input: checks, facts: { attempt: 'id', install: 'boolean' },
+    ...labels, name: 'run_checks', title: 'Run checks', input: checks, facts: { attempt: 'id', install: 'boolean', already: 'boolean', different: 'boolean', state: ['running', 'done', 'failed'] },
     words: 'Repeat internet checks for an attempt id. Give install (the install command) to reinstall and run all.',
     write: ({ id: asked, install }, call) => call.act(async ({ actorFor, key }) => {
       const { before, attempt } = await locate(call, asked)
       if (!attempt) throw new ToolRefused(MISSING)
-      return builds.runChecks(actorFor(before, { attempt, install: !!install }), attempt, { requestId: key, install })
+      const pressIn = async (tx: Tx) => (await records.get(call.actor.workspace, 'workAttempts', attempt, { tx }))?.data?.press
+      let previous: string | undefined
+      const actor = checkedBy(actorFor(before), async tx => {
+        previous = (await pressIn(tx))?.run
+      })
+      return builds.runChecks({
+        ...actor,
+        async done(tx: Tx, touched: Outcome['records'] | null) {
+          const press = await pressIn(tx)
+          if (!press) throw new Error('The checks have no run.')
+          const facts = { attempt, install: press.install, already: previous === press.run, different: press.install !== !!install, state: press.state }
+          await actorFor(before, facts).done(tx, touched)
+        },
+      }, attempt, { requestId: key, install })
     }),
-    answer: async ({ facts }) => ({ text: `Requested ${facts['install'] ? 'installation and all checks' : 'internet checks'} for ${facts['attempt']}.`, data: facts }),
+    async answer({ facts }) {
+      const mode = facts['install'] ? 'installation and all checks' : 'internet checks only'
+      const attempt = facts['attempt']
+      if (facts['already']) {
+        const again = facts['different'] ? ' Ask again for the other kind with a new request_id when these checks end.' : ''
+        return { text: `Checks were already running for ${attempt}: ${mode}. Nothing new was started.${again}`, data: facts }
+      }
+      const result = facts['state'] === 'failed' ? 'Checks failed' : facts['state'] === 'done' ? 'Checks finished' : 'Started checks'
+      return { text: `${result} for ${attempt}: ${mode}.`, data: facts }
+    },
   }
   const goOn: WriteTool<typeof resume> = {
     ...labels, name: 'go_on', title: 'Go on', input: resume,
     words: 'Resume builds on the same hold as this attempt id.',
     write: ({ id: asked }, call) => call.act(async ({ actorFor, key }) => {
-      const { before, data } = await locate(call, asked)
-      if (!data?.hold) throw new ToolRefused('This attempt is not on hold.')
-      return builds.goOn(actorFor(before), data.hold.id, { requestId: key })
+      const { before, attempt, data } = await locate(call, asked)
+      const hold = data?.hold?.id
+      if (!attempt || !hold) throw new ToolRefused('This attempt is not on hold.')
+      const actor = checkedBy(actorFor(before), async tx => {
+        const current = await records.get(call.actor.workspace, 'workAttempts', attempt, { tx })
+        if (current?.data?.hold?.id !== hold) throw new ToolRefused('This attempt is no longer on that hold.')
+      })
+      return builds.goOn(actor, hold, { requestId: key })
     }),
     answer: async () => ({ text: 'Released the hold.', data: {} }),
   }
@@ -108,7 +145,13 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
 
     stop: (asked, call) => call.act(async ({ actorFor, key }) => {
       const { order, before, line, attempt } = await locate(call, asked)
-      if (line) return builds.leaveLine(actorFor(before), order, { requestId: key })
+      if (line) {
+        const actor = checkedBy(actorFor(before), async tx => {
+          const current = (await records.get(call.actor.workspace, 'workOrders', order, { tx }))?.data?.line
+          if (current?.press !== line || current.left) throw new ToolRefused('This order is no longer in that line.')
+        })
+        return builds.leaveLine(actor, order, { requestId: key })
+      }
       if (!attempt) throw new ToolRefused('This work order has no build to stop.')
       return builds.stop(actorFor(before), attempt, { requestId: key })
     }),
@@ -121,7 +164,11 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
         const scope = await call.scopeIn(tx)
         if ((await scope.keep(orders, one => ({ workOrders: [one.id] }))).length !== orders.length) throw new ToolRefused(MISSING)
       })
-      if (did === 'stop') return { text: orders.length ? 'Stopped the build or took the order out of line.' : 'The build had already ended.', data: { stopped: !!orders.length } }
+      if (did === 'stop') {
+        const [order] = orders
+        const text = !order ? 'The build had already ended.' : order.before === order.after ? 'Asked the build to stop.' : 'Took the order out of line.'
+        return { text, data: { stopped: !!order } }
+      }
       const built = new Set(started.map(one => one.split(':')[0]))
       const waiting = orders.filter(one => one.before !== one.after && !built.has(one.id)).map(one => one.id)
       const refused = orders.filter(one => one.before === one.after).map(one => one.id)
