@@ -9,6 +9,9 @@ const LIMITS = 'server/src/modules/channels/limits.ts'
 const COPIES = 'site/src/copy-days.json'
 
 const SOURCES = {
+  agentActions: { file: 'server/src/modules/mcp/log.ts', pattern: /^const KEPT = "interval '(\d+) days'"$/gm, unit: 'day' },
+  agentReads: { file: 'server/src/modules/mcp/served.ts', pattern: /^const KEPT = "interval '(\d+) hours'"$/gm, unit: 'hour' },
+  agentUndo: { file: 'server/src/modules/mcp/tools/undo.ts', pattern: /^export const recent = "done_at > clock_timestamp\(\) - interval '(\d+) hours'"$/gm, unit: 'hour' },
   session: { file: `${IDENTITY}/session.ts`, pattern: /\bSESSION_TTL = (\d+) \* DAY\b/g, unit: 'day' },
   cookie: { file: `${IDENTITY}/secrets.ts`, name: 'COOKIE_SECONDS', each: 24 * 60 * 60, unit: 'day' },
   signedOutCookie: { file: 'site/worker/index.js', pattern: /\bMax-Age=([1-9]\d*);/g, each: 24 * 60 * 60, unit: 'day' },
