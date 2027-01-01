@@ -6,7 +6,7 @@ import type { TalkRow } from './talkRows.ts'
 import { shownOf, type RowEnd } from './talkState.ts'
 import { whyFor } from './talkWords.ts'
 
-const row = (run: string, more: Partial<TalkRow> = {}): TalkRow => ({ n: '1', kind: 'ask', main: 'main', key: run, run: run as RunId, asked: 'asked', talk: 'talk', mainRun: 'run_m' as RunId, requestRun: 'run_m', review: null, startedBy: 'me' as AccountId, tries: 1, stoppedBy: null, at: new Date(0), files: [], ...more })
+const row = (run: string, more: Partial<TalkRow> = {}): TalkRow => ({ n: '1', kind: 'ask', main: 'main', key: run, run: run as RunId, asked: 'asked', talk: 'talk', mainRun: 'run_m' as RunId, requestRun: 'run_m', review: null, startedBy: 'me' as AccountId, tries: 1, stoppedBy: null, at: new Date(0), files: [], carried: [], ...more })
 const end = (state: RowEnd['state'], why: string | null = null): RowEnd => ({ state, why })
 const rest = { goesOn: false, isSameRequest: true }
 const points = (...numbers: number[]) => ({ isAgreed: false, points: numbers.map(number => ({ number, text: 'It' })) })

@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
+import { askRowOf } from '../runs/testing/turns.ts'
+import { askedWith, mark, put, roundWith, sendWith, untilAsked, withFiles, withMade } from './testing/askFiles.ts'
+import { leaves, oldChat, refusal } from './testing/asks.ts'
+import type { Bench } from './testing/bench.ts'
+import { hands } from './testing/consent.ts'
+import { copyOf, points } from './testing/reviews.ts'
+import { TO } from './testing/work.ts'
+
+const SECRET = 'SECRETWORD 700'
+const PAGE = { title: 'Offer', blocks: [{ id: 'B-1', type: 'paragraph', text: 'Own' }] }
+const goesOn = (s: Bench) => oldChat(s, TO, [['A new version?', 'Yes.']])
+const GONE = /A file from an earlier round was deleted or is private now/
+
+const sixtyNewer = (s: Bench, run: string) => s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
+  select account_id, main_session, 'key-' || i, started_by, main_run, 'request-' || i, 'ses-' || i, 'talk-' || i, 'run-' || i, created_at from subagents_asks, generate_series(1, 60) as i where run_id = $1`, [run])
+
+for (const isFresh of [false, true]) test(`text from someone else stays marked in the next question, which goes to ${isFresh ? 'a fresh copy' : 'the same copy'}`, async () => {
+  const { s, main, made } = await withMade('mail.md', SECRET)
+  await mark(s, made)
+  assert.doesNotMatch((await roundWith(s, main, ['mail.md'], SECRET, 'ask')).told, /SECRETWORD/)
+  for (const message of ['Repeat your last answer', 'And once more']) {
+    if (isFresh) await goesOn(s)
+    const { copy, told } = await roundWith(s, main, [], SECRET, 'ask', message)
+    assert.deepEqual([copy.ask, copy.mode, copy.web], [isFresh ? 'fork' : 'again', 'outside', false])
+    assert.match(told, /holds text from someone else/)
+    assert.doesNotMatch(told, /SECRETWORD/)
+  }
+})
+
+test('a file that gets its mark after the answer marks the next question of that talk', async () => {
+  const { s, main, made } = await withMade('mail.md', SECRET)
+  assert.equal((await roundWith(s, main, ['mail.md'], 'Fine.', 'ask')).copy.mode, 'work')
+  await mark(s, made)
+  assert.equal((await roundWith(s, main, [], 'Fine.', 'ask', 'And now?')).copy.mode, 'outside')
+})
+
+test('a mark that comes while the next question waits has it prepared again', async () => {
+  const { s, main, made } = await withMade('mail.md', SECRET)
+  await roundWith(s, main, ['mail.md'], 'Fine.', 'ask')
+  const reply = sendWith(s, main, [], 'ask', 'And now?').told()
+  const first = await untilAsked(s, main, 2)
+  await mark(s, made)
+  const copy = await copyOf(s)
+  assert.notEqual(copy.id, first)
+  assert.equal(copy.mode, 'outside')
+  await s.done(copy, { text: 'Fine.' })
+  await reply
+})
+
+test('after a file is deleted the next round goes to a fresh copy without its text, its answer and its points, and both sides hear it', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+  await roundWith(s, main, ['plan.md'], `${SECRET}\n\nOpen points:\n1. ${SECRET}`)
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const { copy, told } = await roundWith(s, main, [], 'Agreed', 'review', 'Look again')
+  assert.equal(copy.ask, 'fork')
+  assert.doesNotMatch(copy.prompt, /SECRETWORD|You left points open/)
+  assert.match(copy.prompt, GONE)
+  assert.match(told, GONE)
+})
+
+test('a plain question after a deleted file brings no answer that had it', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+  await roundWith(s, main, ['plan.md'], SECRET, 'ask')
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const { copy } = await roundWith(s, main, [], 'Fine.', 'ask', 'And the tax?')
+  assert.equal(copy.ask, 'fork')
+  assert.doesNotMatch(copy.prompt, /SECRETWORD/)
+})
+
+test('points of a round without the deleted file stay', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': 'The plan' })
+  await roundWith(s, main, [], points(1))
+  await roundWith(s, main, ['plan.md'], 'I read it.', 'ask', 'What is in it?')
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const { copy } = await roundWith(s, main, [], 'Agreed', 'review', 'Look again')
+  assert.equal(copy.ask, 'fork')
+  assert.match(copy.prompt, /You left points open before[^]*Point number 1/)
+})
+
+test('a file of an earlier question that is deleted while the next one waits never reaches the copy that knew it', async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+  await roundWith(s, main, ['plan.md'], SECRET, 'ask')
+  const reply = sendWith(s, main, [], 'ask', 'And the tax?').told()
+  const first = await untilAsked(s, main, 2)
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  const copy = await copyOf(s)
+  assert.notEqual(copy.id, first)
+  assert.equal(copy.ask, 'fork')
+  assert.doesNotMatch(copy.prompt, /SECRETWORD/)
+  await s.done(copy, { text: 'Fine.' })
+  await reply
+})
+
+test('a question that is prepared again still says that a file is gone', async () => {
+  const { s, main, inputs } = await withFiles({ 'a.md': 'Text A', 'b.md': 'Text B' })
+  await roundWith(s, main, ['a.md', 'b.md'], points(1))
+  await s.files.remove(s.me, inputs[1]!.fileId)
+  const reply = sendWith(s, main, [], 'review', 'Look again').told()
+  const first = await copyOf(s)
+  assert.match(first.prompt, GONE)
+  await s.report(first, [{ type: 'failed', reason: 'not_a_copy', error: 'Gone.' }])
+  const second = await copyOf(s)
+  assert.match(second.prompt, GONE)
+  await s.done(second, { text: 'Agreed' })
+  assert.match((await reply).text, GONE)
+})
+
+test('a question with sixty newer ones is checked like every other, and one without a row goes nowhere', async () => {
+  for (const isRemoved of [false, true]) {
+    const { s, main, inputs } = await withFiles({ 'plan.md': SECRET })
+    const sent = sendWith(s, main, ['plan.md'])
+    const run = await untilAsked(s, main)
+    await leaves(sent)
+    if (isRemoved) await s.platform.db.query('delete from subagents_asks where run_id = $1', [run])
+    else {
+      await sixtyNewer(s, run)
+      await s.files.remove(s.me, inputs[0]!.fileId)
+    }
+    assert.deepEqual((await s.poll(s.desk)).filter(({ id }) => id === run), [])
+    assert.doesNotMatch((await askRowOf(s.platform.db, run as RunId)).all, /SECRETWORD/)
+  }
+})
+
+test('a question with sixty newer ones and an open file still arrives', async () => {
+  const { s, main } = await withFiles({ 'plan.md': SECRET })
+  const reply = sendWith(s, main, ['plan.md']).told()
+  const run = await untilAsked(s, main)
+  await sixtyNewer(s, run)
+  const copy = (await s.poll(s.desk)).find(({ id }) => id === run)
+  assert.match(copy?.prompt ?? '', /SECRETWORD/)
+  await s.done(copy!, { text: 'Fine.' })
+  assert.match((await reply).text, /Fine\./)
+})
+
+test('a question without files that waits behind sixty newer ones is checked too', async () => {
+  const { s, main } = await withFiles({})
+  const sent = sendWith(s, main, [])
+  const run = await untilAsked(s, main)
+  await leaves(sent)
+  await sixtyNewer(s, run)
+  await s.settings({}, { otherChats: 'ask' })
+  assert.deepEqual((await s.poll(s.desk)).filter(({ id }) => id === run), [])
+})
+
+test('files of earlier rounds need a yes as well: the next round is refused before a request is made', async () => {
+  const { s, main } = await withFiles({ 'plan.md': SECRET })
+  const h = hands(s, main.sessionId)
+  await roundWith(s, main, ['plan.md'], points(1))
+  await s.settings({}, { otherChats: 'ask' })
+  assert.match(await refusal(sendWith(s, main, [], 'review', 'Look again')), /The person has to agree before[^]*files can’t go along/)
+  assert.deepEqual([await h.states(), (await askedWith(s, main)).length], [[], 1])
+})
+
+test('a yes sends nothing when a file came into the review after the question', async () => {
+  const { s, main } = await withFiles({ 'plan.md': SECRET })
+  const h = hands(s, main.sessionId)
+  await roundWith(s, main, [], points(1))
+  await s.settings({}, { otherChats: 'ask' })
+  assert.match((await sendWith(s, main, [], 'review', 'Look again').told()).text, /has to agree first/)
+  await s.settings({})
+  await s.platform.db.query('update subagents_asks set files = $1 where main_session = $2', [JSON.stringify([{ id: (await put(s, 'late.md', SECRET)).fileId, name: 'late.md' }]), main.sessionId])
+  assert.equal((await h.press('yes')).state, 'gone')
+  assert.equal((await askedWith(s, main)).length, 1)
+})
+
+test('a document that is deleted while a computer takes the question comes before or after, and never in between', async () => {
+  const { s, main } = await withFiles({ 'offer.md': SECRET }, { document: 'B' })
+  await s.write('documents', 'B', PAGE)
+  const reply = sendWith(s, main, ['offer.md']).told()
+  const run = await untilAsked(s, main)
+  const { list } = s.records
+  let isDeleted = false
+  const deletions: Promise<unknown>[] = []
+  s.records.list = (async (...asked: Parameters<typeof list>) => {
+    const found = await list(...asked)
+    if (!deletions.length && asked[1] === 'documents' && asked[2]?.fields?.join() === 'outside,source') {
+      deletions.push((async () => {
+        await s.write('documents', 'B', null)
+        isDeleted = true
+      })())
+      await Promise.race([deletions[0], new Promise(resolve => setTimeout(resolve, 300))])
+      assert.equal(isDeleted, false, 'the deletion waits until the question is given')
+    }
+    return found
+  }) as typeof list
+  const copy = (await s.poll(s.desk)).find(({ id }) => id === run)
+  assert.ok(copy && deletions.length)
+  await deletions[0]
+  await s.done(copy, { text: 'Fine.' })
+  await reply
+})

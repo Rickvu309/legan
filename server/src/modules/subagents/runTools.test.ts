@@ -103,16 +103,16 @@ test('files go along by their name in the folder, and an unknown one gives the n
   assert.deepEqual((await s.run((await subs(s, main.id))[0]!.run)).inputs.map(({ fileId }) => fileId), inputs.map(({ fileId }) => fileId))
 })
 
-test('a file by its name is told as it was when the turn began, unless the computer looked at it first or the call has its id', async () => {
+test('a file by its name is told as Legan last had it, unless the computer looked at it first or the call has its id', async () => {
   const s = await bench()
   const inputs = [await s.file('plan.md'), await s.file('offer.md')]
   const main = await s.main({ inputs })
   const [older, newer] = [await toolsOf(s, main.id), await toolsOf(s, main.id, undefined, { filesSent: true })]
   const said = await older.begin({ key: 'one', files: ['plan.md', inputs[1]!.fileId] })
-  assert.match(said, /“inputs\/plan\.md” went along as it was when this turn began\. What you changed since then is not in it\./)
+  assert.match(said, /“inputs\/plan\.md” went along as Legan last had it\. If you changed it a moment ago, that change may be missing\./)
   assert.doesNotMatch(said, /offer/)
-  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along as/)
-  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along as/)
+  assert.doesNotMatch(await newer.begin({ key: 'two', files: ['plan.md'] }), /went along/)
+  assert.doesNotMatch(await older.begin({ key: 'three', files: [inputs[0]!.fileId] }), /went along/)
 })
 
 test('the person’s own hub is offered and used without a paid key, and with one only as the default for sub-agents', async () => {

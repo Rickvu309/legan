@@ -100,17 +100,18 @@ export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChat
     const { rows } = await q.query<{ file: RunFile }>(
       `with asked as (select session_id, n, without from runs_runs where account_id = $1 and id = $2)
        select file from (
-         select r.n, 0 as part, file from asked, runs_runs r, jsonb_array_elements(r.inputs || r.result_files) as file
+         select r.n, 0 as part, null::timestamptz as at, place, file from asked, runs_runs r, jsonb_array_elements(r.inputs || r.result_files) with ordinality as given(file, place)
            where r.account_id = $1 and r.session_id = asked.session_id and r.n <= asked.n and not (r.id = any(asked.without))
          union all
-         select asked.n, 1 as part, jsonb_build_object('fileId', a.file_id, 'path', a.path) as file from asked, runs_artifacts a where a.run_id = $2
-       ) found order by n, part`,
+         select asked.n, 1 as part, a.created_at as at, 0 as place, jsonb_build_object('fileId', a.file_id, 'path', a.path) as file from asked, runs_artifacts a where a.run_id = $2
+       ) found order by n, part, at, place`,
       [accountId, runId],
     )
     const files = new Map<FileId, RunFile>()
     const copies = new Map<string, string>(rows.flatMap(({ file }) => (file.document ? [[`${file.path}.txt`, file.document] as const] : [])))
     for (const { file } of rows) {
       const document = file.document ?? files.get(file.fileId)?.document ?? copies.get(file.path)
+      files.delete(file.fileId)
       files.set(file.fileId, { fileId: file.fileId, path: file.path, ...(document && { document }) })
     }
     return [...files.values()]

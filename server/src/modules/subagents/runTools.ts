@@ -5,9 +5,9 @@ import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '.
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import type { AskFile } from './askFiles.ts'
 import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
-import { keepTold, partOf, toldBefore } from './calls.ts'
+import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import { whatItIs, type Choices } from './computersText.ts'
-import type { Along, NamesFiles } from './filesAlong.ts'
+import type { Along, NamesFiles, OpenFiles } from './filesAlong.ts'
 import { filesNamed } from './givenFiles.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
 import type { Holding } from './keys.ts'
@@ -25,7 +25,7 @@ import { isKnownEnd } from './whyEnded.ts'
 export const START_RULES = `You can start sub-agents: other chats of this person that do a part of the work for you, also with another AI and on another computer. Use them when parts can be done side by side, when the person asks for another AI, or for a second look at your work. Do small things yourself.
 After you start sub-agents, finish what you can do without them, say in one or two sentences what you started, and end your turn. Do not wait, sleep or check again and again. Legan starts your next turn when they are done, or earlier when one fails or asks something, and gives you their answers.`
 
-export type ToChat = { files: NamesFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', files: readonly AskFile[]): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
+export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', files: readonly AskFile[], note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
 type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
@@ -51,7 +51,7 @@ const otherChat = (chat: string): string | null => (/^@?chat-/i.test(chat) ? cha
 const messageSchema = z.strictObject({
   chat: chatField.describe('A1 for a sub-agent of this chat, or the short name from find_chats, such as chat-7f3k2a9b.'),
   message: z.string().trim().min(1).describe('For a sub-agent: its next task, or the answer to its question. For another chat: your question or the work, with all that it has to know.'),
-  files: z.array(z.string().min(1).max(500)).max(FILES_AT_ONCE).optional().describe(`With “ask” or “review” only: names of files in your folder whose text that chat should read. It gets their text as it is now, up to ${FILE_CHARS.toLocaleString('en-US')} characters in all, not the files.`),
+  files: z.array(z.string().min(1).max(500)).max(FILES_AT_ONCE).optional().describe(`With “ask” or “review” only: names of files in your folder whose text that chat should read. It gets their text, up to ${FILE_CHARS.toLocaleString('en-US')} characters in all, not the files.`),
   kind: z.enum(['ask', 'review', 'work']).optional().describe('For a chat-… only, and needed there: “ask” for a question, “review” when that chat should check your text until it agrees, “work” when that chat should do something.'),
 })
 
@@ -70,7 +70,6 @@ function waitsOf({ state, queuedCause }: RunView): string | null {
 const saidOf = ({ state, reason, error }: RunView): string | null => (state === 'failed' && !isKnownEnd({ reason }) ? error : null)
 const notesOf = (...notes: (string | false | null | undefined)[]): string => notes.filter(Boolean).join(' ')
 const NONE_ALONG: Along = { files: [], byName: [] }
-const withNote = async (text: Promise<string>, byName: readonly string[] | false): Promise<string> => [await text, byName && byName.length > 0 && asItWasText(byName)].filter(Boolean).join('\n\n')
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
 export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
@@ -104,7 +103,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     const refusal = (refused: string): RefusedPart => ({ title, refused })
     const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
     if ('refused' in ai) return refusal(ai.refused)
-    const given = isKnown ? { files: [], byName: [] } : filesNamed(part.files ?? [], files, 'task')
+    const given = isKnown ? { files: [], byName: [] } : await filesNamed(part.files ?? [], files, 'task', some => toChat.open(held, some))
     if ('refused' in given) return refusal(given.refused)
     const one = partOf(held, 'start', key)
     const own = notesOf(ai.note, !held.filesSent && given.byName.length > 0 && asItWasText(given.byName))
@@ -132,12 +131,13 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return turn?.writerRun === held.runId && turn.message === message
   }
 
-  async function sendOne(holding: Holding, { chat, message, kind }: ToSend, asksInCall: number, { files, byName }: Along): Promise<string> {
-    const held = partOf(holding, 'message', chat, message, kind ?? '')
+  async function sendOne(holding: Holding, one: ToSend, asksInCall: number, { files, byName }: Along): Promise<string> {
+    const { chat, message, kind } = one
+    const held = messagePart(holding, one)
     const before = await toldBefore(db, held)
     const other = otherChat(chat)
     if (other && !kind) throw new ToolRefused(`Say what you want from ${other} with kind: “ask” for a question that a copy of the chat answers without doing any work, “review” to have it check a text in rounds, or “work” for a task that the chat itself does as its next turn. This message was not sent.`)
-    if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : withNote(toChat.ask(held, other, message, asksInCall, kind!, files), !held.filesSent && byName))
+    if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!, files, !held.filesSent && byName.length > 0 ? asItWasText(byName) : null))
     const found = await named(held, chat)
     const who = whoOf(found)
     if (before !== null) return messagedText(who, before || null)
@@ -236,7 +236,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
       reads: false,
       repeats: true,
       files: 'messages',
-      input: z.strictObject({ messages: z.array(messageSchema).min(1).max(MESSAGES_AT_ONCE, `One call takes at most ${MESSAGES_AT_ONCE} messages, and this call sent nothing. Send the first ${MESSAGES_AT_ONCE} now, and the rest with the next call.`).describe(`1 to ${MESSAGES_AT_ONCE} messages, each to another chat. When one is refused, the others are still sent.`) }),
+      input: z.strictObject({ messages: z.array(messageSchema).min(1).max(MESSAGES_AT_ONCE, `One call takes at most ${MESSAGES_AT_ONCE} messages, and this call sent nothing. Send the first ${MESSAGES_AT_ONCE} now, and the rest with the next call.`).describe(`1 to ${MESSAGES_AT_ONCE} messages, each to another chat. A file that can’t go along stops the whole call. When a message is refused for another reason, the others are still sent.`) }),
       async use({ messages }) {
         const held = holder()
         await working(held)

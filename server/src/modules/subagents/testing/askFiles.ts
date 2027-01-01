@@ -48,7 +48,7 @@ export async function roundWith(s: Bench, main: RunSpec, files: readonly string[
 
 export const mark = (s: Pick<Bench, 'platform'>, { fileId }: Given) => markOutside(s.platform.db, fileId)
 
-export const askedWith = async (s: Pick<Bench, 'platform'>, main: RunSpec) => (await s.platform.db.query<{ run: string; tries: number; files: { name: string }[] }>('select run_id as run, tries, files from subagents_asks where main_session = $1 order by n', [main.sessionId])).rows.map(({ run, tries, files }) => ({ run, tries, names: files.map(({ name }) => name) }))
+export const askedWith = async (s: Pick<Bench, 'platform'>, main: RunSpec) => (await s.platform.db.query<{ run: string; tries: number; files: { name: string; carried?: true }[] }>('select run_id as run, tries, files from subagents_asks where main_session = $1 order by n', [main.sessionId])).rows.map(({ run, tries, files }) => ({ run, tries, names: files.filter(({ carried }) => !carried).map(({ name }) => name) }))
 
 export async function untilAsked(s: Bench, main: RunSpec, nth = 1): Promise<string> {
   for (let i = 0; i < 300; i++) {

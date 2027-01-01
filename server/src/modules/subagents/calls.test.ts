@@ -257,9 +257,9 @@ test('a runner that says it sent the files is believed, and any other word or no
   const s = await office()
   const main = await asker(s, { inputs: [await s.file('plan.md')] })
   const start = (key: string, more?: Record<string, string>) => call(s, main, 'start_subagent', { subagents: [{ key, title: key, task: TASK, files: ['plan.md'] }] }, null, more)
-  assert.match(await start('one'), /plan\.md.* went along as it was when this turn began/)
-  assert.match(await start('two', { 'legan-files': 'yes' }), /went along as it was/)
-  assert.doesNotMatch(await start('three', { 'legan-files': 'sent' }), /went along as it was/)
+  assert.match(await start('one'), /plan\.md.* went along as Legan last had it\. If you changed it a moment ago, that change may be missing/)
+  assert.match(await start('two', { 'legan-files': 'yes' }), /went along/)
+  assert.doesNotMatch(await start('three', { 'legan-files': 'sent' }), /went along/)
 })
 
 test('without an id everything goes as before', async () => {

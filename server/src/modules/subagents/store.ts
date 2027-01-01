@@ -10,8 +10,8 @@ export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[] }
-export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files'> & { files?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
+export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[]; carried: AskFile[] }
+export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files' | 'carried'> & { files?: readonly AskFile[]; carried?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
 
 export type Store = {
   on(accountId: AccountId): boolean
@@ -27,10 +27,11 @@ export type Store = {
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
   add(tx: Tx, accountId: AccountId, start: NewStart): Promise<number>
   asks(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
+  ask(q: Queryable, accountId: AccountId, which: { run: RunId } | { main: string; key: string }): Promise<AskRow | null>
   works(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
   talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
   addAsk(tx: Tx, accountId: AccountId, ask: NewAskRow): Promise<void>
-  askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null): Promise<void>
+  askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null, carried?: readonly AskFile[]): Promise<void>
   askersOf(q: Queryable, accountId: AccountId, asked: string): Promise<{ main: string; run: RunId }[]>
   mainOf(q: Queryable, accountId: AccountId, session: string): Promise<string | null>
   forget(tx: Tx, accountId: AccountId, mainSession: string, session?: string): Promise<void>
@@ -60,11 +61,16 @@ export const wakeId = (requestRun: string, name: string): string => `${WAKE}${re
 export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: string | null }): RunId =>
   (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
-const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<AskRow>(
-  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files
+type Stored = Omit<AskRow, 'files' | 'carried'> & { files: (AskFile & { carried?: true })[] }
+const ASK_FIELDS = 'n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files'
+const withCarried = ({ files, ...row }: Stored): AskRow => ({ ...row, files: files.filter(file => !file.carried), carried: files.flatMap(({ carried, ...file }) => (carried ? [file] : [])) })
+const marked = (carried: readonly AskFile[]) => carried.map(file => ({ ...file, carried: true }))
+
+const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<Stored>(
+  `select * from (select ${ASK_FIELDS}
      from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN}) newest order by n`,
   [accountId, mainSession, kind],
-)).rows
+)).rows.map(withCarried)
 
 export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   on: accountId => config.router && config.subagents.on(accountId),
@@ -115,15 +121,20 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows.length > 0
   },
   asks: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'ask'),
+  async ask(q, accountId, which) {
+    const { rows } = await q.query<Stored>(`select ${ASK_FIELDS} from subagents_asks where account_id = $1 and kind = 'ask' and ${'run' in which ? 'run_id = $2' : 'main_session = $2 and request_key = $3'}`, [accountId, ...('run' in which ? [which.run] : [which.main, which.key])])
+    return rows[0] ? withCarried(rows[0]) : null
+  },
   works: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'work'),
-  async addAsk(tx, accountId, { mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind = 'ask', review = null, files = [] }) {
+  async addAsk(tx, accountId, { mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind = 'ask', review = null, files = [], carried = [] }) {
     await tx.query(
       `insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at, kind, review, files) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-      [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review, JSON.stringify(files)],
+      [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review, JSON.stringify([...files, ...marked(carried)])],
     )
   },
-  async askedAgain(tx, accountId, before, run) {
-    await tx.query('update subagents_asks set run_id = coalesce($3, run_id), tries = case when $3::text is null then $4 else tries + 1 end where account_id = $1 and run_id = $2', [accountId, before, run, MOST_TRIES])
+  async askedAgain(tx, accountId, before, run, carried = []) {
+    await tx.query(`update subagents_asks set run_id = coalesce($3, run_id), tries = case when $3::text is null then $4 else tries + 1 end,
+       files = case when $3::text is null then files else jsonb_path_query_array(files, '$[*] ? (!exists (@.carried))') || $5::jsonb end where account_id = $1 and run_id = $2`, [accountId, before, run, MOST_TRIES, JSON.stringify(marked(carried))])
   },
   async talksOf(q, accountId, mainSession) {
     const { rows } = await q.query<{ talk: string }>('select distinct talk from subagents_asks where account_id = $1 and main_session = $2 and kind = \'ask\' order by talk', [accountId, mainSession])

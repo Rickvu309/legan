@@ -4675,7 +4675,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       body.resume()
       return { fileId: NOT_KEPT, sha256: '' }
     }
-    const saved = async (content: string) => (await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])).rows[0]?.file_id
+    const gotAt = `greatest($4::timestamptz, (select max(created_at) + interval '1 microsecond' from runs_artifacts where run_id = $1))`
+    const saved = async (content: string) => (await db.query<{ file_id: FileId }>(`update runs_artifacts set created_at = ${gotAt} where run_id = $1 and path = $2 and sha256 = $3 returning file_id`, [runId, path, content, clock.now()])).rows[0]?.file_id
     const first = hint && SHA256.test(hint) ? await saved(hint) : undefined
     const remember = async (fileId: FileId) => {
       if (!draft || late) return

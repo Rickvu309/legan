@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
-import { ASKS, askedWith, put, sendWith, untilAsked, withFiles } from './testing/askFiles.ts'
-import { asker, FORKS, oldChat } from './testing/asks.ts'
+import { ASKS, askedWith, put, roundWith, sendWith, untilAsked, withFiles } from './testing/askFiles.ts'
+import { asker, FORKS, oldChat, refusal, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { makes } from './testing/makes.ts'
-import { copyOf } from './testing/reviews.ts'
+import { copyOf, points } from './testing/reviews.ts'
 import { clear, firstThen, holdsIt, settle, sideBySide, type Other } from './testing/sideBySide.ts'
-import { TO } from './testing/work.ts'
+import { PRICES, TO } from './testing/work.ts'
 
 const plain = (text: string) => text.replaceAll(/id="\w+"/g, 'id')
 
@@ -67,11 +67,73 @@ test('two servers that get the same call with files at one moment ask once', asy
   })
 })
 
-test('the answer says that a file is as it was when the turn began, unless the program on the computer sent it just now', async () => {
+test('the answer says that a file is as Legan last had it, unless the program on the computer sent it just now', async () => {
   for (const [more, says] of [[{}, true], [{ 'legan-files': 'yes' }, true], [{ 'legan-files': 'sent' }, false]] as const) {
     const { s, main } = await withFiles()
     const reply = askAt(s, main, s.runs.search.nameOf(TO), more)
     await s.done(await copyOf(s), { text: 'Yes.' })
-    assert.equal(/went along as it was when this turn began/.test(await reply), says)
+    assert.equal(/went along as Legan last had it/.test(await reply), says)
   }
+})
+
+test('a repeated call waits for the question that it made, also when the file has a new version by then', async () => {
+  for (const isAnswered of [true, false]) {
+    const { s, main } = await withFiles()
+    const first = askAt(s, main, s.runs.search.nameOf(TO))
+    const copy = await copyOf(s)
+    if (isAnswered) {
+      await s.done(copy, { text: 'The first answer.' })
+      await first
+    }
+    await makes(s, main, 'inputs/plan.md', 'A new plan')
+    await makes(s, main, 'other/plan.md', 'Another plan')
+    const again = askAt(s, main, s.runs.search.nameOf(TO))
+    if (!isAnswered) await s.done(copy, { text: 'The first answer.' })
+    for (const text of await Promise.all([first, again])) assert.match(text, /The first answer\.[^]*went along as Legan last had it/)
+    assert.equal((await askedWith(s, main)).length, 1)
+  }
+})
+
+test('a new call after a new version asks anew', async () => {
+  const { s, main } = await withFiles()
+  for (const [id, text] of [['a1', 'One.'], ['b2', 'Two.']] as const) {
+    const reply = askAt(s, main, s.runs.search.nameOf(TO), { 'legan-call-id': id.repeat(16) })
+    await s.done(await copyOf(s), { text })
+    assert.match(await reply, new RegExp(text))
+    await makes(s, main, 'inputs/plan.md', 'A new plan')
+  }
+  assert.equal((await askedWith(s, main)).length, 2)
+})
+
+test('the limits count with the files of earlier rounds before any chat of the call gets anything', async () => {
+  for (const [count, size, why] of [[10, 15, /11 files/], [1, 200_000, /limit for one message is 200,000/]] as const) {
+    const names = Array.from({ length: count }, (_, i) => `file-${i}.md`)
+    const { s, main } = await withFiles({ ...Object.fromEntries(names.map(name => [name, 'a'.repeat(size)])), 'extra.md': 'More' })
+    await oldChat(s, 'ses-dates000')
+    await roundWith(s, main, names, points(1))
+    const text = await refusal(send(s, main, 'message_chat', { messages: [{ chat: 'chat-dates000', kind: 'ask', message: 'When?' }, { chat: PRICES, kind: 'review', message: 'Look again', files: ['extra.md'] }] }))
+    assert.match(text, why)
+    assert.equal((await askedWith(s, main)).length, 1)
+  }
+})
+
+test('the sentence about the file comes only when the question went', async () => {
+  const { s, main, inputs } = await withFiles()
+  const reply = sendWith(s, main, ['plan.md']).told()
+  await untilAsked(s, main)
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  await s.poll(s.desk)
+  assert.doesNotMatch((await reply).text, /went along/)
+})
+
+test('another call that found the question already there belongs to it too', async () => {
+  const { s, main } = await withFiles()
+  const ask = (id: string) => askAt(s, main, s.runs.search.nameOf(TO), { 'legan-call-id': id.repeat(16) })
+  const first = ask('a1')
+  await s.done(await copyOf(s), { text: 'The first answer.' })
+  await first
+  assert.match(await ask('b2'), /The first answer/)
+  await makes(s, main, 'inputs/plan.md', 'A new plan')
+  assert.match(await ask('b2'), /The first answer/)
+  assert.equal((await askedWith(s, main)).length, 1)
 })

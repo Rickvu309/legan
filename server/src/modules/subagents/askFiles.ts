@@ -7,12 +7,13 @@ import { FILE_CHARS, FILES_AT_ONCE } from './limits.ts'
 import { quoted } from './names.ts'
 
 export type AskFile = { id: FileId; name: string; document?: string }
-export type Look = { open: AskFile[]; closed: AskFile[]; outside: boolean }
+export type Look = { open: AskFile[]; closed: AskFile[]; marked: ReadonlySet<FileId>; outside: boolean }
 export type AskFiles = ReturnType<typeof createAskFiles>
 
 type Deps = { platform: Pick<Platform, 'db'>; files: Pick<FilesHandle, 'origins' | 'openIn' | 'text' | 'readLimitMs'>; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments' | 'list' | 'isOutside'>; runs: { chats: Pick<RunsHandle['chats'], 'madeIn'> } }
 type Asker = { accountId: AccountId; person: AccountId; main: string }
 
+const NOTHING: Look = { open: [], closed: [], marked: new Set(), outside: false }
 const INSTEAD = 'Write what matters from it into your message, or save that as a text file and name this file.'
 const no = (why: string, instead = INSTEAD) => new ToolRefused(`${why} Nothing was sent. ${instead}`)
 const count = (chars: number): string => chars.toLocaleString('en-US')
@@ -37,17 +38,15 @@ export function checkSizes(files: readonly AskFile[], texts: ReadonlyMap<FileId,
 
 export function createAskFiles({ platform: { db }, files, records, runs: { chats } }: Deps) {
   async function look(tx: Tx, { accountId, person, main }: Asker, asked: readonly AskFile[]): Promise<Look> {
-    if (!asked.length) return { open: [], closed: [], outside: false }
+    if (!asked.length) return NOTHING
     const ids = asked.map(({ id }) => id)
     const there = new Map((await files.origins(accountId, ids, { tx })).map(file => [file.id, file]))
     const allowed = new Set([...await files.openIn(tx, { workspace: accountId, person }, ids), ...await chats.madeIn(tx, accountId, person, main, ids)])
     const open = (await openFiles(records, accountId, asked, { tx })).filter(({ id }) => there.has(id) && allowed.has(id))
     const pages = [...new Set(open.flatMap(({ document }) => document ?? []))]
-    const marked = pages.length ? await records.list(accountId, 'documents', { ids: pages, fields: ['outside', 'source'], tx }) : []
-    return {
-      open, closed: asked.filter(file => !open.includes(file)),
-      outside: open.some(({ id }) => there.get(id)!.outside) || marked.some(({ data }) => !!data && records.isOutside(data)),
-    }
+    const outsidePages = new Set((pages.length ? await records.list(accountId, 'documents', { ids: pages, fields: ['outside', 'source'], tx }) : []).flatMap(({ id, data }) => (data && records.isOutside(data) ? [id] : [])))
+    const marked = new Set(open.flatMap(({ id, document }) => (there.get(id)!.outside || (document && outsidePages.has(document)) ? [id] : [])))
+    return { open, closed: asked.filter(file => !open.includes(file)), marked, outside: marked.size > 0 }
   }
 
   async function textOf(accountId: AccountId, { id, name }: AskFile, until: AbortSignal): Promise<string> {
@@ -71,7 +70,7 @@ export function createAskFiles({ platform: { db }, files, records, runs: { chats
 
   return {
     look, texts,
-    seen: (asker: Asker, asked: readonly AskFile[]): Promise<Look> => (asked.length ? db.tx(tx => look(tx, asker, asked)) : Promise.resolve({ open: [], closed: [], outside: false })),
+    seen: (asker: Asker, asked: readonly AskFile[]): Promise<Look> => (asked.length ? db.tx(tx => look(tx, asker, asked)) : Promise.resolve(NOTHING)),
     async check(asker: Asker, asked: readonly AskFile[]): Promise<void> {
       const { closed } = await db.tx(tx => look(tx, asker, asked))
       if (closed.length) throw no(closedFile(closed.map(({ name }) => name)), 'Go on without it.')
