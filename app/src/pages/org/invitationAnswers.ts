@@ -20,7 +20,7 @@ export const addresses = (text: string) => [...new Set(text.toLowerCase().split(
 
 function message(answer: Answer): string {
   switch (answer.status) {
-    case 'sent': return 'Invitation created'
+    case 'sent': return 'Invited'
     case 'member': return 'Already a member'
     case 'full': return '50 invitations are open. Withdraw one first.'
     case 'invalid': return 'Check the email address.'

@@ -9,18 +9,20 @@ import { invitationName, needsName, ownerAlone, saysWhatTheySee } from './firstI
 
 type Pending = Awaited<ReturnType<ReturnType<typeof api>['members']['pending']>>
 type Results = Awaited<ReturnType<typeof sendInvitations>>['results']
-const endDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const endDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const listeners = new Set<() => void>()
 const refresh = () => listeners.forEach(load => load())
 
 const copyLink = () => copyWithToast(location.origin, 'Link copied')
 
-function SignIn({ copy }: { copy?: 'primary' | 'secondary' | undefined }) {
+const linkText = <p>Send them the link. They must use the invited email.</p>
+
+function SendLink() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>Send them this link. They must sign in with the invited email.</p>
-    {copy && <Button kind={copy} onClick={copyLink}>Copy link</Button>}
+    {linkText}
+    <Button kind="primary" onClick={copyLink}>Copy link</Button>
   </div>
 }
 
@@ -40,7 +42,8 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   useLayoutEffect(() => {
     if (nameRequest?.error) nameField.current?.focus()
   }, [nameRequest])
-  const proposed = name ?? invitationName(owner?.name ?? '', email)
+  const chosen = invitationName(owner?.name ?? '', email)
+  const proposed = name ?? chosen
   useEffect(() => {
     if (!checkName) return
     let current = true
@@ -60,14 +63,15 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const list = addresses(text)
   const sent = results.some(r => r.sent)
   const done = sent && !list.length && results.every(r => r.sent)
-  const askName = !!nameRequest || (!sent && needsName(checkName, pending))
+  const first = !sent && needsName(checkName, pending)
+  const askName = !!nameRequest || (first && !chosen)
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
     if (disabled || batch.current) return
     const controller = new AbortController()
     batch.current = controller
     setBusy(true)
-    const next = await sendInvitations(list, role, api().members.invite, askName ? proposed.trim() : undefined, controller.signal)
+    const next = await sendInvitations(list, role, api().members.invite, askName || first ? proposed.trim() : undefined, controller.signal)
     batch.current = null
     refresh()
     if (next.nameError) setNameRequest({ error: next.nameError })
@@ -76,40 +80,30 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     setText(next.remaining)
     setBusy(false)
   }
-  return <Dialog onClose={dismiss} width={556} title="Invite people" footer={<>
-    <Button kind="ghost" onClick={dismiss}>{sent && !busy ? 'Done' : 'Cancel'}</Button>
-    {done ? allowed && <Button key="copy" kind="primary" autoFocus onClick={copyLink}>Copy link</Button>
-      : <Button key="create" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Creating…' : list.length > 1 ? `Create ${list.length} invitations` : 'Create invitation'}</Button>}
+  const note = !allowed ? null : sent ? linkText : saysWhatTheySee({ people, me, role }) && warning
+  return <Dialog onClose={dismiss} title="Invite people" footer={<>
+    {note && <div className="invitation-note">{note}</div>}
+    {sent && allowed && <Button key="copy" kind={done ? 'primary' : 'secondary'} autoFocus={done} onClick={copyLink}>Copy link</Button>}
+    {!done && <Button key="invite" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Inviting…' : list.length > 1 ? `Invite ${list.length} people` : 'Invite'}</Button>}
   </>}>
-    <div className="dialog-body">
-      {!done && <>
-        <label className="olabel" htmlFor="invite-email">Email addresses</label>
-        <Textarea id="invite-email" className="invitation-emails" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
-      </>}
+    <div className="dialog-body invitation-body">
+      {!done && <div className="invitation-to">
+        <Textarea className="invitation-emails" aria-label="Email addresses" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
+        <Select variant="field" align="end" ariaLabel="Role" note="Admins can invite and remove people." disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
+      </div>}
+      {askName && <div>
+        <label className="olabel" htmlFor="invite-name">Your name</label>
+        <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
+          setName(e.target.value)
+          if (nameError) setNameRequest({ error: '' })
+        }}
+          aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
+        {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
+      </div>}
       <div className="invitation-results" aria-live="polite">
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
         {!allowed && <p>You can no longer invite people here.</p>}
       </div>
-      {sent && <SignIn copy={done ? undefined : 'secondary'} />}
-      {!done && <>
-        <div className="invitation-role">
-          <div>
-            <div className="olabel">Role</div>
-            {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
-          </div>
-          <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-        </div>
-        {askName && <div className="invitation-name">
-          <label className="olabel" htmlFor="invite-name">Your name</label>
-          <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
-            setName(e.target.value)
-            if (nameError) setNameRequest({ error: '' })
-          }}
-            aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
-          {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
-        </div>}
-        {saysWhatTheySee({ people, me, role }) && warning}
-      </>}
     </div>
   </Dialog>
 }
@@ -170,7 +164,7 @@ const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pend
   return <div className="invitation-row">
     <div>
       {detail ? <h1>{item.address}</h1> : <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))}>{item.address}</a>}
-      <p>{item.role}{item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
+      <p>{item.role}{detail && item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
     </div>
     <Withdraw id={item.id} detail={detail} />
   </div>
@@ -188,7 +182,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
-    {detail && items.length > 0 && <SignIn copy="primary" />}
+    {detail && items.length > 0 && <SendLink />}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content
 }
