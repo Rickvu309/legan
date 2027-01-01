@@ -145,10 +145,9 @@ export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id:
 }
 
 type Seen = { lastSeenAt?: string | null | undefined } & Partial<Pick<Computer, 'audience'>>
-export const SHARED_RUNS_BUILDS = 'A shared computer runs builds, checks without the internet, and deliveries only. Choose your own computer for this work.'
 export const detailsMine = (computer: Seen): boolean => !computer.audience || computer.lastSeenAt !== undefined
 export const isSharedComputer = (computer: Seen): boolean => !!computer.audience && computer.audience.kind !== 'person'
-export const placeForMe = (computer: Seen): boolean => detailsMine(computer) || isSharedComputer(computer)
+const placeForMe = (computer: Seen): boolean => detailsMine(computer) || isSharedComputer(computer)
 
 const kept = (test: (computer: Computer) => boolean) => {
   const known = new WeakMap<Computer[], Computer[]>()
@@ -159,7 +158,7 @@ const kept = (test: (computer: Computer) => boolean) => {
     return found
   }
 }
-export const myPlaces: (list: Computer[]) => Computer[] = kept(placeForMe)
+const myPlaces: (list: Computer[]) => Computer[] = kept(placeForMe)
 export const ownComputers: (list: Computer[]) => Computer[] = kept(computer => detailsMine(computer) && !isSharedComputer(computer))
 
 export function computersOf(state: { computers?: Computer[] | undefined; computer?: ThisComputer | undefined }): { synced: boolean; list: ComputerEntry[] } {

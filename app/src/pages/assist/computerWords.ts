@@ -4,6 +4,7 @@ import { AGENTS, anyAgent, can, isSharedComputer, NEEDS } from '../../lib/agent/
 type Named = { id: string; name: string } & Partial<Pick<Computer, 'audience'>>
 
 export const ONLY_COMPUTER = 'Your computer'
+export const SHARED_RUNS_BUILDS = 'A shared computer runs builds, checks without the internet, and deliveries only. Choose your own computer for this work.'
 
 export const computerSaid = (computer: Named, computers: readonly Named[]): string => computers.length > 1 || isSharedComputer(computer) ? computer.name : ONLY_COMPUTER
 

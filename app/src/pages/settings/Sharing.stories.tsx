@@ -18,7 +18,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 type Role = NonNullable<AppState['workspace']['role']>
 
-const SEEN = new Date(Date.now() - 60_000).toISOString()
+const SEEN = '2027-01-01T08:59:00.000Z'
 const ASKED = '2027-01-01T09:00:00.000Z'
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' } as const
 const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: null } as const

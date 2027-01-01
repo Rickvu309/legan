@@ -11,7 +11,7 @@ click button Invite
 fill textbox Your name = Taylor
 fill textbox Email addresses = lan@verify-legan.test, binh@verify-legan.test
 click switch Factory
-click button Invite
+click button Invite 2 people
 click button Done
 see lan@verify-legan.test
 tab A
