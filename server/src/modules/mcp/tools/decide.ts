@@ -65,7 +65,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
     name: 'approve_blueprint',
     title: 'Approve a blueprint for the person',
     words: 'Approves a blueprint and its linked requirements for the person, exactly as this connection read them. Read the blueprint and every linked requirement to the end first: a text that was not read whole in the last 24 hours, or that changed since, is refused. The blueprint needs a text and a linked requirement, and each requirement needs acceptance criteria. Work orders can then be cut from the approved revision. The pages show that this agent approved it for the person.',
-    app: 'factory', level: 'full', writes: true, destructive: false, idempotent: true,
+    app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true,
     input, facts: { revision: 'number' },
     async write({ id: name }, call) {
       const { id, marks } = await db.tx(async tx => {
