@@ -31,3 +31,9 @@ test('a pattern that is found twice, or not at all, stops the build', () => {
   assert.throws(() => onlyMatch('TTL = 1 TTL = 2', /TTL = (\d+)/g, 'a.ts'), /a\.ts should say this once, and says it 2 times/)
   assert.throws(() => onlyMatch('', /TTL = (\d+)/g, 'a.ts'), /says it 0 times/)
 })
+
+test('Privacy uses the two limits for connected apps and the time for undo', () => {
+  assert.equal(times.agentActions, '90 days')
+  assert.equal(times.agentReads, '24 hours')
+  assert.equal(times.agentUndo, '24 hours')
+})
