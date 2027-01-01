@@ -83,8 +83,11 @@ export function quoteSpans(text: string, alone = false): Span[] {
   let free = true
   let open: Span | null = null
   let own = false
-  for (const line of text.split('\n')) {
-    const end = at + line.length
+  for (const whole of text.split('\n')) {
+    let length = whole.length
+    while (whole[length - 1] === '\r') length--
+    const line = whole.slice(0, length)
+    const end = at + length
     if (open && (line === '>' || line.startsWith('> '))) open[1] = end
     else if (free && isQuoteHeader(line)) spans.push(open = [at, end])
     else {
@@ -92,7 +95,7 @@ export function quoteSpans(text: string, alone = false): Span[] {
       own ||= !!line.trim()
     }
     free = !line.trim()
-    at = end + 1
+    at += whole.length + 1
   }
   return own || alone ? spans : []
 }

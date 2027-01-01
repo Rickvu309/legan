@@ -89,3 +89,8 @@ export async function asker(s: Bench, more: Parameters<Bench['main']>[0] = {}): 
   await s.report(main, [])
   return main
 }
+
+export async function askedBefore(s: Bench, count: number): Promise<void> {
+  await s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
+    select account_id, main_session, 'k' || i, started_by, main_run, request_run, 'ses-else', 'ask-else', 'run_' || i, created_at from subagents_asks, generate_series(1, $2::int) i where account_id = $1`, [s.me, count])
+}

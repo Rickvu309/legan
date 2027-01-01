@@ -77,7 +77,7 @@ test('work that was stopped or that no computer took doesn’t end the plan limi
   const ended = (id: string, state: string, by: string | null) => s.platform.db.query(
     `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, claimed_by, source, created_at, ended_at)
      values ($1, $2, 'other', 'claude', '', '', '[]', '', $3, $4, $5, $6, $6::timestamptz + interval '1 minute')`, [id, s.person.accountId, state, by, source, s.platform.clock.now()])
-  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, s.platform.clock.now()))?.resetsAt ?? null
+  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, null, s.platform.clock.now()))?.resetsAt ?? null
   await ended('run_stopped', 'stopped', 'mach_other')
   assert.equal(await limit(), resetsAt)
   await ended('run_nowhere', 'failed', null)
@@ -91,7 +91,7 @@ test('an account that ended on its plan limit is at its limit until the time it 
   const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000)
   const run = await s.start(claude())
   const source = (await s.run(run.id)).choice?.source ?? ''
-  const limit = (now = s.platform.clock.now()) => s.runs.chats.limit(s.platform.db, s.person.accountId, source, now)
+  const limit = (now = s.platform.clock.now()) => s.runs.chats.limit(s.platform.db, s.person.accountId, source, null, now)
   const [spec] = await s.beat()
   assert.equal(await limit(), null)
   await s.end(spec!, { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: resetsAt.toISOString() } })
@@ -102,6 +102,32 @@ test('an account that ended on its plan limit is at its limit until the time it 
   const [next] = await s.beat()
   await s.end(next!)
   assert.equal(await limit(), null)
+})
+
+test('a limit of one model stops only that model, and one behind it still stops every model', async () => {
+  const s = await bench()
+  const run = await s.start(claude())
+  const source = (await s.run(run.id)).choice?.source ?? ''
+  await s.end((await s.beat())[0]!)
+  const at = (hours: number) => new Date(s.platform.clock.now().getTime() + hours * 3_600_000)
+  let n = 0
+  const ended = (model: string | null, window: string | null, hours = 1) => s.platform.db.query(
+    `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, claimed_by, source, agent_model, reason, plan_limit, created_at, ended_at)
+     values ($1, $2, 'other', 'claude', '', '', '[]', '', $3, 'mach_other', $4, $5, $6, $7, $8, $8)`,
+    [`run_${++n}`, s.person.accountId, window ? 'failed' : 'done', source, model, window && 'plan_limit', window && JSON.stringify({ window, resetsAt: at(hours).toISOString() }), new Date(s.platform.clock.now().getTime() + n * 1000)])
+  const windows = async () => Promise.all((['claude-sonnet-5-6', 'claude-opus-5-6', null, 'every model'] as const).map(async model =>
+    (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, model, s.platform.clock.now()))?.window ?? null))
+  await ended('claude-opus-5-6', 'seven_day_opus', 48)
+  assert.deepEqual(await windows(), [null, 'seven_day_opus', 'seven_day_opus', null])
+  await ended('claude-sonnet-5-6', null)
+  assert.deepEqual(await windows(), [null, 'seven_day_opus', null, null])
+  await ended('claude-sonnet-5-6', 'five_hour')
+  await ended('claude-opus-5-6', 'seven_day_opus', 48)
+  assert.deepEqual(await windows(), ['five_hour', 'seven_day_opus', 'seven_day_opus', 'five_hour'])
+  await ended(null, null)
+  assert.deepEqual(await windows(), [null, 'seven_day_opus', null, null])
+  await ended('claude-opus-5-6', null)
+  assert.deepEqual(await windows(), [null, null, null, null])
 })
 
 test('an account that worked long ago is not looked for among all runs', async () => {
@@ -115,7 +141,7 @@ test('an account that worked long ago is not looked for among all runs', async (
     `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, claimed_by, source, created_at, ended_at)
      select 'run_' || n, $1, 'other', 'claude', '', '', '[]', '', 'done', 'mach_other', 'another', $2, $2::timestamptz + n * interval '1 second' from generate_series($3::int, $4::int) n`,
     [s.person.accountId, s.platform.clock.now(), from, to])
-  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, s.platform.clock.now()))?.resetsAt ?? null
+  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, null, s.platform.clock.now()))?.resetsAt ?? null
   await later(1, 499)
   assert.equal(await limit(), resetsAt)
   await later(500, 500)
