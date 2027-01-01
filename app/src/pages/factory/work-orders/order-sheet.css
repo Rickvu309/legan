@@ -2,22 +2,23 @@
 .wo-record { display: grid; grid-template-columns: minmax(0, 1fr) 280px; align-content: start; column-gap: var(--space-6); padding: var(--space-1) var(--space-6) var(--space-12) var(--sheet-inset); }
 .wo-record[data-inline] { grid-template-columns: minmax(0, 1fr); padding-inline: var(--sheet-inset); }
 .wo-record[data-inline] :is(.wo-main, .wo-side, .wo-flow, .wo-rest) { display: contents; }
-.wo-record[data-inline] .wo-title { order: -5; }
-.wo-flow > :is(.wo-next, .wo-group, .wo-needs), .wo-inline { order: -4; }
+.wo-record:not([data-inline]) { grid-template-rows: auto 1fr; }
+.wo-record:not([data-inline]) .wo-side { grid-area: 1 / 2 / 3; }
+.wo-record[data-inline] .wo-title, .wo-flow > :is(.wo-next, .wo-group, .wo-needs), .wo-inline { order: -4; }
 .wo-record[data-inline] .wo-main > :is(.wo-callouts, .wo-issue, .wo-text) { order: -3; }
 .wo-flow .wo-rest-open, .wo-flow .wo-rest > .proplist-section { order: -2; justify-self: start; }
 .wo-flow .wo-rest > .proplist-section { width: 100%; max-width: 480px; margin-top: var(--space-3); }
 .wo-flow .wo-rest:not([data-expanded]) > .proplist-section { display: none; }
 .wo-inline-more { order: 1; }
 .wo-record[data-inline] .fac-activity { order: 2; }
-.wo-main { width: 100%; max-width: 760px; min-width: 0; }
+.wo-main, .wo-record:not([data-inline]) .wo-title { width: 100%; max-width: 760px; min-width: 0; }
 .wo-title.wo-title { display: block; width: 100%; height: 1lh; overflow: hidden; resize: none; overflow-wrap: anywhere; color: var(--heading); }
 .wo-title::placeholder { color: var(--caption); }
 .wo-title:focus-visible { outline: none; }
 .wo-record:not([data-inline]) .wo-title { margin-top: var(--space-3); }
 .wo-main .fac-body { margin-top: var(--space-4); }
-.wo-main > .wo-text + section { margin-top: var(--space-2); }
-.wo-main > section:not(.wo-text + section), .wo-main > .wo-attempts { margin-top: var(--space-9); }
+.wo-record:not([data-inline]) .wo-main > .wo-text + section { margin-top: var(--space-2); }
+.wo-main > section, .wo-main > .wo-attempts { margin-top: var(--space-9); }
 .wo-main .wo-attempts > section { margin-top: 0; }
 .wo-attempts { outline: none; scroll-margin-top: var(--space-3); }
 .wo-attempts .fac-at-latest { margin-top: var(--space-2); }

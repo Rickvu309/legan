@@ -52,6 +52,34 @@ export const FiltersAfterRowNavigation: Story = {
   },
 }
 
+export const LinkedOrder: Story = {
+  ...page('/work-order/WO-17', { setup: () => {
+    update(demoOrders())
+    fullCard()
+    patch('workOrders', 'wor-17', { parent: 'wor-9' })
+  } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const development = within(await canvas.findByRole('region', { name: 'Development' }))
+    const pull = development.getByRole('link', { name: /Stop rounding amounts.*1284/ })
+    const record = canvasElement.querySelector<HTMLElement>('.wo-record')!
+    for (const width of [800, 390]) {
+      record.style.width = `${width}px`
+      await waitFor(() => expect(record.hasAttribute('data-inline')).toBe(width === 390))
+      const more = canvas.queryByRole('button', { name: 'All properties' })
+      if (more?.getAttribute('aria-expanded') === 'false') await userEvent.click(more)
+      await expect(canvas.getByRole('button', { name: 'Open parent WO-9' })).toBeVisible()
+      await expect(pull).toBeVisible()
+      await expect(pull).toHaveAttribute('href', 'https://github.com/kestrel/client-portal/pull/1284')
+      const blocked = within(canvas.getByRole('group', { name: 'Blocked by' }))
+      await expect(blocked.getByRole('link', { name: /WO-8/ })).toBeVisible()
+      const children = within(canvas.getByRole('region', { name: 'Child work orders' }))
+      for (const n of [13, 14, 15]) await expect(children.getByRole('link', { name: new RegExp(`WO-${n}\\b`) })).toBeVisible()
+    }
+    record.style.removeProperty('width')
+  },
+}
+
 export const FullCard: Story = {
   ...showing({ show: 'board' }, fullCard),
   name: 'A card with every fact still says its stage',

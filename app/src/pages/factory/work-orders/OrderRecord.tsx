@@ -73,8 +73,19 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
 
   return (
     <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
+      <Title label="Work order title" className="wo-title type-title" value={order.title} onChange={title => edits.edit({ title })} />
+      <aside className="wo-side" aria-label="Work order details">
+        <PropertyList className={inline ? 'wo-flow' : 'wo-card wo-rows'}>
+          <OrderNext order={order} step={step} latest={latest} />
+          {row.pull && <OrderPull pull={row.pull} />}
+          <OrderDetails inline={inline} order={order} row={row} rows={rows} edit={edits.edit} attempts={attempts} />
+          <PropertyList className={inline ? 'wo-inline-more' : 'wo-related'}>
+            <OrderContext order={order} />
+            <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
+          </PropertyList>
+        </PropertyList>
+      </aside>
       <div className="wo-main">
-        <Title label="Work order title" className="wo-title type-title" value={order.title} onChange={title => edits.edit({ title })} />
         <div className="wo-callouts">
           <SaveProblem edits={edits} recordKey={key} />
           {order.archivedAt && (
@@ -110,17 +121,6 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
         {DeliverySlot && <DeliverySlot order={order} attempts={attempts} />}
         <OrderActivity order={saved} attempts={attempts} />
       </div>
-      <aside className="wo-side" aria-label="Work order details">
-        <PropertyList className={inline ? 'wo-flow' : 'wo-card wo-rows'}>
-          <OrderNext order={order} step={step} latest={latest} />
-          {row.pull && <OrderPull pull={row.pull} />}
-          <OrderDetails inline={inline} order={order} row={row} rows={rows} edit={edits.edit} attempts={attempts} />
-          <PropertyList className={inline ? 'wo-inline-more' : 'wo-related'}>
-            <OrderContext order={order} />
-            <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
-          </PropertyList>
-        </PropertyList>
-      </aside>
     </div>
   )
 }

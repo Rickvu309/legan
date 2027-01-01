@@ -59,7 +59,7 @@ click button Stop responding
 agents-working 0 here, 0 there
 in list Messages that wait: find button Send: {stand-in:repeat} Order 5 trays
 in list Messages that wait: find button Send: {stand-in:repeat} Order 7 jars
-see Paused when you stopped Legan. Select Send to start it.
+see Paused when you stopped Legan. Press Send to start it.
 shot stopped-and-held-back
 jobs-started 4 here, 0 there
 in list Messages that wait: click button Send: {stand-in:repeat} Order 5 trays

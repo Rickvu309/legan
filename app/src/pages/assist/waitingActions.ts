@@ -43,7 +43,7 @@ export function paused({ reason }: WaitingItem, run: SessionRun | undefined | nu
     const subject = announce > 1 ? 'Your messages were paused' : announce === 1 ? 'Your message was paused' : 'Paused'
     const why = `${subject} when you stopped Legan.`
     if (run?.state === 'waiting_input') return { text: `${why} Answer the question first.`, canSend: false }
-    const send = announce > 1 ? 'Select Send on a message' : 'Select Send'
+    const send = announce > 1 ? 'Press Send on a message' : 'Press Send'
     return { text: `${why} ${send} to ${isLive(run) ? 'put it in line' : 'start it'}.`, canSend: true }
   }
   const why = PAUSES[reason ?? '']

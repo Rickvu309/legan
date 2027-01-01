@@ -19,6 +19,9 @@ test('the line says where it runs, and how long it took once it ended', () => {
   const attempt = { state: 'done' as const, startedAt: at(10), endedAt: at(24), target }
   assert.equal(timeLine(attempt, [run('done', 10, 24)], now), 'Today, 2:10 AM, 14 minutes, Studio Mac, Claude Code on Workstation')
   const resumed = [run('waiting_input', 10, 11), run('done', 22, 24)]
+  for (const state of ['queued', 'running', 'stopping', 'waiting_input'] as const) {
+    assert.equal(workingTime({ ...attempt, state, endedAt: null }, [run('waiting_input', 10, 11), run(state, 22, null)], now), null)
+  }
   assert.equal(workingTime(attempt, resumed, now), '3 minutes')
   assert.equal(timeLine(attempt, resumed, now), 'Today, 2:10 AM, 3 minutes, Studio Mac, Claude Code on Workstation')
   assert.equal(timeLine(attempt, [], now), 'Today, 2:10 AM, 14 minutes, Studio Mac, Claude Code on Workstation')

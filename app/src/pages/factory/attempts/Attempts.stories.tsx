@@ -50,6 +50,27 @@ const first = () => attempt(1, 'done', { review: 'rvw-1', evidence: evidence({ c
 const feedback = [{ attempt: 1, note: 'An invoice paid this morning still got the email.', unmet: ['No email goes out for an invoice that is paid or void.'] }]
 const second = (state: Parameters<typeof attempt>[1], more: Parameters<typeof attempt>[2] = {}) => attempt(2, state, { feedback, builtOn: { attempt: 1, how: 'commit' }, ...more })
 
+export const NextStepByKeyboard: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const title = await canvas.findByRole('textbox', { name: 'Work order title' })
+    const record = canvasElement.querySelector<HTMLElement>('.wo-record')!
+    const next = await canvas.findByRole('region', { name: 'Next step' })
+    const build = await within(next).findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    for (const width of [800, 390]) {
+      record.style.width = `${width}px`
+      await waitFor(() => expect(record.hasAttribute('data-inline')).toBe(width === 390))
+      await expect(title.nextElementSibling?.querySelector('.wo-next')).toBe(next)
+      await userEvent.click(title)
+      await userEvent.tab()
+      await expect(build).toHaveFocus()
+    }
+    record.style.removeProperty('width')
+  },
+}
+
 export const OrderMenus: Story = {
   ...scene({ stage: 'ready' }),
   play: async ({ canvasElement }) => {

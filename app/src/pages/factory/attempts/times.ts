@@ -44,6 +44,7 @@ const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 's
 export const isLive = (state: WorkAttempt['state']): boolean => LIVE.has(state)
 
 export function workingTime(attempt: Attempt, runs: readonly Run[], now: Date = clockNow()): string | null {
+  if (isLive(attempt.state)) return null
   const worked = workedMs(runs, now.getTime()) ?? (attempt.endedAt && !runs.length ? Date.parse(attempt.endedAt) - Date.parse(attempt.startedAt) : null)
   return worked !== null && worked >= 0 ? span(worked) : null
 }

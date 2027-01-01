@@ -57,7 +57,7 @@ export const On: Story = {
     await c.findByText('AI that sub-agents may use')
     await expect(uses()).toHaveLength(3)
     await expect(c.getByText('Costs money. Used only if you choose it for sub-agents in Router.')).toBeVisible()
-    await expect(c.getByRole('status')).toHaveTextContent('A sub-agent sends its task to the company of the AI it uses.')
+    await expect(c.getByRole('status')).toHaveTextContent('A sub-agent’s task goes to whoever runs the AI it uses.')
     for (const one of uses()) await userEvent.click(one)
     await expect(now()?.not?.toSorted()).toEqual(['asrc_desk/1', 'claude/mark/one', 'codex/mark/one'])
     await expect(c.getByRole('status')).toHaveTextContent('Agents can use only an AI that you name in your message.')

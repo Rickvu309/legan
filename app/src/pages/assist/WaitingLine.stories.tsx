@@ -211,7 +211,7 @@ export const SentAfterStop: Story = {
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await expect(await button(c, 'Send', TRAIN)).toBeVisible()
-    await expect(c.getByText('Paused when you stopped Legan. Select Send to put it in line.')).toBeVisible()
+    await expect(c.getByText('Paused when you stopped Legan. Press Send to put it in line.')).toBeVisible()
     await expect(c.getByText('Waits until Legan is done.')).toBeVisible()
     await expect(c.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1)
   },
@@ -260,7 +260,7 @@ export const AfterStop: Story = {
   name: 'After Stop the messages wait for the person, and Send starts one',
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
-    await expect(c.getAllByText('Paused when you stopped Legan. Select Send to start it.')).toHaveLength(2)
+    await expect(c.getAllByText('Paused when you stopped Legan. Press Send to start it.')).toHaveLength(2)
     await userEvent.click(await button(c, 'Send', TRAIN))
     await waitFor(() => expect(asked).toEqual([['send', 'wait-0']]))
   },
@@ -300,8 +300,8 @@ export const StoppedAloud: Story = {
     const listen = new MutationObserver(() => said.push(status.textContent))
     listen.observe(status, { childList: true, subtree: true, characterData: true })
     change(before => before.map(one => ({ ...one, state: 'paused', reason: 'stopped' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
-    await expect(await c.findAllByText('Paused when you stopped Legan. Select Send to start it.')).toHaveLength(2)
-    await waitFor(() => expect(status).toHaveTextContent('Your messages were paused when you stopped Legan. Select Send on a message to start it.'))
+    await expect(await c.findAllByText('Paused when you stopped Legan. Press Send to start it.')).toHaveLength(2)
+    await waitFor(() => expect(status).toHaveTextContent('Your messages were paused when you stopped Legan. Press Send on a message to start it.'))
     listen.disconnect()
     await expect(said.join(' ').match(/when you stopped Legan/g)).toHaveLength(1)
     await expect(canvasElement.querySelector('.ses-line [aria-live], .ses-line [role="status"]')).toBeNull()

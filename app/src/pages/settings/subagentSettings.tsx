@@ -33,7 +33,7 @@ export function SubagentSettings() {
         </SettingsCard>
       </SettingsSection>
       {settings?.on && list.length > 0 && (
-        <SettingsSection className="s-section" title="AI that sub-agents may use" description={<span role="status">{onlyNamed ? 'Agents can use only an AI that you name in your message.' : 'A sub-agent sends its task to the company of the AI it uses.'}</span>}>
+        <SettingsSection className="s-section" title="AI that sub-agents may use" description={<span role="status">{onlyNamed ? 'Agents can use only an AI that you name in your message.' : 'A sub-agent’s task goes to whoever runs the AI it uses.'}</span>}>
           <SettingsCard flush>
             {list.map(one => (
               <SettingsRow key={one.account.source} label={one.label} description={lineOf(one, one.account.source === chosen?.source)}>
