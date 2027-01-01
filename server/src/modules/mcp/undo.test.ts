@@ -164,51 +164,52 @@ test('undo in a shared workspace preserves another person’s web permission', a
 test('a later choice stands even when it matches an earlier title', async t => {
   const b = await setup(t)
   await b.save()
-  await b.patch(b.place,'issues','ONE',{title:'Later',description:'Written'})
-  await b.patch(b.place,'issues','ONE',{title:'New'})
+  await b.patch(b.place, 'issues', 'ONE', { title: 'Later', description: 'Written' })
+  await b.patch(b.place, 'issues', 'ONE', { title: 'New' })
   const result = factOf(await b.undo('edit'))
   const now = await b.read()
-  assert.deepEqual([now?.title,now?.description,now?.priority,result['skipped']],['New','Written','low',['title','description']])
+  assert.deepEqual([now?.title, now?.description, now?.priority, result['skipped']], ['New', 'Written', 'low', ['title', 'description']])
 })
 
 test('a later team keeps its project rules', async t => {
   const b = await setup(t)
-  factOf(await b.agent.use('save_issue',{id:'ONE',project:null,request_id:'move'}))
-  await b.patch(b.place,'issues','ONE',{team:'quiet'})
+  factOf(await b.agent.use('save_issue', { id: 'ONE', project: null, request_id: 'move' }))
+  await b.patch(b.place, 'issues', 'ONE', { team: 'quiet' })
   assert.deepEqual(factOf(await b.undo('move'))['skipped'], ['project'])
-  assert.equal((await b.read())?.project,null)
+  assert.equal((await b.read())?.project, null)
 })
 
 test('a project used by an initiative stays', async t => {
   const b = await setup(t)
-  const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
-  await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
+  const { id } = factOf(await b.agent.use('save_project', { name: 'Plan', team: 'crew', request_id: 'plan' }))
+  await b.put(b.place, [['initiatives', 'list', { name: 'List', projects: [id] }]])
   const result = await b.undo('plan')
   assert.match(result.content[0].text, /new work/)
-  assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
+  assert.ok(await b.records.get(b.place, 'projects', String(id)), result.content[0].text)
 })
 
 test('the web choice stays personal across two restorations', async t => {
   const b = await setup(t)
   await b.save()
-  for (const request_id of ['one','two']) {
+  for (const request_id of ['one', 'two']) {
     await b.records.allowWeb(b.place, 'ONE', { requestId: 'permit-' + request_id, allowed: true })
-    const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
-    factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
+    const revision = (await b.records.get(b.place, 'issues', 'ONE'))!.rev
+    factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision, request_id }))
     if (request_id === 'one') factOf(await b.undo(request_id, 'back'))
     else assert.equal((await b.c.page(b.owner, 'POST', b.path + '/undo', { target: request_id })).status, 200)
     assert.ok(!(await b.read())?.web)
   }
 })
+
 test('another favourite stays while a deleted issue returns', async t => {
   const b = await setup(t)
-  await b.put(b.place,[['storeValues','favorites',{value:[{kind:'issue',id:'ONE'}]}]])
-  factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:1,request_id:'gone'}))
-  await b.patch(b.place,'storeValues','favorites',{value:[{kind:'issue',id:'TWO'}]})
+  await b.put(b.place, [['storeValues', 'favorites', { value: [{ kind: 'issue', id: 'ONE' }] }]])
+  factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
+  await b.patch(b.place, 'storeValues', 'favorites', { value: [{ kind: 'issue', id: 'TWO' }] })
   const answer = await b.undo('gone')
   assert.match(answer.content[0].text, /Kept later changes/)
   assert.deepEqual((await b.records.get<string>(b.place, 'storeValues', 'favorites'))?.data?.['value'], [{ kind: 'issue', id: 'TWO' }])
-  assert.equal((await b.read())?.title,'Original',answer.content[0].text)
+  assert.equal((await b.read())?.title, 'Original', answer.content[0].text)
 })
 
 test('a later priority stays', async t => {
@@ -280,25 +281,26 @@ test('Settings lists a disconnected connection with history', async t => {
   assert.equal(body.connections[0]?.id, b.agent.id)
   assert.ok(body.connections[0]?.endedAt)
 })
-for (const mode of ['edit','delete','project']) test('document permission after '+mode,async t=>{
-  const b=await setup(t)
-  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
-  factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
-  const response=await b.c.visit(b.owner,'POST','/documents/'+id+'/web',{allowed:true,requestId:'permit',seen:10})
-  assert.ok(response.status<300,JSON.stringify(response))
-  const get=()=>b.records.get(b.place,'documents',String(id))
-  const doc=await get()
-  const web=doc?.data?.web
+
+for (const mode of ['edit', 'delete', 'project']) test('document permission after ' + mode, async t => {
+  const b = await setup(t)
+  const { id, rev } = factOf(await b.agent.use('save_document', { title: 'First', project: 'launch', text: 'Before' }))
+  factOf(await b.agent.use('save_document', { id, title: 'Second', text: 'After', revision: rev, request_id: 'doc' }))
+  const response = await b.c.visit(b.owner, 'POST', '/documents/' + id + '/web', { allowed: true, requestId: 'permit', seen: 10 })
+  assert.ok(response.status < 300, JSON.stringify(response))
+  const get = () => b.records.get(b.place, 'documents', String(id))
+  const doc = await get()
+  const web = doc?.data?.web
   assert.ok(web)
-  if(mode==='edit'){
+  if (mode === 'edit') {
     factOf(await b.undo('doc'))
-    assert.deepEqual((await get())?.data?.web,web)
-  }else{
-    const target=mode==='delete'?{kind:'document',id,revision:doc?.rev}:{kind:'project',id:'launch',revision:1}
-    factOf(await b.agent.use('delete',{...target,request_id:'gone'}))
-    const before=(await get())?.data?.web
+    assert.deepEqual((await get())?.data?.web, web)
+  } else {
+    const target = mode === 'delete' ? { kind: 'document', id, revision: doc?.rev } : { kind: 'project', id: 'launch', revision: 1 }
+    factOf(await b.agent.use('delete', { ...target, request_id: 'gone' }))
+    const before = (await get())?.data?.web
     factOf(await b.undo('gone'))
-    assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
+    assert.deepEqual((await get())?.data?.web ?? null, before ?? null)
   }
 })
 
