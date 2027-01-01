@@ -365,3 +365,49 @@ test('a missing label and a parent that would make a cycle are kept out', async 
   assert.deepEqual(factOf(await b.undo('move'))['skipped'], ['parent', 'labels'])
   assert.equal((await b.read())?.title, 'Original')
 })
+
+for (const collection of ['teams', 'storeValues']) test('a document used on a home page stays in ' + collection, async t => {
+  const b = await setup(t)
+  const id = String(factOf(await b.agent.use('save_document', { title: 'Draft', project: 'launch', text: 'Before', request_id: 'made' }))['id'])
+  const homeSections = [{ id: 'section', name: 'Files', items: [{ id: 'entry', doc: id }] }]
+  if (collection === 'teams') await b.patch(b.place, collection, 'crew', { homeSections })
+  else await b.put(b.place, [['storeValues', 'workspace', { value: { name: 'Workspace', homeSections } }]])
+  assert.match((await b.undo('made')).content[0].text, /new work/)
+  assert.ok(await b.records.get(b.place, 'documents', id))
+})
+
+test('restore names each changed category without naming the records', async t => {
+  const b = await setup(t)
+  await b.put(b.place, [
+    ['issues', 'left', issue('Left', { parent: 'ONE' })], ['issues', 'other', issue('Other')],
+    ['storeValues', 'favorites', { value: [{ kind: 'issue', id: 'ONE' }] }],
+  ])
+  factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
+  await b.patch(b.place, 'issues', 'left', { parent: 'other' })
+  await b.patch(b.place, 'storeValues', 'favorites', { value: [{ kind: 'issue', id: 'other' }] })
+  const result = await b.undo('gone')
+  factOf(result)
+  assert.match(result.content[0].text, /parent.*fav|fav.*parent/i)
+  assert.doesNotMatch(JSON.stringify(result), /left|other|ONE|Original/)
+})
+
+test('later edits and old choices that no longer fit have separate explanations', async t => {
+  const b = await setup(t)
+  factOf(await b.agent.use('save_issue', { id: 'ONE', expected: 1, title: 'Changed', project: null, request_id: 'move' }))
+  await b.patch(b.place, 'issues', 'ONE', { team: 'quiet', title: 'Later' })
+  const answer = await b.undo('move')
+  assert.match(answer.content[0].text, /Kept later changes to title\. Left project .*no longer fits/)
+  assert.equal((await b.read())?.project, null)
+})
+
+test('a closed parent stays unnamed and gets the same explanation', async t => {
+  const b = await setup(t)
+  await b.put(b.place, [['issues', 'old-parent', issue('Old title', { team: 'crew', project: 'launch' })]])
+  await b.patch(b.place, 'issues', 'ONE', { parent: 'old-parent' })
+  factOf(await b.agent.use('save_issue', { id: 'ONE', parent: null, expected: 2, title: 'Title', request_id: 'change' }))
+  await b.patch(b.place, 'issues', 'old-parent', { importedPrivate: true, project: null })
+  const answer = await b.undo('change')
+  assert.deepEqual(factOf(answer), { changed: 1, skipped: ['parent'] })
+  assert.doesNotMatch(JSON.stringify(answer), /old-parent|Old title/)
+  assert.match(answer.content[0].text, /Left parent .*no longer fits/)
+})
