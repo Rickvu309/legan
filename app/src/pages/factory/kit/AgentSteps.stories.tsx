@@ -235,7 +235,7 @@ export const NewRecord: Story = {
 const waitingFor = (project: string, kind: FactorySuggestion['kind'], ...names: AgentStep[]) => () => update({
   factorySuggestions: names.map((from, n): FactorySuggestion => ({
     ...suggested(), id: `sug-${n}`, project, kind, from,
-    record: { title: ['Stop reminders for paid invoices', 'Say who sent a reminder'][n]!, body: [{ id: 'p', type: 'p', text: 'Nobody gets a reminder after paying.' }], criteria: [] },
+    record: { title: ['Stop reminders for paid invoices', 'Say who sent a reminder'][n] ?? `Send reminder ${n} to clients in the language they wrote to us in`, body: [{ id: 'p', type: 'p', text: 'Nobody gets a reminder after paying.' }], criteria: [] },
   })),
 })
 
@@ -283,6 +283,26 @@ export const NewOnAPhone: Story = {
     const [bounds, frame] = [boxOf(doc, LONG_AGENT).getBoundingClientRect(), doc.documentElement.clientWidth]
     await expect(bounds.right, 'a long name stays inside the box').toBeLessThanOrEqual(frame)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(frame)
+  },
+}
+
+export const EightWait: Story = {
+  ...page('/factory/invoices/requirements', { setup: () => { smallProject(); waitingFor('invoices', 'requirement', ...Array.from({ length: 8 }, () => long('hp')))() } }),
+  name: 'Eight new requirements by an agent wait above the list',
+  play: async () => { await waitFor(() => expect(boxOf(document, LONG_AGENT)).toBeVisible()) },
+}
+
+export const EightOnAPhone: Story = {
+  ...inFrame('pages-factory-agent-steps--eight-wait', 390, 'Eight new requirements by an agent on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent-steps--eight-wait', found => within(found.body).queryByRole('region', { name: /^Suggestions from/ }))
+    const box = boxOf(doc, LONG_AGENT)
+    const list = within(box).getByRole('list')
+    await expect(list.scrollHeight, 'the list is long enough to scroll').toBeGreaterThan(list.clientHeight)
+    const edge = list.getBoundingClientRect().left + list.clientWidth
+    const out = [...list.querySelectorAll<HTMLElement>('*')].filter(one => one.getBoundingClientRect().right > edge).map(one => `${one.tagName} ${one.getAttribute('class')} ${one.getBoundingClientRect().right - edge}`)
+    await expect([list.scrollWidth - list.clientWidth, out]).toEqual([0, []])
+    await expect(box.getBoundingClientRect().top - doc.querySelector('.panel-head')!.getBoundingClientRect().bottom, 'the box stands clear of the header').toBeGreaterThanOrEqual(8)
   },
 }
 
