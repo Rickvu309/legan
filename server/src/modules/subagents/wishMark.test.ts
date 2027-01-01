@@ -4,8 +4,11 @@ import type { FileId, RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { allMadeIn, askRowOf } from '../runs/testing/turns.ts'
 import { askedWith, mark, sendWith, untilAsked } from './testing/askFiles.ts'
+import { MESSAGES_PER_REQUEST } from './limits.ts'
+import { asker } from './testing/asks.ts'
 import { agreeing } from './testing/consent.ts'
 import { makes } from './testing/makes.ts'
+import { sentBefore } from './testing/messagesBefore.ts'
 import { copyOf, points, review } from './testing/reviews.ts'
 import { beside } from './testing/sideBySide.ts'
 import { pageOf } from './testing/talks.ts'
@@ -124,6 +127,40 @@ test('a marked file that only an earlier round named stops the next round in the
   const next = await copyOf(t.s)
   assert.match(next.prompt, /round 2 of 5/)
   assert.equal(await t.copies(), 2)
+})
+
+test('at the limit of messages, the one that was not sent may go again, and no other one', async () => {
+  const t = await scene()
+  await t.ask()
+  await t.press('yes')
+  await t.isMarked()
+  await sentBefore(t.s, t.main, MESSAGES_PER_REQUEST - 1)
+  const other = async (message: string) => (await sendWith(t.s, t.main, ['plan.md'], 'ask', message).told()).text
+  assert.match(await other('Another one?'), /already sent 20 messages to other chats/)
+  assert.match(await t.ask(), WAITS)
+  assert.deepEqual(await t.press('yes'), { state: 'sent' })
+  await t.s.done(await copyOf(t.s), { text: 'It is right.' })
+  await calm(t.s)
+  assert.match(await other('One more?'), /already sent 20 messages to other chats/)
+  assert.equal(await t.copies(), 1)
+})
+
+test('a review, or a new request, with the words of a question that was not sent leaves that question where it is', async () => {
+  for (const isNew of [false, true]) {
+    const t = await scene()
+    await t.ask()
+    await t.press('yes')
+    await t.isMarked()
+    let from = t.main
+    if (isNew) {
+      await t.s.done(t.main)
+      from = await asker(t.s, { sessionId: t.main.sessionId, message: 'And now?' })
+      await allMadeIn(t.s.platform.db, from.id as RunId)
+    }
+    assert.match((await sendWith(t.s, from, ['plan.md'], isNew ? 'ask' : 'review').told()).text, WAITS)
+    assert.deepEqual(await t.press('yes'), { state: 'sent' })
+    assert.equal(await t.copies(), 2)
+  }
 })
 
 test('two presses on two servers send the message again once', async test_ => {
