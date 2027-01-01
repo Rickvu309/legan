@@ -106,7 +106,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
     return db.tx(async tx => {
       const scope = await call.scopeIn(tx)
       const known = await specNamed(tx, call, name)
-      await scope.require({ [PLACES[known.kind]]: [known.id] })
+      await scope.require({ [PLACES[known.kind]]: [known.id].slice(1) })
       return { ...known, ...await asRead(tx, call.actor, { ...known, mark }) }
     })
   }
@@ -149,7 +149,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
         const actor = actorFor(before, factsOf(read?.dropped ?? []))
         const still: JudgedActor['still'] = async (tx, about) => {
           await actor.still(tx, about)
-          await asRead(tx, actor, { kind, id: known, mark })
+          if (!known) await asRead(tx, actor, { kind, id: known, mark })
         }
         return inWords(suggest.text({ ...actor, still }, known, { requestId, kind, mark, title: name, criteria: listed, why: reason, ...(read && { body: read.body }) }))
       })
