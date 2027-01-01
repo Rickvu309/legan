@@ -20,7 +20,7 @@ export type Brings = {
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
   unreadAfter(sessionId: string, ended: BeforeIt): string | null
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
-  mayGoOn(q: Queryable, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
+  mayGoOn(tx: Tx, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>
   looks(about: SubagentsLook): Promise<void>
 }
 

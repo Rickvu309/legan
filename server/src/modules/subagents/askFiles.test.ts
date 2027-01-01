@@ -87,17 +87,15 @@ test('work, and a message to a sub-agent, take no files', async () => {
   assert.match(await refusal(send(s, main, 'message_chat', { messages: [{ chat: 'A1', message: 'Go on', files: ['plan.md'] }] })), /only with a question or a review/)
 })
 
-test('files for a chat that needs a yes are refused, before the yes and after it, and no request opens', async () => {
+test('files for a chat that needs a yes wait for it, also when the person already agreed to a message without files', async () => {
   const t = await agreeing()
   await makes(t.s, t.main, 'plan.md', 'The plan')
-  assert.match(await refusal(sendWith(t.s, t.main, ['plan.md'])), /The person has to agree before you write to that chat, and files can’t go along/)
-  assert.deepEqual(await t.states(), [])
   await t.write(t.main, 'ask')
   await t.press('yes')
   const copy = await copyOf(t.s)
   await t.s.done(copy, { text: 'It costs 700.' })
-  assert.match(await refusal(sendWith(t.s, t.main, ['plan.md'])), /files can’t go along/)
-  assert.deepEqual((await askedWith(t.s, t.main)).map(({ names }) => names), [[]])
+  assert.match((await sendWith(t.s, t.main, ['plan.md']).told()).text, /has to agree first/)
+  assert.deepEqual([await t.states(), (await askedWith(t.s, t.main)).map(({ names }) => names)], [['ask sent', 'ask open'], [[]]])
 })
 
 test('a file from someone else makes the copy one without the web, marks its text, and holds the answer back from a turn that may use the web', async () => {
