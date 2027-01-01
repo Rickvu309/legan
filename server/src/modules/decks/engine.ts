@@ -170,17 +170,22 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, told }:
   watch.unref()
 
   const settle = (n: number, reply: EngineReply) => {
-    const job = waiting.get(n)
-    if (!job) return void end('broken_message')
-    waiting.delete(n)
-    clearTimeout(job.timer)
-    job.resolve(reply)
-    if (waiting.size || exit) return
-    worker.unref()
-    idle = setTimeout(() => end('idle'), idleMs)
-    idle.unref()
-    void checkMemory()
-    on.rest()
+    const accept = () => {
+      const job = waiting.get(n)
+      if (!job) return
+      waiting.delete(n)
+      clearTimeout(job.timer)
+      job.resolve(reply)
+      if (waiting.size || exit) return
+      worker.unref()
+      idle = setTimeout(() => end('idle'), idleMs)
+      idle.unref()
+      void checkMemory()
+      on.rest()
+    }
+    if (!waiting.has(n)) return void end('broken_message')
+    if (reply.op === 'failed') return accept()
+    void checkMemory().then(accept)
   }
 
   const end = (reason: string): Promise<void> => {
