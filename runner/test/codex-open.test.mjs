@@ -299,3 +299,52 @@ test('only steps shown by the installed program are named', () => {
     c.finish()
   }
 })
+
+test('the built-in service keeps its own address unless one was configured', () => {
+  const account = { type: 'apiKey' }
+  for (const address of [null, launch.address]) for (const changed of [false, true]) {
+    const c = channel({ source: null, sessionId: null })
+    const own = { model_provider: null, model_reasoning_effort: null, openai_base_url: address }
+    c.begin()
+    c.answer({ config: own })
+    if (!address) c.answer({ account })
+    const request = c.lines.at(-1)
+    assert.equal(request.method, 'thread/start')
+    assert.deepEqual(request.params.config, { model_reasoning_summary: 'detailed', ...(address && { openai_base_url: address }) })
+    c.answer({ ...reply, modelProvider: 'openai', thread: { ...thread, modelProvider: 'openai' } })
+    c.answer({ config: changed && address ? { ...own, openai_base_url: address + '/other' } : own })
+    if (!address) c.answer({ account: changed ? { type: 'chatgpt' } : account })
+    if (changed) c.stopped()
+    else assert.equal(c.lines.at(-1).method, 'turn/start')
+    c.input.close()
+  }
+})
+
+test('details accompany both the first notice and the final error', () => {
+  const c = channel()
+  c.start()
+  const error = { message: 'Try again', additionalDetails: 'Service busy' }
+  const params = { threadId: 'thread', turnId: 'turn', error }
+  assert.equal(c.hear({ method: 'error', params }).message, 'Try again (Service busy)')
+  assert.equal(c.hear({ method: 'turn/completed', params: { ...params, turn: { id: 'turn', status: 'failed', error } } }).error.message, 'Try again (Service busy)')
+})
+
+test('an incomplete step is skipped and the answer still arrives', () => {
+  const c = channel()
+  c.start()
+  const params = { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange' } }
+  for (const method of ['item/started', 'item/completed', 'turn/plan/updated']) assert.equal(c.hear({ method, params }), null)
+  assert.equal(c.hear({ method: 'item/completed', params: { ...params, item: { type: 'agentMessage', text: 'Hello' } } }).item.text, 'Hello')
+  assert.equal(c.finish().type, 'turn.completed')
+})
+
+test('unreadable lines and incomplete replies still end the turn', () => {
+  const c = channel()
+  c.start()
+  assert.equal(JSON.parse(c.input.hear('{')).type, 'turn.failed')
+  const other = channel()
+  other.prepare()
+  other.answer(reply)
+  other.answer({ config })
+  assert.equal(other.answer({}).type, 'turn.failed')
+})

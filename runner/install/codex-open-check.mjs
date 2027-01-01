@@ -13,6 +13,7 @@ import { resolveCommand } from '../launch.mjs'
 import { midway } from '../open-input.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { REMOVE } from '../test/remove.mjs'
+import { sampleCatalog } from './codex-catalog.mjs'
 import { command } from './codex-ways.mjs'
 import { modelFor } from './copy-check.mjs'
 import { letSandboxStart } from './let-sandbox-start.mjs'
@@ -25,7 +26,7 @@ if (import.meta.main) {
   const home = realpathSync(mkdtempSync(join(homedir(), 'legan-turn-')))
   const own = join(home, '.codex')
   const cwd = join(home, '.legan/tasks/chat')
-  const model = 'gpt-5.5'
+  const usual = 'gpt-5.5'
   const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) }
   const code = (id, text) => ({ id, codex: command(id, text) })
   const rule = 'prefix_rule(pattern=["printf", "in-turn"], decision="forbidden")\nprefix_rule(pattern=["printenv", "CODEX_SANDBOX_NETWORK_DISABLED"], decision="allow")'
@@ -41,7 +42,7 @@ if (import.meta.main) {
     return ['model_provider="stand"', ...Object.entries(provider).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)]
   }
 
-  async function turn(name, { service, from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
+  async function turn(name, { sample, model = sample?.slug ?? usual, service, from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
     const signal = AbortSignal.timeout(60000)
     const version = (await quiet(program, ['--version'], cwd, 10000, signal)).stdout.match(/\d+\.\d+\.\d+/)?.[0]
     const reach = await agent.reachOf({ command: program, cwd, signal, prompt, noSkills })
@@ -53,7 +54,8 @@ if (import.meta.main) {
     let sent = false
     let sessionId
     let started
-    const stand = service ?? await modelFor('codex', { name, steps, onStep: async id => {
+    let notice
+    const stand = service ?? await modelFor('codex', { name, steps, ...sample, onStep: async id => {
       if (name === 'during' && id === 'print' && !existsSync(project)) {
         console.log('The test supplies the project file after the first command.', stand.state.answers.write)
         put(project, rule)
@@ -64,21 +66,25 @@ if (import.meta.main) {
       channel.unsay('one')
       await sleep(200)
     } })
-    const source = { codex: () => providerSettings(stand) }
+    const source = sample ? null : { codex: () => providerSettings(stand) }
     const args = agent.args({ ...reach, model, source, sessionId: from, web: false, opens: live })
     const events = []
     const parse = agent.parser({ cwd, model })
     const then = performance.now()
-    const child = spawn(file, [...prefix, ...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90000, env: { ...process.env, TMPDIR: reach.temp } })
+    const child = spawn(file, [...prefix, ...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: 90000, env: { ...process.env, ...stand.env, TMPDIR: reach.temp } })
     let wrong = ''
     child.stderr.on('data', data => { wrong = (wrong + data).slice(-800) })
     if (live) channel = agent.open.create({
-      stdin: child.stdin, cwd, model, sessionId: from, version, profile: agent.open.profileOf(args), source: { id: 'stand', address: stand.url + '/v1' }, onTimeout: () => child.kill(),
+      stdin: child.stdin, cwd, model, sessionId: from, version, profile: agent.open.profileOf(args), source: sample ? null : { id: 'stand', address: stand.url + '/v1' }, onTimeout: () => child.kill(),
       onWrite: uuid => receipts.push(uuid), onState: (id, state) => states.push([id, state]),
     })
     readJsonLines(child.stdout, line => {
       const value = channel ? channel.hear(line) : line
       if (!value) return
+      if (service && !notice && value.includes('unexpected status 403')) {
+        const event = JSON.parse(value)
+        if (event.type === 'error') notice = { words: event.message, ms: performance.now() - then, count: service.count }
+      }
       for (const event of parse(value)) {
         if (event.type === 'started') { sessionId = event.sessionId; started = performance.now() - then }
         events.push(event)
@@ -90,7 +96,7 @@ if (import.meta.main) {
       const [status] = await once(child, 'close')
       if (service) {
         assert.equal(events.at(-1)?.type, 'failed', wrong)
-        return events.at(-1)
+        return { last: events.at(-1), notice }
       }
       assert.equal(status, 0, wrong)
       assert.equal(events.at(-1)?.type, 'done', events.at(-1)?.error ?? wrong)
@@ -122,7 +128,7 @@ if (import.meta.main) {
     })
     const done = once(child, 'close')
     const send = data => child.stdin.write(JSON.stringify(data) + '\n')
-    const settings = { cwd: folder, runtimeWorkspaceRoots: [folder, extra], approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', model }
+    const settings = { cwd: folder, runtimeWorkspaceRoots: [folder, extra], approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', model: usual }
     let finished = false
     readJsonLines(child.stdout, line => {
       if (child.stdin.writableEnded) return
@@ -154,7 +160,7 @@ if (import.meta.main) {
         from: sessionId, opens, expectOpen: opens,
         steps: [code('note', `printf hello > '${join(cwd, marker)}' && printenv CODEX_SANDBOX_NETWORK_DISABLED`)],
       })
-      assert.ok(result.body.includes('The answer of notes.') && JSON.parse(result.body).model === model)
+      assert.ok(result.body.includes('The answer of notes.') && JSON.parse(result.body).model === usual)
       assert.ok(existsSync(join(cwd, marker)) && /1\s+ran-note/.test(result.answers.note))
       assert.ok(stand.state.bodies.length === 1)
     } finally {
@@ -166,15 +172,24 @@ if (import.meta.main) {
     const server = createServer((request, response) => {
       request.resume()
       if (!request.url.endsWith('/responses')) return response.writeHead(404).end()
+      service.count++
       if (!status) return response.destroy()
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error }))
     }).listen(0, '127.0.0.1')
     await once(server, 'listening')
-    const service = { url: `http://127.0.0.1:${server.address().port}` }
+    const service = { count: 0, url: `http://127.0.0.1:${server.address().port}` }
     try {
       const plain = await turn(name, { opens: false, expectOpen: false, service })
+      service.count = 0
       const live = await turn(name, { expectOpen: true, service })
-      assert.deepEqual(live, plain)
+      assert.deepEqual(live.last, plain.last)
+      if (status === 403) {
+        assert.equal(plain.notice?.count, 1)
+        assert.equal(live.notice?.count, 1)
+        assert.equal(live.notice.words, plain.notice.words)
+        assert.ok(Math.abs(live.notice.ms - plain.notice.ms) < 2500)
+        console.log(`pass  first notice in ${Math.round(plain.notice.ms)} and ${Math.round(live.notice.ms)} ms`)
+      }
       console.log(`pass  ${name} ends with the same error`)
     } finally {
       server.close()
@@ -209,8 +224,20 @@ if (import.meta.main) {
       console.log('pass  a chat with its own saved settings')
       await sameFailure('limit', 429, { type: 'usage_limit_reached', message: 'The usage limit has been reached', plan_type: 'plus', resets_at: 1850000000, resets_in_seconds: 600 })
       await sameFailure('sign-in', 401, { type: 'invalid_request_error', code: 'token_expired', message: 'Your authentication token has expired. Please sign in again.' })
+      await sameFailure('service', 403, { message: 'Not for you.' })
       await sameFailure('model', 400, { type: 'invalid_request_error', code: 'model_not_found', message: 'The requested model is not supported with your account.' })
       await sameFailure('connection')
+      const sample = sampleCatalog(home, file, prefix, usual)
+      const requests = []
+      for (const opens of [false, true]) {
+        const { body } = await turn('listed', { sample, opens, expectOpen: opens })
+        const { model, tools, instructions, reasoning } = JSON.parse(body)
+        assert.equal(model, sample.slug)
+        assert.ok(tools.length && instructions.includes(sample.instructions) && reasoning?.effort)
+        requests.push({ tools, instructions, effort: reasoning.effort })
+      }
+      assert.ok(isDeepStrictEqual(requests[0], requests[1]), 'a model on the service list')
+      console.log('pass  a model on the service list')
       const during = await turn('during', { expectOpen: true, steps: [
         code('write', `mkdir -p .codex/rules && printf '%s\\n' '${rule}' > .codex/rules/project.rules`),
         code('print', 'printf in-turn'),

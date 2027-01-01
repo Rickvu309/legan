@@ -24,9 +24,8 @@ function* destination(cwd, source) {
   if (!launch) return
   if (launch.address === null) {
     const { account } = yield ['account/read', { refreshToken: false }]
-    if (account?.type === 'apiKey') launch.address = 'https://api.openai.com/v1'
-    else if (account?.type === 'chatgpt') launch.address = 'https://chatgpt.com/backend-api/codex'
-    else return
+    if (!['apiKey', 'chatgpt'].includes(account?.type)) return
+    launch.account = account
   }
   return { ...launch, effort: config.model_reasoning_effort, model: config.model }
 }
@@ -51,7 +50,7 @@ export function* prepareTurn({ cwd, sessionId, model, source, readOnly, profile 
   const common = { cwd, runtimeWorkspaceRoots: [cwd], model, approvalPolicy: 'never', approvalsReviewer: 'user' }
   const choices = { ...common, permissions: profile }
   const key = modelProvider === 'openai' ? 'openai_base_url' : `model_providers.${modelProvider}.base_url`
-  const config = { [key]: address, model_reasoning_summary: 'detailed', ...(effort && { model_reasoning_effort: effort }) }
+  const config = { ...(address !== null && { [key]: address }), model_reasoning_summary: 'detailed', ...(effort && { model_reasoning_effort: effort }) }
   const params = { ...choices, modelProvider, config }
   const result = sessionId
     ? yield ['thread/resume', { ...params, threadId: sessionId, excludeTurns: true }]

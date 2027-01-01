@@ -94,6 +94,18 @@ function translated(item, version) {
   }
 }
 
+function errorWords(error) {
+  return error?.additionalDetails ? `${error.message} (${error.additionalDetails})` : error?.message
+}
+
+function step(method, params, version) {
+  try {
+    if (method === 'turn/plan/updated') return { type: 'item.updated', item: { type: 'todo_list', items: params.plan.map(({ step, status }) => ({ text: step, completed: status === 'completed' })) } }
+    const item = translated(params.item, version)
+    if (item) return { type: method.replace('/', '.'), item }
+  } catch {}
+}
+
 export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, profile, version, onState, onWrite, onTimeout, onFallback = onTimeout }) {
   const preparation = prepareTurn({ cwd, sessionId, model, source, readOnly, profile })
   let submitted = false
@@ -188,11 +200,7 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, pro
     if (!turnId || params?.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId) return
     const { item, turn } = params
     if (method === 'item/started' || method === 'item/completed') {
-      if (item.type !== 'userMessage') {
-        const shown = translated(item, version)
-        if (shown) return { type: method.replace('/', '.'), item: shown }
-        return
-      }
+      if (item?.type !== 'userMessage') return step(method, params, version)
       if (method !== 'item/completed' || !item.id || seen.has(item.id)) return
       seen.add(item.id)
       if (!begun) begun = true
@@ -202,11 +210,11 @@ export function codexInput({ stdin, cwd, sessionId, model, source, readOnly, pro
       }
     }
     if (method === 'thread/tokenUsage/updated') usage = params.tokenUsage?.total
-    if (method === 'turn/plan/updated') return { type: 'item.updated', item: { type: 'todo_list', items: params.plan.map(({ step, status }) => ({ text: step, completed: status === 'completed' })) } }
-    if (method === 'error') return { type: 'error', message: params.error?.message }
+    if (method === 'turn/plan/updated') return step(method, params, version)
+    if (method === 'error') return { type: 'error', message: errorWords(params.error) }
     if (method === 'turn/completed') {
       close()
-      if (turn.status !== 'completed') return fail(turn.error?.message ?? turn.status)
+      if (turn.status !== 'completed') return fail(errorWords(turn.error) ?? turn.status)
       return { type: 'turn.completed', usage: usage && { input_tokens: usage.inputTokens, cached_input_tokens: usage.cachedInputTokens, cache_write_input_tokens: usage.cacheWriteInputTokens, output_tokens: usage.outputTokens } }
     }
   }
