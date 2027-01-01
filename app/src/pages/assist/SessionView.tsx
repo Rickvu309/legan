@@ -574,7 +574,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
-      {noneWith && <p className="ses-note">No other account has {noneWith}. To go on now, choose another model for your next message.</p>}
+      {noneWith && <p className="ses-note">No other account in your order has {noneWith}. To go on now, choose another model for your next message.</p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           <GoOn session={session} next={next} onSent={keepFocus} />

@@ -213,7 +213,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const answer = machine && account ? await builds.target({ machine, account, repository, model }) : null
     if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
-    return { pick, target: answer.target, model }
+    return { pick, target: chosen?.modelChosen && model ? { ...answer.target, model } : answer.target, model }
   }
 
   const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {

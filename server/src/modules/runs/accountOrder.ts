@@ -49,6 +49,11 @@ export const unpaidHas = (agent: AgentId, facts: Accounts & OrderFacts, { model 
     return !!unpaidIn(entry, found) && found.some(place => listsModel(place, model))
   })
 
+export function noOtherHas(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, wanted: Wanted): boolean {
+  const others = listedIn(agent, facts, wanted).filter(({ place, may }) => may && !(source !== null && sameAccount(place, source, account)))
+  return others.length > 0 && others.every(({ lacks }) => lacks) && !unpaidHas(agent, facts, wanted)
+}
+
 export function allLack(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts, wanted: Wanted): SourcePlace | null {
   const entries = source === null ? facts.order?.[agent] ?? [] : [{ source, ...(account !== undefined && { account }) }]
   const places = entries.flatMap(entry => placesOf(entry, agent, facts))
