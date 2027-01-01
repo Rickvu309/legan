@@ -25,7 +25,7 @@ async function newestKept({ records, platform }: Pick<Factory, 'records' | 'plat
 async function exactKept({ records, platform, runs }: Pick<Factory, 'records' | 'platform' | 'runs'>, tx: Tx, accountId: AccountId, order: WorkOrder, code: MoveCode) {
   const attempt = await factIn(records, tx, accountId, 'workAttempts', `${order.id}:${code.attempt}`)
   if (!attempt) return null
-  const unfinished = code.saved ?? (await runs.buildOf(tx, accountId, { order: order.id, attempt: code.attempt }))?.unfinished
+  const unfinished = code.saved ?? await runs.keptCode(tx, accountId, { order: order.id, attempt: code.attempt }, code.commit)
   const kept = unfinished && keptOf({ unfinished }, platform.clock.now())
   return kept?.commit === code.commit ? { attempt, kept } : null
 }
@@ -34,6 +34,7 @@ export async function unfinishedFor(factory: Pick<Factory, 'records' | 'platform
   const found = code ? await exactKept(factory, tx, accountId, order, code) : await newestKept(factory, tx, accountId, order)
   const machine = found && (await factory.machines.followed(tx, accountId, person, found.attempt.target)).machine
   if (!found || !machine || !await factory.machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, 'unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
+  if (!code && found.attempt.n === order.attempts && await factory.runs.stillSaves(tx, accountId, { order: order.id, attempt: order.attempts })) throw new HttpError(409, 'unfinished_saving', `${found.attempt.target.machineName} is still saving the code of this build. Try again in a moment.`)
   const here = machine === target
   const closed = here ? null : await factory.machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target as MachineId, holder: machine as MachineId })
   if (closed) throw new HttpError(409, 'unfinished_out_of_reach', `The unfinished code of attempt ${found.attempt.n} can’t get to the computer you chose. ${closed.error}`)

@@ -104,7 +104,9 @@ test('a computer with an older Legan starts from the summary, and the attempt sa
 test('a question keeps both instructions, and the answer is in each', async () => {
   const s = await rejected()
   await s.there('two')
-  await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }, { seq: 2, type: 'question', text: 'Which one?' }])
+  const first = only(await s.laptop.claim())
+  await s.laptop.report(first, [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }])
+  await s.laptop.asks(first, 'Which one?', {}, 2)
   assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${(await s.attempt(2)).run}/answer`, { requestId: 'a1', text: 'The first.' }))).status, 200)
   const spec = only(await s.laptop.claim())
   for (const text of [spec.prompt, buildOf(spec).code?.prompt ?? '']) assert.match(text, /The person answered:\nThe first\.$/)

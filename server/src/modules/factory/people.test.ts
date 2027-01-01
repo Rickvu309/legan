@@ -34,7 +34,7 @@ async function setupAsked() {
   assert.equal((await s.press('asked')).status, 200)
   const [build] = await s.desk.claim()
   assert.ok(build)
-  assert.equal(await s.desk.report(build, [{ seq: 1, type: 'question', text: 'Which mail?' }]), 200)
+  await s.desk.asks(build, 'Which mail?')
   return { ...s, build }
 }
 
