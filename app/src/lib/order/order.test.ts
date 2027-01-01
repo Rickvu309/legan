@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OrderAccount, OrderEntry } from '../../../../shared/index.ts'
 import { heldAt, needsYes, nextFor, notIn, pickOf, rowsOf, waitsForYes, withAccount, withMoved, without } from './order.ts'
-import { allRestLine, atLimitLine, costLine, goesInOrder, goesOnLine, staysLine, kindLine, movedLine, namesOf, noteOf, skippedLine, stateLine, waitsLine, yesTo } from './orderWords.ts'
+import { atLimitLine, costLine, goesInOrder, goesOnLine, staysLine, kindLine, movedLine, namesOf, noteOf, restLine, skippedLine, stateLine, waitsLine, yesTo } from './orderWords.ts'
 
 const NOW = new Date(2027, 0, 5, 12, 0)
 const at = (hour: number, day = 5) => new Date(2027, 0, day, hour, 0).toISOString()
@@ -158,6 +158,8 @@ test('a job says which accounts were skipped, until when, and which one was next
   assert.equal(skippedLine({ skipped: skipped.slice(0, 1) }, 'DeepSeek', NAMES, new Date(at(17))), 'Claude had reached its limit until 4:00 PM, and DeepSeek was next in your order.')
   assert.equal(skippedLine({ skipped: [{ source: 'gone', until: at(16) }] }, 'DeepSeek', NAMES, NOW), 'An account that you removed rests until 4:00 PM, and DeepSeek is next in your order.')
   assert.equal(skippedLine({ skipped: [] }, 'DeepSeek', NAMES, NOW), null)
+  const allRestLine = (called: string, until: string, now: Date, without?: string, several = false) =>
+    restLine({ queuedCause: 'plan_limit', choice: { order: { until, skipped: several ? skipped : skipped.slice(0, 1), ...(without && { without }) } } }, called, now)!
   assert.equal(allRestLine('Claude Code', at(16), NOW), 'Every account in your order for Claude Code has reached its limit. The work begins when the first one is back, at 4:00 PM.')
   assert.match(allRestLine('Codex', at(16), NOW, 'GPT-6 Luna'), /^No other account has GPT-6 Luna\. The work begins when this account is back from its limit, .+\. Edit the message to choose another model\.$/)
   assert.match(allRestLine('Codex', at(16), NOW, 'GPT-6 Luna', true), /^Every account with GPT-6 Luna has reached its limit\. The work begins when the first one is back, .+\. Edit the message to choose another model\.$/)

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Hub, WorkHold } from '../../../../../shared/index.ts'
+import type { AgentRun, Hub, WorkHold } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
@@ -245,6 +245,20 @@ export const WaitsForThePlan: Story = {
     await expect(one.getByText(/^Waiting for the AI account\. Its limit resets (today|tomorrow), /)).toBeVisible()
     await saysPlan(one)
     await expect((await side(canvasElement)).getByText('Waiting for the AI account.')).toBeVisible()
+  },
+}
+const lacksOpus = (): NonNullable<AgentRun['choice']> => {
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  return { source: 'a-studio', label: 'l…h@kestrel.example', kind: 'build', reason: null, computer: null, modelChosen: true, order: { skipped: [{ source: 'a-studio', until }], until, without: 'Opus' } }
+}
+
+export const WaitsForModel: Story = {
+  ...scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null, run: { requestedModel: 'opus', queuedCause: 'plan_limit', queuedReason: 'No other account has Opus.', choice: lacksOpus() } } } })),
+  name: 'A build whose model no other account has says why it waits',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(/^No other account has Opus\. The work begins when this account is back from its limit, .+\. To use another model, stop this work, choose the model, then start it again\.$/)).toBeVisible()
+    await expect(one.queryByText(/to be free/)).toBeNull()
   },
 }
 export const WaitsForThePlanOnAPhone: Story = heldOnAPhone('waits-for-the-plan')

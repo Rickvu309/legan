@@ -1,9 +1,9 @@
 import type { AgentId, AgentRun, RunChoice } from '../../../../shared/index.ts'
 import { AGENT_NAME, latestRun } from '../agent/agentSession.ts'
-import { allRestLine } from '../order/orderWords.ts'
+import { restLine } from '../order/orderWords.ts'
 import { useStore } from '../store.ts'
 
-type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>> & { choice?: Pick<RunChoice, 'order'> | null }
+type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed' | 'work'>> & { choice?: Pick<RunChoice, 'order'> | null }
 
 type Run = { id: string; state?: string; agent?: AgentId | undefined }
 
@@ -31,12 +31,11 @@ export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRe
   const record = agentRuns?.find(r => r.id === run.id)
   if (!record || (!record.queuedCause && !record.queuedReason)) return null
   const called = AGENT_NAME[run.agent!]
-  const back = record.queuedCause === 'plan_limit' ? record.choice?.order?.until : null
   const label = LABEL[String(record.queuedCause)]?.(called === 'Another agent' ? null : called) ?? 'Waiting to start'
-  return { cause: record.queuedCause ?? null, label, reason: back ? allRestLine(called, back, new Date(), record.choice?.order?.without, (record.choice?.order?.skipped.length ?? 0) > 1) : record.queuedReason ?? null }
+  return { cause: record.queuedCause ?? null, label, reason: restLine(record, called) ?? record.queuedReason ?? null }
 }
 
-const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed, choice }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }), ...(choice?.order?.until && { choice: { order: choice.order } }) })
+const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed, choice, work }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }), ...(work && { work }), ...(choice?.order?.until && { choice: { order: choice.order } }) })
 const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed && a.choice?.order?.until === b.choice?.order?.until && a.choice?.order?.without === b.choice?.order?.without
 
 let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
