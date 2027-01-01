@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { signedInNow, watchAccounts } from '../accounts.mjs'
-import { grokAgain } from '../grok-account.mjs'
-import { grokNamed } from '../grok-mark.mjs'
+import { grokAgain, grokLook } from '../grok-account.mjs'
+import { grokNamed, watchGrok } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { pollReport } from '../report.mjs'
 import { alive, eventually, wholeLines, withEnv } from './harness.mjs'
@@ -306,6 +306,63 @@ test('without an answer the work ends once at the limit, which a further change 
   await new Promise(ok => setTimeout(ok, 700))
   assert.equal(g.ended.length, 1)
   assert.deepEqual([g.ended[0].reason, /couldn’t check/.test(g.ended[0].error), /changed/.test(g.ended[0].error)], ['account_unnamed', true, false])
+})
+
+const LIMIT = 60_000
+const MARKS = [300_000, 600_000]
+const SILENT = { state: 'silent' }
+
+async function watchedAt(t, times, { answer = () => SILENT, onAsk = () => {}, holds = false } = {}) {
+  const clock = { now: 0 }
+  t.mock.method(performance, 'now', () => clock.now)
+  const [asked, ended] = [[], []]
+  const settled = Promise.withResolvers()
+  const watch = watchGrok({
+    kept: { look: 'before', mark: 'same' }, lookMs: 1, laterMs: 1, giveUpMs: LIMIT, heldMs: MARKS,
+    onChanged: found => { ended.push(found); settled.resolve() },
+    named: async () => {
+      const turn = asked.length
+      if (turn >= times.length) { settled.resolve(); return SILENT }
+      clock.now = times[turn]
+      asked.push(clock.now)
+      onAsk(turn, watch)
+      return answer(turn)
+    },
+  })
+  t.after(watch.stop)
+  if (holds) watch.hold()
+  await Promise.race([settled.promise, new Promise(ok => setTimeout(ok, 1000))])
+  await new Promise(ok => setTimeout(ok, 50))
+  return { asked, ended, watch }
+}
+
+test('an ask that ends just past the limit ends the work, also before its timer had a turn', UNIX, async t => {
+  for (const at of [LIMIT, LIMIT + 1]) {
+    const { asked, ended } = await watchedAt(t, [LIMIT - 1, LIMIT - 1, LIMIT - 1, at])
+    assert.deepEqual([asked.at(-1), ended], [at, [{ state: 'unanswered' }]])
+    t.mock.restoreAll()
+  }
+})
+
+test('work on hold goes on past the limit and ends at the last mark', UNIX, async t => {
+  const [first, last] = MARKS
+  const { asked, ended } = await watchedAt(t, [LIMIT + 1, first - 1, first, last - 1, last - 1, last], { holds: true })
+  assert.deepEqual([asked.at(-1), asked.length, ended], [last, 6, [{ state: 'unanswered' }]])
+})
+
+test('a mark that arrives at the limit still counts', UNIX, async t => {
+  const same = await watchedAt(t, [LIMIT - 1, LIMIT], { answer: turn => turn ? { state: 'in', mark: 'same', look: grokLook() } : SILENT })
+  assert.deepEqual([same.asked, same.ended, same.watch.same()], [[LIMIT - 1, LIMIT], [], true])
+  t.mock.restoreAll()
+  const other = { state: 'in', mark: 'other', look: grokLook() }
+  const { ended } = await watchedAt(t, [LIMIT - 1, LIMIT], { answer: turn => turn ? other : SILENT })
+  assert.deepEqual(ended, [other])
+})
+
+test('a stop at the limit ends nothing', UNIX, async t => {
+  const { asked, ended, watch } = await watchedAt(t, [LIMIT - 1, LIMIT + 1], { onAsk: (turn, { stop }) => { if (turn) stop() } })
+  watch.stop()
+  assert.deepEqual([asked.length, ended, watch.doubts()], [2, [], false])
 })
 
 test('an answer with the same mark within the limit lets the work go on past it', UNIX, async t => {
