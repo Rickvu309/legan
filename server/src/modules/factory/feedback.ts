@@ -53,7 +53,7 @@ const unmetOf = (asked: readonly Criterion[], review: Pick<WorkReview, 'criteria
 
 const NONE: ReadonlySet<string> = new Set()
 
-export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string | { id: string; attempts: number; latestAttempt?: string | null }): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[]; github?: string[] }> {
+export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string | { id: string; attempts: number; latestAttempt?: string | null }, starter?: AccountId): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[]; github?: string[] }> {
   if (typeof order !== 'string' && !order.attempts) return { asked: [], open: [] }
   const orderId = typeof order === 'string' ? order : order.id
   const attemptRows = typeof order === 'string'
@@ -69,7 +69,7 @@ export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId,
     const attempt = attempts.get(review.attempt)
     if (attempt && review.decision === 'accepted') for (const item of attempt.github ?? []) if (item.count) accepted.add(item.review)
     if (attempt && review.decision === 'changes_requested') {
-      if (review.githubCount && !accepted.has(review.id)) github.push(review.id)
+      if (review.githubCount && !accepted.has(review.id) && (!starter || review.by === starter)) github.push(review.id)
       const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
       if (!review.githubCount || review.note || review.criteria.some(one => one.verdict !== 'met')) requests.push({ asked: said(NONE), open: said(metSince) })
     }

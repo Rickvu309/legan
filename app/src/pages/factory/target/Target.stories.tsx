@@ -40,6 +40,7 @@ type Scene = {
   computers: Computer[]
   accounts: AgentAccount[]
   addresses?: AiSource[]
+  sharedAddress?: AiSource
   order: WorkOrder
   warning?: string
   fail?: boolean
@@ -79,7 +80,12 @@ function Stage({ scene: next }: { scene: Scene }) {
     standIn.answer = async repository => {
       if (scene.fail) throw new Error('offline')
       const answered = await before(repository)
-      const found = next.stoodIn ? { ...answered, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : answered
+      const shared = next.sharedAddress
+      const present = shared ? {
+        ...answered, sharedSources: [shared], accounts: { ...answered.accounts, [shared.id]: { block: null, warning: null } },
+        computers: answered.computers.map(c => c.id === shared.machine ? { ...c, accounts: { ...c.accounts, [shared.id]: { block: null, warning: null } } } : c),
+      } : answered
+      const found = next.stoodIn ? { ...present, usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: next.stoodIn } } : present
       return next.warning ? { ...found, computers: found.computers.map(c => ({ ...c, accounts: Object.fromEntries(Object.entries(c.accounts).map(([id, one]) => [id, { ...one, warning: next.warning ?? null }])) })) } : found
     }
     scene.fail = next.fail ?? false
@@ -461,6 +467,16 @@ export const AddressBuilds: Story = {
 }
 
 export const AddressRemoved: Story = {
+  args: { scene: { computers: [STUDIO], accounts: [HERE], sharedAddress: { ...GATEWAY, name: 'API key', host: '' }, order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
+  name: 'A member can build with an address on a shared computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByText('Claude Code, API key')).toBeVisible()
+  },
+}
+
+export const ChosenAddressRemoved: Story = {
   args: { scene: { computers: [STUDIO], accounts: [HERE], order: order({ machine: 'studio', account: 'asrc_gateway', model: null }) } },
   name: 'An address that was removed says so and asks for another account',
   play: async ({ canvasElement }) => {

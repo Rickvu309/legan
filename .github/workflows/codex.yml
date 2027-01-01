@@ -21,6 +21,7 @@ on:
       - runner/copies.mjs
       - runner/fixtures/skill-names.json
       - runner/source.mjs
+      - runner/shared*.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
@@ -28,6 +29,7 @@ on:
       - runner/install/let-sandbox-start.mjs
       - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
+      - runner/install/shared-program-check.mjs
       - runner/install/skills-check.mjs
       - runner/install/words-check.mjs
       - runner/test/grok-cases.test.mjs
@@ -120,6 +122,8 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
           echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/codex-check.mjs
+      - if: runner.os == 'Linux' && matrix.version == 'latest'
+        run: node runner/install/shared-program-check.mjs
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/copy-check.mjs
 
@@ -341,11 +345,12 @@ jobs:
     timeout-minutes: 15
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
       VERSION: ${{ matrix.version }}
     strategy:
       fail-fast: false
       matrix:
-        version: ['2.1.319', latest]
+        version: ['2.1.319', '2.1.358', latest]
     steps:
       - *checkout
       - *clean
@@ -355,6 +360,8 @@ jobs:
       - run: |
           mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
           LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/setup-check.mjs
+      - if: matrix.version != '2.1.319'
+        run: LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/shared-program-check.mjs --claude
 
   open-input:
     name: Claude Code ${{ matrix.version }} reads messages while it works (${{ matrix.os }})
