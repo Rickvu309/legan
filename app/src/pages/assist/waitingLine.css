@@ -1,1 +1,2 @@
 .ses-line { display: flex; flex-direction: column; gap: var(--space-3); }
+.ses-waits-send { display: contents; }

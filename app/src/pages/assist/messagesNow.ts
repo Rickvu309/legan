@@ -27,12 +27,16 @@ const WHY: Record<Exclude<NotNow, 'agent'>, string> = {
   full: 'Legan has many messages to read first. This starts after this work.',
 }
 
+const LOST = 'Not known yet if Legan read this, because its computer lost contact.'
+
+const isLost = ({ run }: Item, runs: Chat['runs']): boolean => runs.find(({ id }) => id === run)?.state === 'lost'
+
 export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: boolean): Inside | null {
-  const { state, run: turn, notNow, leaving, isSending } = item
+  const { state, notNow, leaving, isSending } = item
   if (isSending) return null
   if (state === 'handed') {
+    if (isLost(item, runs)) return { text: `${LOST}${leaving ? ' If not, it is taken back.' : ''}`, canEdit: false, canRemove: !leaving }
     if (leaving) return { text: 'Taking it back…', canEdit: false, canRemove: false }
-    if (runs.find(({ id }) => id === turn)?.state === 'lost') return { text: 'Not known yet if Legan read this, because its computer lost contact.', canEdit: false, canRemove: true }
     return { text: 'Waits for Legan’s next step.', canEdit: true, canRemove: true }
   }
   if (state === 'unclear') return { text: 'Legan may have read this. It is sent again only if you choose to.', way: 'again', canEdit: false, canRemove: true }
@@ -45,7 +49,7 @@ export function insideAloud({ runs, activities }: Pick<AgentSession, 'runs' | 'a
   return [
     ...line.flatMap(item => {
       const inside = insideTurn(item, { runs }, false)
-      return inside && !item.leaving ? [{ key: `${item.requestId}\n${inside.text}`, text: inside.text.replace(/^Waits/, 'Your message waits') }] : []
+      return inside && (!item.leaving || isLost(item, runs)) ? [{ key: `${item.requestId}\n${inside.text}`, text: inside.text.replace(/^Waits/, 'Your message waits') }] : []
     }),
     ...activities.flatMap(({ id, inside, by }) => (inside && !by ? [{ key: `${id}\nread`, text: 'Legan read your message.' }] : [])),
   ]

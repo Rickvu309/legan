@@ -86,6 +86,12 @@ test('a reply after Mark as done reopens the work', () => {
   assert.deepEqual(ids(workList({ chats: [chat] }).loose), ['chat'])
 })
 
+test('a message that Legan reads during its work leaves the chat in Done, and the next turn opens it again', () => {
+  const heard = addActivity(finished('a', { doneAt: LATER }), { id: 'p2', at: at(120), type: 'prompt', body: 'By train', inside: true })
+  assert.deepEqual(ids(workList({ sessions: [heard] }).done), ['a'])
+  assert.deepEqual(ids(workList({ sessions: [addActivity(heard, { id: 'p3', at: at(130), type: 'prompt', body: 'One more thing' })] }).loose), ['a'])
+})
+
 test('snoozed work leaves the list until it needs the person or its time comes', () => {
   const sessions = [running('live', { snooze: 'attention' }), finished('ended', { snooze: 'attention' }), asking('later', { snooze: at(60) }), asking('past', { snooze: at(-1) })]
   assert.deepEqual(ids(workList({ sessions, now: NOW }).loose).sort(), ['ended', 'past'])

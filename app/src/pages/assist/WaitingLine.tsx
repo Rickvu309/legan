@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { AgentSession, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { Button, toast } from '../../design-system/index.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
-import { getState, subscribe, useStore } from '../../lib/store.ts'
-import { keepFocus } from './keepFocus.ts'
+import { getState, useStore } from '../../lib/store.ts'
+import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { PromptBubble } from './kit/bubbles.tsx'
+import { letGo } from './letGo.ts'
 import { insideTurn, takesNow, type Inside, type SendWay } from './messagesNow.ts'
 import { backToBox, focusReply, usePendingReplies } from './replies.ts'
 import { hostedRuns } from './sessions.ts'
@@ -16,13 +17,14 @@ type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'> & { line?: WaitingI
 const FAILED = 'Legan can’t be reached. Check your connection and try again.'
 const STARTED = 'Legan has already started this message.'
 const READ = 'Legan has already read this message.'
+const NOT_YET = 'Legan couldn’t take this message back yet.'
 const SEND: Record<SendWay, string> = { now: 'Send now', again: 'Send again' }
 
 type Box = RefObject<HTMLTextAreaElement | null> | null
 
 type Back = WaitingText & { insteadOf: string[] }
 
-function intoBox(session: string, { text, sent, insteadOf }: Back, box: Box): void {
+function intoBox(session: string, { text, sent, insteadOf }: Pick<Back, 'text' | 'sent' | 'insteadOf'>, box: Box): void {
   backToBox(session, {
     text, quote: null,
     with: {
@@ -34,27 +36,20 @@ function intoBox(session: string, { text, sent, insteadOf }: Back, box: Box): vo
   else focusReply(session)
 }
 
-const letGo = (session: string, requestId: string): Promise<WaitingItem | undefined> => new Promise(resolve => {
-  const look = () => {
-    const item = getState().agentSessions.find(({ id }) => id === session)?.line?.find(one => one.requestId === requestId)
-    if (item?.state === 'handed') return
-    stop()
-    resolve(item)
-  }
-  const stop = subscribe(look)
-  look()
-})
-
-async function takeBack(session: string, { id, requestId, state }: Shown): Promise<Back | null> {
+async function takeBack(session: string, { id, requestId, state }: Shown, giveUp: (isShown: boolean) => void): Promise<Back | null> {
   const insteadOf = [...getState().waitingTexts?.[requestId]?.insteadOf ?? [], requestId]
   const askBack = async () => await hostedRuns()?.waiting?.remove(id).catch(() => null) ?? null
   setTaken(requestId, state !== 'handed')
   let back = await askBack()
   if (back?.state === 'handed') {
     setTaken(requestId, false)
-    if ((await letGo(session, requestId))?.state === 'unclear') return null
-    back = await askBack()
-    if (back?.state === 'handed') return null
+    const { item, stuck } = await letGo(session, requestId)
+    const isUnclear = item?.state === 'unclear'
+    if (!stuck && !isUnclear) back = await askBack()
+    if (stuck || isUnclear || back?.state === 'handed') {
+      giveUp(isUnclear || stuck === 'lost')
+      return null
+    }
   }
   if (back?.state === 'removed') return { ...back, insteadOf }
   setTaken(requestId, false)
@@ -64,12 +59,16 @@ async function takeBack(session: string, { id, requestId, state }: Shown): Promi
 }
 
 async function remove(session: string, item: Shown, box: Box): Promise<void> {
-  const back = await takeBack(session, item)
+  const back = await takeBack(session, item, isShown => { if (!isShown) toast(NOT_YET) })
   if (back) toast('Message removed', back.text ? { action: 'Edit', onAction: () => intoBox(session, back, box) } : {})
 }
 
 async function edit(session: string, item: Shown, box: Box): Promise<void> {
-  const back = await takeBack(session, item)
+  const back = await takeBack(session, item, () => {
+    const text = getState().waitingTexts?.[item.requestId]?.text
+    if (text) intoBox(session, { text, sent: {}, insteadOf: [] }, box)
+    toast(text ? `${NOT_YET} Its text is now in the reply box too.` : NOT_YET)
+  })
   if (!back) return
   intoBox(session, back, box)
   if (back.withoutQuotes) toast('What you quoted is no longer open to Legan, so it was left out.')
@@ -101,6 +100,12 @@ function useText(session: string, item: Shown) {
   return { words: known?.text, files: known?.files, again: isLost && !isKnown ? () => { setLost(false); setTries(tries + 1) } : null }
 }
 
+function SendButton({ about, label, onSend }: { about: string; label: string; onSend: () => void }) {
+  const place = useRef<HTMLSpanElement>(null)
+  useKeepFocus(place)
+  return <span ref={place} className="ses-waits-send"><Button size="sm" variant="ghost" aria-label={`${label}: ${about}`} onClick={onSend}>{label}</Button></span>
+}
+
 function Row({ session, item, line, box }: { session: Chat; item: Shown; line: readonly Shown[]; box: Box }) {
   const { words, files, again } = useText(session.id, item)
   const [isAsked, setAsked] = useState(false)
@@ -119,8 +124,8 @@ function Row({ session, item, line, box }: { session: Chat; item: Shown; line: r
       <div className={'ses-prompt-row ses-prompt-note' + (item.state === 'refused' ? '' : ' is-waiting')}>
         <span>{text}</span>
         {!item.isSending && <>
-          {canSend && <Button size="sm" variant="ghost" aria-label={`Send: ${about}`} onClick={press(() => send(item))}>Send</Button>}
-          {way && <Button size="sm" variant="ghost" aria-label={`${SEND[way]}: ${about}`} onClick={press(() => send(item, way))}>{SEND[way]}</Button>}
+          {canSend && <SendButton about={about} label="Send" onSend={press(() => send(item))} />}
+          {way && <SendButton about={about} label={SEND[way]} onSend={press(() => send(item, way))} />}
           {canEdit && <Button size="sm" variant="ghost" aria-label={`Edit: ${about}`} onClick={event => { if (item.state === 'handed') keepFocus(event.currentTarget); press(() => edit(session.id, item, box))() }}>Edit</Button>}
           {canRemove && <Button size="sm" variant="ghost" aria-label={`Remove: ${about}`} onClick={event => { keepFocus(event.currentTarget); press(() => remove(session.id, item, box))() }}>Remove</Button>}
         </>}

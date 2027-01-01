@@ -21,6 +21,7 @@ test('each message says where it is, and offers only what can be done with it', 
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }), ['Waits for Legan’s next step.', '', true, true])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }), ['Taking it back…', '', false, false])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact.', '', false, true])
+  assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.', '', false, false])
   assert.deepEqual(shown({ state: 'unclear' }, { state: 'done' }), ['Legan may have read this. It is sent again only if you choose to.', 'again', false, true])
   assert.deepEqual(shown({}), ['Waits until Legan is done.', 'now', true, true])
 })
@@ -53,6 +54,13 @@ test('a message is heard when it waits and once more when it was read, and a ste
   assert.deepEqual(heard([opening, step('a', 10)], [item({ state: 'handed', run: 'run-1' })]), waits)
   assert.deepEqual(heard([opening, step('a', 10), read], []).map(({ text }) => text), ['Legan read your message.'])
   assert.deepEqual(heard([opening], [item()]), [])
+})
+
+test('a message that is taken back says nothing until its computer is lost, and then says once what is not known', () => {
+  const heard = (state: RunState, leaving?: true) => insideAloud({ runs: [run(state)], activities: [] }, [item({ state: 'handed', run: 'run-1', ...(leaving && { leaving }) })])
+  assert.deepEqual(heard('running', true), [])
+  assert.deepEqual(heard('lost', true).map(({ text }) => text), ['Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.'])
+  assert.notEqual(heard('lost', true)[0]!.key, heard('lost')[0]!.key)
 })
 
 test('finished work is folded before and after a read message, and the times add up', () => {

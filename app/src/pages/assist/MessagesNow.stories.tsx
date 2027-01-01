@@ -107,10 +107,13 @@ export const Waits: Story = {
     await expect(await c.findByText('Waits for Legan’s next step.')).toBeVisible()
     await named(c, `Edit: ${TRAIN}`)
     await named(c, `Remove: ${TRAIN}`)
-    await userEvent.click(await named(c, `Send now: ${PRICE}`))
+    const now = await named(c, `Send now: ${PRICE}`)
+    now.focus()
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(asked).toEqual([['now', 'wait-1']]))
     await expect(await c.findAllByText('Waits for Legan’s next step.')).toHaveLength(2)
     await expect(c.queryByRole('button', { name: /^Send/ })).toBeNull()
+    await waitFor(async () => expect(await box(canvasElement)).toHaveFocus())
   },
 }
 
@@ -208,6 +211,7 @@ export const ReadTooSoon: Story = {
     await waitFor(() => expect(screen.getByText('Legan has already read this message.')).toBeVisible())
     await expect(within(canvasElement).getAllByText(TRAIN)).toHaveLength(1)
     await expect(await box(canvasElement)).toHaveValue('')
+    await expect(await box(canvasElement)).toHaveFocus()
   },
 }
 
@@ -218,6 +222,70 @@ export const Lost: Story = {
     const c = await list(canvasElement)
     await expect(await c.findByText('Not known yet if Legan read this, because its computer lost contact.')).toBeVisible()
     await expect(c.getAllByRole('button').map(one => one.textContent)).toEqual(['Remove'])
+  },
+}
+
+const MAYBE = 'Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.'
+const IN_BOX = 'Legan couldn’t take this message back yet. Its text is now in the reply box too.'
+const isLost = () => change(({ runs }) => ({ runs: runs.map(run => ({ ...run, state: 'lost', lostAt: at(9) })) }))
+
+const heardIn = (canvasElement: HTMLElement) => {
+  const status = canvasElement.querySelector<HTMLElement>('.ses-thread > [role="status"]')!
+  const said: string[] = []
+  const listen = new MutationObserver(() => said.push(status.textContent))
+  listen.observe(status, { childList: true, subtree: true, characterData: true })
+  return { status, times: (words: string) => { listen.disconnect(); return said.join('\n').split(words).length - 1 } }
+}
+
+export const LostWhileTakenBack: Story = {
+  ...open([HANDED]),
+  name: 'When the computer is lost before a message came back, the chat says so once, and Edit puts the text into the reply box',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement);
+    (await named(c, `Edit: ${TRAIN}`)).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText('Taking it back…')).toBeVisible()
+    await waitFor(async () => expect(await box(canvasElement)).toHaveFocus())
+    const { status, times } = heardIn(canvasElement)
+    isLost()
+    await expect(await c.findByText(MAYBE)).toBeVisible()
+    await expect(c.queryByRole('button')).toBeNull()
+    await waitFor(() => expect(status).toHaveTextContent(MAYBE))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN), { timeout: 8000 })
+    await waitFor(() => expect(screen.getByText(IN_BOX)).toBeVisible())
+    await expect(await box(canvasElement)).toHaveFocus()
+    await expect(c.getByText(MAYBE)).toBeVisible()
+    await expect(times(MAYBE)).toBe(1)
+    change(() => ({ line: [] }))
+    await waitFor(() => expect(within(canvasElement).queryByText(MAYBE, { selector: 'li *' })).toBeNull())
+  },
+}
+
+export const EditEndsUnclear: Story = {
+  ...open([HANDED]),
+  name: 'When nobody can say if a message was read, Edit says so and keeps the text',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await userEvent.click(await named(c, `Edit: ${TRAIN}`))
+    await expect(await c.findByText('Taking it back…')).toBeVisible()
+    change(chat => ({ line: (chat.line ?? []).map(({ leaving: _leaving, ...item }) => ({ ...item, state: 'unclear' as const })) }))
+    await waitFor(() => expect(screen.getByText(IN_BOX)).toBeVisible())
+    await expect(await box(canvasElement)).toHaveValue(TRAIN)
+    await expect(await box(canvasElement)).toHaveFocus()
+    await named(c, `Send again: ${TRAIN}`)
+  },
+}
+
+export const LostAfterAReload: Story = {
+  ...open([{ ...HANDED, leaving: true }], 'lost'),
+  name: 'After a reload a message that is being taken back from a lost computer says the same',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await expect(await c.findByText(MAYBE)).toBeVisible()
+    await expect(c.queryByRole('button')).toBeNull()
+    change(chat => ({ line: (chat.line ?? []).map(({ leaving: _leaving, ...item }) => ({ ...item, state: 'unclear' as const })) }))
+    await named(c, `Send again: ${TRAIN}`)
+    await named(c, `Remove: ${TRAIN}`)
   },
 }
 
@@ -265,16 +333,12 @@ export const Aloud: Story = {
   name: 'The chat says once that a message was read',
   play: async ({ canvasElement }) => {
     await (await list(canvasElement)).findByText(TRAIN)
-    const status = canvasElement.querySelector<HTMLElement>('.ses-thread > [role="status"]')!
-    const said: string[] = []
-    const listen = new MutationObserver(() => said.push(status.textContent))
-    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    const { status, times } = heardIn(canvasElement)
     isRead()
     await waitFor(() => expect(status).toHaveTextContent('Legan read your message.'))
     change(({ activities }) => ({ activities: [...activities, { id: 'map', runId: 'run-1', at: at(6), type: 'action', action: { tool: 'Read', label: 'Read map.pdf', detail: '', state: 'done' } }] }))
     await expect(await within(canvasElement).findByText('Read map.pdf')).toBeVisible()
-    listen.disconnect()
-    await expect(said.filter(text => text.includes('Legan read your message.'))).toHaveLength(1)
+    await expect(times('Legan read your message.')).toBe(1)
   },
 }
 
