@@ -72,6 +72,16 @@ for (const [what, end] of Object.entries(ends)) {
   })
 }
 
+test('a message to a sub-agent whose answer an earlier server kept only as a note: the same id gets the whole answer with that note', async () => {
+  const { s, main, sub } = await family()
+  const first = await call(s, main, 'message_chat', NEXT)
+  for (const [note, said] of [['It runs with another model.', first.replace('has its next task.', 'has its next task. It runs with another model.')], ['', first]] as const) {
+    await s.platform.db.query('update subagents_runs set calls = (select jsonb_object_agg(key, $1::text) from jsonb_each(calls)) where calls <> $2', [note, '{}'])
+    assert.equal(await call(s, main, 'message_chat', NEXT), said)
+  }
+  assert.deepEqual([await count(s, sub.session), await sent(s)], [1, 1])
+})
+
 test('work taken back in between: the same id says what it said and sends nothing, and the same id of the taking back takes nothing that came later', async () => {
   const { s, main } = await workplace()
   const busy = await asker(s, { sessionId: TO, message: 'Go' })

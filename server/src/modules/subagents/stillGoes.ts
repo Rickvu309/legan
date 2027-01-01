@@ -7,6 +7,7 @@ import type { WakeUp } from './wake.ts'
 type Deps = { read: WakeUp['read']; runs: Pick<RunsHandle, 'chats'> }
 export type StillGoes = (tx: Tx, accountId: AccountId, about: { main: string; request: string; by: RunId }) => Promise<boolean>
 
+const IN_LINE = 'wait_'
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
 
 const isUnfinished = ({ isNewest, isAsked, state }: SubRun): boolean => isNewest && isAsked && !OVER.has(state)
@@ -17,7 +18,7 @@ export function createStillGoes({ read, runs: { chats } }: Deps): StillGoes {
     const last = (await chats.newest(tx, accountId, [main])).get(main)
     if (!last || (await firstRequest(tx, chats, accountId, last.runId)).run !== request) return false
     if (last.goesOn || !seen) return last.goesOn
-    const isUntold = ({ run, what }: (typeof seen.decision.ready)[number]) => what !== 'stopped' || seen.subs.find(sub => sub.run === run)?.stoppedBy !== 'with_main'
+    const isUntold = ({ run, what }: (typeof seen.decision.ready)[number]) => (what !== 'stopped' && !run.startsWith(IN_LINE)) || seen.subs.find(sub => sub.run === run)?.stoppedBy !== 'with_main'
     return seen.wants.length > 0 || seen.subs.some(isUnfinished) || seen.decision.ready.some(isUntold)
   }
 

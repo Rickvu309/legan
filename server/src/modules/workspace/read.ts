@@ -153,8 +153,8 @@ const toRecord = <C extends string>(row: RecordRow): WorkspaceRecord<C> => ({ co
 type Gate = NonNullable<Awaited<ReturnType<typeof gateIn>>>
 type SyncView = { tx: Tx; reader: Reader; gate: Gate }
 
-async function checkedRows(gate: Gate, { person }: Reader, rows: WorkspaceRecord[]) {
-  const filtered = await gate.filter(rows.map(record =>
+async function checkedRows(gate: Gate, { person }: Reader, rows: WorkspaceRecord[], current = false) {
+  const filtered = current ? await gate.filterCurrent(rows) : await gate.filter(rows.map(record =>
     record.deleted && record.collection === 'projects' ? { ...record, data: {} } : record))
   const visible = new Map(filtered.map(({ ordinal, record }) => [ordinal, record]))
   const result: { ordinal: number; record: WorkspaceRecord }[] = []
@@ -213,7 +213,7 @@ async function snapshotFor({ tx, reader, gate }: SyncView): Promise<Snapshot> {
   }
   const seq = await readLatestSeq(tx, reader.workspace)
   const records = await liveRecords(tx, reader.workspace, reader.person)
-  const visible = (await checkedRows(gate, reader, records)).map(item => plainId(item.record))
+  const visible = (await checkedRows(gate, reader, records, true)).map(item => plainId(item.record))
   const numbers: Record<string, number> = Object.create(null)
   for (const row of visible) {
     if (row.collection !== ISSUES_COLLECTION) continue
