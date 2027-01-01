@@ -4241,7 +4241,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const places = rows[0]?.places ?? null
     if (places === null) return null
     const [computers, settings] = await Promise.all([machines.list(poll.accountId), places ? settingsOf(poll.accountId) : null])
-    return { computers: computers.map(c => (c.id === poll.machineId ? { ...c, agents: poll.agents } : c)), settings }
+    const computer = computers.find(c => c.id === poll.machineId)
+    if (computer) computer.agents = poll.agents
+    return { computers, settings }
   }
 
   async function work(poll: PollRequest, at: Date, { sessions, given, holds }: { sessions: ReadonlySet<string>; given: readonly RunnerCommand[]; holds: Answer }): Promise<{ commands: RunnerCommand[]; lookAgain: boolean; left: Left }> {
