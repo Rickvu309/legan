@@ -13,7 +13,7 @@ const resultPlace = z.object({ machine: recordId })
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
-const tryId = (machine: string, repository: string): string => `try-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
+const tryId = (machine: string, repository: string, person?: AccountId): string => `try-${createHash('sha256').update(JSON.stringify(person ? [machine, repository, person] : [machine, repository])).digest('hex').slice(0, 24)}`
 
 type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'branch' | 'install' | 'checks'>
 
@@ -35,7 +35,8 @@ export function createTries({ requireReader, platform, records, machines, runs, 
   const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine: asked, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
     await requireOn(buildGate, tx, accountId)
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
-    const id = tryId(machine, repository)
+    const entry = await machines.get(accountId, machine as MachineId, tx)
+    const id = tryId(machine, repository, entry?.owner === person ? undefined : person)
     const last = await saved(tx, accountId, id)
     if (last?.state === 'running') return last
     const block = await machines.checksBlock(tx, accountId, person, { machine, repository })
@@ -72,7 +73,7 @@ export function createTries({ requireReader, platform, records, machines, runs, 
         const request = records.replayKey(reader, asked.requestId)
         const requireComputer = async (tx: Tx, id: string) => {
           const { machine } = await machines.followed(tx, accountId, reader.person, { machine: id })
-          if (!await machines.ownComputer(tx, accountId, reader.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+          if (!await machines.usableComputer(tx, accountId, reader.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
         }
         return c.json({ tried: await store.onceFor(reader, {
           async resolve(tx) {

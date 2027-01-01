@@ -10,5 +10,5 @@ public:
   runtime: [index.ts]
   testing: [testing/queries.ts]
 enforce_public_types: true
-max_public_names: 18
+max_public_names: 19
 owns_tables: [workspace_records, workspace_changes, workspace_mutations, workspace_factory_work_ended]

@@ -1,3 +1,4 @@
+import { mayUseComputer as mayUse } from '../machines/index.ts'
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 
@@ -12,7 +13,7 @@ export const holds = (place: SourcePlace, key: string): boolean => place.source 
 
 const costs = (place: SourcePlace): boolean => place.costs !== false
 
-const mayStand = (place: SourcePlace, starter: string): boolean => place.owner === starter && !place.guest
+const mayStand = (place: SourcePlace, starter: string): boolean => mayUse(place, starter) && !place.guest
 
 export function placesOf({ source, account }: Pick<OrderEntry, 'source' | 'account'>, agent: AgentId, { places, named = [], starter }: Accounts): SourcePlace[] {
   const found = account === undefined ? places.filter(place => place.hub === undefined && holds(place, source)) : named.filter(place => place.source === source && place.account === account)
@@ -76,7 +77,7 @@ export function follow(agent: AgentId, { source, account }: Start, facts: Accoun
 }
 
 export function accountsToOrder({ places, named = [], starter }: Accounts, rests: ReadonlyMap<string, string>): OrderAccount[] {
-  const all = [...places.filter(place => place.hub === undefined), ...named].filter(place => mayStand(place, starter))
+  const all = [...places.filter(place => place.hub === undefined), ...named].filter(place => place.owner === starter && mayStand(place, starter))
   const groups = Map.groupBy(all, ({ agent, source, account }) => JSON.stringify([agent, source, account]))
   return [...groups.values()].flatMap(group => {
     const [best] = group.toSorted((a, b) => rank(a) - rank(b))

@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -602,6 +603,8 @@ test('an agreement that is taken back after the work failed takes the right to c
 
 async function anotherPerson({ s, accountId }: Awaited<ReturnType<typeof withDocuments>>) {
   const id = account()
+  await membersFor(s.platform.db, accountId).allowSeveral()
+  await fixtureMember(s.platform.db, accountId, id)
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = to => pair(to, id)
   const computer = await runner(s, accountId)
@@ -732,10 +735,12 @@ test('a reply to work of another person starts in a conversation of the sender',
   assert.deepEqual(run.inputs, [])
 })
 
+const issueFooter = ({ platform, accountId }: Awaited<ReturnType<typeof withDocuments>>) => `Open ISS-1 in Legan: ${platform.config.siteOrigin}/${accountId}/issue/ISS-1`
+
 const HEARD = {
   queued: /^Your message is saved on ISS-1 .*, which has not started yet\./,
   running: /^Legan is still working on ISS-1 .*Your message is saved on it/,
-  'waiting for an answer': /^Legan didn’t use your answer, because only the person who started this work can answer\.$/,
+  'waiting for an answer': null,
   failed: /^Got it\. Added to ISS-1/,
   done: /^Got it\. Added to ISS-1/,
 }
@@ -758,7 +763,9 @@ for (const [i, [state, heard]] of Object.entries(HEARD).entries()) test(`${i + 1
   assert.deepEqual([known?.state, known?.chosen], [state === 'waiting for an answer' ? 'waiting_input' : state, ['doc-rules1']])
   c.platform.clock.advance(1000)
   await c.write('Change the title too', await replyToItem(c))
-  assert.match((await c.settle()).join(' '), heard)
+  const receipt = (await c.settle()).join(' ')
+  if (heard) assert.match(receipt, heard)
+  else assert.equal(receipt, `Legan didn’t use your answer, because only the person who started this work can answer.\n\n${issueFooter(c)}`)
   if (theirs && state === 'running') {
     await other.computer.finish(theirs, 'Done.')
     c.platform.clock.advance(1000)
@@ -790,7 +797,7 @@ test('a mail about ended work of another person starts in a conversation of the 
   assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
   await c.computer.finish(run, 'I opened it at nine.')
   await settleAll(c.s)
-  assert.deepEqual(c.platform.mail.sent.map(({ text }) => text), ['I opened it at nine.'])
+  assert.deepEqual(c.platform.mail.sent.map(({ text }) => text), [`I opened it at nine.\n\n${issueFooter(c)}`])
 })
 
 test('an answer to another message is sent beside the receipt', async t => {

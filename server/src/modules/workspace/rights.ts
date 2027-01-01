@@ -21,7 +21,10 @@ export function noteRights(workspace: AccountId, touched: Touched, key: string, 
   const prior = touched.get(key)
   const isNew = prior?.isNew ?? (isAnsweredByPerson(collection) && !row)
   if (isNew && !after) return void touched.delete(key)
-  const place = placeOf[collection]!
+  const place = (data: Data | null) => {
+    const preview = placeOf[collection]!(data)
+    return collection === 'teams' && preview ? { ...preview, archived: data?.['archived'] === true } : preview
+  }
   const before = prior ? prior.before : place(row?.deleted ? null : row?.data ?? null)
   const next = place(after)
   const passed = prior?.passed ?? (isNew ? new Map<string, Data | null>() : new Map([[JSON.stringify(before), before]]))
