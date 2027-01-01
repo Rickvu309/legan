@@ -2,14 +2,15 @@ import type { Platform, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle, RunState } from '../runs/index.ts'
 import { WROTE } from './askText.ts'
 import { keepTold, partOf as callPart, toldBefore } from './calls.ts'
-import type { Ready, SubRun, What } from './decide.ts'
+import type { Ready, What } from './decide.ts'
+import { isDeleted } from './deleted.ts'
 import type { PersonWrote } from './fromRuns.ts'
 import { goOnNow } from './goesOn.ts'
 import type { Holding } from './keys.ts'
 import { ANSWER_WAIT_MS } from './limits.ts'
 import { SESSION, type Store } from './store.ts'
 import { closed } from './tools.ts'
-import { isInLine, partOf, rowsFor, workingOf, type Seen, type WakeUp } from './wake.ts'
+import { askedLast, isInLine, partOf, rowsFor, workingOf, type Seen, type WakeUp } from './wake.ts'
 import { isEnd } from './workEnds.ts'
 import { bringsAny, partsOf, type Part } from './words.ts'
 
@@ -31,8 +32,6 @@ const CLOSED = 'This chat can’t use sub-agents any more, so this call ended, a
 type Look = { isOver: boolean; why: string | null; after: ReadonlyMap<string, After> }
 
 const nameIn = ({ names }: Seen, session: string): string => names.get(session)?.name ?? 'A sub-agent'
-const askedLast = ({ subs }: Seen, session: string): SubRun | undefined =>
-  subs.filter(sub => sub.session === session && (sub.isAsked || sub.isNewest)).reduce<SubRun | undefined>((last, sub) => (!last || Number(sub.isAsked) > Number(last.isAsked) || (sub.isAsked === last.isAsked && sub.createdAt >= last.createdAt) ? sub : last), undefined)
 
 function readyIn(seen: Seen, now: Date): Ready[] {
   const goesOn = new Set(goOnNow(seen, now))
@@ -63,16 +62,28 @@ const keptAt = (held: Holding): Holding => callPart(held, 'stayed')
 
 type One = { run: RunId; session: string; what: What; hears: Part['hears']; part: Part; isPersons: boolean; hasFiles: boolean }
 
+const asksPerson = (name: string, now: string): string => `${name} ${now}asks something that only the person can answer, and they see the question. Don’t answer for them. ${NEXT}`
+
+function earlierSays(name: string, count: number, isLast: boolean): string {
+  const [turns, its] = count > 1 ? [`${count} earlier turns`, 'them'] : ['An earlier turn', 'it']
+  return `${turns} of ${name} also ended. What came of ${its} can’t be given in this turn and comes with your next turn.${isLast ? ` ${NEXT}` : ''}`
+}
+
 function restSays(seen: Seen, session: string, one: One | undefined, hasEarlier: boolean): string {
   const name = nameIn(seen, session)
+  const now = hasEarlier ? 'now ' : ''
   const ended = `${name} has ended${hasEarlier ? ' its newest turn' : ''}`
   if (!one) {
     const sub = askedLast(seen, session)
-    if (!sub) return `${name} isn’t there any more.`
+    if (!sub || isDeleted(sub.run)) return `${name} isn’t there any more.`
+    if (sub.state === 'waiting_input') return sub.question === 'person' ? asksPerson(name, '') : `${name} still waits for the answer to its question. Legan told you about it before.`
     if (sub.state === 'stopped' && sub.stoppedBy !== null) return `${name} was stopped.`
     return `Legan gave you the ${hasEarlier ? 'newest ' : ''}result of ${name} before. If you don’t have it, read it with read_chat and the name ${name}.`
   }
-  if (one.isPersons) return `${name} ${hasEarlier ? 'now ' : ''}asks something that only the person can answer, and they see the question. Don’t answer for them. ${NEXT}`
+  if (one.isPersons) return asksPerson(name, now)
+  if (one.what === 'asks') return one.hears === 'later'
+    ? `${name} ${now}asks something, but its question holds text from someone else, and this turn may use the web. You get the question with your next turn, which can’t use the web. ${NEXT}`
+    : `${name} ${now}asks something, but its question can’t be given in this turn. You get news of it with your next turn. ${NEXT}`
   if (one.hears !== 'words' && one.hears !== 'later') return `${ended}, but its words can’t be given in this turn. You get news of it with your next turn. ${NEXT}`
   if (one.hasFiles) return `${ended} and made files. Its answer and files come with your next turn. ${NEXT}`
   return `${ended}, but its words hold text from someone else, and this turn may use the web. They come with your next turn, which can’t use the web. ${NEXT}`
@@ -94,7 +105,7 @@ export function createInTurn({ platform: { db, clock, log, shutdown }, store, ru
       const here = hears(run, what, outside ? inNext : 'keep_the_web')
       const its = here === 'later' && hears(run, what, inNext) === 'never' ? 'never' : here
       const part = partOf(seen, run, what, its)
-      return { run, session, what, part: askedLast(seen, session)?.run === run ? part : { ...part, isEarlier: true }, hears: its, isPersons: what === 'asks' && part.asksPerson, hasFiles: what !== 'asks' && part.run.files.length > 0 }
+      return { run, session, what, part, hears: its, isPersons: what === 'asks' && part.asksPerson, hasFiles: what !== 'asks' && part.run.files.length > 0 }
     })
     const given = all.filter(one => !one.isPersons && (one.hears === 'never' || (one.hears === 'words' && !one.hasFiles)))
     const brought = new Set(given.flatMap(({ run, hears: its, part }) => (its === 'words' && bringsAny(part) ? [run] : [])))
@@ -102,10 +113,13 @@ export function createInTurn({ platform: { db, clock, log, shutdown }, store, ru
       if (!(await search.saw(tx, accountId, runId, { shown: false, texts: [...brought], chats: [] }))) throw closed()
       await wakeUp.brings.told(tx, { accountId, sessionId: main, person, documentId, repeats: null }, runId, rowsFor(seen, given, brought))
     }
-    const rest = asked.sessions.flatMap(session => {
+    const rest = [...new Set([...asked.sessions, ...given.map(({ session }) => session)])].flatMap(session => {
       const last = askedLast(seen, session)?.run
-      const isSaid = after.get(session)?.goes || given.some(({ run }) => run === last)
-      return isSaid ? [] : [restSays(seen, session, all.find(({ run }) => run === last), given.some(one => one.session === session))]
+      const its = given.filter(one => one.session === session)
+      const newest = all.find(({ run }) => run === last)
+      const isSaid = !asked.sessions.includes(session) || after.get(session)?.goes || its.some(({ run, part }) => run === last || (!newest && part.isUnread))
+      const earlier = all.filter(one => one.session === session && one.part.isEarlier && !given.includes(one)).length
+      return [...(earlier ? [earlierSays(nameIn(seen, session), earlier, !!isSaid)] : []), ...(isSaid ? [] : [restSays(seen, session, newest, its.length > 0)])]
     })
     return { text: [given.length > 0 && search.brought([...partsOf(given.map(({ part }) => part)), ...workingOf(seen)]), ...rest].filter(Boolean).join('\n\n'), after }
   }

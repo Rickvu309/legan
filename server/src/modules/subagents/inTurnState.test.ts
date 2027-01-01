@@ -94,7 +94,7 @@ test('sub-agents that are turned off between the end of the work and the answer 
   assert.equal(count(await c.next(), ANSWER), 1)
 })
 
-for (const agent of ['codex', 'grok', 'claude'] as const) for (const hasFiles of [false, true]) test(`${agent} is promised only what its next turn can bring of words from someone else${hasFiles ? ' with files' : ''}`, async () => {
+async function fromOutside(agent: 'codex' | 'grok' | 'claude') {
   const s = await office()
   await s.write('issues', 'OPEN', { title: 'Own', description: 'Own words', project: null })
   const main = await asker(s, { sources: ['OPEN'], pick: { source: sourceOf(agent), chosen: true } })
@@ -105,11 +105,19 @@ for (const agent of ['codex', 'grok', 'claude'] as const) for (const hasFiles of
     sub = (await s.poll(s.desk)).find(spec => spec.sessionId.startsWith('sub-'))
     await sleep(10)
   }
-  await s.done(sub!, { text: ANSWER, ...(hasFiles && { files: [await makes(s, sub!, 'prices.csv')] }) })
+  const wakes = async () => {
+    await s.done(main)
+    await calm(s)
+    return wakesOf(s, main)
+  }
+  return { s, main, call, sub: sub!, wakes }
+}
+
+for (const agent of ['codex', 'grok', 'claude'] as const) for (const hasFiles of [false, true]) test(`${agent} is promised only what its next turn can bring of words from someone else${hasFiles ? ' with files' : ''}`, async () => {
+  const { s, call, sub, wakes: ends } = await fromOutside(agent)
+  await s.done(sub, { text: ANSWER, ...(hasFiles && { files: [await makes(s, sub, 'prices.csv')] }) })
   const text = await call
-  await s.done(main)
-  await calm(s)
-  const wakes = await wakesOf(s, main)
+  const wakes = await ends()
   const prompts = wakes.map(({ prompt }) => prompt).join('\n')
   assert.equal(count(text, ANSWER), 0)
   if (agent === 'claude') {
@@ -120,6 +128,24 @@ for (const agent of ['codex', 'grok', 'claude'] as const) for (const hasFiles of
     assert.match(text, /hold text from someone else, and the AI of this chat can’t read such text\. The person can read them in the chat of that sub-agent\./)
     assert.doesNotMatch(text, /come with your next turn/)
     assert.equal(prompts, '')
+  }
+})
+
+for (const agent of ['codex', 'grok', 'claude'] as const) test(`a question with words from someone else is told to ${agent} as a question, and not as its to answer before it can read it`, async () => {
+  const { s, main, call, sub, wakes } = await fromOutside(agent)
+  await s.report(sub, [{ type: 'question', text: 'Which year?' }])
+  const text = await call
+  assert.match(text, /A1[^.]* asks something/)
+  assert.doesNotMatch(text, /Which year\?|has ended|message_chat/)
+  const prompts = (await wakes()).map(({ prompt }) => prompt).join('\n')
+  if (agent === 'claude') {
+    assert.match(text, /You get the question with your next turn, which can’t use the web\./)
+    assert.equal(count(prompts, 'Which year?'), 1)
+    assert.match(prompts, /asks something\. Answer with message_chat/)
+  } else {
+    assert.match(text, /the AI of this chat can’t read such text/)
+    assert.equal(prompts, '')
+    assert.ok((await toldOf(s.platform.db, s.me, main.sessionId)).some(({ what }) => what === 'asked_person'), 'the person is asked')
   }
 })
 

@@ -102,12 +102,26 @@ export function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]
   return asked
 }
 
-export const partOf = ({ at, names, subs, notes, tasks, reviews, resumed, unclear }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+export function askedLast({ subs }: Pick<Seen, 'subs'>, session: string): SubRun | undefined {
+  const its = subs.filter(sub => sub.session === session)
+  const asked = its.filter(({ isAsked }) => isAsked)
+  return asked.find(({ isNewest }) => isNewest) ?? asked.findLast(({ run }) => !isInLine(run)) ?? asked.at(-1) ?? its.find(({ isNewest }) => isNewest)
+}
+
+function isEarlier(seen: Seen, { runId, sessionId }: Progress): boolean {
+  const named = seen.names.get(sessionId)
+  if (!named || named.isAsked || named.isDeleted || isInLine(runId)) return false
+  const last = askedLast(seen, sessionId)
+  return !!last && seen.subs.findIndex(({ run }) => run === runId) < seen.subs.indexOf(last)
+}
+
+export const partOf = (seen: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+  const { at, names, subs, notes, tasks, reviews, resumed, unclear } = seen
   const its = at.get(run)!
   const sub = subs.find(one => one.run === run)
   const note = notes.get(run)
   const maybeRead = [run, endedBefore(its), resumed.get(run) ?? null].reduce((sum, one) => sum + (unclear.get(one) ?? 0), 0)
-  return { ...names.get(its.sessionId)!, ...(note && { note }), ...(tasks.has(run) && { tasks: tasks.get(run)! }), ...(maybeRead > 0 && { maybeRead: unclearSays(names.get(its.sessionId)!.name, maybeRead) }), ...(reviews.has(run) && { isReview: true as const }), ...((endedBefore(its) || resumed.has(run)) && { wentOn: true as const }), ...(isUnread(its) && { isUnread: true as const }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
+  return { ...names.get(its.sessionId)!, ...(note && { note }), ...(tasks.has(run) && { tasks: tasks.get(run)! }), ...(maybeRead > 0 && { maybeRead: unclearSays(names.get(its.sessionId)!.name, maybeRead) }), ...(reviews.has(run) && { isReview: true as const }), ...((endedBefore(its) || resumed.has(run)) && { wentOn: true as const }), ...(isUnread(its) && { isUnread: true as const }), ...(isEarlier(seen, its) && { isEarlier: true as const }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
 }
 
 export const workingOf = ({ decision, names }: Seen): BroughtPart[] =>
