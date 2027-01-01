@@ -103,7 +103,8 @@ export function createCompares(factory: Factory): Lane {
     const { rows } = await tx.query<{ repository: string }>(
       'select distinct repository from factory_compares where account_id = $1 and (due_at is not null or run is not null)', [accountId],
     )
-    const found = (await Promise.all(rows.map(({ repository }) => openResults({ records }, tx, accountId, repository)))).flat()
+    const found: OpenResult[] = []
+    for (const { repository } of rows) found.push(...await openResults({ records }, tx, accountId, repository))
     const starters = await runs.buildStarters(tx, accountId, found.map(one => one.attempt))
     const results = found.filter(one => losses.some(loss => starters.get(one.attempt) === loss.person && (!loss.projects || loss.projects.includes(one.project))))
     if (results.length) {
