@@ -291,6 +291,9 @@ test('with the web allowed on the issue, a thread that holds an answer of the ag
   await ends()
   s.c.clock.advance(1000)
   await s.records.allowWeb(s.owner, 'mail', { requestId: 'allow-again', allowed: true })
+  const allowed = await s.runs.rerun(s.place, retried.id, { startedBy: s.owner.person })
+  assert.deepEqual(await reachOf(allowed.id), ['outside', true, 'connection'])
+  await ends()
   assert.deepEqual(await reachOf(await goOn()), ['outside', true, undefined])
 })
 
@@ -307,7 +310,7 @@ test('work goes on through a second question to its end', async t => {
   await desk.report(last, { type: 'started', sessionId: 'agent-session-1' }, { type: 'done', text: 'Ready.' })
   assert.equal((await s.runOf(last.id)).text, 'Ready.')
   const session = await s.get('agentSessions', String(thread)) as unknown as AgentSession
-  assert.deepEqual(session.runs.map(({ state }) => state), ['done', 'done', 'done'])
+  assert.deepEqual(session.runs.map(({ state }) => state), ['waiting_input', 'waiting_input', 'done'])
 })
 
 test('an answer that the agent of the run may not take is refused, and the question stays open', async t => {
@@ -357,6 +360,7 @@ test('a start goes on in the last thread of the person on the issue, and begins 
   await ends()
   assert.equal(factOf(await near.use('start_work', { ids: ['open'] }))['thread'], begun['thread'])
   await ends()
+  s.c.clock.advance(1000)
   await s.byPage('talk', { issueId: 'open' })
   await ends()
   assert.equal(factOf(await wide.use('start_work', { ids: ['open'] }))['thread'], 'talk')
