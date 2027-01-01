@@ -15,7 +15,7 @@ export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly Ru
 export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
 export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string; documents?: readonly string[]; hasOutside?: boolean }
-export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null }
+export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null; wasTaken: boolean }
 
 export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null; outside: boolean }
 export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Promise<{ reason: string; error: string } | null>
@@ -83,8 +83,8 @@ const refusal = (reason: AskRefusal['refused']['reason'], text: string): AskRefu
 
 const read: Asks['read'] = async (q, accountId, runs) => {
   if (!runs.length) return new Map()
-  const { rows } = await q.query<Pick<RunRow, 'id' | 'message' | 'state' | 'ask' | 'machine_id' | 'result_text' | 'error' | 'reason' | 'plan_limit' | 'mode' | 'ended_at'> & { lease: Date | null }>(`select id, message, state, ask, machine_id, result_text, error, reason, plan_limit, mode, ended_at, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = any($2) and ask is not null`, [accountId, runs])
-  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row) }] as const] : [])))
+  const { rows } = await q.query<Pick<RunRow, 'id' | 'message' | 'state' | 'ask' | 'machine_id' | 'result_text' | 'error' | 'reason' | 'plan_limit' | 'mode' | 'ended_at'> & { lease: Date | null; taken: boolean }>(`select id, message, state, ask, machine_id, result_text, error, reason, plan_limit, mode, ended_at, confirmed_at is not null as taken, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = any($2) and ask is not null`, [accountId, runs])
+  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row), wasTaken: row.taken }] as const] : [])))
 }
 
 export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {

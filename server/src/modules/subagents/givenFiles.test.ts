@@ -29,7 +29,7 @@ test('a name is a path first, then a last name, and an id only when neither fits
 test('one file named twice goes along once, and two versions of one path are refused', async () => {
   const all = [file('old', 'in/a.md'), file('new', 'in/a.md')]
   assert.deepEqual(await idsOf(['a.md', 'in/a.md', 'a.md'], all), ['new'])
-  assert.match(await refused(['old', 'a.md'], all), /“in\/a\.md” is in this list in two versions\. Name each file once\./)
+  assert.match(await refused(['old', 'a.md'], all), /^“a\.md” is another version of a file in this list\. Name each file once\.$/)
 })
 
 test('a refusal names only files that are still open to the person', async () => {

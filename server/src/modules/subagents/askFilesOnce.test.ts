@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Queryable } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { ASKS, askedWith, put, roundWith, sendWith, untilAsked, withFiles } from './testing/askFiles.ts'
+import { ASKS, askedWith, mark, put, roundWith, sendWith, untilAsked, withFiles, withMade, type Given } from './testing/askFiles.ts'
 import { asker, FORKS, oldChat, refusal, send } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { makes } from './testing/makes.ts'
@@ -42,8 +43,8 @@ test('the same message with other files, or with a new version, is a new questio
 })
 
 let n = 0
-async function askAt({ app }: Pick<Other, 'app'>, { tools }: RunSpec, chat: string, more: Record<string, string> = {}): Promise<string> {
-  const res = await app.request(tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}`, 'legan-call-id': 'a1'.repeat(16), ...more }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { messages: [{ chat, message: ASKS, kind: 'ask', files: ['plan.md'] }] } } }) })
+async function askAt({ app }: Pick<Other, 'app'>, { tools }: RunSpec, chat: string, more: Record<string, string> = {}, its: { message?: string; files?: string[] } = {}): Promise<string> {
+  const res = await app.request(tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}`, 'legan-call-id': 'a1'.repeat(16), ...more }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { messages: [{ chat, message: ASKS, kind: 'ask', files: ['plan.md'], ...its }] } } }) })
   return res.text()
 }
 
@@ -118,12 +119,74 @@ test('the limits count with the files of earlier rounds before any chat of the c
 })
 
 test('the sentence about the file comes only when the question went', async () => {
-  const { s, main, inputs } = await withFiles()
-  const reply = sendWith(s, main, ['plan.md']).told()
-  await untilAsked(s, main)
-  await s.files.remove(s.me, inputs[0]!.fileId)
-  await s.poll(s.desk)
-  assert.doesNotMatch((await reply).text, /went along/)
+  const ends: readonly ((s: Bench, made: Given) => Promise<unknown>)[] = [
+    (s, { fileId }) => s.files.remove(s.me, fileId),
+    async s => s.platform.clock.advance(31 * 60_000),
+    async (s, made) => {
+      await mark(s, made)
+      s.runs.asks.plan = async () => ({ refused: { reason: 'not_held', text: 'No AI can take this.' } })
+    },
+  ]
+  for (const end of ends) {
+    const { s, main, made } = await withMade('plan.md', 'The plan')
+    const reply = sendWith(s, main, ['plan.md']).told()
+    const run = await untilAsked(s, main)
+    await end(s, made)
+    assert.deepEqual((await s.poll(s.desk)).filter(({ id }) => id === run), [])
+    assert.doesNotMatch((await reply).text, /went along/)
+  }
+})
+
+test('a question that still waits says that the file went along once a computer has taken it', async () => {
+  for (const isTaken of [false, true]) {
+    const { s, main } = await withFiles()
+    const isOver = Promise.withResolvers<void>()
+    s.runs.asks.wait = () => isOver.promise
+    const reply = sendWith(s, main, ['plan.md']).told()
+    await untilAsked(s, main)
+    if (isTaken) await s.report(await copyOf(s), [])
+    isOver.resolve()
+    const { text } = await reply
+    assert.match(text, /has the question, but no answer yet/)
+    assert.equal(/went along as Legan last had it/.test(text), isTaken)
+  }
+})
+
+const shut = () => assert.fail('a question without files looked at files')
+
+test('a question without files asks nothing about files and writes nothing about its call', async () => {
+  const { s, main } = await withFiles({})
+  const [{ origins, openIn, text }, { madeIn }] = [s.files, s.runs.chats]
+  const { db } = s.platform
+  const { tx } = db
+  const said: string[] = []
+  const noted = new WeakSet<Queryable>()
+  const notes = <Q extends Queryable>(q: Q): Q => {
+    if (noted.has(q)) return q
+    noted.add(q)
+    const query = q.query.bind(q)
+    q.query = ((sql: string, ...more: unknown[]) => {
+      said.push(sql)
+      return (query as (...all: unknown[]) => unknown)(sql, ...more)
+    }) as Q['query']
+    return q
+  }
+  notes(db)
+  db.tx = ((work, ...more) => tx.call(db, held => work(notes(held)), ...more)) as typeof tx
+  for (const message of ['How much?', 'And the tax?']) {
+    Object.assign(s.files, { origins: shut, openIn: shut, text: shut })
+    Object.assign(s.runs.chats, { madeIn: shut })
+    said.length = 0
+    const reply = askAt(s, main, s.runs.search.nameOf(TO), { 'legan-call-id': message.length.toString(16).padStart(32, '0') }, { message, files: [] })
+    await untilAsked(s, main, message === 'How much?' ? 1 : 2)
+    assert.equal(said.filter(sql => sql.startsWith('update subagents_runs set calls')).length, 0)
+    assert.equal(said.filter(sql => sql.startsWith('select calls')).length, 1)
+    assert.equal(said.filter(sql => /from subagents_asks where account_id = \$1 and main_session = \$2 and kind = \$3/.test(sql)).length, 3)
+    Object.assign(s.files, { origins, openIn, text })
+    Object.assign(s.runs.chats, { madeIn })
+    await s.done(await copyOf(s), { text: 'Fine.' })
+    assert.match(await reply, /Fine\./)
+  }
 })
 
 test('another call that found the question already there belongs to it too', async () => {

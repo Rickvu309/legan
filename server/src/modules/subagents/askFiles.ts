@@ -7,7 +7,8 @@ import { FILE_CHARS, FILES_AT_ONCE } from './limits.ts'
 import { quoted } from './names.ts'
 
 export type AskFile = { id: FileId; name: string; document?: string }
-export type Look = { open: AskFile[]; closed: AskFile[]; marked: ReadonlySet<FileId>; outside: boolean }
+export type NamedFile = AskFile & { said?: string }
+export type Look = { open: NamedFile[]; closed: NamedFile[]; marked: ReadonlySet<FileId>; outside: boolean }
 export type AskFiles = ReturnType<typeof createAskFiles>
 
 type Deps = { platform: Pick<Platform, 'db'>; files: Pick<FilesHandle, 'origins' | 'openIn' | 'text' | 'readLimitMs'>; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments' | 'list' | 'isOutside'>; runs: { chats: Pick<RunsHandle['chats'], 'madeIn'> } }
@@ -18,7 +19,7 @@ const INSTEAD = 'Write what matters from it into your message, or save that as a
 const no = (why: string, instead = INSTEAD) => new ToolRefused(`${why} Nothing was sent. ${instead}`)
 const count = (chars: number): string => chars.toLocaleString('en-US')
 
-export const closedFile = (names: readonly string[]): string => `${names.map(name => quoted(name)).join(', ')} ${names.length === 1 ? 'was' : 'were'} deleted or ${names.length === 1 ? 'is' : 'are'} private now.`
+export const closedFile = (files: readonly NamedFile[]): string => `${files.map(({ said }) => (said ? quoted(said) : 'A file from an earlier round')).join(', ')} ${files.length === 1 ? 'was' : 'were'} deleted or ${files.length === 1 ? 'is' : 'are'} private now.`
 
 function lineOf({ text, page, slide, sheet, row }: TextLine): string {
   const where = page ? `page ${page}` : slide ? `slide ${slide}` : sheet ? `${sheet}, row ${row ?? ''}`.trim() : null
@@ -37,7 +38,7 @@ export function checkSizes(files: readonly AskFile[], texts: ReadonlyMap<FileId,
 }
 
 export function createAskFiles({ platform: { db }, files, records, runs: { chats } }: Deps) {
-  async function look(tx: Tx, { accountId, person, main }: Asker, asked: readonly AskFile[]): Promise<Look> {
+  async function look(tx: Tx, { accountId, person, main }: Asker, asked: readonly NamedFile[]): Promise<Look> {
     if (!asked.length) return NOTHING
     const ids = asked.map(({ id }) => id)
     const there = new Map((await files.origins(accountId, ids, { tx })).map(file => [file.id, file]))
@@ -49,10 +50,10 @@ export function createAskFiles({ platform: { db }, files, records, runs: { chats
     return { open, closed: asked.filter(file => !open.includes(file)), marked, outside: marked.size > 0 }
   }
 
-  async function textOf(accountId: AccountId, { id, name }: AskFile, until: AbortSignal): Promise<string> {
-    const found = await files.text(accountId, id, { until })
-    const its = quoted(name)
-    if (!found) throw no(closedFile([name]), 'Go on without it.')
+  async function textOf(accountId: AccountId, file: NamedFile, until: AbortSignal): Promise<string> {
+    const found = await files.text(accountId, file.id, { until })
+    const its = quoted(file.name)
+    if (!found) throw no(closedFile([file]), 'Go on without it.')
     const { status, lines, truncated, damaged } = found
     if (status === 'waiting' || status === 'unread') throw no(`Legan hasn’t read ${its} yet.`, `Send it again in a moment. If that doesn’t help, write what matters from it into your message.`)
     if (status === 'unsupported') throw no(`Legan can’t get text out of ${its}, such as from a picture or a video.`)
@@ -63,17 +64,17 @@ export function createAskFiles({ platform: { db }, files, records, runs: { chats
     return text
   }
 
-  async function texts(accountId: AccountId, asked: readonly AskFile[]): Promise<ReadonlyMap<FileId, string>> {
+  async function texts(accountId: AccountId, asked: readonly NamedFile[]): Promise<ReadonlyMap<FileId, string>> {
     const until = AbortSignal.timeout(files.readLimitMs())
     return new Map(await Promise.all(asked.map(async file => [file.id, await textOf(accountId, file, until)] as const)))
   }
 
   return {
     look, texts,
-    seen: (asker: Asker, asked: readonly AskFile[]): Promise<Look> => (asked.length ? db.tx(tx => look(tx, asker, asked)) : Promise.resolve(NOTHING)),
-    async check(asker: Asker, asked: readonly AskFile[]): Promise<void> {
+    seen: (asker: Asker, asked: readonly NamedFile[]): Promise<Look> => (asked.length ? db.tx(tx => look(tx, asker, asked)) : Promise.resolve(NOTHING)),
+    async check(asker: Asker, asked: readonly NamedFile[]): Promise<void> {
       const { closed } = await db.tx(tx => look(tx, asker, asked))
-      if (closed.length) throw no(closedFile(closed.map(({ name }) => name)), 'Go on without it.')
+      if (closed.length) throw no(closedFile(closed), 'Go on without it.')
       checkSizes(asked, await texts(asker.accountId, asked))
     },
   }

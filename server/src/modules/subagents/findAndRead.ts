@@ -7,10 +7,10 @@ import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
 import { NO_YES_FOR_FILES } from './askText.ts'
-import type { AskFile, AskFiles } from './askFiles.ts'
+import type { AskFiles } from './askFiles.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
-import { createFilesAlong } from './filesAlong.ts'
+import { createFilesAlong, type Along } from './filesAlong.ts'
 import { createKeys, type Holding } from './keys.ts'
 import { namedOnly } from './namedOnly.ts'
 import { isShut, ONLY_NAMED } from './rights.ts'
@@ -63,16 +63,16 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     if (!ids[0]) throw new ToolRefused(missing(name))
     return { id: ids[0], mustAsk: isShutHere }
   })
-  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>, files: readonly AskFile[] = []): Promise<string> => {
+  const sends = async (holding: Holding, name: string, kind: 'ask' | 'review' | 'work', message: string, send: (id: string) => Promise<string>, { files, made }: Partial<Along> = {}): Promise<string> => {
     const { id, mustAsk } = await chatNamed(holding, name)
-    if (kind !== 'work' && await asking.made(holding)) return send(id)
-    if (mustAsk && kind !== 'work' && (files.length || (await asking.effective(holding, id, kind, files)).length)) throw new ToolRefused(NO_YES_FOR_FILES)
+    if (made) return send(id)
+    if (mustAsk && kind !== 'work' && (files?.length || (await asking.effective(holding, id, kind, [])).length)) throw new ToolRefused(NO_YES_FOR_FILES)
     return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
   }
   const along = createFilesAlong({ db, runs: work, askFiles, asking })
   const toChats = (signal: AbortSignal): ToChat => ({
     ...along,
-    ask: (holding, name, question, asksInCall, kind, files, note) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind, files, note), files),
+    ask: (holding, name, question, asksInCall, kind, its, note) => sends(holding, name, kind, question, id => asking.ask(holding, id, question, signal, asksInCall, kind, its, note), its),
     work: (holding, name, message) => sends(holding, name, 'work', message, id => giving.send(holding, id, message)),
     takeBack: async (holding, name) => {
       const { id } = await chatNamed(holding, name, true)

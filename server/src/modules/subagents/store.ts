@@ -26,7 +26,7 @@ export type Store = {
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
   add(tx: Tx, accountId: AccountId, start: NewStart): Promise<number>
-  asks(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
+  asks(q: Queryable, accountId: AccountId, mainSession: string, key?: string): Promise<AskRow[]>
   ask(q: Queryable, accountId: AccountId, which: { run: RunId } | { main: string; key: string }): Promise<AskRow | null>
   works(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
   talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
@@ -61,15 +61,16 @@ export const wakeId = (requestRun: string, name: string): string => `${WAKE}${re
 export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: string | null }): RunId =>
   (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
-type Stored = Omit<AskRow, 'files' | 'carried'> & { files: (AskFile & { carried?: true })[] }
+export type Stored<Row extends AskRow = AskRow> = Omit<Row, 'files' | 'carried'> & { files: (AskFile & { carried?: true })[] }
 const ASK_FIELDS = 'n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files'
-const withCarried = ({ files, ...row }: Stored): AskRow => ({ ...row, files: files.filter(file => !file.carried), carried: files.flatMap(({ carried, ...file }) => (carried ? [file] : [])) })
+export const withCarried = <Row extends { files: Stored['files'] }>({ files, ...row }: Row): Omit<Row, 'files'> & Pick<AskRow, 'files' | 'carried'> => ({ ...row, files: files.filter(file => !file.carried), carried: files.flatMap(({ carried, ...file }) => (carried ? [file] : [])) })
+export const filesOf = ({ files, carried }: AskRow): AskFile[] => [...files, ...carried]
 const marked = (carried: readonly AskFile[]) => carried.map(file => ({ ...file, carried: true }))
 
-const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<Stored>(
-  `select * from (select ${ASK_FIELDS}
-     from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN}) newest order by n`,
-  [accountId, mainSession, kind],
+const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work', key: string | null = null): Promise<AskRow[]> => (await q.query<Stored>(
+  `(select ${ASK_FIELDS} from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN})
+   union select ${ASK_FIELDS} from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 and request_key = $4 order by n`,
+  [accountId, mainSession, kind, key],
 )).rows.map(withCarried)
 
 export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
@@ -120,7 +121,7 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     const { rows } = await q.query('select 1 from subagents_starts where account_id = $1 and session_id = $2 limit 1', [accountId, session])
     return rows.length > 0
   },
-  asks: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'ask'),
+  asks: (q, accountId, mainSession, key) => rowsOf(q, accountId, mainSession, 'ask', key),
   async ask(q, accountId, which) {
     const { rows } = await q.query<Stored>(`select ${ASK_FIELDS} from subagents_asks where account_id = $1 and kind = 'ask' and ${'run' in which ? 'run_id = $2' : 'main_session = $2 and request_key = $3'}`, [accountId, ...('run' in which ? [which.run] : [which.main, which.key])])
     return rows[0] ? withCarried(rows[0]) : null

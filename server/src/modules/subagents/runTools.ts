@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
-import type { AskFile } from './askFiles.ts'
 import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import { whatItIs, type Choices } from './computersText.ts'
@@ -25,7 +24,7 @@ import { isKnownEnd } from './whyEnded.ts'
 export const START_RULES = `You can start sub-agents: other chats of this person that do a part of the work for you, also with another AI and on another computer. Use them when parts can be done side by side, when the person asks for another AI, or for a second look at your work. Do small things yourself.
 After you start sub-agents, finish what you can do without them, say in one or two sentences what you started, and end your turn. Do not wait, sleep or check again and again. Legan starts your next turn when they are done, or earlier when one fails or asks something, and gives you their answers.`
 
-export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', files: readonly AskFile[], note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
+export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', along: Along, note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
 type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
@@ -131,13 +130,13 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return turn?.writerRun === held.runId && turn.message === message
   }
 
-  async function sendOne(holding: Holding, one: ToSend, asksInCall: number, { files, byName }: Along): Promise<string> {
+  async function sendOne(holding: Holding, one: ToSend, asksInCall: number, along: Along): Promise<string> {
     const { chat, message, kind } = one
     const held = messagePart(holding, one)
     const before = await toldBefore(db, held)
     const other = otherChat(chat)
     if (other && !kind) throw new ToolRefused(`Say what you want from ${other} with kind: “ask” for a question that a copy of the chat answers without doing any work, “review” to have it check a text in rounds, or “work” for a task that the chat itself does as its next turn. This message was not sent.`)
-    if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!, files, !held.filesSent && byName.length > 0 ? asItWasText(byName) : null))
+    if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!, along, !held.filesSent && along.byName.length > 0 ? asItWasText(along.byName) : null))
     const found = await named(held, chat)
     const who = whoOf(found)
     if (before !== null) return messagedText(who, before || null)

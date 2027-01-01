@@ -42,7 +42,7 @@ for (const [how, close] of Object.entries(CLOSED)) {
     await close(s, inputs[0]!)
     s.files.text = () => assert.fail('the text was read')
     const text = await refusal(sendWith(s, main, ['offer.md']))
-    assert.match(text, /“inputs\/offer\.md” was deleted or is private now\. Nothing was sent/)
+    assert.match(text, /^“offer\.md” was deleted or is private now\. Nothing was sent/)
     assert.deepEqual(await askedWith(s, main), [])
   })
 
@@ -195,4 +195,27 @@ test('each look asks if this person may open the file', async () => {
   const askFiles = createAskFiles({ platform: s.platform, files: s.files, records: s.records, runs: s.runs })
   const isOpenTo = async (person: typeof s.me, main: string) => (await askFiles.seen({ accountId: s.me, person, main }, [file])).open.length
   assert.deepEqual([await isOpenTo(s.member.accountId, 'ses-theirs00'), await isOpenTo(s.me, 'ses-theirs00'), await isOpenTo(s.me, 'ses-asks0000')], [1, 0, 0])
+})
+
+test('a refusal says the name that the agent wrote, and never the path of a file that is closed now', async () => {
+  const { s, main, inputs } = await scene()
+  const { fileId } = inputs[0]!
+  const refusedNow = async (kind: 'ask' | 'review') => {
+    const text = await refusal(sendWith(s, main, [fileId], kind))
+    assert.ok(text.includes(`“${fileId}” was deleted or is private now. Nothing was sent.`), text)
+    assert.doesNotMatch(text, /offer/)
+  }
+  const { text: read } = s.files
+  let reads = 0
+  s.files.text = async (...asked) => {
+    const found = await read(...asked)
+    if (++reads === 2) await closes(s)
+    return found
+  }
+  await refusedNow('ask')
+  for (const kind of ['ask', 'review'] as const) await refusedNow(kind)
+  s.files.text = async () => null
+  await s.write('documents', 'B', PAGE)
+  await refusedNow('ask')
+  assert.deepEqual(await askedWith(s, main), [])
 })
