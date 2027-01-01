@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
-import { testPlatform } from '../../platform/testing/index.ts'
 import { factory } from '../factory/index.ts'
-import { evidence, REPO } from '../factory/testing/builds.ts'
-import { setupPresses } from '../factory/testing/presses.ts'
+import { builtFrom } from '../factory/testing/builtFrom.ts'
+import { evidence } from './testing/factoryDesk.ts'
 import { grants } from '../grants/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -21,17 +20,17 @@ import { workTools } from './tools/work.ts'
 import { issueTargets } from './work/issue.ts'
 import { orderTargets } from './work/order.ts'
 
+const REPO = evidence().repository
 const kind = 'work_order'
 const pick = { agent: 'claude', computer: 'Desk', model: 'haiku' }
 
 async function shop(t: TestContext) {
   const limitHold = new Set([newId('acct')])
-  const s = await setupPresses({ limitHold })
-  limitHold.add(s.person.accountId)
   const timers: Array<() => unknown> = []
-  const platform = await testPlatform({ every: (ms, job) => { if (ms === 10_000) timers.push(job) }, database: s.platform.database, start: s.platform.clock.now(), mcp: { mode: 'on', host: 'mcp.legan.test' } })
+  const s = await builtFrom({ limitHold, every: (ms, job) => { if (ms === 10_000) timers.push(job) }, mcp: { mode: 'on', host: 'mcp.legan.test' } })
+  const { platform } = s
   const workspaceId = s.person.accountId
-  platform.mayBuild(workspaceId)
+  limitHold.add(workspaceId)
   const between = { act: async () => {} }
   const outside = AsyncLocalStorage.snapshot()
   const b = await bench(t, {
@@ -48,13 +47,12 @@ async function shop(t: TestContext) {
       return [...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
     },
   })
-  const runOf = (order: string) => s.inTx(tx => s.runs.buildOf(tx, workspaceId, { order, attempt: 1 }))
   const owner = { workspace: workspaceId, person: workspaceId }
   const connection = await b.connect(owner, { level: 'act', projects: ['portal'] })
   const { use } = connection
   const start = (ids: string[], more: object = {}) => use('start_work', { kind, ids, ...more })
   const page = (id: string) => s.post<{ error: { code: string; message: string } }>(`/factory/work-orders/${id}/attempts`, { pick: { agent: 'claude', machine: s.desk.machineId, model: 'haiku' } })
-  return { ...s, runOf, timers, b, between, owner, connection, use, start, page, now: platform }
+  return { ...s, timers, b, between, owner, connection, use, start, page, now: platform }
 }
 
 test('a single order starts with the chosen target once, even after a retry, and can stop by order', async t => {
@@ -149,15 +147,15 @@ test('twenty orders report starts, waiting and refusals separately, and a discon
   assert.deepEqual([made['started'], made['waiting'], made['refused']], [[`${free}:1`], waits, [canceled]])
   assert.deepEqual(factOf(await send()), made)
   factOf(await s.use('stop_work', { kind, id: waits[0] }))
-  assert.equal(await s.why(waits[0]!), null)
+  assert.equal((await s.orderOf(waits[0]!)).data.line ?? null, null)
   const run = await s.claimed()
   await s.connection.end()
   s.now.clock.advance(60_000)
   for (const tick of s.timers) await tick()
   await s.now.outbox.drain()
   assert.equal((await s.runOf(free))?.stopRequested, false)
-  assert.equal(await s.done(run), 200)
-  assert.equal(await s.stage(free), 'review')
+  assert.equal(await s.built(run), 200)
+  assert.equal((await s.orderOf(free)).data.stage, 'review')
   assert.equal((await s.orderOf(waits[1]!)).data.line?.left, true)
 })
 
@@ -202,7 +200,7 @@ test('checks repeat online or install again and run all, and an offline build ex
 
 test('a hold can be released once by the attempt that waits behind it', async t => {
   const s = await shop(t)
-  await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })
+  await s.atOnce(1)
   const ids = [await s.add(), await s.add()]
   factOf(await s.start(ids, pick))
   const run = await s.claimed()

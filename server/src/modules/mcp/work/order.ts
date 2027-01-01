@@ -7,9 +7,9 @@ import type { JudgedActor, Outcome, Parts, WorkTarget, WriteCall, WriteTool } fr
 import { answerRun, choices } from './issue.ts'
 
 const labels = { app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true } as const
-const id = z.string().trim().min(1).max(128)
-const checks = { id, install: z.string().trim().min(1).max(2000).optional() }
-const resume = { id }
+const attemptId = z.string().trim().min(1).max(128)
+const checks = { id: attemptId, install: z.string().trim().min(1).max(2000).optional() }
+const resume = { id: attemptId }
 
 type OrderParts = Pick<Parts, 'factory' | 'platform' | 'records' | 'runs' | 'machines'>
 
@@ -82,7 +82,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
       if (!program && (model || computer)) throw new ToolRefused('Give the agent with a model or computer.')
       const machine = computer === null ? null : await computerNamed(call.actor, computer)
       const pick = program && { agent: program, model, machine }
-      const { orders, project } = await db.tx(async tx => {
+      const batch = await db.tx(async tx => {
         const scope = await call.scopeIn(tx)
         const found = await read.idsOf(tx, call.actor, 'work_order', ids)
         const orders = found.filter(one => one !== null)
@@ -94,6 +94,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
         if (program && model) await requireModel(tx, call.actor, { model, machine, source: null }, program)
         return { orders, project }
       })
+      const { orders, project } = batch
       const actor = starting(actorFor({ workOrders: orders, projects: [project] }), orders)
       const input = { requestId: key, pick }
       return orders.length === 1 ? builds.start(actor, orders[0]!, input) : builds.startMany(actor, { ...input, orders, project })
