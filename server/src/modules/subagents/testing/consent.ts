@@ -28,10 +28,12 @@ export function hands(s: Bench, session: string) {
     const chat = await res.json() as SubagentsChat
     return ('wishes' in chat && chat.wishes) || []
   }
-  const press = async (answer: 'yes' | 'no', on: Pick<Bench, 'app'> = s, id?: string): Promise<SubagentsWishAnswer> => {
-    const wish = id ?? (await open())[0]?.id
+  const press = async (answer: 'yes' | 'no', on: Pick<Bench, 'app'> = s, id?: string, shows?: string | null): Promise<SubagentsWishAnswer> => {
+    const all = await open()
+    const wish = id ?? all[0]?.id
+    const value = shows === undefined ? all.find(one => one.id === wish)?.shows : shows
     assert.ok(wish, 'nothing waits for the person')
-    const res = await on.app.request(`${at}/wishes/${wish}/${answer}`, { method: 'POST', headers: s.person.headers })
+    const res = await on.app.request(`${at}/wishes/${wish}/${answer}`, { method: 'POST', headers: s.person.headers, ...(value && { body: JSON.stringify({ shows: value }) }) })
     assert.equal(res.status, 200)
     return await res.json() as SubagentsWishAnswer
   }

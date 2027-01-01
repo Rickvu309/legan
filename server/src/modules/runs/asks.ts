@@ -11,7 +11,7 @@ import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
-export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
+export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state']; until?: string }
 export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null; hasOutside?: boolean }
 export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice; nextModel: string | null }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
@@ -30,7 +30,7 @@ export type Asks = {
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
-  endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }): Promise<void>
+  endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }, until: string | null): Promise<void>
   takeBack(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<boolean>
   forget(tx: Tx, accountId: AccountId, talks: readonly string[]): Promise<void>
 }
@@ -89,7 +89,7 @@ const refusal = (reason: AskRefusal['refused']['reason'], text: string): AskRefu
 const read: Asks['read'] = async (q, accountId, runs) => {
   if (!runs.length) return new Map()
   const { rows } = await q.query<Pick<RunRow, 'id' | 'message' | 'state' | 'ask' | 'machine_id' | 'result_text' | 'error' | 'reason' | 'plan_limit' | 'mode' | 'ended_at'> & { lease: Date | null; taken: boolean }>(`select id, message, state, ask, machine_id, result_text, error, reason, plan_limit, mode, ended_at, confirmed_at is not null as taken, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = any($2) and ask is not null`, [accountId, runs])
-  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row), wasTaken: row.taken }] as const] : [])))
+  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? row.ask.until ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row), wasTaken: row.taken }] as const] : [])))
 }
 
 export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
@@ -234,8 +234,8 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
 
     endNotTaken,
 
-    async endsFor(tx, accountId, run, { reason, error }) {
-      await tx.query("update runs_runs set reason = $3, error = $4 where account_id = $1 and id = $2 and ask is not null and state = 'failed'", [accountId, run, reason, error])
+    async endsFor(tx, accountId, run, { reason, error }, until) {
+      await tx.query("update runs_runs set reason = $3, error = $4, ask = case when $5::text is null then ask else ask || jsonb_build_object('until', $5::text) end where account_id = $1 and id = $2 and ask is not null and state = 'failed'", [accountId, run, reason, error, until])
     },
 
     async takeBack(tx, accountId, run, silentMs) {

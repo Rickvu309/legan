@@ -54,7 +54,7 @@ export const subagents: Module<SubagentsHandle> = {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
     }
-    const askFiles = createAskFiles({ platform, files: use(files), records, runs: work })
+    const askFiles = createAskFiles({ platform, files: use(files), records })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
     work.brings(wakeUp.brings)
@@ -63,7 +63,7 @@ export const subagents: Module<SubagentsHandle> = {
     records.onRightsMoved(talks.rightsMoved)
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
-    const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
@@ -106,7 +106,7 @@ export const subagents: Module<SubagentsHandle> = {
       waits: wakeUp.waits,
     }
     const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
-    const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks }), stops: { stop, stopAll, stopTalk } })
+    const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks, askFiles }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,
       routes(app) {

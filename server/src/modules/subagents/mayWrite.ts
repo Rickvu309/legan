@@ -4,6 +4,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { namedOnly } from './namedOnly.ts'
 import { originOf } from './request.ts'
 import { settingOf } from './setting.ts'
+import type { Going } from './shownFiles.ts'
 import { agreedChats } from './wishes.ts'
 import type { Store } from './store.ts'
 
@@ -12,16 +13,15 @@ export type WhyNot = 'subagents_off' | 'chat_closed' | 'only_named' | 'not_agree
 
 const LONGEST = 50
 
-export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; hasFiles?: boolean } }): Promise<WhyNot | null> {
+export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; files?: readonly Going[] } }): Promise<WhyNot | null> {
   if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) return 'subagents_off'
   if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) return 'chat_closed'
   if (!to) return null
-  const { asked, kind, run, hasFiles = false } = to
+  const { asked, kind, run, files = [] } = to
   const only = await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main })
   if (!only || only.chats.includes(asked)) return null
   if (!only.asks) return 'only_named'
-  if (hasFiles) return 'not_agreed'
-  return (await agreedChats(tx, runs.chats, { accountId, main, run, kind })).has(asked) ? null : 'not_agreed'
+  return (await agreedChats(tx, runs.chats, { accountId, main, run, kind, files })).has(asked) ? null : 'not_agreed'
 }
 
 export type First = { run: RunId; chats: ReadonlySet<string>; isWhole: boolean }

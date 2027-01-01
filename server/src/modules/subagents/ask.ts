@@ -7,7 +7,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
 import { endsOf, FILES_GONE, FILES_MARKED, PREPARED_ANEW, shownEnd } from './askEnds.ts'
 import { checkSizes, closedFile, type AskFile, type AskFiles, type Look, type NamedFile } from './askFiles.ts'
-import { answeredText, askPrompt, askRefusal, closedText, failedText, goneText, heldText, lacksFiles, NO_YES_FOR_FILES, notArrivedText, notesOn, stoppedText, talkStoppedText, undecidedText, unreadText, waitsText, type Before, type Reviewing } from './askText.ts'
+import { answeredText, askPrompt, askRefusal, closedText, failedText, goneText, heldText, lacksFiles, notArrivedText, notesOn, stoppedText, talkStoppedText, undecidedText, unreadText, waitsText, type Before, type Reviewing } from './askText.ts'
 import { keepMade, madeBy, type Made } from './calls.ts'
 import { CANT_START_MS } from './decide.ts'
 import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
@@ -22,6 +22,7 @@ import { addReview, forgetReviews, isStopped, reviewNotes, reviewNow, roundsOf }
 import { givesText, ONLY_NAMED } from './rights.ts'
 import { standingOf } from './rounds.ts'
 import { settingOf } from './setting.ts'
+import { markedFiles, type Going } from './shownFiles.ts'
 import { askId, filesOf, talkOf, type AskRow, type Store } from './store.ts'
 import type { Agreed } from './wishes.ts'
 import { closedTo } from './titles.ts'
@@ -40,7 +41,7 @@ type Deps = {
   waitMs?: number
 }
 type Chat = { accountId: AccountId; main: string }
-type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId; isAgreed?: boolean; review?: string | null; kept?: readonly AskFile[]; files?: readonly NamedFile[] }
+type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId; isAgreed?: boolean; review?: string | null; kept?: readonly AskFile[]; files?: readonly NamedFile[]; seen?: { ids: ReadonlySet<string>; still(tx: Tx): Promise<void> } }
 type Kind = 'ask' | 'review'
 type Turn = { id: string; round: number }
 type Written = { files: AskFile[]; carried: AskFile[] }
@@ -59,6 +60,7 @@ class ChangedMeanwhile extends Error {}
 
 const no = (text: string) => new ToolRefused(text)
 const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || error instanceof NotStarted || (error instanceof HttpError && error.status < 500)
+const isShut = (error: unknown): boolean => error instanceof HttpError && error.code === closed().code
 const missing = (name: string) => new RefusedFor('chat_deleted', `The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
 
 const WHY: Record<Exclude<WhyNot, 'chat_closed'>, string> = {
@@ -70,7 +72,7 @@ const WHY: Record<Exclude<WhyNot, 'chat_closed'>, string> = {
 export type Asking = {
   allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: First }>
   ask(held: Holding, asked: string, question: string, signal: AbortSignal, asksInCall?: number, kind?: Kind, along?: Omit<Along, 'byName'>, note?: string | null): Promise<string>
-  effective(held: Holding, asked: string, kind: Kind, files: readonly NamedFile[]): Promise<NamedFile[]>
+  effective(held: Holding, asked: string, kind: Kind, files: readonly NamedFile[]): Promise<Look>
   made(held: Holding): Promise<Made | null>
   wasAsked(held: Holding, asked: string, question: string, kind: Kind, files: readonly AskFile[]): Promise<boolean>
   check(held: Holding, asked: string, question: string, kind?: Kind): Promise<void>
@@ -97,7 +99,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   const { search, asks, chats } = runs
   const ai = createAi({ platform, machines, runs })
 
-  async function mayStart(tx: Tx, { chat: { accountId, main }, person, to }: { chat: Chat; person: AccountId; to?: { asked: string; kind: 'ask'; run: RunId; hasFiles: boolean } }): Promise<void> {
+  async function mayStart(tx: Tx, { chat: { accountId, main }, person, to }: { chat: Chat; person: AccountId; to?: { asked: string; kind: 'ask'; run: RunId; files: readonly Going[] } }): Promise<void> {
     const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, ...(to && { to }) })
     if (why) throw why === 'chat_closed' ? closed() : new RefusedFor(why, WHY[why])
   }
@@ -111,13 +113,13 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     return { main, requestRun: await requestAt(tx, chats, accountId, runId), first: await firstRequest(tx, chats, accountId, runId) }
   }
 
-  async function historyOf(tx: Tx, { chat: { accountId, main }, person, asked, review = null }: About, notThis: RunId | null, all: readonly AskRow[]): Promise<History> {
+  async function historyOf(tx: Tx, { chat: { accountId }, person, asked, review = null }: About, notThis: RunId | null, all: readonly AskRow[]): Promise<History> {
     const rows = all.filter(row => row.asked === asked && row.run !== notThis)
     const used = rows.filter((row, i) => i >= rows.length - BEFORE_SHOWN || (review && row.review === review))
     const ids = used.map(({ run }) => run)
     const ends = await asks.read(tx, accountId, ids)
     const closedNow = ids.length ? await closedTo(runs, { accountId, person, documentId: null }, ids, { tx }) : new Set()
-    const { closed: gone, marked } = await askFiles.look(tx, { accountId, person, main }, used.flatMap(filesOf))
+    const { closed: gone, marked } = await askFiles.look(tx, { accountId, person }, used.flatMap(filesOf))
     const open = used.filter(row => !closedNow.has(row.run) && !filesOf(row).some(file => gone.includes(file)))
     const known = open.filter(({ run }) => ends.get(run)?.state === 'done')
     const last = rows.at(-1)
@@ -148,7 +150,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
 
   async function costs({ chat: { accountId }, asked, requestRun, main, person }: About, plan: AskPlan): Promise<void> {
     const usual = await settingOf(records, accountId)
-    if (!usual) throw no('Sub-agents are turned off, so you can’t ask another chat.')
+    if (!usual) throw new RefusedFor('subagents_off', 'Sub-agents are turned off, so you can’t ask another chat.')
     await ai.checkAsked(db, accountId, { ...plan.chosen, model: plan.nextModel }, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
 
@@ -159,9 +161,9 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     if (!row) return askRefusal('chat_closed')
     const along = filesOf(row)
     if (along.length) await holdWorkspace(tx, accountId)
-    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun, hasFiles: row.files.length > 0 } })
+    const its = await askFiles.look(tx, { accountId, person }, along)
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun, files: markedFiles(row.files, its) } })
     if (why) return askRefusal(why)
-    const its = await askFiles.look(tx, { accountId, person, main }, along)
     if (its.closed.some(file => row.files.includes(file) && !file.kept)) return askRefusal('files_closed')
     if (its.closed.length) return NO_LONGER
     if (its.outside && !outside) return NEWLY_MARKED
@@ -186,7 +188,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const whole = await db.tx(tx => search.whole(tx, reader, asked))
       if (!whole) throw missing(search.nameOf(asked))
       const plan = await asks.plan(accountId, person, { of: asked, ...whole, by, before: replaces ? null : history.last, onlySaved, notOn, hasOutside })
-      if ('refused' in plan) throw plan.refused.reason === 'not_ready' ? new NotNow(plan.refused.text) : no(plan.refused.text)
+      if ('refused' in plan) throw plan.refused.reason === 'not_ready' ? new NotNow(plan.refused.text) : plan.refused.reason === 'not_held' ? new RefusedFor('not_held', plan.refused.text) : no(plan.refused.text)
       await costs(about, plan)
       const reading = plan.way === 'saved' ? await db.tx(tx => search.read(tx, reader, asked, null, SAVED_ROOM)) : null
       const saved = reading ? readText(reading, { room: SAVED_ROOM }, nameOf, search.wordsIn).text : ''
@@ -198,12 +200,13 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const isIn = await db.tx(async tx => {
         const rows = await still(tx)
         if (!rows) return true
-        if (about.isAgreed && rows.some(row => row.asked === asked && filesOf(row).length > 0)) {
+        if (about.isAgreed && (files.length > 0 || rows.some(row => row.asked === asked && filesOf(row).length > 0))) {
           await asks.hold(tx, accountId, talk)
           await holdWorkspace(tx, accountId)
         }
-        await mayStart(tx, { chat, person, ...(!about.isAgreed && { to: { asked, kind: 'ask', run: by, hasFiles: files.length > 0 } }) })
-        const now = await askFiles.look(tx, { accountId, person, main }, files)
+        const now = await askFiles.look(tx, { accountId, person }, files)
+        await mayStart(tx, { chat, person, ...(!about.isAgreed && { to: { asked, kind: 'ask', run: by, files: markedFiles(files, now) } }) })
+        await about.seen?.still(tx)
         if (now.closed.length || now.outside !== outside || !await isStill(tx, about, replaces, history, rows)) throw new ChangedMeanwhile()
         const stillHidden = plan.hidden.length ? (await search.whole(tx, reader, asked))?.hidden ?? [] : []
         const run = await asks.start(tx, accountId, { ...plan, hidden: plan.hidden.filter(id => stillHidden.includes(id)) }, { talk, requestId, person, bySession: main, message: question, prompt, documents: [...files, ...carried].flatMap(({ document }) => document ?? []), hasOutside })
@@ -220,20 +223,20 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     throw new NotNow(`${search.nameOf(asked)} changes just now. Ask it again in a moment.`)
   }
 
-  async function setOf({ accountId, main }: Chat, person: AccountId, kept: readonly AskFile[], named: readonly NamedFile[]): Promise<Look> {
-    const its = await askFiles.seen({ accountId, person, main }, [...kept.filter(({ name }) => !named.some(file => file.name === name)), ...named])
+  async function setOf({ accountId }: Chat, person: AccountId, kept: readonly AskFile[], named: readonly NamedFile[]): Promise<Look> {
+    const its = await askFiles.seen({ accountId, person }, [...kept.filter(({ name }) => !named.some(file => file.name === name)), ...named])
     const gone = its.closed.filter(file => named.includes(file))
     if (gone.length) throw new RefusedFor('files_closed', `${closedFile(gone)} Nothing was sent. Go on without it.`)
     return its
   }
 
-  async function filesFor({ chat, person, kept = [], files: named = [], isAgreed }: About): Promise<{ files: AskFile[]; outside: boolean; texts: Awaited<ReturnType<AskFiles['texts']>> }> {
+  async function filesFor({ chat, person, kept = [], files: named = [], seen }: About): Promise<{ files: AskFile[]; outside: boolean; texts: Awaited<ReturnType<AskFiles['texts']>> }> {
     const { open: all, outside } = await setOf(chat, person, kept, named)
     const open = all.map((file): AskFile => {
       const { said: _said, ...its } = file
       return named.includes(file) ? its : { ...its, kept: true }
     })
-    if (isAgreed && open.length) throw no(NO_YES_FOR_FILES)
+    if (seen && (open.length !== seen.ids.size || open.some(({ id }) => !seen.ids.has(id)))) throw no('The files of this message changed after the person saw them. Nothing was sent.')
     const texts = await askFiles.texts(chat.accountId, open)
     checkSizes(open, texts)
     return { files: open, outside, texts }
@@ -248,9 +251,9 @@ export function createAsking({ platform, store, records, machines, runs, askFile
 
   async function endsFor(tx: Tx, accountId: AccountId, { run, asked }: AskRow, error: unknown): Promise<boolean> {
     if (!notStopped(await store.ask(tx, accountId, { run }) ?? undefined)) return false
-    const reason = error instanceof NotStarted ? error.answer.reason : error instanceof RefusedFor ? error.reason : null
+    const reason = error instanceof NotStarted ? error.answer.reason : error instanceof RefusedFor ? error.reason : isShut(error) ? 'chat_closed' : null
     const isThere = reason === 'chat_deleted' && !!(await records.get(accountId, 'agentSessions', asked, { tx }))?.data
-    await asks.endsFor(tx, accountId, run, isRefused(reason) ? askRefusal(isThere ? 'chat_closed' : reason) : { reason: reason ?? 'not_sent', error: error instanceof ToolRefused || error instanceof NotStarted ? error.message : 'Legan couldn’t send it there.' })
+    await asks.endsFor(tx, accountId, run, isRefused(reason) ? askRefusal(isThere ? 'chat_closed' : reason) : { reason: reason ?? 'not_sent', error: error instanceof ToolRefused || error instanceof NotStarted ? error.message : 'Legan couldn’t send it there.' }, error instanceof NotStarted ? error.answer.until ?? null : null)
     return true
   }
 
@@ -440,7 +443,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
         const now = await reviewNow(tx, { runs }, { accountId, main, asked, request }, rows, tx)
         return keptIn(rows, now?.standing.is === 'agreed' ? null : now?.id)
       })
-      return (await setOf({ accountId, main }, person, kept, files)).open
+      return setOf({ accountId, main }, person, kept, files)
     },
 
     wasAsked: async ({ workspace, session, runId }, asked, question, kind, files) => !!await rowAt(workspace, session, keyOf(runId, asked, question, kind, files)),
@@ -462,18 +465,19 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       })
     },
 
-    async sendAgreed({ accountId, person, main, asked, message, run, review: isReview }, { still, also }) {
+    async sendAgreed({ accountId, person, main, asked, message, run, review: isReview, files }, { still, filesStill, also }) {
       const kind = isReview ? 'review' : 'ask'
+      const named = files.flatMap(({ outside: _outside, kept, ...file }) => (kept ? [] : [file]))
       const by = await chats.asker(db, accountId, run)
       if (!by) throw closed()
-      const key = keyOf(run, asked, message, kind)
+      const key = keyOf(run, asked, message, kind, named)
       const mayAsk = async (tx: Tx) => {
         const { run: request } = await firstRequest(tx, chats, accountId, run)
         const rows = await store.asks(tx, accountId, main)
         return { request, rows, turn: await mayAskMore(tx, { accountId, main }, request, rows, asked, kind) }
       }
       const now = await db.tx(mayAsk)
-      const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: run, question: message, main: by, requestRun: await requestAt(db, chats, accountId, run), isAgreed: true, review: now.turn?.id ?? null, kept: keptIn(now.rows, now.turn?.id) }
+      const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: run, question: message, main: by, requestRun: await requestAt(db, chats, accountId, run), isAgreed: true, review: now.turn?.id ?? null, kept: keptIn(now.rows, now.turn?.id), files: named, seen: { ids: new Set(files.map(({ id }) => id)), still: filesStill } }
       await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => {
         await still(tx)
         const again = await mayAsk(tx)

@@ -148,13 +148,14 @@ test('a question without files that waits behind sixty newer ones is checked too
   assert.deepEqual((await s.poll(s.desk)).filter(({ id }) => id === run), [])
 })
 
-test('files of earlier rounds need a yes as well: the next round is refused before a request is made', async () => {
+test('files of earlier rounds need a yes as well: the next round waits, and the person sees them', async () => {
   const { s, main } = await withFiles({ 'plan.md': SECRET })
   const h = hands(s, main.sessionId)
   await roundWith(s, main, ['plan.md'], points(1))
   await s.settings({}, { otherChats: 'ask' })
-  assert.match(await refusal(sendWith(s, main, [], 'review', 'Look again')), /The person has to agree before[^]*files can’t go along/)
-  assert.deepEqual([await h.states(), (await askedWith(s, main)).length], [[], 1])
+  assert.match((await sendWith(s, main, [], 'review', 'Look again').told()).text, /has to agree first/)
+  assert.deepEqual([await h.states(), (await askedWith(s, main)).length], [['ask open'], 1])
+  assert.deepEqual((await h.open())[0]!.files?.map(file => 'name' in file && file.name), ['inputs/plan.md'])
 })
 
 test('a yes sends nothing when a file came into the review after the question', async () => {

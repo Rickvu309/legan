@@ -4,7 +4,7 @@ import type { Refusal } from './workText.ts'
 
 const WHY_CHARS = 300
 
-const REFUSED: Readonly<Record<Refusal | 'plan_limit', string>> = {
+const REFUSED: Readonly<Record<Refusal | 'plan_limit' | 'not_held' | 'not_sent', string>> = {
   subagents_off: 'Sub-agents were turned off.',
   only_named: 'Your settings let agents use only the chats that you name with @.',
   not_agreed: 'You have to agree first, and there was no yes to this.',
@@ -13,6 +13,8 @@ const REFUSED: Readonly<Record<Refusal | 'plan_limit', string>> = {
   files_closed: 'One of its files was deleted or is private now.',
   costs: 'Its AI may cost money for each use, and you didn’t name that chat with @.',
   not_for_work: 'That chat takes no work from other chats.',
+  not_held: 'Its AI can’t take text from someone else yet.',
+  not_sent: 'Legan couldn’t send it there.',
   plan_limit: 'Its AI account has reached its limit.',
 }
 

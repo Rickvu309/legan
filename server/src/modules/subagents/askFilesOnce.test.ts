@@ -156,7 +156,7 @@ const shut = () => assert.fail('a question without files looked at files')
 
 test('a question without files asks nothing about files and writes nothing about its call', async () => {
   const { s, main } = await withFiles({})
-  const [{ origins, openIn, text }, { madeIn }] = [s.files, s.runs.chats]
+  const { origins, openIn, text } = s.files
   const { db } = s.platform
   const { tx } = db
   const said: string[] = []
@@ -175,7 +175,6 @@ test('a question without files asks nothing about files and writes nothing about
   db.tx = ((work, ...more) => tx.call(db, held => work(notes(held)), ...more)) as typeof tx
   for (const message of ['How much?', 'And the tax?']) {
     Object.assign(s.files, { origins: shut, openIn: shut, text: shut })
-    Object.assign(s.runs.chats, { madeIn: shut })
     said.length = 0
     const reply = askAt(s, main, s.runs.search.nameOf(TO), { 'legan-call-id': message.length.toString(16).padStart(32, '0') }, { message, files: [] })
     await untilAsked(s, main, message === 'How much?' ? 1 : 2)
@@ -183,7 +182,6 @@ test('a question without files asks nothing about files and writes nothing about
     assert.equal(said.filter(sql => sql.startsWith('select calls')).length, 1)
     assert.equal(said.filter(sql => /from subagents_asks where account_id = \$1 and main_session = \$2 and kind = \$3/.test(sql)).length, 3)
     Object.assign(s.files, { origins, openIn, text })
-    Object.assign(s.runs.chats, { madeIn })
     await s.done(await copyOf(s), { text: 'Fine.' })
     assert.match(await reply, /Fine\./)
   }
