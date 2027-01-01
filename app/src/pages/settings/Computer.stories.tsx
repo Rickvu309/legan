@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, Computer, ComputerAgent, MachineRepository } from '../../../../shared/index.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
@@ -272,7 +273,7 @@ export const ComputerOldRunner: Story = {
     const commands = [...canvasElement.querySelectorAll('.pc-terminal .cblock')]
     await expect(commands).toHaveLength(2)
     for (const command of commands) await expect(command).toHaveTextContent(UPDATE)
-    await expect(canvasElement.textContent).not.toMatch(/Add computer/)
+    await expect((await pageMain(canvasElement)).textContent).not.toMatch(/Add computer/)
     await expect(c.queryByText('Run commands')).toBeNull()
     await expect(c.queryByText('Not shared')).toBeNull()
   },
@@ -356,7 +357,7 @@ export const ComputerWindows: Story = {
     await expect(c.queryByRole('switch', { name: 'Take new work' })).toBeNull()
     const run = await region(canvasElement, 'What it can run')
     for (const label of ['Claude Code', 'Codex']) await expect(rowOf(run, label)).toHaveTextContent(/Version [0-9.]+\.\s*Installed$/)
-    await expect(greenMarks(canvasElement)).toHaveLength(0)
+    await expect(greenMarks(await pageMain(canvasElement))).toHaveLength(0)
     await expect(c.queryByRole('region', { name: 'Repositories' })).toBeNull()
     await expect(canvasElement.textContent).not.toMatch(/Ready for|Work you start can run here/)
     await expect(c.queryByText('Run commands')).toBeNull()
@@ -528,7 +529,7 @@ export const ComputersSameAsBefore: Story = {
   ...shows({ sameAs: EARLIER }, [LINUX], HOME),
   name: 'Computers, one may be an earlier one',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByRole('link', { name: /^Studio Mac/ })).toHaveTextContent(SAME)
     await expect(c.getByRole('link', { name: /^Build box/ })).not.toHaveTextContent(SAME)
   },
@@ -584,7 +585,7 @@ export const ComputerOldRunnerWithoutCommand: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('This computer has runner 0.2.0. It updates by itself when it’s online and no Legan work runs on it.')).toBeVisible()
     await expect(canvasElement.querySelector('.pc-terminal')).toBeNull()
-    await expect(canvasElement.textContent).not.toMatch(/To update now|Add computer/)
+    await expect((await pageMain(canvasElement)).textContent).not.toMatch(/To update now|Add computer/)
   },
 }
 
@@ -724,8 +725,9 @@ export const ComputersOneUnreadable: Story = {
   name: 'Computers, one reports something Legan can’t read',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('link', { name: /^Build box/ })).toBeVisible()
-    await userEvent.click(c.getByRole('link', { name: /^Studio Mac/ }))
+    const list = within(await pageMain(canvasElement))
+    await expect(await list.findByRole('link', { name: /^Build box/ })).toBeVisible()
+    await userEvent.click(list.getByRole('link', { name: /^Studio Mac/ }))
     await expect(await c.findByText('Legan can’t read this part of the report')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Remove' })).toBeEnabled()
   },
@@ -947,7 +949,7 @@ export const ComputersGrokOnLinux: Story = {
   ...page(HOME, { setup: () => update({ computers: [MAC_ONLY, { ...LINUX, agents: [GROK] }], agentAccounts: [] }) }),
   name: 'Only the Linux computer offers a Grok Build sign-in',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await c.findByRole('link', { name: /^Studio Mac/ })).not.toHaveTextContent(/Grok Build/)
     const ai = await region(canvasElement, 'My AI')
     await expect(ai.getAllByText(/account login grok/)).toHaveLength(1)
