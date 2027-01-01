@@ -137,6 +137,14 @@ export const WORK = {
       good(agent, prompt)
     },
   },
+  pages: {
+    what: 'the right change with enough sample stock for several pages of the patch',
+    act: (agent, prompt) => {
+      const rows = Array.from({ length: 1200 }, (_, i) => `Oat milk ${i + 1},${i % 12},5`)
+      agent.edit('test/stock.csv', ['name,quantity,threshold', ...rows, ''].join('\n'))
+      good(agent, prompt)
+    },
+  },
   wide: {
     what: 'the right change among 128 files: a rename, a delete, a binary, long and non-Latin names, and one file over 5 MB',
     act: (agent, prompt) => {

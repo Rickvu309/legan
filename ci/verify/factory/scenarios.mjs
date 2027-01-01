@@ -1141,6 +1141,11 @@ const OUTSIDE = {
       await page.quiet()
       const text = await words()
       for (const action of actions) if (!text.includes(`${signature} ${action}`)) missing.push(`${label}: ${signature} ${action}`)
+      if (label !== 'order') {
+        const author = `${agent.name} for you`
+        if (!text.includes('Text by ' + author)) missing.push(label + ': Text by ' + author)
+        if (label === 'blueprint' && !text.includes('Approved by ' + author)) missing.push(label + ': Approved by ' + author)
+      }
       await shot(label)
     }
     await checkHistory('order', ['created the work order', 'made the work order ready', 'started attempt 1', 'accepted attempt 1', 'delivered attempt 1'])

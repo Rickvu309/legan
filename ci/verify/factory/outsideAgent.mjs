@@ -163,7 +163,7 @@ export async function reached(agent, id, status, timeout = 60000) {
   }, `${id} to be ${status}`, timeout)
 }
 
-export async function inspectBuild(agent, id, expected) {
+export async function inspectBuild(agent, id, expected, several = false) {
   const attempt = await agent.read(id)
   assert.deepEqual(attempt.parts.filter(p => p.part === 'check').map(p => p.status), [expected])
   let from = JSON.parse(attempt.change.match(/from (".*")$/)[1])
@@ -171,11 +171,14 @@ export async function inspectBuild(agent, id, expected) {
   for (let n = 1; from; n++) {
     const part = await agent.read(id, from)
     assert.equal(part.page, n)
+    if (several) assert.ok(part.pages > 1)
     assert.equal(Boolean(part.from), n < part.pages)
     patch += part.text
+    if (!part.from) assert.equal(patch.length, part.characters)
     from = part.from
   }
   assert.match(patch, /lowStock/)
+  if (several) assert.match(patch, /Oat milk 1200,11,5/)
   const criteria = attempt.parts.filter(p => p.part === 'criterion').map(p => ({
     id: p.text.match(/Id: (.+)$/)[1], verdict: 'met', reason: 'The stock list includes items at the threshold.',
   }))
@@ -184,7 +187,7 @@ export async function inspectBuild(agent, id, expected) {
 }
 
 export async function finishIssue(agent, issue, repository) {
-  const plan = await planOrder(agent, issue, repository, 'ask,good')
+  const plan = await planOrder(agent, issue, repository, 'ask,pages')
   const { order } = plan
   const kind = 'work_order'
   const { started: [id] } = await agent.use('start_work', { kind, ids: [order.id], agent: 'claude', model: 'haiku' })
@@ -193,7 +196,7 @@ export async function finishIssue(agent, issue, repository) {
   assert.match((await agent.read(id)).parts.find(p => p.part === 'question').text, /threshold/)
   await agent.use('answer_question', { kind, id, text: 'No, leave it out.' })
   await reached(agent, id, 'done')
-  const review = await agent.use('review_work', await inspectBuild(agent, id, 'passed'))
+  const review = await agent.use('review_work', await inspectBuild(agent, id, 'passed', true))
   assert.equal(review.decision, 'accepted')
   await inspectBuild(agent, id, 'passed')
   const delivery = await agent.use('deliver_work', { id, review: review.id })
