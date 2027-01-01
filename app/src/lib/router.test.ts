@@ -99,7 +99,7 @@ test('old addresses lead to where each page is now, as links, as pages opened an
     ['/settings/members', '/members'], ['/settings/members?invite=1', '/members?invite=1'], ['/settings/members/p-ana', '/person/p-ana'],
     ['/settings/teams', '/teams'], ['/settings/teams/mkt', '/settings/teams/mkt'], ['/settings/workspace', '/settings/workspace'],
     ['/settings/connections/email?from=mail', '/bot/email?from=mail'], ['/settings/connections/telegram', '/bot/telegram'], ['/settings/connections/gmail', '/settings/connections/gmail'],
-    ['/settings/computer', '/router'], ['/settings/agents/computer', '/router'], ['/settings/computer/studio', '/router/computer/studio'], ['/settings/agents', '/settings/agents'],
+    ['/settings/computer', '/router'], ['/settings/agents/computer', '/router'], ['/settings/computer/studio', '/router/computer/studio'], ['/settings/computer/a%2Fb', '/router/computer/a%2Fb'], ['/settings/agents', '/settings/agents'],
     ['/members', '/members'], ['/teams', '/teams'],
   ]) assert.equal(hrefTo(from!), '/minh-law' + to, from)
   navigate('/settings/members/p-ana')
@@ -108,6 +108,9 @@ test('old addresses lead to where each page is now, as links, as pages opened an
   fire('popstate', {})
   assert.equal(here(), '/minh-law/teams')
   assert.equal(getRoute().path, '/teams')
+  url = new URL('/minh-law/settings/connections/email?from=mail#held', url)
+  fire('popstate', {})
+  assert.equal(here(), '/minh-law/bot/email?from=mail#held')
   url = new URL('/minh-law/issues#/settings/members', url)
   fire('hashchange', {})
   assert.equal(here(), '/minh-law/members')

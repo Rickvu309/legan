@@ -216,7 +216,7 @@ export const TeamFoundWithoutAccents: Story = {
   name: 'A Vietnamese team name is found without its accents',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Filter by name…' }), 'doi cham soc')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Filter by name' }), 'doi cham soc')
     await expect(within(c.getByRole('table', { name: 'Teams' })).getByText(LONG)).toBeVisible()
   },
 }

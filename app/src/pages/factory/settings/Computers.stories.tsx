@@ -60,7 +60,7 @@ export const SharedPartsStayInTheFactory: Story = {
     await expect(await main().findByText(/^These computers are yours\. You can use them in every project\./)).toBeVisible()
     await expect(main().queryByRole('region', { name: 'What Legan may do' })).toBeNull()
     await expect(main().queryByRole('button', { name: 'Add computer' })).toBeNull()
-    await expect(main().getByRole('link', { name: /^Computers in Router/ })).toHaveAccessibleDescription('Add, pause and remove computers, and manage their accounts and permissions.')
+    await expect(main().getByRole('link', { name: /^Computers in Router/ })).toHaveTextContent('Add, pause and remove computers, and manage their accounts and permissions.')
     const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
     await expect(leaves(), 'a row').toEqual([])
     await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))

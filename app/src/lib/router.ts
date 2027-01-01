@@ -47,7 +47,7 @@ function follow(): void {
   } else if (byPath()) {
     const raw = rawRoute()
     const to = canonicalPath(raw)
-    if (to !== raw) history.replaceState(history.state, '', hrefTo(to))
+    if (to !== raw) history.replaceState(history.state, '', hrefTo(to) + location.hash)
   } else if (location.hash.startsWith('#/')) {
     const raw = location.hash.slice(1)
     const to = canonicalPath(raw)

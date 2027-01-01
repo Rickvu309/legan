@@ -232,7 +232,7 @@ see-no Factory is off
 address factory
 go /factory
 find heading You don’t have Factory
-see only the Owner can use Factory for now.
+see to turn it on for you.
 see-no Factory is off
 move off
 address site
