@@ -18,6 +18,7 @@ import { waitingKinds } from '../kinds/waiting.ts'
 import { createServed, type Served } from '../served.ts'
 import { findTools } from '../tools/find.ts'
 import { planTools } from '../tools/plan.ts'
+import { suggestTools } from '../tools/suggest.ts'
 import { waitTools } from '../tools/wait.ts'
 import type { Parts } from '../types.ts'
 import { bench } from './bench.ts'
@@ -48,18 +49,18 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const plan = Object.fromEntries(Object.entries(line.plan).map(([name, act]) => [name, async (...given: never[]) => {
+      const reaching = <T extends object>(acts: T) => Object.fromEntries(Object.entries(acts).map(([name, act]) => [name, async (...given: never[]) => {
         await outside(() => halfway.reached())
         return (act as (...asked: never[]) => Promise<unknown>)(...given)
-      }])) as FactoryHandle['plan']
-      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan }, needs: use(needs), served } as unknown as Parts)
+      }])) as T
+      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan: reaching(line.plan), suggest: reaching(line.suggest) }, needs: use(needs), served } as unknown as Parts)
       const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
-      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts)]
+      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts), ...suggestTools(parts)]
     },
   })
   assert.ok(served && stored && line)
   const { c, records } = b
-  const [memory, store, { read: reads }] = [served, stored, line]
+  const [memory, store, { read: reads, suggest }] = [served, stored, line]
   const owner = await c.person()
   const place = owner.workspace
   c.platform.mayBuild(place, true)
@@ -122,5 +123,5 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
     assert.ok(mark)
     return mark
   }
-  return { ...b, halfway, owner, place, served: memory, reads, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  return { ...b, halfway, owner, place, served: memory, reads, suggest, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }

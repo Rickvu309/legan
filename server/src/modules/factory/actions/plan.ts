@@ -1,9 +1,9 @@
 import type { z } from 'zod'
 import type { AgentStep, Blueprint, Criterion, Requirement, WorkOrder } from '../../../../../shared/index.ts'
 import { HttpError, newId, type Tx } from '../../../platform/index.ts'
-import { isRefusal, type Actor, type Builder } from '../actor.ts'
+import type { Actor, Builder } from '../actor.ts'
 import { stepOf } from '../agentSteps.ts'
-import { approvalIn, approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn, editedWords } from '../blueprints.ts'
+import { approvalIn, approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn, refuseEditedFor } from '../blueprints.ts'
 import { repeatIn, tellsSteps, type Text } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
 import { archivedKind, archiveIn, archiveInput, blueprintEdit, changeBlueprintIn, changeRequirementIn, changeWorkOrderIn, COLLECTION, readAt, requirementEdit, workOrderEdit, type ArchivedKind } from '../edits.ts'
@@ -75,13 +75,7 @@ export function createPlanActions(factory: Factory): PlanActions {
     const blueprint = await store.read(workspace, 'blueprints', id, tx)
     if (blueprint?.data.project !== project) return
     const approval = await approvalIn(factory, tx, workspace, id, blueprint.data)
-    if (!approval?.edited) return
-    const { revision, edited } = approval
-    const isOpen = edited.id === id || await still(tx, { requirements: [edited.id] }).then(() => true, (error: unknown) => {
-      if (isRefusal(error)) return false
-      throw error
-    })
-    throw new HttpError(409, 'blueprint_edited', editedWords(blueprint.data.key, revision, isOpen ? edited.key : null))
+    if (approval) await refuseEditedFor(tx, still, { id, key: blueprint.data.key }, approval)
   }
 
   const setArchived = (act: 'archive' | 'restore'): PlanActions['archive'] => async (actor, asked, given, input) => {

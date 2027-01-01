@@ -6,6 +6,7 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordCrumb } from '../kit/RecordCrumb.tsx'
+import { FromAgents } from '../suggest/SuggestionBox.tsx'
 import { arrange, unfolded, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrdersBoard } from './OrdersBoard.tsx'
@@ -40,16 +41,17 @@ export function WorkOrders({ project, record }: ModulePageProps) {
       <AgentButton context={{ type: 'project', id: project.id }} />
     )}>
       <OrderSheet order={order} keys={keys} onClose={() => navigate(list)}>
-        {rows.length ? (
-          <div className="wo-list">
+        <div className="wo-list">
+          <div className="wo-agents"><FromAgents project={project.id} kind="workOrder" /></div>
+          {rows.length ? (<>
             <OrdersToolbar project={project.id} rows={rows} arranged={arranged} facts={facts} views={views} search={search} onSearch={setSearch} onClear={clear} />
             <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} onClear={clear} />
-          </div>
-        ) : (
-          <EmptyState variant="compact" illustration="issues" title="No work orders yet">
-            <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
-          </EmptyState>
-        )}
+          </>) : (
+            <EmptyState variant="compact" illustration="issues" title="No work orders yet">
+              <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
+            </EmptyState>
+          )}
+        </div>
       </OrderSheet>
     </Panel>
   )

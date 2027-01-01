@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
 import { body, criteria, oneRecord, place, recordId, requestId, title } from './content.ts'
 import { stepOf } from './agentSteps.ts'
-import type { Actor } from './actor.ts'
+import { isRefusal, type Actor, type AgentActor } from './actor.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import type { Made } from './requirements.ts'
 import { markOf } from './revisions.ts'
@@ -34,6 +34,8 @@ export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountI
   return found
 }
 
+export const unapprovedWords = (key: string): string => `${key} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`
+
 export const editedWords = (key: string, revision: number, edited: string | null): string =>
   `${edited ?? 'A requirement'} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
 
@@ -47,6 +49,15 @@ export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | '
   const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, accountId, project) })
   const requirement = pinned.find(one => one.id === moved[0])
   return { revision: approved.revision, edited: textChanged ? { id, key } : moved[0] === undefined ? null : { id: moved[0], key: requirement?.data.key ?? null } }
+}
+
+export async function refuseEditedFor(tx: Tx, still: AgentActor['still'], { id, key }: { id: string; key: string }, { revision, edited }: NonNullable<Awaited<ReturnType<typeof approvalIn>>>): Promise<void> {
+  if (!edited) return
+  const isOpen = edited.id === id || await still(tx, { requirements: [edited.id] }).then(() => true, (error: unknown) => {
+    if (isRefusal(error)) return false
+    throw error
+  })
+  throw new HttpError(409, 'blueprint_edited', editedWords(key, revision, isOpen ? edited.key : null))
 }
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }
