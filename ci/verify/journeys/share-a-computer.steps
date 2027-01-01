@@ -135,8 +135,8 @@ drawn
 click link ~Verify computer
 drawn
 click button Use it only for me
-find dialog ~only for you
-in dialog ~only for you: click button Use it only for me
+find alertdialog ~only for you
+in alertdialog ~only for you: click button Use it only for me
 see-later Only you
 tab Binh
 go /work-order/WO-1
