@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test'
 import type { AgentRun, AgentSession } from '../../../../../shared/index.ts'
 import { AGENTS } from '../../../platform/agents/agentList.ts'
 import type { RunId } from '../../../platform/index.ts'
+import { waitFor } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity } from '../../identity/index.ts'
 import { machines, type MachinesHandle } from '../../machines/index.ts'
@@ -118,7 +119,7 @@ test('the issue is given to Legan as from its page, and the thread names the age
   const page = await s.c.follow(s.owner)
   const { thread, id: run } = factOf(await use('start_work', { ids: ['open'] })) as { thread: string; id: string }
   const agent = { id: grant, name: 'Stand-in' }
-  await page.until('"startedBy"')
+  await waitFor('the open page to hear who started the thread', page.until('"startedBy"'))
   await page.end()
   const issue = await s.get('issues', 'open')
   assert.deepEqual([issue?.['delegate'], issue?.['assignee'], issue?.['status']], ['legan', 'mv', 'in-progress'])
