@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { createAi } from './ai.ts'
-import { checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
 import { computersText, whatItIs, type Choices } from './computersText.ts'
 import { oneLine, quoted, sameName, uniqueNames } from './names.ts'
 import { NotStarted } from './refused.ts'
@@ -51,6 +51,7 @@ const ONE: Record<string, (name: string) => string> = {
   'the newest step': step => checked({ step }),
   'a question': question => checked({ state: 'waiting_input', question }),
   'what one said at its end': said => checked({ state: 'stopped', said }),
+  'a file that went along as it was': path => asItWasText([path]),
   'the title of a stopped one': title => stoppedText({ name: 'A1', title }, true),
   'the title of one that had ended': title => stoppedText({ name: 'A1', title }, false),
   'the title of one with a message': title => messagedText({ name: 'A1', title }),

@@ -45,6 +45,12 @@ export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPa
   return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && `${END} Legan starts your next turn ${wait(going, each && started > 0)}.`].filter(Boolean).join('\n\n')
 }
 
+export function asItWasText(paths: readonly string[]): string {
+  const names = paths.slice(0, CHOICES).map(path => quoted(path, STEP)).join(', ')
+  const more = paths.length > CHOICES ? ` and ${paths.length - CHOICES} more` : ''
+  return `${names}${more} went along as ${paths.length === 1 ? 'it was' : 'they were'} when this turn began. What you changed since then is not in ${paths.length === 1 ? 'it' : 'them'}.`
+}
+
 const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`)
 
 function stateLine(one: Checked): string {

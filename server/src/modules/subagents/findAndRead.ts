@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
-import { CALL, callIn } from './calls.ts'
+import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
 import { createKeys, type Holding } from './keys.ts'
 import type { MoveSuggestions } from './moveSuggestions.ts'
@@ -116,7 +116,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
         const left = new AbortController()
-        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, call: callIn(c.req.header(CALL)) }
+        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
         const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : [])]
         const answer = answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         const soon = await within(answer, BEAT_MS)
