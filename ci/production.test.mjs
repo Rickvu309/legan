@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { makeRepo } from './ops/release/harness.mjs'
@@ -9,42 +10,65 @@ import { makeRepo } from './ops/release/harness.mjs'
 const { parse } = createRequire(new URL('../app/package.json', import.meta.url))('yaml')
 const workflow = parse(readFileSync(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'))
 const job = workflow.jobs.release
-const { build, release } = parse(readFileSync(new URL('../.github/workflows/release-component.yml', import.meta.url), 'utf8')).jobs
+const { pace, build, release, alert } = parse(readFileSync(new URL('../.github/workflows/release-component.yml', import.meta.url), 'utf8')).jobs
 
-test('only scheduled or manually requested protected main releases can publish after an isolated build', () => {
-  assert.deepEqual(Object.keys(workflow.on).sort(), ['schedule', 'workflow_dispatch'])
-  assert.deepEqual(workflow.on.schedule, [{ cron: '7,22,37,52 * * * *' }])
+test('only green pushes to main, the timer or a manual request can publish, after an isolated build', () => {
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['schedule', 'workflow_dispatch', 'workflow_run'])
+  assert.deepEqual(workflow.on.workflow_run, { workflows: ['ci'], types: ['completed'], branches: ['main'] })
+  for (const guard of [/workflow_run\.event == 'push'/, /workflow_run\.conclusion == 'success'/, /head_repository\.full_name == github\.repository/]) assert.match(job.if, guard)
   assert.deepEqual(workflow.permissions, { contents: 'read', actions: 'read' })
   assert.match(job.if, /github.ref_protected/)
   assert.match(job.if, /LEGAN_AUTO_DEPLOY == 'on'/)
-  assert.match(build.if, /github.workflow_ref/)
+  assert.match(pace.if, /github.workflow_ref/)
+  assert.equal(build.needs, 'pace')
   assert.equal(job.concurrency['cancel-in-progress'], false)
+  assert.equal(job.concurrency.queue, 'max')
   assert.equal(job.concurrency.group, 'production-${{ matrix.component }}')
   assert.equal(job.uses, './.github/workflows/release-component.yml')
+  assert.equal(job.secrets, 'inherit')
   assert.equal(release.needs, 'build')
   assert.match(release.environment, /rehearse.*release-rehearsal.*production/)
   assert.equal(build.environment, undefined)
-  assert.ok(!JSON.stringify(build).includes('secrets.'))
-  assert.ok(!JSON.stringify(release.steps.slice(0, -1)).includes('secrets.'))
+  const publishes = release.steps.find(step => step.id === 'release')
+  for (const part of [pace, build, alert, release.steps.filter(step => step !== publishes)]) assert.ok(!JSON.stringify(part).includes('secrets.'))
   assert.ok(!JSON.stringify(release).includes('bun install'))
-  assert.match(release.steps.at(-1).if, /!= 'rehearse'/)
+  assert.match(publishes.if, /!= 'rehearse'/)
   for (const stage of [build, release]) assert.equal(stage.steps[0].with['persist-credentials'], false)
 })
 
-test('a changed release controller needs a newly reviewed main ancestor', t => {
-  const repo = makeRepo({ backendOrigin: 'https://api.example.org' })
-  t.after(repo.remove)
-  const app = repo.commit({ 'app/a': 'new app' })
-  const controller = repo.commit({ 'ci/production.mjs': 'changed' })
-  const gate = release.steps.find(step => step.env?.REVIEWED)
-  const run = (reviewed, selected) => spawnSync('bash', ['-eo', 'pipefail', '-c', 'gh() { echo success; }\n' + gate.run], {
-    cwd: repo.work, env: { ...process.env, OPERATION: 'auto', REVIEWED: reviewed, SELECTED: selected },
-  })
-  assert.equal(run(repo.first, app).status, 0)
-  assert.notEqual(run('', app).status, 0)
-  assert.notEqual(run(repo.first, controller).status, 0)
-  assert.equal(run(controller, controller).status, 0)
-  assert.notEqual(run(controller, app).status, 0)
+const bash = (script, env) => spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { ...process.env, ...env } })
+
+test('an automatic release leaves 45 minutes after the last attempt, and a request by hand does not wait', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-pace-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const open = (operation, minutes) => {
+    const output = join(dir, `${operation}-${minutes}`)
+    const { status, stderr } = bash('gh() { echo "$LAST"; }\n' + pace.steps[0].run, { OPERATION: operation, COMPONENT: 'product', LAST: minutes === null ? 'not a time' : String(Math.floor(Date.now() / 1000) - minutes * 60), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(dir, 'summary') })
+    return status === 0 ? readFileSync(output, 'utf8').trim() : stderr
+  }
+  assert.equal(open('auto', 44), 'open=false')
+  assert.equal(open('auto', 46), 'open=true')
+  assert.equal(open('release', 1), 'open=true')
+  assert.notEqual(open('auto', null), 'open=true')
+})
+
+test('a failed release opens one issue, a repeat updates it and a good release closes it', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-alert-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const title = 'Production releases of the product need attention'
+  const tell = (isGood, issues) => {
+    const calls = join(dir, 'calls')
+    writeFileSync(calls, '')
+    const stub = `gh() { if [[ $2 == list ]]; then printf '%s' "$ISSUES"; else printf '%s\\n' "$2 $3" >> "$CALLS"; fi; }`
+    const { status, stderr } = bash(stub + '\n' + alert.steps[0].run, { COMPONENT: 'product', IS_GOOD: String(isGood), PROBLEM: 'a `$(reason)`', ISSUES: JSON.stringify(issues), CALLS: calls, RUNNER_TEMP: dir, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'a/b', GITHUB_RUN_ID: '1' })
+    assert.equal(status, 0, stderr)
+    return readFileSync(calls, 'utf8').trim()
+  }
+  assert.equal(tell(false, []), 'create --title')
+  assert.match(readFileSync(join(dir, 'body'), 'utf8'), /^a `\$\(reason\)`\n\nRun: https:\/\/github.com\/a\/b\/actions\/runs\/1/)
+  assert.equal(tell(false, [{ number: 7, title }]), 'edit 7')
+  assert.equal(tell(true, [{ number: 6, title: 'Something else' }, { number: 7, title }]), 'close 7')
+  assert.equal(tell(true, []), '')
 })
 
 test('choose the newest green main ancestor by Git order, then check its own push run again', t => {

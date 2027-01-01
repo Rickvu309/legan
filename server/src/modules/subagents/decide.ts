@@ -1,6 +1,7 @@
 import type { QueuedCause } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { RunState } from '../runs/index.ts'
+import { mainStopped } from './mainStop.ts'
 import { LONG_WAIT_MS } from './longWait.ts'
 
 export type What = 'done' | 'failed' | 'stopped' | 'lost' | 'asks' | 'cant_start' | 'full'
@@ -19,6 +20,7 @@ export type SubRun = {
   lostAt: Date | null
   losses: number
   waitsSince: Date | null
+  mainStop?: RunId | null
   stoppedBy: StoppedBy | null
   question: 'main' | 'person' | null
   askedPerson: boolean
@@ -72,14 +74,14 @@ export function decide(main: MainRun, subs: readonly SubRun[], now: Date): Decis
     return [{ sub, item: { run: sub.run, session: sub.session, what, isNew: !told.includes('unread') } }]
   })
   const goingOn = seen.some(({ sub, what }) => sub.isAsked && sub.isNewest && (!what || !OVER.has(what)))
-  const isWorth = ready.some(({ sub, item }) => sub.isHeld || (sub.isAsked && item.isNew && sub.stoppedBy !== 'with_main' && (item.what !== 'lost' || sub.losses < LOST_WAKES)
+  const isWorth = ready.some(({ sub, item }) => sub.isHeld || (sub.isAsked && item.isNew && !mainStopped(sub) && (item.what !== 'lost' || sub.losses < LOST_WAKES)
     && (item.what === 'asks' ? sub.question === 'main' || !!sub.tellsQuestion : !goingOn || sub.each || EARLY.has(item.what))))
   const open = seen.filter(({ sub, what }) => what === 'asks' && !sub.askedPerson)
   const forPerson = (which: (sub: SubRun) => boolean) => open.filter(({ sub }) => sub.question === 'person' || which(sub)).map(({ sub }) => sub.run)
   const wasTold = ({ told }: SubRun) => told.some(({ what, counts }) => what === 'asks' && counts !== 'no')
   const later = seen.flatMap(({ sub, what }) => (sub.isAsked && sub.isNewest && !what ? dueOf(sub) ?? [] : []))
   const isNews = (!main.isReported && (main.state === 'done' || (main.isWake && main.isAtLimit))) || ready.some(({ sub, item }) =>
-    sub.isAsked && item.isNew && !sub.isReported && sub.stoppedBy !== 'with_main' && sub.endedAt !== null && main.endedAt !== null && sub.endedAt >= main.endedAt)
+    sub.isAsked && item.isNew && !sub.isReported && !mainStopped(sub) && sub.endedAt !== null && main.endedAt !== null && sub.endedAt >= main.endedAt)
   const report = isNews && !goingOn && main.state !== 'stopped'
   const result = ({ pausedUntil: paused, ...more }: Partial<Decision> & { pausedUntil?: Date }): Decision => {
     const lookAt = [...later, ...(more.goesOn === 'at_limit_end' && more.until ? [more.until] : []), ...(paused ? [paused] : [])].toSorted((a, b) => a.getTime() - b.getTime())[0] ?? null

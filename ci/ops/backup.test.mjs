@@ -7,6 +7,7 @@ import days from '../../site/src/copy-days.json' with { type: 'json' }
 import { stamp } from './data/files.mjs'
 import { KEEP_DAYS, run } from './backup.mjs'
 import { CONTENT_MARK, DUMP, world } from './data/fixtures/world.mjs'
+import { RAILWAY_PROJECT } from './release/platform.mjs'
 
 const DAY = 86_400_000
 const ago = days => stamp(new Date(Date.now() - days * DAY))
@@ -38,9 +39,9 @@ test('backup db copies the dump, compares the hash and keeps it owner-only', asy
   assert.equal(mode(w.out), 0o700)
   assert.equal(mode(join(w.out, DUMP)), 0o600)
   assert.match(w.text(), new RegExp(`saved +.*legan-backups/${DUMP}, 1\\.\\d KB`))
-  assert.deepEqual(w.calls()[1], ['volume', 'files', '--volume', 'postgres-volume', 'download', `/legan-backups/${DUMP}`, join(w.out, `${DUMP}.partial`)])
-  assert.equal(w.calls()[0].slice(0, 4).join(' '), 'ssh --service postgres --')
-  const script = Buffer.from(/^echo (\S+) /.exec(w.calls()[0][4])[1], 'base64').toString()
+  assert.deepEqual(w.calls()[1], ['volume', ...RAILWAY_PROJECT, 'files', '--volume', 'postgres-volume', 'download', `/legan-backups/${DUMP}`, join(w.out, `${DUMP}.partial`)])
+  assert.deepEqual(w.calls()[0].slice(0, -1), ['ssh', ...RAILWAY_PROJECT, '--service', 'postgres', '--'])
+  const script = Buffer.from(/^echo (\S+) /.exec(w.calls()[0].at(-1))[1], 'base64').toString()
   assert.ok(Math.abs(Number(/^CLOCK=(\d+)\n/.exec(script)[1]) - Date.now() / 1000) < 60)
   assert.ok(script.replace(/^.*\n/, '').startsWith(`KEEP=${days.databaseCopiesOnServer}\nKEEP_DAYS=${KEEP_DAYS.legan}\nLAST_COPY_DAYS=${days.databaseCopyDays - 2}\nset -eu\n`))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
@@ -85,7 +86,7 @@ test('backup files copies, checks every row, and writes a manifest with no names
   assert.equal(JSON.parse(manifest).entries.length, 3)
   assert.doesNotMatch(manifest, new RegExp(CONTENT_MARK))
   assert.doesNotMatch(w.text(), new RegExp(CONTENT_MARK))
-  assert.deepEqual(w.calls().slice(1), ['acct_01A', 'acct_01B'].map(id => ['volume', 'files', '--volume', 'api-files', 'download', `/files/${id}`, join(`${folder}.partial`, id)]))
+  assert.deepEqual(w.calls().slice(1), ['acct_01A', 'acct_01B'].map(id => ['volume', ...RAILWAY_PROJECT, 'files', '--volume', 'api-files', 'download', `/files/${id}`, join(`${folder}.partial`, id)]))
   w.lines.length = 0
   assert.equal(await run(['check', folder], w.io), 0)
   assert.match(w.lines.at(-1), /: 3 of 3 match the manifest$/)

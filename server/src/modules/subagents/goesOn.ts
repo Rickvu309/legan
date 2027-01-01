@@ -4,6 +4,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Ai } from './ai.ts'
 import type { MainRun, SubRun } from './decide.ts'
 import type { Progress, WaitingMessage } from './fromRuns.ts'
+import { mainStopped } from './mainStop.ts'
 import { AT_ONCE } from './limits.ts'
 import { NotStarted, refused } from './refused.ts'
 import { requestAt } from './request.ts'
@@ -41,7 +42,7 @@ export function goOnNow({ main, turns, subs, at, asked, next }: Family, now: Dat
     const run = at.get(sub.run)!
     const start = asked.get(sub.run)
     return !!start && sub.isNewest && sub.session.startsWith(SESSION) && endedByItsComputer(run) && !endedBefore(run) && run.person === start.startedBy
-      && sub.stoppedBy === null && !sub.told.some(({ what, counts }) => (what === 'failed' || what === 'stopped') && counts !== 'no')
+      && !mainStopped(sub) && sub.stoppedBy === null && !sub.told.some(({ what, counts }) => (what === 'failed' || what === 'stopped') && counts !== 'no')
       && now.getTime() - (run.heardAt ?? run.endedAt ?? now).getTime() <= LONGEST_AWAY_MS && isSameRequest(turns, askerOf(next?.get(sub.session)) ?? start.mainRun)
   }).map(({ run }) => run).slice(0, Math.max(0, AT_ONCE - going))
 }

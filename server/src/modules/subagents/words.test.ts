@@ -96,6 +96,17 @@ test('a chat that this one may no longer write to is left to the person', () => 
   for (const said of [saysRestarted('words'), saysRestarted('never'), saysStopped({})]) assert.match(said, /ask it with message_chat to go on/)
 })
 
+const asks = (hears: Part['hears']) => partsOf([part('', { what: 'asks', hears, run: { ...part('').run, question: 'Which year?' } })])[0]!
+test('an agent is told to answer a question only when it can read it', () => {
+  assert.match(asks('words').says, /asks something\. Answer with message_chat/)
+  for (const hears of ['never', 'closed', 'other'] as const) assert.match(asks(hears).says, /asks something\. If you can’t answer, end your turn, and the person gets the question\./)
+  assert.match(asks('later').says, /asks something\. Its words hold text from someone else.* Legan starts another turn with them after this one\./)
+  for (const hears of ['later', 'never', 'closed', 'other'] as const) {
+    assert.doesNotMatch(asks(hears).says, /message_chat/)
+    assert.equal(asks(hears).words, null)
+  }
+})
+
 test('the first line of a wake-up is true for what comes with it', () => {
   const done = { what: 'done', hasFound: true } as const
   const stopped = { what: 'stopped', hasFound: false } as const

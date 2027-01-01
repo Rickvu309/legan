@@ -1550,7 +1550,7 @@ export type Store = {
   startMoved(asked: MoveAsked, start: StartMoved): Promise<void>
   buildMoves: BuildMoves<RunView>
   stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
-  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>, alsoHeld?: readonly RunId[]): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going & { alreadyStopping: boolean }) => Stops | Promise<Stops>, alsoHeld?: readonly RunId[]): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   waitingForHub(accountId: AccountId, hub: string): Promise<number>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
@@ -2458,6 +2458,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function addLook(tx: Tx, row: RunRow, waits = false) {
     await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:${row.rev}`, { accountId: row.account_id, sessionId: row.session_id, ...(waits && { waits: { run: row.id, since: clock.now().toISOString() } }) } satisfies SubagentsLook)
+    await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, row.session_id])
   }
 
   async function tellGiven(tx: Tx, row: RunRow, given: Date) {
@@ -4193,7 +4194,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
 
-  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>, alsoHeld: readonly RunId[] = []): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
+  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going & { alreadyStopping: boolean }) => Stops | Promise<Stops>, alsoHeld: readonly RunId[] = []): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
     if (!runIds.length) return []
     const { rows: sessions } = await tx.query<{ id: string }>('select distinct session_id as id from runs_runs where account_id = $1 and id = any($2) and turn is null order by id', [accountId, runIds])
     for (const { id } of sessions) await lockSession(tx, accountId, id)
@@ -4207,7 +4208,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (mayStillChange.length) await tx.query(`update runs_runs set chosen = '[]' where id = any($1)`, [mayStillChange.map(({ id }) => id)])
     const done = []
     for (const { asked, runs, row } of together) {
-      const answer = await stops({ asked, runs })
+      const answer = await stops({ asked, runs, alreadyStopping: !!row.stop_requested_at && !isMoving(row) })
       const stopped = !!answer
       if (stopped) await (row.state === 'waiting_input' && !row.work ? stopAsking : stopRow)(tx, row, answer === 'keeps_messages')
       done.push({ asked, state: row.state, stopped })

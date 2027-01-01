@@ -7,7 +7,7 @@ import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/i
 export type StartRow = { session: string; run: RunId; title: string; number: number; mainRun: RunId; startedBy: AccountId }
 export type LatestStart = StartRow & { from: RunId[] }
 export type StoppedBy = 'person' | 'main_agent' | 'with_main'
-export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null }
+export type EveryStart = StartRow & { each: boolean; mainStop?: RunId | null; stoppedBy: StoppedBy | null }
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
@@ -110,7 +110,7 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   async every(q, accountId, mainSession) {
     const { rows } = await q.query<EveryStart & { hasAsked: boolean; hasWished: boolean; hasDeleted: boolean }>(
       `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked", exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as "hasWished", exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as "hasDeleted") chat
-         left join lateral (select n, ${FIELDS}, tell_each as each, stopped_by as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2) start on true order by start.n`,
+         left join lateral (select n, ${FIELDS}, tell_each as each, main_stop_run as "mainStop", case when main_stop_run is null then stopped_by else stop_actor end as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2) start on true order by start.n`,
       [accountId, mainSession],
     )
     return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked, hasWished: !!rows[0]?.hasWished, hasDeleted: !!rows[0]?.hasDeleted }
@@ -146,7 +146,8 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows
   },
   async goesOn(tx, accountId, session, { run, from }) {
-    if (from.length) await tx.query('insert into subagents_goes_on (account_id, session_id, run_id, from_runs) values ($1, $2, $3, $4)', [accountId, session, run, from])
+    if (from.length) await tx.query(`insert into subagents_goes_on (account_id, session_id, run_id, from_runs) values ($1, $2, $3, $4)
+      on conflict (account_id, session_id, run_id) do update set from_runs = array(select distinct unnest(subagents_goes_on.from_runs || excluded.from_runs))`, [accountId, session, run, from])
   },
   async workEnded(tx, accountId, mainSession, ends) {
     if (ends.length) await tx.query("update subagents_asks a set ended_run = e.run from jsonb_to_recordset($3) e (line text, run text) where a.account_id = $1 and a.main_session = $2 and a.run_id = e.line and a.kind = 'work'", [accountId, mainSession, JSON.stringify(ends)])
@@ -194,7 +195,9 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   },
   async stopped(tx, accountId, runs, by) {
     await tx.query('update subagents_asks set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])
-    await tx.query('update subagents_starts set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])
+    await tx.query(`update subagents_starts set stopped_by = case when main_stop_run is null then $3 else stopped_by end,
+      stop_actor = case when main_stop_run is not null then $3 end
+      where account_id = $1 and run_id = any($2)`, [accountId, runs, by])
   },
   async add(tx, accountId, { session, run, title, mainRun, startedBy, mainSession, key, requestRun, isNext, asked, each, at }) {
     const { rows } = await tx.query<{ number: number }>(
