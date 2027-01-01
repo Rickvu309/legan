@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
@@ -152,6 +153,8 @@ export function createRunner({
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
   const hideKeys = (say = () => {}) => { try { home.readSources() } catch (error) { say(error.message) } hide(home.secrets()) }
   hideKeys(log)
+  const newSender = () => ({ process: randomUUID(), number: 0 })
+  let sender = newSender()
   let polling = null
   let sourcesOpen = false
   let knownThere = new Set(KNOWN_EVERYWHERE)
@@ -1848,7 +1851,8 @@ export function createRunner({
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, sharedLinux: process.platform === 'linux', ...(state.sharedComputer && { sharedComputer: true }), ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        sender.number++
+        const report = facts({ sender, left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, sharedLinux: process.platform === 'linux', ...(state.sharedComputer && { sharedComputer: true }), ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
@@ -1867,6 +1871,10 @@ export function createRunner({
         continue
       } finally {
         polling = null
+      }
+      if (answer?.replaced) {
+        sender = newSender()
+        continue
       }
       silence.answered()
       wellSince ??= steady()

@@ -39,6 +39,7 @@ import { createOnTimes } from './on-times.ts'
 import { createStaysOn } from './stays-on.ts'
 import { neverOn, noFollowers, type AudienceHandler, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
+import { createNewestPoll } from './newestPoll.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
 import { accountsKey, holds as holdsSource } from './sources.ts'
@@ -155,6 +156,7 @@ const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
 const FORGET_EVERY_MS = 60_000
 const LOOK_WAITS_MS = 30_000
+const REPLACED = { commands: [], replaced: true }
 
 const holds = new WeakMap<Platform, { holdMs: number; beatMs: number }>()
 
@@ -374,6 +376,7 @@ export const machines: Module<MachinesHandle> = {
     const looking = new Map<MachineId, Set<AbortController>>()
     const nudged = new Map<MachineId, Set<AbortController>>()
     const hurried = new Set<MachineId>()
+    const newest = createNewestPoll()
     const asked = new Map<MachineId, { at: number; given: boolean }>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
@@ -403,9 +406,7 @@ export const machines: Module<MachinesHandle> = {
 
     const hurriesFor = (machineId: MachineId, { agentsHeld, open }: Report): boolean => {
       if (!agentsHeld?.length) hurried.delete(machineId)
-      if (hurried.has(machineId) || !agentsHeld?.some(agent => isAgent(agent) && open(agent))) return false
-      hurried.add(machineId)
-      return true
+      return !hurried.has(machineId) && !!agentsHeld?.some(agent => isAgent(agent) && open(agent))
     }
 
     const recheck = async () => {
@@ -448,6 +449,18 @@ export const machines: Module<MachinesHandle> = {
       const { machineId, accountId, owner, os, stored } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
       const body = { ...told, ...reportFor(told, os, namesByChoice(told, stored) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
+      const turn = newest.begin(machineId, body.sender)
+      if (!turn) return c.json(REPLACED)
+      let over: Promise<unknown> | undefined
+      try {
+        return await serve(c, { machineId, accountId, body, replaced: turn.replaced }, waiting => { over = waiting })
+      } finally {
+        void Promise.allSettled([over]).then(turn.end)
+      }
+    }
+
+    type Asking = { machineId: MachineId; accountId: AccountId; body: Report; replaced: AbortSignal }
+    async function serve(c: Context<Env>, { machineId, accountId, body, replaced }: Asking, waits: (waiting: Promise<unknown>) => void) {
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {
@@ -483,9 +496,10 @@ export const machines: Module<MachinesHandle> = {
       }
       if ((await asks(!!body.sources?.length)).length || hurriesFor(machineId, body)) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
-      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal, replaced])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
+          if (replaced.aborted) return []
           if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running: runIds(body.running), stopping: body.stopping ? runIds(body.stopping) : null, signal, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
@@ -502,12 +516,15 @@ export const machines: Module<MachinesHandle> = {
       const { runnerHost } = platform.config
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
       const answerOf = (commands: RunnerCommand[]) => {
+        if (replaced.aborted) return REPLACED
+        if (!revoked.signal.aborted && hurriesFor(machineId, body)) hurried.add(machineId)
         const offered = commands.find(command => command.type === 'run')
         const shared = offered ? !!offered.run.work?.shared : alive !== 'person'
         const mode = !isBehind(body.version ?? null, SHARED_FROM) && (shared || alive !== 'person' || body.sharedComputer) ? { computerMode: shared ? 'shared' : 'personal' } : {}
         return { commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...mode, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() }
       }
-      const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks(true))] : commands))
+      const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted && !replaced.aborted ? [...commands, ...(await asks(true))] : commands))
+      waits(waiting)
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { test, type TestContext } from 'node:test'
 import type { MachineId, Module } from '../../platform/index.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
@@ -42,7 +43,7 @@ async function connected(t: TestContext, options: TestPlatformOptions = {}) {
     const { rows: accounts } = await platform.db.query<{ agent: string }>('select agent from machines_accounts where machine_id = $1 order by agent', [machineId])
     return [computer?.agents.map(({ id }) => id), accounts.map(({ agent }) => agent)]
   }
-  return { platform, poll, shown, signedIn, stored }
+  return { platform, computers, poll, shown, signedIn, stored }
 }
 
 test('a computer that holds back an agent Legan knows hears the list at once, and that agent is not shown yet', async t => {
@@ -68,6 +69,25 @@ test('a computer that goes on holding an agent back is told at once only the fir
   for (const agentsHeld of [['codex'], ['codex', 'somebody']]) assert.deepEqual(await asked({ agentsHeld }), [true, OTHERS])
   assert.deepEqual(await asked({}), [true, undefined])
   assert.deepEqual(await asked({ agentsHeld: ['codex'] }), [false, OTHERS])
+})
+
+test('a computer whose first poll was replaced is told at once by the next one', async t => {
+  const s = await connected(t)
+  setPollHold(s.platform, 600, 200)
+  let next: ReturnType<typeof s.poll> | undefined
+  const asks = (number: number) => s.poll({ agentsHeld: ['codex'], sender: { process: 'a', number } })
+  s.computers.onPoll(async ({ signal }) => {
+    if (!next) {
+      next = asks(2)
+      await next
+    }
+    if (!signal.aborted) await once(signal, 'abort')
+    return []
+  })
+  const first = await asks(1)
+  assert.deepEqual(first.answer, { commands: [], replaced: true })
+  assert.deepEqual(await next, { answer: { commands: [], agents: OTHERS }, held: false })
+  assert.equal((await asks(3)).held, true)
 })
 
 test('a computer that holds back Grok Build hears at once that it is open to its owner, and neither the computer nor its accounts show it yet', async t => {
