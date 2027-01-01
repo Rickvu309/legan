@@ -413,7 +413,7 @@ export const runs: Module<RunsHandle> = {
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
     computers.departure.withRuns()
     accounts.departures(store.departure)
-    computers.code.mayPassCode(store.factoryAccessEnded)
+    computers.code.mayPassCode(store.mayPassCode)
     computers.grants.readSource(async (tx, run, owner) => {
       const { rows: [row] } = await tx.query<{ source: string | null; started_by: AccountId | null }>('select source, started_by from runs_runs where id = $1 and account_id = $2', [run, owner])
       if (row?.started_by && row.started_by !== owner && await store.factoryAccessEnded(tx, owner, run)) return undefined

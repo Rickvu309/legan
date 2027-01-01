@@ -34,7 +34,7 @@ export function choicesOf({ known, computers, costs, full, person, outside, left
   const run = { work: null, mode: outside ? 'outside' : 'work' } as const
   const home = defaultComputer(known.settings)
 
-  const stateOf = ({ agent, source, machine }: SourcePlace): AgentChoice['state'] => {
+  const stateOf = ({ agent, source, machine }: { agent: AgentId; source: string | null; machine: string }): AgentChoice['state'] => {
     const closed = unasked.get(agent)
     if (closed) return closed
     if (refusesOutside({ ...run, agent }, known.holds)) return 'outside_text'
@@ -50,7 +50,7 @@ export function choicesOf({ known, computers, costs, full, person, outside, left
         id, name, state, places: 1, load: { taken: 0, waiting: 0 },
         agents: programs.flatMap((program): AgentChoice[] => program.problem || !isAgent(program.id) ? [] : [{
           agent: program.id, source: null, own: null, kind: 'account', name: null, costs: false,
-          models: program.models ?? [], state: state === 'ready' ? 'ready' : state, windows: [], fullUntil: null,
+          models: program.models ?? [], state: state === 'ready' && known.places.some(place => place.machine === id && place.agent === program.id) ? stateOf({ agent: program.id, source: null, machine: id }) : state, windows: [], fullUntil: null,
         }]),
       }
     }

@@ -6,6 +6,7 @@ import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId,
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { mayUseComputerSql } from './audience.ts'
 import { LEGAN } from './availability.ts'
+import { PERSONAL_PLAN } from './credential.ts'
 import { freshness } from './freshness.ts'
 import { CODE_FROM, isBehind, UNFINISHED_CODE_FROM, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -18,7 +19,7 @@ const KEEP_MS = 24 * 60 * 60_000
 type Refusal = { reason: WorkFailure; error: string }
 export type CodeRequest = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 export type CodeSource = { machine: MachineId; address: string; grant: string }
-type MayPassCode = (tx: Tx, workspace: AccountId, run: RunId) => Promise<Refusal | null>
+type MayPassCode = (tx: Tx, workspace: AccountId, run: RunId, credentialOn?: MachineId) => Promise<Refusal | null>
 export type CodeGrants = {
   mayPassCode(ask: MayPassCode): void
   issue(tx: Tx, request: CodeRequest): Promise<{ code: CodeSource } | Refusal>
@@ -41,7 +42,7 @@ type CodeRow = Parties & {
   redeemed_at: Date | null
   ended_at: Date | null
 }
-type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; last_seen_at: Date | null; address: string | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }
+type Side = { id: MachineId; owner: AccountId; name: string; revoked: boolean; paused: boolean; last_seen_at: Date | null; address: string | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }
 
 const grant = z.string().regex(/^lgg_[A-Za-z0-9_-]{43}$/)
 const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i)
@@ -69,11 +70,11 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
   let mayPassCode: MayPassCode | undefined
   const since = (at: Date) => clock.now().getTime() - at.getTime()
 
-  async function standing(tx: Tx, { account_id: owner, person_id: person, caller_id: callerId, holder_id: holderId }: Parties, from = CODE_FROM): Promise<{ refusal: Refusal } | { refusal: null; holder: Side; address: string }> {
+  async function standing(tx: Tx, { account_id: owner, person_id: person, caller_id: callerId, holder_id: holderId }: Parties, from = CODE_FROM): Promise<{ refusal: Refusal } | { refusal: null; caller: Side; holder: Side; address: string }> {
     const closed = await mayBuild(tx, owner)
     if (closed) return { refusal: closed }
     const { rows } = await tx.query<Side>(
-      `select id, name, revoked_at is not null as revoked, paused_at is not null as paused, last_seen_at, proxy->>'address' as address, runner_version, not_taken
+      `select id, coalesce(owner_id, account_id) as owner, name, revoked_at is not null as revoked, paused_at is not null as paused, last_seen_at, proxy->>'address' as address, runner_version, not_taken
        from machines_computers c where account_id = $1 and id = any($2) and ${mayUseComputerSql('c', '$3')}`,
       [owner, [callerId, holderId], person],
     )
@@ -84,7 +85,19 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     if (problem) return { refusal: problem }
     if (freshness(holder.last_seen_at, clock.now()).status !== 'online') return { refusal: refusal('machine_offline', `${holder.name} is offline.`) }
     if (!holder.address) return { refusal: refusal('proxy_off', `The proxy is off on ${holder.name}. To turn it on, run ${LEGAN} proxy on there.`) }
-    return { refusal: null, holder, address: holder.address }
+    return { refusal: null, caller, holder, address: holder.address }
+  }
+
+  const runRefusal = (tx: Tx, row: Parties & { run_id: RunId }, caller: Side | null, issue = false) => {
+    const credentialOn = caller && row.person_id !== caller.owner ? caller.id : undefined
+    if (mayPassCode && (credentialOn || (!issue && row.person_id !== row.account_id))) return mayPassCode(tx, row.account_id, row.run_id, credentialOn)
+    return credentialOn ? unknown() : null
+  }
+
+  async function checkRun(tx: Tx, row: CodeRow, caller: Side | null): Promise<Refusal | null> {
+    const closed = await runRefusal(tx, row, caller)
+    if (closed?.reason === PERSONAL_PLAN.reason) await tx.query('update machines_code_grants set ended_at = $2 where id = $1', [row.id, clock.now()])
+    return closed
   }
 
   async function answer<T>(work: (tx: Tx) => Promise<Refusal | { value: T }>): Promise<T> {
@@ -99,9 +112,9 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
       if (!row || row.caller_id !== machine || row.repository !== body.repository || row.commit_hash !== body.commit) return unknown()
       if (row.ended_at || row.redeemed_at) return used()
       if (since(row.issued_at) >= OPEN_WITHIN_MS) return late()
-      const closed = row.person_id !== row.account_id && await mayPassCode?.(tx, row.account_id, row.run_id)
-      if (closed) return closed
       const found = await standing(tx, row)
+      const closed = await checkRun(tx, row, found.refusal ? null : found.caller)
+      if (closed) return closed
       if (found.refusal) return found.refusal
       await tx.query('update machines_code_grants set opened_at = coalesce(opened_at, $2), caller_address = $3 where id = $1', [row.id, clock.now(), body.address])
       return { value: { proof: row.proof, address: found.address, computer: found.holder.name } }
@@ -115,9 +128,9 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
       if (row.ended_at || (row.redeemed_at && !again)) return used()
       if (!row.opened_at || row.caller_address !== body.address) return unknown()
       if (since(row.opened_at) >= START_WITHIN_MS) return late()
-      const closed = row.person_id !== row.account_id && await mayPassCode?.(tx, row.account_id, row.run_id)
-      if (closed) return closed
       const found = await standing(tx, row)
+      const closed = await checkRun(tx, row, found.refusal ? null : found.caller)
+      if (closed) return closed
       if (found.refusal) return found.refusal
       if (!again) await tx.query('update machines_code_grants set session = $2, redeemed_at = $3 where id = $1', [row.id, body.session, clock.now()])
       return { value: { repository: row.repository, commit: row.commit_hash, proof: row.proof } }
@@ -127,8 +140,11 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     mayPassCode(ask) { mayPassCode = ask },
     async issue(tx, { run, owner, person, caller, holder, repository, commit }) {
       await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
-      const found = await standing(tx, { account_id: owner, person_id: person, caller_id: caller, holder_id: holder })
+      const row = { account_id: owner, person_id: person, caller_id: caller, holder_id: holder, run_id: run }
+      const found = await standing(tx, row)
       if (found.refusal) return found.refusal
+      const closed = await runRefusal(tx, row, found.caller, true)
+      if (closed) return closed
       const { rows } = await tx.query<{ given: number }>('select count(*)::int as given from machines_code_grants where account_id = $1 and run_id = $2', [owner, run])
       if ((rows[0]?.given ?? 0) >= MOST_PER_RUN) return refusal('grant_refused', 'This build asked for the code too often.')
       await code.end(tx, run)
