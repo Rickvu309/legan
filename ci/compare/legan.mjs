@@ -12,7 +12,7 @@ import { client, cookieHeader } from '../verify/core/session.mjs'
 import { makeComputer } from '../verify/factory/bench.mjs'
 import { endAll } from './open.mjs'
 import { PLACE } from './service.mjs'
-import { putClaude, putCodex, until, withoutOwn } from './shared.mjs'
+import { output, putClaude, putCodex, until, withoutOwn } from './shared.mjs'
 import { openWire } from './wire.mjs'
 
 const { talkFacts, talksOf } = await import('../../app/src/pages/assist/talks.ts').catch(() => ({ talksOf: () => [] }))
@@ -63,6 +63,7 @@ export async function openLegan({ work, real, codex = null, service, stops }) {
     return seen.length === 2 && seen.every(({ status, agents = [] }) => status === 'online' && agents.length >= (codex ? 2 : 1)) && seen
   }, 'both computers')
   console.log(JSON.stringify(machines.map(({ name, agents }) => [name, agents])))
+  if (machines.some(({ agents }) => agents.some(({ problem }) => problem))) throw new Error(`An agent can't start: ${codex ? await output(codex, ['-c', 'default_permissions="try"', '-c', 'permissions.try.filesystem={":minimal"="read"}', 'sandbox', '-P', 'try', '--', '/bin/echo', 'inside'], { env: { ...withoutOwn(), HOME: homes.here } }).catch(error => error.message) : ''}`)
   const accounts = await until(async () => {
     const { records } = await call('GET', '/sync/snapshot')
     const read = records.filter(({ collection, deleted, data }) => collection === 'agentAccounts' && !deleted && data.method !== 'unread')

@@ -40,7 +40,7 @@ jobs:
             for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
           done < ci/compare/variants
       - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3
-      - run: LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/run.mjs "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
+      - run: LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node "$RUNNER_TEMP/variants/legan/ci/compare/run.mjs" "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

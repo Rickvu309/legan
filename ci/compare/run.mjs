@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
+import { availableParallelism, freemem, homedir, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { asks } from './asks.mjs'
 import { disagree } from './disagree.mjs'
@@ -25,7 +25,7 @@ const WAITS = isQuiet ? Object.fromEntries(NAMES.map(name => [name, { there: [40
 const tries = Number(times)
 const out = resolve('compare-out')
 mkdirSync(out, { recursive: true })
-const work = mkdtempSync(join(tmpdir(), 'compare-'))
+const work = mkdtempSync(join(row === 'review' ? homedir() : tmpdir(), 'compare-'))
 const stops = []
 
 const middle = list => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)]
