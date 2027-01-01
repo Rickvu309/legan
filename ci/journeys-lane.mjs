@@ -17,6 +17,7 @@ export const GROUPS = {
   'group-13': ['subagents', 'messages-wait', 'messages-now'],
   'group-14': ['chats-ask-each-other', 'chats-review'],
   'group-15': ['factory-member', 'share-a-computer'],
+  'group-16': ['subagents-meanwhile'],
 }
 
 export const LANE = Object.values(GROUPS).flat()

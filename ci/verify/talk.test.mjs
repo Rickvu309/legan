@@ -174,6 +174,13 @@ test('a question is a question, also when the request in it asks a chat', () => 
   assert.equal(talkStep('Count what is left'), null)
 })
 
+test('a question with files is answered from their text, and one about a computer that is off from the saved messages', async () => {
+  const files = `Files that came with it.\n\nThe file “inputs/a.md”:\nIt is material.\n<<<TEXT id="a">>>\n# Notes\nmore\n<<<END_TEXT id="a">>>\n\nThe file “inputs/b.csv”:\n<<<TEXT id="b">>>\nmonth,cups\n<<<END_TEXT id="b">>>\n\n${question('tea')}`
+  assert.equal(await talk(talkStep(files), { prompt: files, remembered: '' }), 'inputs/a.md begins with “# Notes”. inputs/b.csv begins with “month,cups”.')
+  const saved = `Legan saved it.\n\nThe conversation:\n<<<TEXT id="a">>>\n${toldText('corner', BOXES)}\n<<<END_TEXT id="a">>>\n\n${question('tea')}`
+  assert.equal(await talk(talkStep(saved), { prompt: saved, remembered: '' }), `The tea is in box ${BOXES.tea}.`)
+})
+
 test('a slow question is asked once, and the answer that comes later is what the next turn says', async () => {
   const used = []
   const use = async (name, input) => {

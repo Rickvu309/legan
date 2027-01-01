@@ -1,0 +1,87 @@
+sign-in
+subagents-on
+messages-now-on
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-second-computer
+in dialog Add computer: find listitem Claude Code: Ready
+in dialog Add computer: find listitem Codex: Ready
+click button Done
+go /settings/agents
+drawn
+click switch Let agents start sub-agents
+find switch ~Codex,
+note A chat whose computer is off answers from its saved messages on the other computer
+go /work?home=work
+click button ~Computer:
+click menuitemradio ~Second computer
+find button Computer: Second computer
+click textbox Message Legan
+type {stand-in:talk:keeps} Remember the shop corner: the tea is in box 41, and the rice is in box 72.
+press Enter
+url /work/
+see I keep both in mind.
+second-computer stop
+go /work?home=work
+find button Computer: Verify computer
+click textbox Message Legan
+type {stand-in:talk:asks} Ask my chat about the shop corner where the tea and the rice are.
+press Enter
+url /work/
+agents-working 1 here, 0 there
+agents-working 0 here, 0 there
+see Together: The tea is in box 41. The rice is in box 72.
+server agentRuns has "takesMessages":true
+second-computer start
+note One sub-agent asks, one is at its limit, and the chat answers the one and hears of the other
+go /work?home=work
+click textbox Message Legan
+type {stand-in:team:meanwhile} Count what is left in the shop
+press Enter
+url /work/
+see I asked three sub-agents to count
+see asks something
+see reached its plan limit
+agents-working 0 here, 1 there
+note A message of the main agent reaches its sub-agent while that works
+fill textbox Reply = {stand-in:team:tells} Only the red sacks count, and count the cups too
+press Enter
+see I told it, and I asked one more.
+agents-working 1 here, 0 there
+note The person deletes the last one that works, and the chat goes on with what there is
+copy-link
+in region Sub-agents: click link Count the cups
+see Started by
+delete-chat
+agents-working 0 here, 0 there
+open {link}
+see ” is done. Its answer: Two cartons are in the fridge at the back.
+see I read while I counted: Count only the red sacks.
+see was deleted by the person
+note A question takes two files along, and the other chat reads both
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:keeps} Remember the shop lake: the tea is in box 15, and the rice is in box 16.
+press Enter
+url /work/
+see I keep both in mind.
+go /work?home=work
+click textbox Message Legan
+type {stand-in:talk:files} Ask my chat about the shop lake with the files customer-notes.md and sales-q1.csv.
+upload ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/sales-q1.csv to Upload files
+find button Remove sales-q1.csv
+see-no Uploading
+click textbox Message Legan
+press Enter
+url /work/
+see customer-notes.md begins with
+see sales-q1.csv begins with

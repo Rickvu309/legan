@@ -521,6 +521,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         }
         return { picked: `process ${now.pids}, server ${now.server}` }
       }
+      case 'delete-chat': {
+        const id = new URL(await page.js('location.href')).pathname.split('/work/')[1]
+        if (!id) throw new Error('delete-chat needs the page of a chat')
+        await write({ op: 'delete', collection: 'agentSessions', id })
+        return { picked: id }
+      }
       case 'agent-finish': return ask('/agent/finish', {})
       case 'agent-reads': return ask('/agent/reads', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return

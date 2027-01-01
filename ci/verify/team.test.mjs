@@ -89,6 +89,7 @@ test('the chat of the stand-in starts three sub-agents with one call, through th
 
 test('a woken chat says what Legan brought and nothing of its own', async t => {
   assert.equal(teamStep(WOKEN), 'woken')
+  assert.equal(teamStep(`${WOKEN.slice(0, WOKEN.lastIndexOf('\n'))}\n[stand-in:team:tells] Only the red ones`), 'tells', 'what the person writes now goes before the news that comes with it')
   assert.deepEqual(heard(WOKEN), ['A1 “Count the milk” is done. Its answer: Two\nlines', 'A2 “Count the beans” has lost contact with its computer. It has not failed.'])
   const at = computer(t)
   const tools = await toolsServer(t)

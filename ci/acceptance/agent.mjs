@@ -82,10 +82,12 @@ function main(prompt) {
 }
 
 const say = text => out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'text', text }] } })
+const answer = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
 const finish = text => {
-  out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
+  answer(text)
   const more = input?.take() ?? []
   if (more.length) return finish(`I read: ${more.join(' and ')}`)
+  input?.rest(late => answer(`I read: ${late.join(' and ')}`))
   log({ ended: true, code: 0, filesAtEnd: folderFiles(process.cwd()) })
 }
 const talks = args.includes('--tools') && args[args.indexOf('--tools') + 1] === ''

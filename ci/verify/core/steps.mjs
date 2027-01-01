@@ -103,6 +103,7 @@ export const GRAMMAR = [
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
   ['agent-reads', 'tell an agent that works until told, from {stand-in:until-told}, to read the messages that went to it while it works; it says “I read:” and each of them'],
+  ['delete-chat', 'delete the chat on this page from another device of the signed-in person, which ends its work; the pages of Legan have no button for it'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in, and no repository until repository add there'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose', 'kill the second computer, start it again, lose it (kill it and its agents at once, when the server has the answer of each agent that had ended there), or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
@@ -269,6 +270,7 @@ const PARSERS = {
   'same-computer': bare('same-computer'),
   'agent-finish': bare('agent-finish'),
   'agent-reads': bare('agent-reads'),
+  'delete-chat': bare('delete-chat'),
   reload: () => ({}),
   width: rest => {
     const found = /^(\d+)(px)?$/.exec(rest)
