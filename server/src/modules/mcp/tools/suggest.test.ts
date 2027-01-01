@@ -17,6 +17,8 @@ const PARAGRAPHS = [{ id: 'a', type: 'p', text: 'Remind the client.' }, { id: 'b
 const UNREAD = /^Nothing was suggested, because this connection has not read all of this text/
 const CHANGED = /^REQ-1 changed since you read it, so nothing was suggested\. Read it again/
 
+const outOfPlace = (named: string) => `${named} is not in this project. Choose another one.`
+
 const refused = (sent: Sent, said: RegExp | string) => {
   assert.equal(sent.isError, true, sent.content[0].text)
   if (typeof said === 'string') assert.equal(sent.content[0].text, said)
@@ -307,12 +309,11 @@ test('a new record names only records and suggestions of its own project, and th
   const away = await d.plan('later')
   const { use } = d.full
   const ask = (kind: string, more: Data = {}) => askNew(d.full, kind, more)
-  const other = (kind: string) => new RegExp(`^${kind} is not in this project\\. Choose another one\\.$`)
-  refused(await ask('requirement', { parent: away.requirement.id }), other('A requirement that this names'))
-  refused(await ask('blueprint', { requirements: [away.requirement.id] }), other('A requirement that this names'))
-  refused(await ask('blueprint', { parent: away.blueprint.id }), other('A blueprint that this names'))
-  refused(await ask('work_order', { blueprint: away.blueprint.id }), other('The blueprint'))
-  refused(await ask('work_order', { blueprint: 'BP-1', blocked_by: [away.order.id] }), other('A work order that this names'))
+  refused(await ask('requirement', { parent: away.requirement.id }), outOfPlace('A requirement that this names'))
+  refused(await ask('blueprint', { requirements: [away.requirement.id] }), outOfPlace('A requirement that this names'))
+  refused(await ask('blueprint', { parent: away.blueprint.id }), outOfPlace('A blueprint that this names'))
+  refused(await ask('work_order', { blueprint: away.blueprint.id }), outOfPlace('The blueprint'))
+  refused(await ask('work_order', { blueprint: 'BP-1', blocked_by: [away.order.id] }), outOfPlace('A work order that this names'))
 
   const there = factOf(await ask('requirement', { project: 'later' }))['id']
   refused(await ask('requirement', { parent: there }), /is not an open suggestion of yours for a requirement in this project\.$/)

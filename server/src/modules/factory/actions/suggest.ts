@@ -37,6 +37,10 @@ export type SuggestActions = {
 
 const COPIED = 'This repeats a test case of this project word for word, so nothing was suggested. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
 
+const refuseArchived = ({ key, archivedAt }: { key: string; archivedAt?: string | null | undefined }): void => {
+  if (archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+}
+
 export function createSuggestActions(factory: Factory): SuggestActions {
   const { records, store } = factory
   const steps = createSuggestionSteps(factory)
@@ -47,10 +51,6 @@ export function createSuggestActions(factory: Factory): SuggestActions {
   const decide = async (actor: Actor, decision: 'accept' | 'reject', input: z.input<typeof decideInput>): Promise<DecideResult[]> => {
     const { requestId: request, items } = decideInput.parse(input)
     return store.once(actor, `suggestions:${records.replayKey(actor, request)}`, tx => steps.decide(tx, actor, decision, { requestId: request, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
-  }
-
-  const refuseArchived = ({ key, archivedAt }: { key: string; archivedAt?: string | null | undefined }): void => {
-    if (archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
   }
 
   const placeOf = ({ workspace, person, agent }: Caller, project: string): Place => ({ accountId: workspace, project, from: { by: person, agent: records.signatureOf(agent) } })
