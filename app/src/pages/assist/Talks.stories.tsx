@@ -147,7 +147,9 @@ export const FilesWentAlong: Story = {
     await expect(first.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['contract.md', 'mail-from-the-client.mdText from someone else'])
     await expect(within(c.getByRole('list', { name: '1 file went along:' })).getByText('A file that is no longer here')).toBeVisible()
     await expect(first.getByRole('button', { name: 'contract.md' })).toBeVisible()
-    await expect(within(c.getByRole('list', { name: '1 file goes along:' })).getByRole('button', { name: 'annex.md' })).toBeVisible()
+    const waits = within(c.getByRole('list', { name: '1 file goes along:' })).getByRole('button', { name: 'annex.md' })
+    waits.scrollIntoView({ block: 'center' })
+    await expect(waits).toBeVisible()
   },
 }
 
