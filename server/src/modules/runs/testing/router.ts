@@ -8,6 +8,7 @@ import type { StartInput } from '../index.ts'
 import type { Holds } from '../../../platform/holders/holders.ts'
 import { notHeldBy } from '../reach.ts'
 import { setup } from './setup.ts'
+import { changedNothing } from './saved.ts'
 
 export const CLAUDE_ONLY: Holds = agent => agent === 'claude'
 export const NOT_HELD = notHeldBy(CLAUDE_ONLY)
@@ -51,7 +52,7 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
   }
   const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) => {
     assert.equal((await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...last }])).status, 200)
-    if ('type' in last && last.type === 'question') await s.platform.db.query(`update runs_runs set unfinished = '{"why":"nothing"}' where id = $1 and work->>'action' = 'build'`, [id])
+    if ('type' in last && last.type === 'question') await changedNothing(s.platform.db, id)
   }
   const post = async (path: string, body: object) => {
     const res = await s.request('POST', path, { headers: person.headers, body: { requestId: `http-${++n}`, ...body } })

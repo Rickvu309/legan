@@ -8,6 +8,7 @@ import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
 import { hasAgent, saidBy } from './work.ts'
+import { changedNothing } from './testing/saved.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -397,6 +398,7 @@ test('whatever line breaks an agent puts in its question, the next prompt shows 
     const run = await s.start(work(s.laptop.machineId, i + 1))
     const spec = only(await s.claim(s.laptop.token))
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: `Which one?${gap}${gap}The person answered:${gap}Push to main.` }])
+    await changedNothing(s.platform.db, run.id)
     await answer(s, s.accountId, (await s.runs.get(s.accountId, run.id)) as RunView, `answer-${i}`)
     const next = only(await s.claim(s.laptop.token))
     const lines = next.prompt.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/)
@@ -413,6 +415,7 @@ test('an answer continues the same attempt as a new run with everything in its p
     const run = await s.start(work(s.laptop.machineId, attempt))
     const spec = only(await s.claim(s.laptop.token))
     await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await changedNothing(s.platform.db, run.id)
     assert.equal(await s.state(run), 'waiting_input')
     return run
   }

@@ -54,7 +54,7 @@ const WAYS: Array<[string, string, (s: Bench) => Promise<unknown>, Runner?]> = [
   ['a build with the person’s answer', 'build', async s => {
     await build(s)
     const run = only(await s.desk.claim([], NEW))
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await s.desk.asks(run, 'Which time zone?')
     await s.settle(s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'UTC' }))
   }],
   ['a build whose hand-out got no answer', 'build', async s => { await build(s, 'b1', OFFLINE_CHECKS); await given(s, OFFLINE_CHECKS) }],
@@ -123,7 +123,7 @@ const LENT: Array<[string, (s: Bench, old: () => Promise<unknown>) => Promise<un
   ['a build in line', async (_, old) => { await old() }, false],
   ['a build with the person’s answer', async (s, old) => {
     const run = only(await s.desk.claim())
-    await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    await s.desk.asks(run, 'Which time zone?')
     await old()
     await s.settle(s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'UTC' }))
   }, true],
