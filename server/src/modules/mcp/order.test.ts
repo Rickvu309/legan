@@ -388,3 +388,57 @@ test('each work order write holds the connection and locks the Factory before en
     await s.now.outbox.drain()
   }
 })
+
+test('starts hide orders outside the project before checking duplicates, batches or models', async t => {
+  const s = await shop(t)
+  const hidden = await s.add()
+  const visible = await s.add()
+  await s.b.put(s.owner.workspace, [['projects', 'elsewhere', { name: 'Elsewhere', team: null, members: [] }]])
+  const [moved] = await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: newId('mut'), collection: 'workOrders', op: 'patch', id: visible, data: { project: 'elsewhere' } }])
+  assert.equal(moved?.status, 'applied')
+  const far = await s.b.connect(s.owner, { projects: ['elsewhere'] })
+  const start = (ids: string[], more: object = {}) => far.use('start_work', { kind, ids, ...more })
+  assert.deepEqual(await start([visible, visible]), refusal('Give each work order once.'))
+  const absent = 'wor_gone'
+  for (const ids of [[hidden], [hidden, hidden], [visible, hidden], [hidden, visible]]) {
+    const missing = await start(ids.map(id => id === hidden ? absent : id))
+    assert.deepEqual(missing, refusal(MISSING))
+    assert.deepEqual(await start(ids), missing)
+  }
+  await s.desk.claim([], { agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', models: ['gpt-one'] }] })
+  const unknown = { agent: 'codex', computer: 'Desk', model: 'not-listed' }
+  assert.match((await start([visible], unknown)).content[0].text, /has no model/)
+  const missing = await start([absent], unknown)
+  assert.deepEqual(missing, refusal(MISSING))
+  assert.deepEqual(await start([hidden], unknown), missing)
+  for (const id of [hidden, visible]) assert.equal((await s.orderOf(id)).data.attempts, 0)
+})
+
+test('an order outside the project stays missing before a build, in line, without a hold and after the build ends', async t => {
+  const s = await shop(t)
+  const far = await s.b.connect(s.owner, { projects: ['elsewhere'] })
+  const hidden = async (id: string) => {
+    const absent = id.includes(':') ? 'wor_gone:1' : 'wor_gone'
+    for (const [name, more] of [['stop_work', { kind }], ['answer_question', { kind, text: 'Yes' }], ['run_checks', {}], ['go_on', {}]] as const) {
+      const missing = await far.use(name, { id: absent, ...more })
+      assert.deepEqual(missing, refusal(MISSING), name)
+      assert.deepEqual(await far.use(name, { id, ...more }), missing, name)
+    }
+  }
+  const order = await s.add()
+  await hidden(order)
+  const waiting = await s.add([s.id])
+  const made = factOf(await s.start([order, waiting], pick))
+  assert.deepEqual(made['waiting'], [waiting])
+  await hidden(waiting)
+  assert.ok(!(await s.orderOf(waiting)).data.line?.left)
+  const run = await s.claimed()
+  assert.equal((await s.attemptOf(order))?.hold, undefined)
+  await hidden(order)
+  await hidden(`${order}:1`)
+  assert.equal((await s.runOf(order))?.stopRequested, false)
+  assert.equal(await s.built(run), 200)
+  await hidden(order)
+  await hidden(`${order}:1`)
+  assert.deepEqual(await s.desk.claim(), [])
+})
