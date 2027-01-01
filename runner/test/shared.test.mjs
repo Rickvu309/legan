@@ -204,7 +204,7 @@ process.stdin.on('data', chunk => prompt += chunk).on('end', () => {
   const api = createApi(fixture.config)
   let mode = 'shared'
   let allowed = true
-  fixture.start({ api: { ...api, poll: async (...args) => ({ ...await api.poll(...args), ...(mode && { computerMode: mode }) }), factoryAccess: async () => allowed } })
+  fixture.start({ api: { ...api, poll: async (...args) => ({ ...await api.poll(...args), ...(mode && { computerMode: mode }) }), factoryAccess: async () => ({ allowed }) } })
   const job = (starter, attempt, extra = {}) => ({ action: 'build', repository: key, order: 'same-order', key: 'WO-1', attempt, shared: { starter }, ...extra })
   const run = async (work, prompt = 'Run the build.', extra = {}) => {
     const queued = fixture.backend.queueRun({ folder: 'shared-order', prompt, agent: 'codex', source: 'src-one', work, ...extra })

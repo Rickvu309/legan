@@ -620,7 +620,7 @@ export function createRunner({
     if (!run.checkFactoryAccess && !shared) return undefined
     return async () => {
       const allowed = await retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal))
-      if (shared && allowed !== true) throw new WorkError('factory_access_lost', 'Legan can’t confirm access to this work on the shared computer.')
+      if (shared && allowed?.allowed !== true) throw new WorkError('factory_access_lost', 'Legan can’t confirm access to this work on the shared computer.')
       return allowed
     }
   }
