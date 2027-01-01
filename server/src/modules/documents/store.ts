@@ -171,7 +171,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       op: 'patch',
       baseRev: ended?.status === 'applied' ? ended.record.rev : doc.rev,
       data: { ...next, ...(how.reason === 'restore' && 'slides' in next && 'design' in doc.content && { design: undefined }), ...(how.outside && { outside: true }), ...(how.behind?.length && { copiedFor: how.behind }), ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
-    }], { tx, ...(how.agent && { agent: how.agent.signature }) })
+    }], { tx, ...(how.undoBy && { restoring: true }), ...(how.agent && { agent: how.agent.signature }) })
     if (result?.status === 'conflict') return { status: 'conflict', rev: result.record?.rev ?? doc.rev }
     if (result?.status !== 'applied') throw notWritten(result)
     const rev = result.record.rev
