@@ -25,8 +25,7 @@ const showing = (view: Partial<WorkOrdersView>, setup?: () => void) => page('/fa
   },
 })
 
-const fullCard = () => {
-  patch('workOrders', 'wor-17', { labels: getState().labels.slice(0, 5).map(one => one.id) })
+const linkOrders = () => {
   for (const id of ['wor-13', 'wor-14', 'wor-15']) patch('workOrders', id, { parent: 'wor-17' })
   update(s => ({ workDeliveries: s.workDeliveries!.map(one => one.order === 'wor-17'
     ? { ...one, pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/1284', number: 1284, title: 'Stop rounding amounts', branch: one.branch, head: one.head, state: 'open' as const, seenAt: one.startedAt } } : one) }))
@@ -55,7 +54,7 @@ export const FiltersAfterRowNavigation: Story = {
 export const LinkedOrder: Story = {
   ...page('/work-order/WO-17', { setup: () => {
     update(demoOrders())
-    fullCard()
+    linkOrders()
     patch('workOrders', 'wor-17', { parent: 'wor-9' })
   } }),
   play: async ({ canvasElement }) => {
@@ -81,7 +80,10 @@ export const LinkedOrder: Story = {
 }
 
 export const FullCard: Story = {
-  ...showing({ show: 'board' }, fullCard),
+  ...showing({ show: 'board' }, () => {
+    linkOrders()
+    patch('workOrders', 'wor-17', { labels: getState().labels.slice(0, 5).map(one => one.id) })
+  }),
   name: 'A card with every fact still says its stage',
   play: async ({ canvasElement }) => {
     const card = (await within(canvasElement).findByRole('button', { name: /^WO-17 / })).closest('[data-card]')!
