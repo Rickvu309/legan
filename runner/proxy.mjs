@@ -75,7 +75,7 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
     }
 
     async function send() {
-      await wire.put('settings', { model: model ?? null, tree: packed.tree })
+      await wire.put('settings', { model: model ?? null, tree: packed.tree, ...(onAway && { handsOver: true }) })
       await wire.putAll('prompt', [prompt])
       await wire.putAll('pack', packed.chunks)
       await wire.put('sent')
@@ -111,8 +111,8 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
         else if (type === 'closed') {
           const rest = line.join('') + text.end()
           if (rest) pass(rest)
-          const { code, signal: by, limit } = readJson(payload)
-          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit) }
+          const { code, signal: by, limit, stopped } = readJson(payload)
+          return { code: Number.isInteger(code) ? code : null, signal: typeof by === 'string' ? by : null, limit: soundLimit(limit), stopped: stopped === true }
         } else if (type === 'failed') {
           throw told(readJson(payload), 'proxy_cut', 'The run ended on the computer with the account.', secrets)
         } else throw cut('The computer with the account sent something out of order.')

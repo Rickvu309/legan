@@ -4,6 +4,7 @@ import { connect as dial, createServer as tcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { createLeftovers } from '../leftovers.mjs'
@@ -54,10 +55,12 @@ async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chu
     if (answer instanceof Error) throw answer
     return answer
   }
+  let refusal = null
+  const beat = act('beat', {})
   const home = legan(join(dir, 'home'))
   proxySwitch(home).turn(true)
   home.writeSources({ own: { address: 'https://models.example', key: STORED } })
-  const grants = { check: act('check', { ok: true }), redeem: act('redeem', { agent: 'claude', proof: PROOF }), beat: act('beat', {}), handover: act('handover', { ok: true }), finish: act('finish', {}) }
+  const grants = { check: act('check', { ok: true }), redeem: act('redeem', { agent: 'claude', proof: PROOF }), beat: async body => { if (refusal) throw refusal; return beat(body) }, handover: act('handover', { ok: true }), finish: act('finish', {}) }
   const host = createProxyHost({
     home, api: { grants }, signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], commands: { claude: fakeAgent(dir, 'claude', AGENT), codex: join(dir, 'no-codex') },
     address: async () => '127.0.0.1', allowed: () => true, port: 0, killGraceMs: 200, times, scratch,
@@ -94,6 +97,7 @@ async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chu
     running.catch(() => {})
     return running
   }
+  const endedInLegan = (error = new Refused(403, 'grant_refused', 'The run has ended in Legan.')) => { refusal = error }
   const stopped = async (work, more) => {
     const running = start(work, more)
     await eventually(() => seen.length, 'the agent to start')
@@ -109,7 +113,7 @@ async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chu
   }
   const untouched = () => assert.equal(git(repo, 'status', '--porcelain'), '')
   const works = () => readdirSync(scratch).some(name => existsSync(join(scratch, name, 'work/half.js')))
-  return { dir, repo, home, host, calls, works, open: grants.open, seen, start, stopped, quit, nothingLeft, untouched, came: () => files.came, cut: () => files.cut() }
+  return { dir, repo, home, host, calls, works, open: grants.open, seen, start, endedInLegan, stopped, quit, nothingLeft, untouched, came: () => files.came, cut: () => files.cut() }
 }
 
 test('a stop ends the agent at once and brings its files back, and nothing stays on the other computer', POSIX, async t => {
@@ -233,12 +237,111 @@ for (const [name, end] of Object.entries({
   b.untouched()
 })
 
+const half = b => existsSync(join(b.repo, 'half.js')) && readFileSync(join(b.repo, 'half.js'), 'utf8')
+const waits = running => Promise.race([running.then(() => 'ended', () => 'ended'), sleep(200, 'waits')])
+
+test('a stop that the computer with the account hears from Legan first brings the files back, and the message that follows changes nothing', POSIX, async t => {
+  const may = Promise.withResolvers()
+  const b = await bench(t, { legan: { handover: (_body, nth) => nth === 1 ? may.promise : { ok: true } } })
+  const running = b.start(HALF)
+  await eventually(() => b.seen.length, 'the agent to start')
+  b.endedInLegan()
+  await eventually(() => b.calls.includes('handover'), 'the question to Legan')
+  b.quit.abort()
+  await assert.rejects(running, { name: 'AbortError' })
+  await sleep(100)
+  may.resolve({ ok: true })
+  assert.equal(await b.came(), null)
+  assert.equal(half(b), 'half\n')
+  await b.nothingLeft()
+  assert.deepEqual(b.calls.filter(name => name === 'handover'), ['handover', 'handover'])
+})
+
+test('files that are back before the build computer hears of the stop stay, and the run ends only with the stop', POSIX, async t => {
+  const b = await bench(t)
+  const running = b.start(HALF)
+  await eventually(() => b.seen.length, 'the agent to start')
+  b.endedInLegan()
+  assert.equal(await b.came(), null)
+  assert.equal(half(b), 'half\n')
+  await b.nothingLeft()
+  assert.equal(await waits(running), 'waits')
+  b.quit.abort()
+  await assert.rejects(running, { name: 'AbortError' })
+})
+
+test('a build computer that never hears of the stop ends the run as refused, with the files', POSIX, async t => {
+  const b = await bench(t, { times: { ...quick, handMs: 800 } })
+  const running = b.start(HALF)
+  await eventually(() => b.seen.length, 'the agent to start')
+  b.endedInLegan()
+  await assert.rejects(running, { reason: 'grant_refused', message: 'The run has ended in Legan.' })
+  assert.equal(await b.came(), null)
+  assert.equal(half(b), 'half\n')
+  await b.nothingLeft()
+})
+
+for (const [name, error] of Object.entries({
+  'Legan refuses them': new Refused(403, 'grant_refused', 'This build is no longer in Legan.'),
+  'Legan is too old to be asked': new Refused(404, 'not_found', 'Not found.'),
+})) test(`a run that has ended in Legan ends as before, without its files, when ${name}`, POSIX, async t => {
+  let sent = ''
+  const b = await bench(t, { legan: { handover: error }, relay: (way, chunk) => { if (way === 'back') sent += chunk.toString('latin1'); return chunk } })
+  const running = b.start(HALF)
+  await eventually(() => b.seen.length, 'the agent to start')
+  b.endedInLegan()
+  await assert.rejects(running, { reason: 'grant_refused', message: 'The run has ended in Legan.' })
+  assert.equal(await b.came(), 'grant_refused')
+  await b.nothingLeft()
+  b.untouched()
+  assert.ok(!sent.includes('diff --git'))
+})
+
+for (const [name, { error, reason, hands }] of Object.entries({
+  'the account changed': { error: new Refused(403, 'account_changed', 'Someone else is signed in.'), reason: 'account_changed' },
+  'the computer with the account was removed': { error: new Revoked('gone'), reason: 'machine_revoked' },
+  'the run took four hours': { error: new Refused(403, 'timed_out', 'The run went on for four hours.'), reason: 'timed_out' },
+  'the run has ended and the build computer is too old to hear why': { error: undefined, reason: 'grant_refused', hands: false },
+})) test(`nothing is handed over when ${name}`, POSIX, async t => {
+  const b = await bench(t)
+  const running = b.start(HALF, { hands })
+  await eventually(() => b.seen.length, 'the agent to start')
+  b.endedInLegan(error)
+  await assert.rejects(running, { reason })
+  await b.nothingLeft()
+  b.untouched()
+  assert.ok(!b.calls.includes('handover'))
+})
+
+test('a run that ends in Legan while the files of its finished agent are on their way still ends as stopped, with all files', POSIX, async t => {
+  const onTheWay = Promise.withResolvers()
+  let passed = 0
+  const b = await bench(t, {
+    legan: { beat: () => onTheWay.promise },
+    times: { ...quick, unheardMs: 30_000 },
+    relay: (way, chunk) => {
+      if (way === 'back' && (passed += chunk.length) > MB) onTheWay.resolve(new Refused(403, 'grant_refused', 'The run has ended in Legan.'))
+      return chunk
+    },
+  })
+  const size = 16 * MB
+  const running = b.start(`${HALF}; fs.writeFileSync('big.bin', require('node:crypto').randomBytes(${size})); setTimeout(() => process.exit(0), 100)`)
+  await eventually(() => b.seen.length, 'the agent to start')
+  assert.equal(await b.came(), null)
+  assert.deepEqual([half(b), readFileSync(join(b.repo, 'big.bin')).length], ['half\n', size])
+  assert.ok(b.calls.includes('handover'))
+  assert.equal(await waits(running), 'waits')
+  b.quit.abort()
+  await assert.rejects(running, { name: 'AbortError' })
+  await b.nothingLeft()
+})
+
 async function pair(t, times, answers = {}) {
   const there = await bench(t, { times, legan: answers })
   const b = await builder(t, { sweepLeftMs: 200, network: { ...tailnetOf('https://legan.example', NO_TAILSCALE), address: async () => '127.0.0.1', allowed: () => true, times } })
   const opened = await there.open({})
   b.backend.grants.answer = ({ step }) => step === 'open' ? opened : {}
-  const start = (work = {}) => b.order(HALF, { proxy: { machine: 'mach_x', address: '127.0.0.1:1', grant: `lgg_${'a'.repeat(43)}` }, ...work })
+  const start = (work = {}, prompt = HALF) => b.order(prompt, { proxy: { machine: 'mach_x', address: '127.0.0.1:1', grant: `lgg_${'a'.repeat(43)}` }, ...work })
   const stopped = async () => {
     const task = start()
     await eventually(there.works, 'the agent on the other computer')
@@ -248,7 +351,7 @@ async function pair(t, times, answers = {}) {
     return task
   }
   const said = task => b.backend.until(() => b.backend.runs.get(task.id).unfinished, 60_000, 'what became of the files')
-  return { ...b, works: there.works, begins: start, stopped, said }
+  return { ...b, there, works: there.works, begins: start, stopped, said }
 }
 
 test('a stopped attempt that follows a pull request keeps its files on the start of that attempt, also when the pull request got new commits meanwhile', { ...POSIX, timeout: 120_000 }, async t => {
@@ -272,6 +375,24 @@ test('a stopped attempt that follows a pull request keeps its files on the start
   assert.equal(why, undefined)
   assert.deepEqual([git(b.folder, 'rev-parse', `${commit}^`), git(b.folder, 'show', `${commit}:team.txt`), git(b.folder, 'show', `${commit}:half.js`)], [b.first, 'seen', 'half'])
   assert.deepEqual(git(b.folder, 'diff', '--name-only', seen, commit).split('\n').toSorted(), ['README.md', 'half.js'])
+})
+
+test('a stopped build whose files are back before it hears of the stop is stopped with its unfinished code, and never finished, also when its agent had said that it was done', { ...POSIX, timeout: 120_000 }, async t => {
+  const b = await pair(t, quick)
+  const task = b.begins({}, `${HALF}; console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' }))`)
+  await eventually(b.works, 'the agent on the other computer')
+  await eventually(() => b.there.calls.includes('beat'), 'a sign of life')
+  b.there.endedInLegan()
+  await eventually(() => b.there.calls.includes('finish') && b.there.host.working() === 0, 'the other computer to end')
+  await sleep(300)
+  assert.ok(!b.backend.events(task.id).some(({ type }) => ['done', 'failed', 'stopped'].includes(type)), 'the build waits for the stop')
+  b.backend.askStop(task.id)
+  await b.backend.settled(task.id, SLOW_BUILD)
+  assert.equal(b.backend.events(task.id).at(-1).type, 'stopped')
+  const { commit, why } = await b.said(task)
+  assert.equal(why, undefined)
+  assert.equal(git(b.folder, 'show', `${commit}:half.js`), 'half')
+  assert.equal(git(b.folder, 'branch', '--list', 'legan/*'), '')
 })
 
 for (const [name, ends] of Object.entries({

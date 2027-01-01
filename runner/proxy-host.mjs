@@ -215,12 +215,14 @@ export function createProxyHost({
       let received = null
       let answering = null
       let isStopped = false
+      let takesFiles = false
+      let allowed = null
       let endAgent = null
       let late = null
       const incoming = wire.frames(head)
       const record = join(records, `${session}.json`)
       const tooLong = setTimeout(() => stop(new ProxyFailure('timed_out', `The run took longer than ${Math.round(sessionMs / 3_600_000)} hours on the computer with the account, so it was ended there.`)), sessionMs)
-      const stopAsking = keepAsking({ api, session, onEnd: stop, lent: true, ...times })
+      const stopAsking = keepAsking({ api, session, onEnd: refusedBeat, lent: true, ...times })
       wire.gone.addEventListener('abort', () => stop(cut()), { once: true })
       log(`proxy: a run started with ${agent}.`)
       try {
@@ -228,8 +230,8 @@ export function createProxyHost({
         mkdirSync(records, { recursive: true, mode: 0o700 })
         writeFileSync(record, JSON.stringify({ dir }), { mode: 0o600 })
         received = await receiveTree(dir, { signal: over.signal, gitMs, secrets: home.secrets() })
-        const { code, signal, limit } = await untilOver(take())
-        await wire.put('closed', { code, signal, ...(limit && { limit }) })
+        const { code, signal, limit, stopped } = await untilOver(take())
+        await wire.put('closed', { code, signal, ...(limit && { limit }), ...(stopped && { stopped }) })
         log('proxy: the run finished.')
         wire.end()
       } catch (error) {
@@ -256,6 +258,25 @@ export function createProxyHost({
         })])
       }
 
+      function mayHandOver() {
+        return untilOver(askLegan(() => api.grants.handover({ session }), over.signal, true))
+      }
+
+      function endForStop() {
+        if (isStopped) return
+        isStopped = true
+        stopAsking()
+        late = setTimeout(() => stop(new ProxyFailure('timed_out', 'The files of the stopped build took too long to go back to the build computer.')), times.handMs)
+        endAgent?.()
+      }
+
+      function refusedBeat(failure) {
+        if (failure.reason !== 'grant_refused' || failure.unheard || !answering || !takesFiles) return stop(failure)
+        endForStop()
+        allowed = mayHandOver().catch(() => { throw failure })
+        allowed.catch(stop)
+      }
+
       async function take() {
         let settings = null
         let prompt = Buffer.alloc(0)
@@ -267,6 +288,7 @@ export function createProxyHost({
             settings = readJson(payload)
             if (!validModel(settings.model ?? null)) throw bad('The run names a model that isn’t valid.')
             if (!isTree(settings.tree)) throw bad('The run names no copy of a repository.')
+            takesFiles = settings.handsOver === true
           } else if (type === 'prompt' && settings) {
             if (promptBytes + payload.length > LIMITS.prompt) throw bad('The request is too long to send to another computer.')
             if (promptBytes + payload.length > prompt.length) prompt = Buffer.concat([prompt], Math.min(LIMITS.prompt, 2 * (promptBytes + payload.length)))
@@ -283,10 +305,7 @@ export function createProxyHost({
       async function listen() {
         let { type } = (await incoming.next()).value
         if (type === 'stop') {
-          isStopped = true
-          stopAsking()
-          late = setTimeout(() => stop(new ProxyFailure('timed_out', 'The files of the stopped build took too long to go back to the build computer.')), times.handMs)
-          endAgent?.()
+          endForStop()
           type = (await incoming.next()).value.type
         }
         throw bad(`The build computer sent something out of order (${type}).`)
@@ -310,12 +329,11 @@ export function createProxyHost({
         await sent
         over.signal.throwIfAborted()
         if (left) throw new ProxyFailure('patch_refused', 'Something the agent started is still running on the computer with the account, so its changes were not read. Restart that computer, then build again.')
-        const mayHandOver = () => untilOver(askLegan(() => api.grants.handover({ session }), over.signal, true))
         let bytes = 0
         let hasAsked = false
         for await (const chunk of received.patch(tree, home.secrets())) {
           if (isStopped && !hasAsked) {
-            await mayHandOver()
+            await (allowed ?? mayHandOver())
             hasAsked = true
           }
           bytes += chunk.length
@@ -324,7 +342,7 @@ export function createProxyHost({
         }
         const limit = isStopped || ending.outcome?.type === 'done' || signInRefused(agent, ending.outcome?.error) ? null : await limitNow(agent, { command: commands[agent], home })
         if (isStopped) await mayHandOver()
-        return { ...ended, limit }
+        return { ...ended, limit, stopped: isStopped }
       }
     }
   }

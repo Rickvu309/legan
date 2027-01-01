@@ -54,6 +54,16 @@ test('after a stop the account is closed, and only the files may still go back t
   assert.equal(await s.handOver(), 'grant_refused')
 })
 
+test('a stop that the build computer has not heard yet ends the account at once, and its files may already go back', async () => {
+  const s = await bench()
+  assert.equal((await s.call(s.person, 'POST', `/runs/${s.spec.id}/stop`, {})).status, 200)
+  assert.deepEqual([await s.beat(), await s.handOver()], ['grant_refused', 'yes'])
+  await s.desk.report(s.spec, [{ seq: 2, type: 'failed', error: 'The run has ended in Legan.', reason: 'grant_refused' }])
+  await s.platform.outbox.drain()
+  assert.equal((await s.attempt(1)).state, 'stopped')
+  assert.equal(await s.keep(), 'yes')
+})
+
 const LOSSES: Record<string, { act: (s: Bench) => unknown; code: string; keeps: string }> = {
   'the work order was deleted': { act: s => s.records.mutate(s.person.accountId, 'server:factory', [{ mutationId: 'factory:gone', op: 'delete', collection: 'workOrders', id: s.id }]), code: 'grant_refused', keeps: 'not_found' },
   'the software factory was turned off': { act: s => s.turn(s.person, false), code: 'factory_off', keeps: 'factory_off' },

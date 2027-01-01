@@ -45,7 +45,7 @@ export function keepAsking({ api, session, onEnd, lent = false, beatMs = TIMES.b
         if (over.signal.aborted) return
         if (!(error instanceof Refused || error instanceof Revoked)) {
           if (performance.now() - heard < unheardMs) continue
-          return onEnd(new ProxyFailure('grant_refused', 'Legan couldn’t be reached for a minute to check that this run may go on, so it was ended. Run it again when the connection is back.'))
+          return onEnd(Object.assign(new ProxyFailure('grant_refused', 'Legan couldn’t be reached for a minute to check that this run may go on, so it was ended. Run it again when the connection is back.'), { unheard: true }))
         }
         return onEnd(failureOf(error, lent))
       }
