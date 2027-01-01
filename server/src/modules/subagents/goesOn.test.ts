@@ -65,13 +65,13 @@ test('after a second restart it does not go on again, and the main chat hears th
   assert.match(line!, /failed, because Legan restarted on its computer\..* and it went on by itself\./)
 })
 
-test('while the main chat still works, the sub-agent shows as working, takes no message, and a stop of the main chat ends it unsaid', async () => {
+test('while the main chat still works, the sub-agent shows as working, a message waits for it, and a stop of the main chat ends it unsaid', async () => {
   const s = await bench()
   const { main, ends, told, again } = await one(s)
   await ends()
-  const { says, refuses } = await toolsOf(s, main.id)
-  assert.match(await refuses('message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }), /still works/)
-  await says('stop_subagent', { chat: 'A1' })
+  const { says } = await toolsOf(s, main.id)
+  assert.match(await says('message_chat', { messages: [{ chat: 'A1', message: 'Go on' }] }), /still works, so your message waits for it/)
+  assert.match(await says('stop_subagent', { chat: 'A1' }), /didn’t read your message/)
   assert.equal((await again())[0]?.state, 'stopped')
   await s.done(main)
   await s.drain()

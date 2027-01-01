@@ -51,3 +51,14 @@ export const setReason = async (db: Queryable, run: RunId, reason: string): Prom
 export const setKind = async (db: Queryable, run: RunId, kind: string): Promise<void> => {
   await db.query('update runs_runs set kind = $2 where id = $1', [run, kind])
 }
+
+export async function whileItStarts<T>(platform: Pick<Platform, 'db'>, run: string, press: () => Promise<T>): Promise<T> {
+  const { pressed } = await platform.db.tx(async tx => {
+    await tx.query('select 1 from runs_runs where id = $1 for update', [run])
+    const work = press()
+    await untilWaiting(platform, 1)
+    await tx.query("update runs_runs set state = 'running', claimed_by = machine_id where id = $1", [run])
+    return { pressed: work }
+  })
+  return pressed
+}

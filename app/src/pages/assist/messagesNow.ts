@@ -31,13 +31,13 @@ const LOST = 'Not known yet if Legan read this, because its computer lost contac
 
 const isLost = ({ run }: Item, runs: Chat['runs']): boolean => runs.find(({ id }) => id === run)?.state === 'lost'
 
-export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: boolean): Inside | null {
+export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: boolean, stays = false): Inside | null {
   const { state, notNow, leaving, isSending } = item
   if (isSending) return null
   if (state === 'handed') {
-    if (isLost(item, runs)) return { text: `${LOST}${leaving ? ' If not, it is taken back.' : ''}`, canEdit: false, canRemove: !leaving }
+    if (isLost(item, runs)) return { text: `${LOST}${leaving ? ' If not, it is taken back.' : ''}`, canEdit: false, canRemove: !leaving && !stays }
     if (leaving) return { text: 'Taking it back…', canEdit: false, canRemove: false }
-    return { text: 'Waits for Legan’s next step.', canEdit: true, canRemove: true }
+    return { text: 'Waits for Legan’s next step.', canEdit: !stays, canRemove: !stays }
   }
   if (state === 'unclear' && leaving) return { text: 'You took this back, but Legan may have read it first.', canEdit: false, canRemove: true }
   if (state === 'unclear') return { text: 'Legan may have read this. ' + (item.says || 'It is sent again only if you choose to.'), way: 'again', canEdit: false, canRemove: true }

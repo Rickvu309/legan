@@ -79,7 +79,7 @@ test('membership precedes workspace and owner reads and file text follows file a
 
 test('each entry in a source list names a live readable document', t => fixture(t, async tx => {
   const sources = [Array<string>(1), ['open', ''], ['open', 'gone'], ['other'], ['missing'], ['open', 'open']]
-  const rows = sources.map((_, index) => row('updates', String(index)))
+  const rows = sources.map((_, index) => row('runs', String(index)))
   const visible = await visibleIn(tx, reader, member, rows, async (_tx, _scope, batch) =>
     new Map(batch.map((record, index) => [record, { documents: sources[index]! }])))
   assert.deepEqual(visible, rows.slice(-1))

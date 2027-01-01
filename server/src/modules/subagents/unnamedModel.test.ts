@@ -44,6 +44,24 @@ for (const { on, ran, full, goes } of CASES) {
     assert.deepEqual(answer.ok ? 'started' : [answer.reason, answer.until], goes ? 'started' : ['plan_limit', until])
   })
 
+  test(name('a message that waited for a sub-agent'), async () => {
+    const s = await bench()
+    const main = await s.main()
+    const sub = await s.started(main.id)
+    const spec = await s.works(sub.run)
+    assert.ok((await s.start(main.id, { to: sub.session, task: 'The left one.' })).ok)
+    await s.done(main)
+    await s.report(spec, [...ran, { type: 'done', text: 'One.' }])
+    await reaches(s, full)
+    await s.drain()
+    const [waited] = await s.runs.line.of(s.platform.db, s.me, main.sessionId)
+    assert.deepEqual([waited?.state, waited?.reason ?? null, (await turnsIn(s.platform.db, s.me, sub.session)).length], goes ? ['started', null, 2] : ['refused', 'plan_limit', 1])
+    s.platform.clock.advance((full.hours + 1) * HOUR)
+    await s.drain()
+    const [wake] = await wakesOf(s, main)
+    assert.equal(/didn’t read the message that you sent while it worked, because its AI is at its plan limit/.test(wake?.prompt ?? ''), !goes)
+  })
+
   for (const [what, send] of [['a question to another chat', (s: Bench, main: RunSpec) => question(s, main, PRICES)], ['a review by another chat', (s: Bench, main: RunSpec) => review(s, main)]] as const) test(name(what), async () => {
     const s = await office()
     const old = await s.main({ sessionId: TO, message: 'How much is it?' })

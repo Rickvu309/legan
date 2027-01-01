@@ -150,7 +150,8 @@
       "settings": "whether your Claude Code settings are too open for documents and chats",
       "models": "their versions and models",
       "forks": "whether it can answer a question from a copy of a chat",
-      "takesMessages": "whether it can take a message while it works"
+      "takesMessages": "whether it can take a message while it works",
+      "messagesStay": "whether a message stays with the agent once handed over"
     }
   },
   "poll.ts repoSchema": {

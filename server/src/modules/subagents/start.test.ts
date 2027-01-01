@@ -20,7 +20,6 @@ test('a chat has three sub-agents at once, a question counts as at work, and one
   await s.report(spec, [{ type: 'question', text: 'Which one?' }])
   assert.equal((await s.refused(main.id)).reason, 'too_many_now')
   const answered = await s.started(main.id, { to: first.session, task: 'The first one' })
-  assert.equal((await s.refused(main.id, { to: first.session })).reason, 'busy')
   await s.done(await s.works(answered.run))
   await s.started(main.id)
   assert.equal((await s.refused(main.id, { to: first.session })).reason, 'too_many_now')

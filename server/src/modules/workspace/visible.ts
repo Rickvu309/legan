@@ -124,7 +124,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
   const alone = soleOwner(membership)
   const reading = await readingIn(tx, reader, async () => membership)
   const scope = { ...reader, role: membership.role }
-  const filter = async (rows: readonly WorkspaceRecord[], gone = NONE): Promise<Positioned[]> => {
+  const filter = async (rows: readonly WorkspaceRecord[], gone = NONE, current = false): Promise<Positioned[]> => {
     const required = new Map<WorkspaceRecord, Binding>()
     const issues = new Set<string>()
     const ids = new Set<string>()
@@ -147,7 +147,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
     }
     const readable = await readableIn(tx, reader, ids, reading)
     const open = await readableIssuesIn(tx, reader, issues, reading)
-    const closed = alone ? NONE : await closedNow(tx, reader, rows.filter(row => !gone.has(row)), reading)
+    const closed = alone || current ? NONE : await closedNow(tx, reader, rows.filter(row => !gone.has(row)), reading)
     const files = new Set<string>()
     const visible: Positioned[] = []
     for (const [ordinal, record] of rows.entries()) {
@@ -167,7 +167,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
     }
     return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible
   }
-  return { membership, filter, whenRead, numbers: reading.numbersFor }
+  return { membership, filter, filterCurrent: (rows: readonly WorkspaceRecord[]) => filter(rows, NONE, true), whenRead, numbers: reading.numbersFor }
 }
 
 export async function visibleIn(tx: Tx, reader: Reader, membershipIn: MembershipIn, rows: WorkspaceRecord[], sourcesIn?: SourcesIn, whenRead?: ReadonlyMap<string, WhenRead>): Promise<WorkspaceRecord[]> {

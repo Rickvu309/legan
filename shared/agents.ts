@@ -255,6 +255,7 @@ export type AgentRun = {
   interrupted: boolean
   moving?: RunMove
   takesMessages?: true
+  messagesStay?: true
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]

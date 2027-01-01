@@ -6,6 +6,7 @@ import { bench, open, type Bench } from './bench.ts'
 import { turnsIn } from '../../runs/testing/turns.ts'
 import { createAi } from '../ai.ts'
 import { createStore } from '../store.ts'
+import { createStillGoes } from '../stillGoes.ts'
 import { createWakeUp } from '../wake.ts'
 
 const ROUNDS = 5
@@ -19,7 +20,10 @@ export async function beside(s: Bench): Promise<Other> {
   return other
 }
 
-export const lookerOf = ({ platform, records, machines, runs }: Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>) => createWakeUp({ platform, ai: createAi({ platform, machines, runs }), store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {} }).look
+type Its = Pick<Other, 'platform' | 'records' | 'machines' | 'runs'>
+const wakeUpOf = ({ platform, records, machines, runs }: Its) => createWakeUp({ platform, ai: createAi({ platform, machines, runs }), store: createStore(platform), records, machines, runs, askAgain: async () => {}, endNotTaken: async () => {}, endOver: async () => {} })
+export const lookerOf = (its: Its) => wakeUpOf(its).look
+export const stillGoesOf = (its: Its) => createStillGoes({ read: wakeUpOf(its).read, runs: its.runs })
 
 const holdOf = ({ platform, me }: Bench, session: string) => (tx: Tx) => createStore(platform).hold(tx, me, session)
 
@@ -122,4 +126,21 @@ export const settle = async (s: Bench, other: Other) => {
 export const clear = async (s: Bench, session: string) => {
   for (const { id, state } of await turnsIn(s.platform.db, s.me, session)) if (state === 'queued' || state === 'running') await s.runs.stop(s.me, id)
   await s.poll(s.desk)
+}
+
+export function beforeQuery({ platform: { db } }: Pick<Other, 'platform'>, when: RegExp, act: () => Promise<unknown>): () => number {
+  const { tx } = db
+  let times = 0
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (!times && when.test(String(sql))) {
+        times++
+        await act()
+      }
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => times
 }
