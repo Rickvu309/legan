@@ -19,21 +19,29 @@ They don't help with a small task, or when each step needs the result of the one
 
 ## Turn it on
 
-Sub-agents are off until you turn them on.
+Sub-agents are off until you turn them on. You need a [connected computer](/get-started/connect-your-computer) with an AI that is signed in.
 
 <Steps>
 <Step title="Open the settings">
 Open **Settings**, then **AI & agents**, and turn on **Let agents start sub-agents**.
 </Step>
 <Step title="Choose which AI may be used">
-Under **AI that sub-agents may use**, turn off what you don't want. An AI that is off is used only when you name it in your message.
+**AI that sub-agents may use** lists the AI accounts on your computers. Those that don't cost money for each use are on at first. Turn off what you don't want. An AI that is off is used only when you name it in your message.
 </Step>
 <Step title="Ask">
 Write your request in a chat. The agent decides whether sub-agents help, or you ask for them: "Use one sub-agent for each hotel."
 </Step>
 </Steps>
 
-This works in chats that you start in Legan, not in email, Telegram or the Factory.
+<Screenshot story="pages-subagent-settings--three-ai-still" alt="The settings for sub-agents: Let agents start sub-agents is on, and each AI below it has its own switch" />
+
+This works in chats that you start in Legan, not in email, Telegram or the Factory. To end it, turn **Let agents start sub-agents** off again. Those at work finish, and no agent starts a new one. The main chat gets their results with your next message.
+
+## What a sub-agent may do
+
+A sub-agent works like your other chats. It can use the web, read the files and documents that the main chat gives it, and make new ones. The files it makes come back to the main chat with its answer.
+
+It never gets more rights than its main chat. If the main chat can't use the web, its sub-agents can't either. A sub-agent can also read your other chats, as far as you allow it under [Your other chats](/product/agent#your-other-chats).
 
 ## Choose the AI, model and computer
 
@@ -74,10 +82,14 @@ For Codex, use `--agent codex` and an address that ends with `/v1`.
 
 ## While they work
 
-The main chat lists them under **Sub-agents**, each with its AI, its computer and what it does now. Select one to open its chat. When all are done, the main chat goes on by itself.
+The main chat lists them under **Sub-agents**, each with its AI, its computer and what it does now. Select one to open its chat. When all are done, the main chat goes on by itself. You can close the page meanwhile.
 
-- **Questions:** a sub-agent asks the main chat first. A question that only you can answer, such as about money or permission, shows **Needs your answer**. Open it and reply.
+<Screenshot story="pages-subagents--at-work-still" alt="A main chat with three sub-agents: one is done, one is working and one waits for its turn. Stop is next to those that aren't done" />
+
+- **Questions:** a sub-agent asks the main chat first. A question that only you can answer, such as about money or permission, shows **Needs your answer**. You also find it in your **Inbox**. Open it and reply, and the sub-agent goes on.
 - **Stop:** select **Stop** next to one, or **Stop all** while the main chat waits. If you stop the main chat while it works, its sub-agents stop too. What they have done stays in their chats.
+
+<Screenshot story="pages-subagents--needs-your-answer-still" alt="A main chat with three sub-agents: one is done, one is working, and Check the visa rules shows Needs your answer" />
 
 ## Limits
 
@@ -91,7 +103,7 @@ The first task of a sub-agent doesn't count as a message. Your next message star
 
 ## What it costs
 
-Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens of the request.
+Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens of the request. To use less, ask for fewer, or write "Don't use sub-agents."
 
 A new sub-agent uses an account that can cost money for each use only if you chose it next to **Sub-agents** in **Router**, or if the main chat already runs on it. Naming it in a message isn't enough.
 
