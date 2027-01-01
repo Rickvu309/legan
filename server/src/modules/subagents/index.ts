@@ -90,7 +90,7 @@ export const subagents: Module<SubagentsHandle> = {
       waits: wakeUp.waits,
     }
     const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, builds: { isOpen: building.isOpen, tools: chat => buildTools({ platform, runs: work, machines: use(machines), building }, chat) }, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
-    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
+    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, builds: building, wishes, stops: { stop, stopAll } })
     return {
       ...handle,
       routes(app) {

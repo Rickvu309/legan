@@ -6,7 +6,7 @@ import { failedMoveOf, isOnTheMove, type FailedMove } from './moving.ts'
 import { tellLeft } from './buildEnded.ts'
 import { stopBuilds } from './unwanted.ts'
 
-type Named = { order: string; key: string; title: string; press: string | null; askedBy: RunId }
+type Named = { order: string; project: string; key: string; title: string; press: string | null; askedBy: RunId }
 type ChatBuild = Named & { attempt: string; n: number; run: RunId; session: string; state: RunState; computer: string; movesTo: string | null; failedMove: FailedMove | null }
 type ChatWait = Named & { press: string; why: LineReason | null }
 export type ChatBuilds = { builds: ChatBuild[]; atWork: number; waiting: ChatWait[]; left: ChatWait[] }
@@ -26,8 +26,8 @@ export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx
   const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt', 'run', 'session', 'target', 'moving', 'unfinished'] }) : []
   const found = attempts.flatMap(({ id, data }) => (data ? [{ ...data, id }] : []))
   const ids = [...new Set([...found, ...pressed].map(({ order }) => order))]
-  const orders = new Map((ids.length ? await records.list(accountId, 'workOrders', { tx, ids, fields: ['key', 'title', 'line'] }) : []).flatMap(({ id, data }) => (data ? [[id, data] as const] : [])))
-  const named = (order: string) => ({ order, key: orders.get(order)?.key ?? '', title: orders.get(order)?.title ?? '' })
+  const orders = new Map((ids.length ? await records.list(accountId, 'workOrders', { tx, ids, fields: ['project', 'key', 'title', 'line'] }) : []).flatMap(({ id, data }) => (data ? [[id, data] as const] : [])))
+  const named = (order: string) => ({ order, project: orders.get(order)?.project ?? '', key: orders.get(order)?.key ?? '', title: orders.get(order)?.title ?? '' })
   const builds = found.toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
     .map(({ id, order, n, state, run, session, target, moving, unfinished }): ChatBuild => ({ ...named(order), attempt: id, n, askedBy: asked.get(id)!.run, press: asked.get(id)!.press, run: run as RunId, session, state: isOnTheMove({ moving }) ? 'stopping' : state, computer: target.machineName, movesTo: isOnTheMove({ moving }) ? moving!.computer : null, failedMove: failedMoveOf({ state, moving, unfinished }) }))
   const built = new Set(builds.map(({ press, order }) => `${press}:${order}`))

@@ -4,6 +4,7 @@ import { HttpError, type AccountId, type Env, type Platform } from '../../platfo
 import type { IdentityHandle } from '../identity/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
+import type { createBuilding } from './building.ts'
 import type { createStop } from './stop.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
@@ -18,13 +19,14 @@ type Deps = {
   store: Store
   runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
+  builds: Pick<ReturnType<typeof createBuilding>, 'shown'>
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'>
 }
 
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
-export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, wishes, stops }: Deps) {
+export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, builds, wishes, stops }: Deps) {
   async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
     const all = await runs.chats.progress(db, workspace, [main, ...subagents])
     const turns = all.filter(({ sessionId }) => sessionId === main)
@@ -35,7 +37,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const requestOf = requestIn(turns)
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
-    return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
+    return { since: turns.at(-1)!.createdAt, webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
   }
 
   async function messagesUsed(workspace: AccountId, session: string): Promise<MessagesUsed | null> {
@@ -68,7 +70,9 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     if (!seen || (seen.asked && !seen.subagents.length)) return wanted
     const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
-    return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) }, ...wanted }
+    const { since, ...facts } = await factsOf(workspace, session, subagents.map(one => one.session))
+    const built = (await builds.shown(workspace, person, session)).map(({ withChatAt, ...one }) => ({ ...one, ...(withChatAt && withChatAt >= since && { withChat: true as const }) }))
+    return { main: { subagents, ready, goesOn, until, ...facts, ...(built.length > 0 && { builds: built }) }, ...wanted }
   }
 
   return (app: Hono<Env>): void => {

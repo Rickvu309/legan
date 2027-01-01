@@ -1,8 +1,8 @@
 import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { StoppedBy } from './store.ts'
 
-export type BuildRow = { press: string; order: string; mainRun: RunId; startedBy: AccountId; at: Date; stoppedBy: StoppedBy | null }
-export type NewBuild = Omit<BuildRow, 'stoppedBy'> & { mainSession: string; requestRun: RunId }
+export type BuildRow = { press: string; order: string; mainRun: RunId; startedBy: AccountId; at: Date; stoppedBy: StoppedBy | null; stoppedAt: Date | null }
+export type NewBuild = Omit<BuildRow, 'stoppedBy' | 'stoppedAt'> & { mainSession: string; requestRun: RunId }
 
 const SHOWN = 60
 
@@ -12,7 +12,7 @@ export const buildStore = {
   },
   async of(q: Queryable, accountId: AccountId, mainSession: string): Promise<BuildRow[]> {
     const { rows } = await q.query<BuildRow>(
-      `select * from (select n, press, work_order as "order", main_run as "mainRun", started_by as "startedBy", created_at as at, stopped_by as "stoppedBy"
+      `select * from (select n, press, work_order as "order", main_run as "mainRun", started_by as "startedBy", created_at as at, stopped_by as "stoppedBy", stopped_at as "stoppedAt"
          from subagents_builds where account_id = $1 and main_session = $2 order by n desc limit ${SHOWN}) newest order by n`, [accountId, mainSession])
     return rows
   },
@@ -20,8 +20,8 @@ export const buildStore = {
     const { rows } = await q.query<{ n: number }>('select count(*)::int as n from subagents_builds where account_id = $1 and request_run = $2', [accountId, requestRun])
     return rows[0]?.n ?? 0
   },
-  async stopped(tx: Tx, accountId: AccountId, presses: readonly string[], by: StoppedBy): Promise<void> {
-    if (presses.length) await tx.query('update subagents_builds set stopped_by = $3 where account_id = $1 and press = any($2) and stopped_by is null', [accountId, presses, by])
+  async stopped(tx: Tx, accountId: AccountId, presses: readonly string[], by: StoppedBy, at: Date): Promise<void> {
+    if (presses.length) await tx.query('update subagents_builds set stopped_by = $3, stopped_at = $4 where account_id = $1 and press = any($2) and stopped_by is null', [accountId, presses, by, at])
   },
   async forget(tx: Tx, accountId: AccountId, mainSession: string): Promise<void> {
     await tx.query('delete from subagents_builds where account_id = $1 and main_session = $2', [accountId, mainSession])

@@ -9,6 +9,7 @@ create table subagents_builds (
   started_by text not null,
   created_at timestamptz not null,
   stopped_by text check (stopped_by in ('person', 'main_agent', 'with_main')),
+  stopped_at timestamptz,
   primary key (account_id, press, work_order)
 );
 create index subagents_builds_main on subagents_builds (account_id, main_session, n);
