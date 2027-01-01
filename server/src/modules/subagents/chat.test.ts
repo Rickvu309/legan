@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
+import { CHATS_TO_STOP, forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
 import { askRun, asker, office, send, FORKS, leaves, oldChat, question } from './testing/asks.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
+import { beforeQuery } from './testing/sideBySide.ts'
 import { family } from './testing/turns.ts'
 import { calm, give, PRICES, TO, turnsOf, working } from './testing/work.ts'
 
@@ -115,7 +116,8 @@ test('a person stops one sub-agent, then all of them, and reads who stopped each
   assert.deepEqual(await (await read(s, one)).json(), { subagent: { of: session, stoppedBy: 'person' } })
   assert.equal(await press(s, `${two}/stop-all`), 404, 'a sub-agent has none of its own')
   assert.equal(await press(s, `${session}/stop`), 404)
-  assert.equal(await press(s, `${session}/stop-all`), 2)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  assert.deepEqual(await (await read(s, one)).json(), { subagent: { of: session, stoppedBy: 'person' } })
   assert.deepEqual(await (await read(s, two)).json(), { subagent: { of: session, stoppedBy: 'with_main' } })
 })
 
@@ -148,7 +150,7 @@ test('in a shared workspace only the person who started them reads and stops the
   await put('Restricted')
   assert.equal((await read(s, two, owner)).status, 404)
   assert.equal(await press(s, `${two}/stop`, owner), 404)
-  assert.equal(await press(s, `${session}/stop-all`, owner), 2, 'the main chat is still open')
+  assert.equal(await press(s, `${session}/stop-all`, owner), 1, 'only the second sub-agent still needs a stop')
 })
 
 test('the sub-agents of a chat that its person may no longer open are not stopped from there', async () => {
@@ -276,4 +278,93 @@ test('tokens of a chat that works for another chat', async () => {
   const { used: first } = await mainOf(s, a.sessionId)
   assert.deepEqual(used, { all: 31, cached: 0, notCounted: 0, others: 1 })
   assert.deepEqual(first, { all: 27, cached: 0, notCounted: 0, others: 1 })
+})
+
+test('a stop in the sub-agent’s own chat leaves only the other two to stop with the main chat', async () => {
+  const s = await bench()
+  const { session, subs, specs } = await family(s, 3)
+  await s.runs.stop(s.me, subs[0]!.run)
+  await s.report(specs[0]!, [{ type: 'stopped' }])
+  assert.equal(await press(s, `${session}/stop-all`), 2)
+  for (const spec of specs.slice(1)) await s.report(spec, [{ type: 'stopped' }])
+  await calm(s)
+  const seen = await mainOf(s, session)
+  assert.deepEqual(seen.subagents.filter(one => one.stoppedBy === 'with_main').map(one => one.session), subs.slice(1).map(one => one.session))
+  assert.deepEqual(await (await read(s, subs[0]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
+})
+
+test('a stop by the main agent stays its own when the person stops the whole chat before the computer replies', async () => {
+  const s = await bench()
+  const { main, session, subs, specs } = await family(s, 2)
+  await s.report(main, [])
+  assert.match((await send(s, main, 'stop_subagent', { chat: 'A1' }).told()).text, /is stopped/)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  assert.equal(await press(s, `${session}/stop-all`), 0)
+  for (const spec of specs) await s.report(spec, [{ type: 'stopped' }])
+  await calm(s)
+  assert.deepEqual((await mainOf(s, session)).subagents.map(one => one.stoppedBy), ['main_agent', 'with_main'])
+  assert.deepEqual(await (await read(s, subs[0]!.session)).json(), { subagent: { of: session, stoppedBy: 'main_agent' } })
+})
+
+test('a finished main turn stays asleep after Stop all and the person’s next message gets the earlier result once', async () => {
+  const s = await bench()
+  const { main, session, subs, specs, wakes, write, turns } = await family(s, 2)
+  await s.done(specs[0]!, { text: 'Nine sacks.' })
+  await s.done(main)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  await s.report(specs[1]!, [{ type: 'stopped' }])
+  await calm(s)
+  assert.deepEqual(await wakes(), [])
+  assert.deepEqual(await (await read(s, subs[0]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
+  const next = await write()
+  assert.equal((await turns()).at(-1)!.prompt.match(/Nine sacks\./g)?.length, 1)
+  await s.done(await s.works(next.id))
+  await calm(s)
+  assert.deepEqual(await wakes(), [])
+})
+
+test('a second stop on a new turn counts only its own queued sub-agent', async () => {
+  const s = await bench()
+  const { session, main, specs, subs, write } = await family(s, 1)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  await s.report(main, [{ type: 'stopped' }])
+  await s.report(specs[0]!, [{ type: 'stopped' }])
+  await calm(s)
+  const next = await s.works((await write()).id)
+  const queued = await s.started(next.id)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  await calm(s)
+  assert.equal((await s.run(queued.run)).state, 'stopped')
+  assert.deepEqual((await mainOf(s, session)).subagents.filter(one => one.stoppedBy === 'with_main').map(one => one.session), [queued.session])
+  assert.deepEqual(await (await read(s, subs[0]!.session)).json(), { subagent: { of: session, stoppedBy: 'with_main' } })
+})
+
+test('a lost sub-agent that can still be stopped counts once and the earlier stop keeps its author', async () => {
+  const s = await bench()
+  const { main, session, subs, specs } = await family(s, 2)
+  await s.done(main)
+  for (const spec of specs) await s.report(spec, [])
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  for (const spec of specs) assert.equal((await s.run(spec.id)).state, 'lost')
+  assert.equal(await press(s, `${subs[0]!.session}/stop`), 1)
+  assert.equal(await press(s, `${session}/stop-all`), 1)
+  assert.equal(await press(s, `${session}/stop-all`), 0)
+  await calm(s)
+  assert.deepEqual((await mainOf(s, session)).subagents.map(one => one.stoppedBy), ['person', 'with_main'])
+  for (const spec of specs) assert.equal((await s.run(spec.id)).stopRequested, true)
+})
+
+test('a sub-agent that finishes between the first look and the stop keeps its result', async () => {
+  const s = await bench()
+  const { main, session, specs, subs, write, turns, wakes } = await family(s, 1)
+  await s.done(main)
+  const met = beforeQuery(s, CHATS_TO_STOP, () => s.done(specs[0]!, { text: 'Nine sacks.' }))
+  assert.equal(await press(s, `${session}/stop-all`), 0)
+  assert.equal(met(), 1)
+  await calm(s)
+  assert.deepEqual(await wakes(), [])
+  assert.deepEqual(await (await read(s, subs[0]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
+  await write()
+  assert.match((await turns()).at(-1)!.prompt, /Nine sacks\./)
 })
