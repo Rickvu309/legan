@@ -10,6 +10,8 @@ export type Carried = { outside: boolean; usedWeb: boolean }
 
 export const CLEAN = "(r.mode = 'work' and r.web)"
 
+export const AGENT_SAID = `(message <> '' and repeats is null and quote @> '[{"wrote":{"by":"connection"}}]')`
+
 const BEFORE = 'e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n'
 
 const NOTHING: Carried = { outside: false, usedWeb: false }
@@ -57,15 +59,16 @@ export async function passOnChats(q: Queryable, accountId: AccountId, runId: Run
   )
 }
 
-export async function carriedIn(q: Queryable, accountId: AccountId, sessionId: string): Promise<{ ids: string[]; files: FileId[]; runs: RunId[] }> {
-  const { rows } = await q.query<{ ids: string[]; files: FileId[]; runs: RunId[] }>(
+export async function carriedIn(q: Queryable, accountId: AccountId, sessionId: string): Promise<{ ids: string[]; files: FileId[]; runs: RunId[]; agentWords: string | null }> {
+  const { rows } = await q.query<{ ids: string[]; files: FileId[]; runs: RunId[]; said: Date | null }>(
     `select array(select document_id union select project_id union select unnest(given) union select jsonb_array_elements_text(sources)
          union select input ->> 'document' from jsonb_array_elements(inputs) input union select place ->> 'document' from jsonb_array_elements(quote) place) as ids,
        array(select input ->> 'fileId' from jsonb_array_elements(inputs) input where input ->> 'document' is null) as files,
-       array(select place ->> 'run' from jsonb_array_elements(quote) place where place ->> 'carried' = 'true') as runs
+       array(select place ->> 'run' from jsonb_array_elements(quote) place where place ->> 'carried' = 'true') as runs,
+       case when ${AGENT_SAID} then created_at end as said
      from runs_runs where account_id = $1 and session_id = $2 and turn is null`,
     [accountId, sessionId],
   )
   const once = <T extends string>(of: (row: (typeof rows)[number]) => readonly T[]) => [...new Set(rows.flatMap(of).filter(Boolean))]
-  return { ids: once(row => row.ids), files: once(row => row.files), runs: once(row => row.runs) }
+  return { ids: once(row => row.ids), files: once(row => row.files), runs: once(row => row.runs), agentWords: rows.flatMap(({ said }) => said?.toISOString() ?? []).toSorted().at(-1) ?? null }
 }
