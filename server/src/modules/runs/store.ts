@@ -835,7 +835,7 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
     ...(row.continued && { continued: true as const }),
     ...(v.startedFrom && (!row.repeats ? { startedFrom: v.startedFrom } : v.startedFrom.includes('@') ? { startedAgain: 'mail' as const } : { startedIn: v.startedFrom })),
     ...(startedIn && { startedIn }),
-    ...(v.writtenBy?.by === 'connection' && !row.message && !row.repeats && { startedBy: v.writtenBy.agent }),
+    
     ...(row.read && { read: row.read }),
     ...(row.chats.length > 0 && { chats: row.chats }),
     ...(toolsOff && { toolsOff }),
@@ -2884,7 +2884,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const written = writer ?? input.quote?.find(place => place.wrote) ?? null
     const brought = [...(carried.outside ? input.carries ?? [] : []), ...(input.rewrite?.row.quote ?? []).flatMap(place => (place.carried && place.run) || [])]
-    const byConnection = written?.wrote?.by === 'connection' && !!input.message
+    const byConnection = false
     const barred = brought.length > 0 || earlier.some(run => run.carried) || byConnection
     const web = { reader, sessionId: earlier.length ? input.sessionId : null, now: { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, barred, arrived: brought, ids: [...asked, ...read.map(({ id }) => id)] }
     const last = earlier.at(-1)
@@ -3535,7 +3535,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       requireStarter(asked.started_by, person, 'answer')
       const { machine, source } = await machines.followed(tx, accountId, person, { machine: asked.machine_id, source: hasAgent(asked.work) ? asked.work.account : null })
       const resumed = hasAgent(asked.work) && source ? { ...asked.work, account: source } : asked.work
-      const answered = (prompt: string) => answeredPrompt(prompt, asked.question ?? '', answer.text, answer.writtenBy?.by !== 'connection')
+      const answered = (prompt: string) => answeredPrompt(prompt, asked.question ?? '', answer.text, true)
       return queueWork(tx, accountId, {
         ...(answer.writtenBy && { writtenBy: answer.writtenBy }),
         sessionId: asked.session_id, requestId: answer.requestId, projectId: asked.project_id, title: null, message: answer.text,

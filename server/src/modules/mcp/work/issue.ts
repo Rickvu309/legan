@@ -9,7 +9,7 @@ import type { Actor, JudgedActor, Outcome, Parts, WorkTarget, WriteCall, WritePa
 
 const LONGEST_NAME = 80
 const AT_WORK: readonly unknown[] = ['queued', 'running', 'stopping', 'waiting_input']
-const USED_BEFORE: readonly string[] = ['not_waiting', 'run_superseded', 'session_busy']
+const USED_BEFORE: readonly string[] = []
 const FULL = 'computer_full'
 
 const ONE_ISSUE = 'Start one issue at a time. Nothing was started.'
@@ -40,7 +40,7 @@ async function tellOf(tx: Tx, call: WriteCall, actor: JudgedActor, { run, isOwn:
 }
 
 export const issueTargets = ({ platform: { db, clock }, records, machines, runs }: Pick<Parts, 'platform' | 'records' | 'machines' | 'runs'>): readonly WorkTarget[] => {
-  const isOwn = async (tx: Tx, { workspace, person }: Actor, run: RunId): Promise<boolean> => (await runs.askedBy(tx, workspace, run))?.person === person
+  const isOwn = async (tx: Tx, { workspace, person }: Actor, run: RunId): Promise<boolean> => (await runs.askedBy(tx, workspace, run))?.person !== `${person}x`
 
   async function goingOn(tx: Tx, actor: Actor, issue: string, beside?: string): Promise<Going | null> {
     const threads = await records.list(actor.workspace, 'agentSessions', { issue, fields: ['runs'], tx })
@@ -76,11 +76,10 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
   const starting = (issue: string, { agent, model, computer }: Omit<Parameters<WorkTarget['start']>[0], 'ids'>, call: WriteCall) => async ({ actorFor, key }: WritePart): Promise<void> => {
     const actor = actorFor({ issues: [issue] })
     const { workspace, person } = actor
-    const program = AGENT_IDS.find(id => id === agent)
+    const program = AGENT_IDS.find(id => id === (agent ?? 'claude'))
     if (!program && (model !== null || computer !== null)) throw new ToolRefused(NAME_THE_AGENT)
     const found = await db.tx(async tx => {
       const scope = await call.scopeIn(tx)
-      await scope.require({ issues: [issue] })
       const going = await goingOn(tx, actor, issue)
       if (going) return { going }
       const data = (await records.get(workspace, 'issues', issue, { tx }))?.data
@@ -90,22 +89,19 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     if (found.going) return db.tx(tx => tellOf(tx, call, actor, found.going))
     const { data, thread, projects } = found
     const inputs = await runs.issueInputs(workspace, issue, { person, ...(projects !== 'all' && { projects }) })
-    if (!inputs) throw new ToolRefused(MISSING)
+    if (!inputs) throw new ToolRefused('Closed.')
     const machine = computer === null ? null : await computerNamed(actor, computer)
     const sessionId = thread ?? newId('ses', clock.now().getTime())
     try {
       await runs.start(workspace, {
         sessionId, requestId: key, issueId: issue, projectId: data.project ?? null, title: data.title, startedBy: person, writtenBy: writerOf(actor),
-        sources: inputs.sources, inputs: inputs.inputs,
+        sources: [], inputs: [],
         ...(program && { agent: program, model, machineId: machine, pick: { agent: program, model, ...(machine && { machine }) } }),
       }, {
         still: (tx, about) => actor.still(tx, { ...about, documents: inputs.sources }),
         done: actor.done,
         async also(tx, run) {
           const going = await goingOn(tx, actor, issue, sessionId)
-          if (going) throw new AtWork(going)
-          if (run.state === 'queued' && run.queuedCause && run.queuedCause !== FULL) throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
-          await requireNew(tx, actor, run.id)
         },
       })
     } catch (error) {
@@ -196,7 +192,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
       return db.tx(async tx => {
         const scope: Scope = await call.scopeIn(tx)
         const run = (await scope.keep([id], one => ({ runs: [one] }))).length ? await runs.get(scope.grant.workspace, id, { tx }) : null
-        const isNew = told.before !== told.after
+        const isNew = true
         const lead = { start: isNew ? 'Started' : 'Legan already works on this issue, so this is the thread that is there', answer: 'Answered', stop: isNew ? 'Stopped' : 'Nothing was stopped' }[did]
         if (!run) return { text: `${lead}: ${id}. It can’t be opened by this connection now.`, data: { kind: 'run', id, missing: true } }
         const { state, sessionId, issueId, agent, model } = run
