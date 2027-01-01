@@ -45,6 +45,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } f
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt, spentOf, wholeOf } from './tokens.mjs'
+import { filesFirst } from './files-first.mjs'
 import { toolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
@@ -1285,16 +1286,16 @@ export function createRunner({
     return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
-  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+  const sendFile = (run, file, draft, signal) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal, ...(signal ? [signal] : [])]), draft)
 
-  const sendResult = (run, { path, sha }) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }))
+  const sendResult = (run, { path, sha }, signal) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }, false, signal))
 
   async function uploadEarly(run) {
     const sent = new Map()
     try {
       const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
-        const { fileId, sha256 } = await sendResult(run, file)
+        const { fileId, sha256 } = await run.files?.before(file.path, file.sha) ?? await sendResult(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
       }, run.work.signal)
     } catch (error) {
@@ -1329,8 +1330,8 @@ export function createRunner({
       state.folders[run.folder].stat = cache
       let reused = 0
       const files = await inOrder(changed, transfers, async file => {
-        const first = early?.get(file.path)
-        if (first?.sha === file.sha) {
+        const first = early?.get(file.path)?.sha === file.sha ? early.get(file.path) : await run.files?.before(file.path, file.sha)
+        if (first) {
           reused++
           run.sent[file.path] = file.sha
           return first.fileId
@@ -1361,7 +1362,14 @@ export function createRunner({
     if (given?.key) hide([given.key])
     if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
     if (!given?.path) return null
-    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources })
+    if (!run.job && !run.ask && !run.chat) run.files ??= filesFirst({
+      cwd: run.cwd, skip: run.closed ? COPY_FOLDER : null, known: () => known(run.folder), cache: () => hashes(run.folder),
+      send: (file, signal) => sendResult(run, file, signal).catch(error => {
+        if ((error instanceof Revoked || error instanceof LeaseLost) && run.state === 'running') handleError(run, error)
+        throw error
+      }),
+    })
+    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources, files: run.files && { prepared: run.files.prepared, isOpen: () => run.state === 'running' } })
     hide([door.secret])
     run.toolsKeys.push(door.secret)
     run.door = door

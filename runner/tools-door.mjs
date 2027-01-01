@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { NotSent, partsWithFiles } from './files-first.mjs'
 import { START_MS } from './tools.mjs'
 
 const PATH = '/tools'
@@ -37,6 +38,8 @@ async function textOf(answer, onLife) {
 }
 
 const wayAgain = ({ annotations, _meta: meta }) => (annotations?.readOnlyHint === true ? 'reads' : meta?.['legan/repeats'] === SAME_ID ? SAME_ID : null)
+
+const fieldOf = ({ _meta: meta }) => (typeof meta?.['legan/files'] === 'string' ? meta['legan/files'] : null)
 
 async function bodyOf(req) {
   if (Number(req.headers['content-length']) > MOST_ASKED) return null
@@ -76,23 +79,24 @@ export function placesFor(most) {
   return { take, give }
 }
 
-export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
+export function toolsDoor({ ask, files = null, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
   const secret = randomBytes(32).toString('base64url')
   const wanted = digest(`Bearer ${secret}`)
   const over = new AbortController()
   const known = new Map()
   const atLegan = placesFor(MOST_AT_ONCE)
   let again = new Map()
+  let taking = new Map()
   let host = null
   let folder = null
   let isOnce = false
   let atOnce = 0
 
-  async function twice(body, { signal, version, call, firstMs = null, onLife = () => {} }) {
+  async function twice(body, { signal, version, call, files: isSent, firstMs = null, onLife = () => {} }) {
     for (let isAgain = false; ; isAgain = true) {
       const limits = [signal, ...(firstMs && !isAgain ? [AbortSignal.timeout(firstMs)] : [])]
       try {
-        const answer = await ask(body, { signal: AbortSignal.any(limits), version, call, keeps: true, isNew: isAgain })
+        const answer = await ask(body, { signal: AbortSignal.any(limits), version, call, ...(isSent && { files: isSent }), keeps: true, isNew: isAgain })
         if (isAgain || !BROKEN.has(answer.status)) return { status: answer.status, type: answer.headers.get('content-type'), text: await textOf(answer, onLife) }
         await answer.body?.cancel()
       } catch (error) { if (isAgain || signal.aborted) throw error }
@@ -105,7 +109,10 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_
     const { status, text } = await twice(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]), firstMs: readMs })
     const result = status === 200 ? parsed(text.toString())?.result : null
     if (!isRight(result)) return null
-    if (method === 'tools/list') again = new Map(result.tools.flatMap(tool => (tool && wayAgain(tool) ? [[tool.name, wayAgain(tool)]] : [])))
+    if (method === 'tools/list') {
+      again = new Map(result.tools.flatMap(tool => (tool && wayAgain(tool) ? [[tool.name, wayAgain(tool)]] : [])))
+      taking = new Map(result.tools.flatMap(tool => (tool && fieldOf(tool) ? [[tool.name, fieldOf(tool)]] : [])))
+    }
     return result
   }
 
@@ -127,16 +134,33 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_
     } finally { atLegan.give() }
   }
 
-  async function send(body, { method, params }, res, { signal, version }) {
+  async function withFiles(asked, res, { signal, version }) {
+    const { id, params } = asked
+    const field = taking.get(params.name)
+    let ready
+    try {
+      ready = await files.prepared(params.arguments, field, signal)
+    } catch (error) {
+      if (!(error instanceof NotSent)) throw error
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: error.message }], isError: true } }))
+    }
+    return pass(JSON.stringify({ ...asked, params: { ...params, arguments: ready.args } }), asked, res, { signal, version, isSent: ready.isChecked })
+  }
+
+  const hasFiles = ({ method, params }) => method === 'tools/call' && taking.has(params?.name) && !!files?.isOpen() && partsWithFiles(params.arguments, taking.get(params.name)).length > 0
+
+  const send = (body, asked, res, how) => hasFiles(asked) ? withFiles(asked, res, how) : pass(body, asked, res, how)
+
+  async function pass(body, { method, params }, res, { signal, version, isSent = false }) {
     const way = method === 'tools/call' ? again.get(params?.name) : null
     if (way) {
       const begin = (status, type) => { if (!res.headersSent) res.writeHead(status, { 'content-type': type ?? 'application/json' }) }
-      const { status, type, text } = await twice(body, { signal, version, ...(way === SAME_ID ? { call: randomBytes(16).toString('hex') } : { firstMs: readMs }), onLife: (life, answer) => { begin(answer.status, answer.headers.get('content-type')); res.write(life) } })
+      const { status, type, text } = await twice(body, { signal, version, files: isSent, ...(way === SAME_ID ? { call: randomBytes(16).toString('hex') } : { firstMs: readMs }), onLife: (life, answer) => { begin(answer.status, answer.headers.get('content-type')); res.write(life) } })
       if (res.headersSent && status !== res.statusCode) return res.destroy()
       begin(status, type)
       return res.end(text)
     }
-    const answer = await ask(body, { signal, version })
+    const answer = await ask(body, { signal, version, ...(isSent && { files: isSent }) })
     res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'application/json' })
     if (!answer.body) return res.end()
     await pipeline(Readable.fromWeb(answer.body), res)
