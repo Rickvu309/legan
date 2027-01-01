@@ -2,11 +2,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
-import { isHubKey, type MachinesHandle } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, NextAccount, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
-import { accountNow, decide, mayUse, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
+import { accountNow, decide, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
@@ -65,6 +65,7 @@ const REFUSED: Record<Exclude<Refusal, 'machine_unknown' | 'cannot_start' | 'onl
   agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
+  personal_plan: computerCredential.PERSONAL_PLAN.error,
 }
 
 function notThere({ kind, pick, machine, starter }: Asked, { computers, blocked }: Known): string {
@@ -79,12 +80,18 @@ function notThere({ kind, pick, machine, starter }: Asked, { computers, blocked 
   return `${agent} isn’t ready on “${computer.name}”. Choose another computer or another agent.`
 }
 
-type Visible = Known & { ownComputers: Known['computers'] }
+type Visible = Known & { ownComputers: Known['computers']; starter: string }
 
 function visibleTo(kind: WorkKind, starter: string, given: Known): Visible {
   const visible = visibleFor(kind, starter, given)
   const own = visible.computers.filter(c => mayUse(c, starter))
-  return { ...visible, ownComputers: own, ...given.forComputers(new Set(own.map(c => c.id))) }
+  const shared = own.some(c => c.owner !== starter)
+  const owned = shared ? own.filter(c => c.owner === starter) : own
+  const personal = given.forComputers(new Set(owned.map(c => c.id)))
+  const places = shared ? visible.places.map(place => place.owner === starter || place.hub !== undefined ? place : {
+    ...place, label: nameOf(place.agent), shares: false,
+  }) : visible.places
+  return { ...visible, places, ownComputers: own, starter, ...personal }
 }
 
 const leftAt = ({ left }: Known, source: string | null | undefined) => (source ? left.get(source) : undefined)
@@ -94,8 +101,8 @@ const USES: Partial<Record<WorkKind, AgentAbility>> = { ...NEEDS, build: 'builds
 export const waitsForChoice = (agent: string, kind: WorkKind, outside: Holds | null): boolean =>
   listed(agent)?.byChoice === true && can(agent, USES[kind] ?? 'documents') && (!outside || outside(agent))
 
-function toChoose(kind: WorkKind, outside: boolean, known: Known, own: Known['computers']): ToChoose | null {
-  const ready = factsFor(kind, '', known, { outside }).places.filter(place => place.state === 'ready' && isAgent(place.agent) && own.some(c => c.id === place.machine))
+function toChoose(kind: WorkKind, outside: boolean, known: Visible, own: Known['computers']): ToChoose | null {
+  const ready = factsFor(kind, known.starter, known, { outside }).places.filter(place => place.state === 'ready' && isAgent(place.agent) && own.some(c => c.id === place.machine) && computerCredential.mayUseComputerCredential(place, known.starter, computerCredential.credentialAt(place)))
   return ready[0] && ready.every(({ agent }) => waitsForChoice(agent, kind, outside ? known.holds : null)) ? { agent: ready[0].agent, computer: ready[0].machineName } : null
 }
 
@@ -126,7 +133,7 @@ export function placeAgain(kind: WorkKind, { bound: before, picked_account }: { 
   return { ...placed, bound, picked, ...(moved && { model: ordered.model }), hubEnded: known.ended(placed.source), ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known, { outside }) }
 }
 
-function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Known) {
+function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Visible) {
   if (refused === 'agent_not_for_builds') return { reason: refused, text: notForBuilds(named ?? ''), machine: null, account: null }
   const hub = hubRefusal(asked.pick?.source)
   if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
@@ -153,8 +160,8 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
   return holder ? { reason: refused, text, machine: holder.id, account: null } : { reason: refused, text, machine: near, account }
 }
 
-const signInAt = (known: Known, source: string | null, machine: string | null): string | null =>
-  accountAt(known.places.find(place => place.source === source && place.machine === machine))
+const signInAt = (known: Known, source: string | null, machine: string | null, starter: string): string | null =>
+  accountAt(known.places.find(place => place.source === source && place.machine === machine && computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place))))
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 
@@ -198,7 +205,7 @@ export function choose(asked: Asked, given: Known): Choice {
     const { reason, text } = refusal(asked, decision, known)
     throw new HttpError(reason === 'cannot_start' || reason === AGENT_UNKNOWN.reason ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
-  return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known, { outside: asked.outside }) }
+  return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine, asked.starter), waiting: decision.bound && says(asked.kind, decision.bound, decision, known, { outside: asked.outside }) }
 }
 
 export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKind; pick?: SourcePick | null; agent?: Bound['agent'] | null }, settings: unknown, latest: (Pick<Earlier, 'source' | 'agent'> & { bound: Bound | null }) | null = null): boolean {
@@ -225,7 +232,7 @@ export function answerFor(asked: Asked, given: Known): SourceAnswer {
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
   const { agent, source, label, model, machine, reason, because, lender, bound, picked, hubBecause } = decision
   return {
-    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...(isPicked(picked, { source, account: bound?.account }, known) && { pickedAccount: true as const }), ...(bound?.brought && { brought: true as const }), ...orderIn(bound) },
+    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine, asked.starter), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...(isPicked(picked, { source, account: bound?.account }, known) && { pickedAccount: true as const }), ...(bound?.brought && { brought: true as const }), ...orderIn(bound) },
     waiting: bound && says(asked.kind, bound, decision, known, { outside: asked.outside, unsent: true }),
     refused: null,
   }

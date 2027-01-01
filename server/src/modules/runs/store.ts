@@ -4,7 +4,7 @@ import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from 
 import { cut, HttpError, newId, retryLocks, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
-import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
@@ -12,7 +12,7 @@ import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
-import { carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
+import { behindRead, carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
 import { chats as chatStore, planLimit, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -58,7 +58,7 @@ import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { isPicked, withCosts, type Mark, type PickedAccount } from './accountOrder.ts'
 import { createHubMoving, renameEnded } from './hubMove.ts'
-import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
+import { hubBecause, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor, type OpenChats } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -427,10 +427,10 @@ function targetOf(computers: readonly Computer[], machineId: MachineId | null): 
   return { machineId: null, moved: true }
 }
 
-function goneTarget(computers: readonly Computer[], row: Pick<RunRow, 'work' | 'machine_id' | 'source_reason'>): { name: string; change: MachineChange } | null {
-  if (chosenByHand(row) && !computers.some(c => c.id === row.machine_id)) return { name: 'The computer you chose', change: 'revoked' }
+function goneTarget(computers: readonly Computer[], row: Pick<RunRow, 'work' | 'machine_id' | 'source_reason' | 'started_by'> & { missing?: boolean }): { name: string; change: MachineChange } | null {
+  const chosen = computers.find(c => c.id === row.machine_id && (row.missing || mayUse(c, row.started_by)))
+  if (chosenByHand(row) && !chosen) return { name: 'The computer you chose', change: 'revoked' }
   if (!row.work) return null
-  const chosen = computers.find(c => c.id === row.machine_id)
   if (!chosen) return { name: 'The computer chosen for this work', change: 'revoked' }
   return chosen.pausedAt ? { name: `“${chosen.name}”`, change: 'paused' } : null
 }
@@ -609,8 +609,8 @@ function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pi
   return waitsOnWindows(chosen ? `“${chosen.name}”` : 'Your computer', chosen ? 'Choose a Mac or a Linux computer, then send this again' : 'Use a Mac or a Linux computer, and the work begins')
 }
 
-function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, allPlaces: readonly SourcePlace[], run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind, holds: Holds): Waiting | null {
-  const { places, signIns } = ownOnly(computers, allPlaces, allSignIns)
+function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, allPlaces: readonly SourcePlace[], run: Pick<RunRow, 'agent' | 'work' | 'mode' | 'started_by'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind, holds: Holds): Waiting | null {
+  const { places, signIns } = ownOnly(run.started_by, computers, allPlaces, allSignIns)
   const through = standIns(places, signIns, machineId)
   const all = asSignedIn(computers, signIns, through, places.some(place => place.hub !== undefined))
   const waiting = waitingForRun(all.computers, all.signIns, run, machineId, moved, triesWindows, kind, holds)
@@ -1542,6 +1542,7 @@ export type Store = {
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
   factoryAccessEnded(tx: Tx, workspace: AccountId, run: RunId): Promise<typeof FACTORY_ACCESS_LOST | null>
+  mayPassCode(tx: Tx, workspace: AccountId, run: RunId, credentialOn?: MachineId): Promise<typeof FACTORY_ACCESS_LOST | typeof computerCredential.PERSONAL_PLAN | null>
   checkFactoryAccess(machine: Machine, runId: RunId, leaseToken: string): Promise<{ allowed: true }>
   codeFor(machine: Machine, runId: RunId, leaseToken: string): Promise<{ grant: string }>
   keepsCode(machine: Machine, runId: RunId, leaseToken: string, told: Told): Promise<{ keep: true }>
@@ -2496,7 +2497,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: NotedKinds | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' in ('moved', 'refused'), false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason' | 'read_runs'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: NotedKinds | null; given: string[] | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' in ('moved', 'refused'), false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, given, read_runs, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2841,7 +2842,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const outsideNow = createOutsideNow(records, stored.origins, async (accountId, runIds, tx) => {
     const rows = await givenIn(accountId, runIds, tx)
-    return new Map(runIds.map(id => [id, upTo(rows, id).map(row => ({ ...row, given: row.given.filter(source => !isWatched(row.kinds, source)) }))]))
+    const turns = runIds.map(id => upTo(rows, id))
+    const behind = await behindRead(tx ?? db, accountId, turns.map(before => before.flatMap(turn => turn.read_runs)))
+    return new Map(runIds.map((id, at) => [id, [
+      ...turns[at]!.map(({ read, given, kinds, files, project_id }) => ({ read, files, given: given.filter(source => !isWatched(kinds, source)), projects: project_id ? [project_id] : [] })),
+      { read: [], given: [], ...behind[at]! },
+    ]]))
   })
 
   async function watchedIn(accountId: AccountId, runIds: readonly RunId[], tx?: Tx): Promise<ReadonlySet<string>> {
@@ -2972,6 +2978,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return null
   }
 
+  async function readBefore(accountId: AccountId, earlier: Earlier): Promise<boolean> {
+    if (earlier.some(run => run.read_runs.length)) return true
+    const ids = earlier.flatMap(run => [...run.given ?? [], ...(run.project_id ? [run.project_id] : [])])
+    return ids.length > 0 && records.anyOutside(db, accountId, [...new Set(ids)])
+  }
+
   async function gather(accountId: AccountId, sent: About) {
     const { sourceIds, kinds, projectId, factory, earlier, cutoff, sources, documentId } = await sessionContext(accountId, sent)
     const input = { ...sent, documentId, sources }
@@ -3005,7 +3017,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const answerOf = (record: WorkspaceRecord | null | undefined) => barred ? false : mayUseWeb(reader, { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
     const last = earlier.at(-1)
-    const hadOutside = !!last && (input.wasBrought || earlier.some(run => run.written)) && (await outsideNow(accountId, [last.id])).size > 0
+    const isJudged = chat || factory !== null || earlier.some(run => run.mode === 'outside')
+    const hadOutside = !!last && (input.wasBrought || earlier.some(run => run.written) || (!isJudged && await readBefore(accountId, earlier))) && (await outsideNow(accountId, [last.id])).size > 0
     const isOutside = !!written && (input.messageCarries ? await carriedBy(db, accountId, input.startedBy ?? accountId, input.messageCarries, runIds => outsideNow(accountId, runIds)) : carried).outside
     const answer = answerOf(holder)
     return {
@@ -3499,6 +3512,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
+      const direct = !chosen && input.machineId && computers.find(computer => computer.id === input.machineId)
+      if (direct && direct.owner !== input.startedBy) {
+        const signIn = signIns.find(reported => reported.machine === direct.id && reported.agent === agent)
+        if (!computerCredential.mayUseComputerCredential(direct, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, computerCredential.PERSONAL_PLAN.reason, computerCredential.PERSONAL_PLAN.error)
+      }
       mustKnow(input.knows, agent)
       const cannot = cannotConverse({ mode: reach.mode, agent })
       if (cannot) throw new HttpError(422, cannot.reason, cannot.error)
@@ -3517,7 +3535,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
       const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null, ...(chosen?.anyOf && { anyOf: chosen.anyOf }) }
-      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId), kind, holdsIn(accountId))
+      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode, started_by: input.startedBy }, target.machineId, target.moved, triesWindows(accountId), kind, holdsIn(accountId))
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -3629,6 +3647,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const answered = (answers || again) && latest ? latest : null
     const before = answered ?? (kind === 'build' && (platform.config.router || !input.pick) ? await latestBuildOf(tx, accountId, input.sessionId) : null)
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
+    if (hasAgent(input.work) && held.owner !== input.startedBy && !hub && !isAddress(input.work.account)) {
+      const { account } = input.work
+      const signIn = (await looks.signIns()).find(reported => reported.id === account && reported.machine === input.machineId)
+      if (!computerCredential.mayUseComputerCredential(held, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, computerCredential.PERSONAL_PLAN.reason, computerCredential.PERSONAL_PLAN.error)
+    }
     const pick = input.pick ? await looks.pick(input.pick, input.startedBy) : (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
     if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
@@ -4083,7 +4106,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { agent, source } = settingFor('thread', settings)
     if (isHubKey(source)) {
       const hubs = await machines.hubs.others(tx ?? db, accountId)
-      const state = hubs.state.forComputers(new Set((await turnComputers(accountId, tx)).map(c => c.id)))
+      const state = hubs.state.forComputers(new Set((await turnComputers(accountId, tx)).flatMap(c => c.owner === accountId ? [c.id] : [])))
       if (state.ended(source)) {
         const next = settingFor('thread', settings, null, state.ended).agent
         return await turnRefusal(accountId, next, tx, known) ?? { agent: next, routed: false }
@@ -4099,7 +4122,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
       const refused = await turnRefusal(accountId, agent, undefined, settings)
       if (refused) return { agent, waits: refused, chosen: null }
-      const own = ownOnly(computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
+      const own = ownOnly(accountId, computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
       const through = standIns(own.places, own.signIns, null)
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
       const able = all.computers.filter(c => readyForTurn(c, agent) && mayTake({ agent, work: null, mode: 'chat' }, c, triesWindows(accountId), holdsIn(accountId)))
@@ -4406,9 +4429,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: row.work.account, source: row.source })
   }
 
-  async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<{ local: string; used: string } | null | undefined> {
+  async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Awaited<ReturnType<MachinesHandle['mayClaim']>>): Promise<{ local: string; used: string } | null | undefined> {
     if (!usesOwn(row)) return null
-    return (await machines.addresses.held(tx, poll, row.source)) ?? undefined
+    const source = await machines.addresses.held(tx, poll, row.source)
+    return source && computer && computerCredential.mayUseComputerCredential(computer, row.started_by, source.credential) ? source : undefined
   }
 
   async function placeFacts(poll: PollRequest) {
@@ -4416,7 +4440,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const places = rows[0]?.places ?? null
     if (places === null) return null
     const [computers, settings] = await Promise.all([machines.list(poll.accountId), places ? settingsOf(poll.accountId) : null])
-    return { computers: computers.map(c => (c.id === poll.machineId ? { ...c, agents: poll.agents } : c)), settings }
+    const computer = computers.find(c => c.id === poll.machineId)
+    if (computer) computer.agents = poll.agents
+    return { computers, settings }
   }
 
   async function work(poll: PollRequest, at: Date, { sessions, given, holds }: { sessions: ReadonlySet<string>; given: readonly RunnerCommand[]; holds: Answer }): Promise<{ commands: RunnerCommand[]; lookAgain: boolean; left: Left }> {
@@ -4440,7 +4466,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         }
       }
       const joined = await machines.hubs.hold(tx, poll.accountId, poll.machineId)
-      const hubFor = (row: RunRow) => (joined && row.source === `${row.agent}/hub/${joined.hub}` ? { join: joined.join, name: joined.name, ...(row.bound?.account !== undefined && { account: row.bound.account }) } : null)
+      const hubFor = (row: RunRow) => (joined && owner === row.started_by && row.source === `${row.agent}/hub/${joined.hub}` ? { join: joined.join, name: joined.name, ...(row.bound?.account !== undefined && { account: row.bound.account }) } : null)
       const atHandOver = readOnce(async () => chooserFacts(tx, poll.accountId, facts?.computers ?? await machines.list(poll.accountId, tx), await settingsOf(poll.accountId, tx)))
       const hasOrder = readOnce(async () => platform.config.router && Object.keys(readOrder((await settingsOf(poll.accountId, tx)).settings)).length > 0)
       const mayBeginNow = async (row: Brought, seen?: Known | null) =>
@@ -4464,12 +4490,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       const signIns = await machines.signIns(tx, poll.accountId, poll.machineId)
       const signInOf = (row: RunRow) => (row.work || isHubKey(row.source) || usesOwn(row) ? null : signIns.find(s => s.agent === row.agent) ?? null)
+      const mayTakeSignIn = (row: RunRow) => {
+        if (!asking) return false
+        if (asking.owner === row.started_by || isHubKey(row.source) || usesOwn(row) || (row.work && !hasAgent(row.work))) return true
+        const signIn = row.work ? signIns.find(s => s.id === signInUsed(row, null)) : signInOf(row)
+        return computerCredential.mayUseComputerCredential(asking, row.started_by, signIn?.credential ?? 'personal')
+      }
       const expects = (row: RunRow) => (isHubKey(row.source) || usesOwn(row) ? undefined : (row.work ? signIns.find(s => s.id === signInUsed(row, null)) : signInOf(row))?.expects)
       const signedIn = signIns.filter(s => !s.refusal && poll.agents.some(a => a.id === s.agent && !a.problem)).map(s => s.agent)
       const reached = joined && facts ? (await machines.hubs.places(tx, poll.accountId, facts.computers)).filter(place => place.machine === poll.machineId && place.state === 'ready') : []
       const everySignIn = reached.length ? await machines.signIns(tx, poll.accountId) : []
       const through = ({ agent, machine_id, started_by }: Pick<RunRow, 'agent' | 'machine_id' | 'started_by'>) => {
-        const own = ownOnly(facts?.computers.filter(c => mayUse(c, started_by)) ?? [], reached, everySignIn)
+        if (owner !== started_by) return null
+        const own = ownOnly(started_by, facts?.computers.filter(c => mayUse(c, started_by)) ?? [], reached, everySignIn)
         return standIns(own.places, own.signIns, machine_id).find(place => place.agent === agent) ?? null
       }
       const usable = [...signedIn, ...reached.map(place => place.agent)]
@@ -4483,8 +4516,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         await recover(rows)
         const known = before ?? (facts?.settings && rows.length > 0 ? await chooserFacts(tx, poll.accountId, facts.computers, facts.settings) : null)
         const looks = new Map(rows.map(row => [row.id, row.bound && known ? placeAgain(kindOf(row), { ...row, bound: row.bound }, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), reason: row.source_reason, model: row.model }) : null]))
-        const asker = facts?.computers.find(c => c.id === poll.machineId)
-        const refused = rows.filter(row => hubRefusal(row.bound?.source) ? true : row.work ? row.machine_id === poll.machineId && row.started_by !== owner : facts && notYours({ source: row.bound?.source ?? null, only: row.bound ? row.bound.only : row.machine_id }, { computers: facts.computers, places: known?.places ?? [], starter: row.started_by }))
+        const asker = asking
+        const refused = rows.filter(row => hubRefusal(row.bound?.source) ? true : row.work ? row.machine_id === poll.machineId && (!asker || !mayUse(asker, row.started_by)) : facts && notYours({ source: row.bound?.source ?? null, only: row.bound ? row.bound.only : row.machine_id }, { computers: facts.computers, places: known?.places ?? [], starter: row.started_by }))
         const others = new Set(rows.filter(row => !asker || !mayUse(asker, row.started_by) || refused.includes(row)).map(row => row.id))
         const waits = new Set(rows.filter(row => isHeldBy(holds, row)).map(row => row.id))
         lookAgain ||= [...waits].some(id => !holds.held.has(id))
@@ -4528,8 +4561,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (shut ? await endForIssue(tx, row, await closedInSession(tx, row)) : await checkAtTake(tx, row, poll.machineId, left)) continue
         if (await stoppedByAccess(tx, row)) continue
         if (checksFactoryAccess(row) && !isAtLeast(poll.version, FACTORY_ACCESS_FROM)) continue
-        if (row.work && owner !== row.started_by) {
+        if (!asking || !mayUse(asking, row.started_by)) {
           await endWithoutRunner(tx, row, removed)
+          continue
+        }
+        if (!mayTakeSignIn(row)) {
+          Object.assign(row, { queued_cause: 'sign_in', queued_reason: computerCredential.PERSONAL_PLAN.error })
+          await requeue(tx, row)
           continue
         }
         if (waitsForAgent(row.agent, kindOf(row)) || shut) {
@@ -4587,7 +4625,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           await endWithoutRunner(tx, row, grant)
           continue
         }
-        const own = await ownSourceFor(tx, row, poll)
+        const own = await ownSourceFor(tx, row, poll, asking)
         if (own === undefined) {
           await endWithoutRunner(tx, row, sourceGone(row))
           continue
@@ -4712,6 +4750,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           if (look && !row.work) Object.assign(row, { source: look.source, source_label: look.label, computer_reason: row.read && row.computer_reason === 'has_repository' && look.machine === row.bound?.prefer ? row.computer_reason : look.because, ...(look.model !== undefined && { model: look.model, bound: look.bound }), picked_account: look.picked, ...look.ended, ...(look.ended && { machine_id: null }), ...((look.ended || look.hubBecause) && { bound: { ...look.bound, source: look.source, ...(look.hubBecause && { hubBecause: look.hubBecause }) } }) })
           if (row.bound?.spread) settleAt(row, poll.machineId, look?.machine ?? null)
           if (place) Object.assign(row, { source: place.source, source_label: place.label, bound: { agent: row.agent, source: place.source, only: row.machine_id, prefer: poll.machineId, repository: null, lent: false, hubBecause: hubBecause(row.machine_id) } satisfies Bound })
+          if (!mayTakeSignIn(row)) {
+            if (row.queued_reason !== computerCredential.PERSONAL_PLAN.error) await show(tx, Object.assign(row, { queued_cause: 'sign_in', queued_reason: computerCredential.PERSONAL_PLAN.error }), true)
+            continue
+          }
           if (!await mayBeginNow(row, known)) {
             lookAgain = true
             continue
@@ -4732,7 +4774,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             await endWithoutRunner(tx, row, grant)
             continue
           }
-          const own = await ownSourceFor(tx, row, poll)
+          const own = await ownSourceFor(tx, row, poll, asking)
           if (own === undefined) {
             if (row.work) await endWithoutRunner(tx, row, sourceGone(row))
             continue
@@ -5534,8 +5576,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
     }
     for (const id of await broughtClosed(tx, row)) removed.add(id)
-    left.records.set(row.id, [...new Set([...refs, ...issues].map(ref => ref.id).concat(active.flatMap(run => [...run.sources, ...(run.quote ?? []).map(place => place.document), run.project_id].filter(id => typeof id === 'string'))))])
-    const marked = row.mode === 'work' && (await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId))) || await holdsOutside(tx, row, left))
+    const [behind] = await behindRead(tx, account, [active.flatMap(run => run.read_runs)])
+    left.records.set(row.id, [...new Set([...refs, ...issues].map(ref => ref.id).concat(behind!.projects, active.flatMap(run => [...run.sources, ...(run.quote ?? []).map(place => place.document), run.project_id].filter(id => typeof id === 'string'))))])
+    const marked = row.mode === 'work' && (await stored.marked(tx, account, [...active.flatMap(run => run.inputs.map(file => file.fileId)), ...behind!.files]) || await holdsOutside(tx, row, left))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
     const isAllowed = async () => row.issue_id ? records.allowedWeb(reader, now.web.get(row.issue_id))
@@ -5937,7 +5980,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     let count = 0
     for (const { account_id: accountId } of rows) {
       const [computers, signIns] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId)])
-      const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and turn is null`, [accountId])
+      const queued = await db.query<RunRow & { missing: boolean }>(`select started_by is null as missing, ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and turn is null`, [accountId])
       const known = platform.config.router || queued.rows.some(isBound) ? await chooserFacts(db, accountId, computers, await settingsOf(accountId)) : null
       const places = known?.places ?? await machines.hubs.places(db, accountId, computers)
       const held = await buildHolds.forSweep(accountId)
@@ -5948,7 +5991,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const due = queued.rows.filter(row => goneTarget(computers, row) ?? (known && isBound(row) ? boundChange(known, row, turn(row), barredBy(row, closed, known)) : reasonChange(computers, signIns, places, row, triesWindows(accountId), turn(row), heldBy(computers.find(c => c.id === row.machine_id), row.work, computers, signIns), barredBy(row, closed, known), holdsIn(accountId)))).map(row => row.id)
       if (!due.length) continue
       count += await db.tx(async tx => {
-        const locked = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and state = 'queued' for update skip locked`, [accountId, due])
+        const locked = await tx.query<RunRow & { missing: boolean }>(`select started_by is null as missing, ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and state = 'queued' for update skip locked`, [accountId, due])
         let changed = 0
         for (const row of locked.rows) {
           const gone = goneTarget(computers, row)
@@ -6080,6 +6123,18 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     async factoryAccessEnded(tx, workspace, run) {
       const row = await find(workspace, run, tx)
       return row && (row.reason === FACTORY_ACCESS_LOST.reason || await factoryRunClosed(tx, row)) ? FACTORY_ACCESS_LOST : null
+    },
+    async mayPassCode(tx, workspace, run, credentialOn) {
+      const row = await find(workspace, run, tx)
+      if (!row) return credentialOn ? FACTORY_ACCESS_LOST : null
+      if (row.reason === FACTORY_ACCESS_LOST.reason || await factoryRunClosed(tx, row)) return FACTORY_ACCESS_LOST
+      if (!credentialOn || !hasAgent(row.work)) return null
+      const computer = await machines.get(workspace, credentialOn, tx)
+      if (!computer) return FACTORY_ACCESS_LOST
+      const account = usesOwn(row) ? await machines.addresses.held(tx, { machineId: credentialOn, version: computer.runnerVersion ?? null }, row.source) :
+        await machines.account(tx, workspace, row.work.account)
+      const kind = account && (!('machine' in account) || account.machine === credentialOn) ? account.credential ?? 'personal' : 'personal'
+      return computerCredential.mayUseComputerCredential(computer, row.started_by, kind) ? null : computerCredential.PERSONAL_PLAN
     },
     checkFactoryAccess,
     codeFor,

@@ -1,7 +1,7 @@
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
-import { projectFiles, readsFor, type WhenRead } from './policy.ts'
+import { completesDeletion, completesRead, projectFiles, readsFor, type WhenRead } from './policy.ts'
 import { documentRolesIn, readingIn, soleOwner } from './reading.ts'
 import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 import { personIn, PLACE_FIELDS, PLACED_BY_DATA, withOwnWeb } from './recordAccess.ts'
@@ -118,11 +118,11 @@ type Positioned = { ordinal: number; record: WorkspaceRecord }
 async function readNow(tx: Tx, reader: Reader, items: Positioned[], whenRead: ReadonlyMap<string, WhenRead>, reading: Parameters<WhenRead>[3]): Promise<Positioned[]> {
   const told = new Map<WorkspaceRecord, Readonly<Record<string, unknown>>>()
   for (const [collection, read] of whenRead) {
-    const living = items.flatMap(({ record }) => (record.collection === collection && !record.deleted ? [record] : []))
+    const living = items.flatMap(({ record }) => (record.collection === collection && completesRead(record, whenRead) && (!record.deleted || completesDeletion(record)) ? [record] : []))
     if (living.length) for (const [record, data] of await read(tx, reader, living, reading)) told.set(record, data)
   }
   return items.flatMap(({ ordinal, record }) => {
-    if (record.deleted || !whenRead.has(record.collection)) return [{ ordinal, record }]
+    if (!completesRead(record, whenRead) || (record.deleted && !completesDeletion(record))) return [{ ordinal, record }]
     const data = told.get(record)
     return data ? [{ ordinal, record: { ...record, data } }] : []
   })
