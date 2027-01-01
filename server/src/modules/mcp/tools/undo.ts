@@ -169,8 +169,8 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
       batch.push({ ...mutation, mutationId: `${key}:${batch.length}` })
     }
     if (first.before === null) {
-      if (collection === 'issues' && await runs.isWorkingOn(tx, workspace, { issue: first.id })) throw new ToolRefused(later)
-      if (collection === 'projects' && (await runs.isWorkingOn(tx, workspace, { project: first.id }) || await factory.isBuilding(tx, workspace, first.id))) throw new ToolRefused(later)
+      if (collection === 'issues' && (await runs.workOn(tx, workspace, { issue: first.id })).length) throw new ToolRefused(later)
+      if (collection === 'projects' && ((await runs.workOn(tx, workspace, { project: first.id })).length || (await factory.buildsIn(tx, workspace, first.id)).length)) throw new ToolRefused(later)
       const record = await records.get(workspace, collection, first.id, { tx })
       if (!record || record.rev !== first.after || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
