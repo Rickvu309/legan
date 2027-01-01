@@ -1,4 +1,4 @@
-import type { Blueprint, SourcePick, WorkOrder } from '../../../../../shared/index.ts'
+import type { Blueprint, SourcePick, WorkOrder, WorkAttempt } from '../../../../../shared/index.ts'
 import type { MachineId } from '../../../platform/index.ts'
 import { testPlatform, type TestPlatform, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import type { TestSignIn } from '../../identity/index.ts'
@@ -14,9 +14,16 @@ export type Built = {
   records: WorkspaceHandle
   platform: TestPlatform
   blueprint: Blueprint
-  desk: { machineId: MachineId; claim(): Promise<RunSpec[]>; report(run: RunSpec, events: unknown[]): Promise<number> }
+  desk: { machineId: MachineId; claim(running?: string[], runner?: Data): Promise<RunSpec[]>; report(run: RunSpec, events: unknown[]): Promise<number> }
   pick: SourcePick
-  add(): Promise<string>
+  id: string
+  add(blockedBy?: string[]): Promise<string>
+  claimed(): Promise<RunSpec>
+  attemptOf(id: string): Promise<WorkAttempt | undefined>
+  post<T>(path: string, body?: Data): Promise<{ status: number; body: T }>
+  turn(who: TestSignIn, on: boolean): Promise<void>
+  mayBuild(who: TestSignIn, on: boolean): void
+  atOnce(n: number): Promise<void>
   make(path: string, body: Data): Promise<string>
   sync(who: TestSignIn, mutation: Data): Promise<unknown>
   record(collection: string, id: string): Promise<{ rev: number; data: Data | null } | undefined>
@@ -29,13 +36,17 @@ export type Built = {
   runOf(order: string): Promise<{ state: string; stopRequested: boolean } | null>
 }
 
-export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp'>): Promise<Built> {
-  const { person, records, blueprint, desk, pick, add, done, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses()
+export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp' | 'every' | 'limitHold'>): Promise<Built> {
+  const { id, call, claimed, attemptOf, turn, mayBuild, person, records, blueprint, desk, pick, add, done, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses(options.limitHold ? { limitHold: options.limitHold } : {})
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
     person, records, platform, blueprint, desk, pick, sync, orderOf, marks,
-    add: () => add(),
+    id, add, claimed, attemptOf, post, turn, mayBuild,
+    async atOnce(n) {
+      const answer = await call(person, 'PUT', `/machines/${desk.machineId}/at-once`, { atOnce: n })
+      if (answer.status !== 200) throw new Error('The computer limit could not be set.')
+    },
     async make(path, body) {
       const { status, body: answer } = await post<Record<string, { id: string }>>(path, body)
       const [made] = Object.values(answer)
