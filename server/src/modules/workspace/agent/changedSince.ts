@@ -15,6 +15,8 @@ export type ComparingWrites = {
   changedSince(tx: Tx, workspace: AccountId, collection: 'issues' | 'projects', id: string, expected: number): Promise<ChangedSince | null>
 }
 
+const selected = (source: string) => `(select coalesce(jsonb_object_agg(field, ${source}.data -> field), '{}') from unnest($6::text[]) field where ${source}.data ? field)`
+
 export const comparingWrites = (): ComparingWrites => ({
   async hasWork(tx, workspace, collection, id) {
     const { rowCount } = await tx.query(
@@ -29,7 +31,6 @@ export const comparingWrites = (): ComparingWrites => ({
   },
   async compareAt(tx, workspace, collection, changes, fields) {
     await lockAccount(tx, workspace)
-    const selected = (source: string) => `(select coalesce(jsonb_object_agg(field, ${source}.data -> field), '{}') from unnest($6::text[]) field where ${source}.data ? field)`
     const { rows } = await tx.query<Past>(
       `select r.id, r.rev, ${selected('b')} earlier, ${selected('a')} written, ${selected('r')} current
        from unnest($3::text[], $4::bigint[], $5::bigint[]) wanted(id, first_rev, last_rev)
