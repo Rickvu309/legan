@@ -9,7 +9,7 @@ import type { WaitingMessage } from './waiting.ts'
 export type BringHow = 'keep_the_web' | 'all' | 'what_it_may_read'
 export type BringTo = { accountId: AccountId; sessionId: string; person: AccountId; documentId: string | null; repeats: RunId | null }
 export type BroughtPart = { says: string; words: string | null; isAsked?: true }
-export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
+export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number; from?: readonly RunId[]; lines?: readonly string[] }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
 export type BeforeIt = Pick<RunRow, 'state' | 'reason' | 'stop_requested_at'>
 export type Brings = {
   answered?(tx: Tx, accountId: AccountId, sessionId: string): Promise<void>

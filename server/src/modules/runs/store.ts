@@ -5754,7 +5754,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     let without = row.without
     const removed = new Set<string>()
     const readGone = (await readDeleted(account, active, tx)).length > 0
-    const brought = readGone && await rules.brings?.broughtTo(tx, account, row.session_id, row.id) || []
+    const brought = readGone && [...await rules.brings?.broughtTo(tx, account, row.session_id, row.id) ?? [], ...row.inputs.flatMap(({ broughtBy }) => broughtBy ?? [])] || []
     const goneRuns = [
       ...brought.length ? await closedRuns(account, brought, { asked: row.document_id, tx }) : [],
       ...await rules.brings?.deletedIn(tx, account, row.session_id, row.id) ?? [],

@@ -14,8 +14,9 @@ import { askEnd, workEnd } from './talkState.ts'
 import { worksIn, type Talks } from './talks.ts'
 import { closedTo } from './titles.ts'
 import type { WorkItem } from './work.ts'
+import type { Follow } from './workEnds.ts'
 
-type Deps = { platform: Pick<Platform, 'db' | 'clock'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'>; askFiles: Pick<AskFiles, 'seen'> }
+type Deps = { platform: Pick<Platform, 'db' | 'clock'>; store: Pick<Store, 'on' | 'works' | 'begun' | 'goesOnIn'>; follow: Follow; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'>; askFiles: Pick<AskFiles, 'seen'> }
 type Known = {
   asks: ReadonlyMap<RunId, AskEnd>; lines: ReadonlyMap<string, WaitingMessage>; works: ReadonlyMap<string, WorkItem>; rounds: ReadonlyMap<RunId, { round: number; verdict: Round['verdict'] }>; look: Look
   agents: ReadonlyMap<RunId, AgentId>; closed: ReadonlySet<string>; outside: ReadonlySet<string>; answerer: AgentId | null; chats: { main: string | null; asked: string | null }
@@ -61,7 +62,7 @@ function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside,
 
 const sizeOf = (messages: readonly (SubagentsTalkMessage | null)[]): number => messages.reduce((sum, message) => sum + (message?.text?.length ?? 0), 0)
 
-export function createTalkText({ platform: { db, clock }, store, runs, talks, askFiles }: Deps) {
+export function createTalkText({ platform: { db, clock }, store, runs, talks, askFiles, follow }: Deps) {
   async function pairOf(reader: Reader, id: string): Promise<Pair | null> {
     const { workspace, person } = reader
     if (!store.on(workspace)) return null
@@ -82,7 +83,7 @@ export function createTalkText({ platform: { db, clock }, store, runs, talks, as
 
   async function knownFor({ workspace, person }: Reader, { main, asked }: Pair, rows: readonly TalkRow[], chats: Known['chats']): Promise<Known> {
     const work = rows.filter(({ kind }) => kind === 'work')
-    const works = new Map(await worksIn(db, { store, runs }, workspace, work))
+    const works = new Map(await worksIn(db, { store, runs, follow }, workspace, work))
     const lines = new Map(work.length ? (await runs.line.of(db, workspace, main)).map(line => [line.id, line]) : [])
     const isRun = (run: string): boolean => !lines.has(run)
     const about = [...new Set([...rows.map(({ mainRun }) => mainRun), ...rows.map(({ run }) => run), ...[...works.values()].map(({ progress }) => progress.runId)])].filter(isRun)
