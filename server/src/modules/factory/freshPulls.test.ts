@@ -8,7 +8,7 @@ import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 
@@ -280,7 +280,7 @@ for (const same of [true, false]) {
   test(same ? 'a scheduled refresh follows the computer of the person who started the build' : 'a scheduled refresh stops when the new entry belongs to someone else', async () => {
     const t = await pulls()
     const next = await t.computer(t.person, 'New desk', t.desk.token)
-    const starter = somebodyElse()
+    const starter = await factoryMember(t)
     await setStarter(t.db, t.accountId, starter, { build: true })
     await giveDeskTo(t, starter)
     if (same) await giveDeskTo(t, starter, next.machineId)

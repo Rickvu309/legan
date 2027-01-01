@@ -100,6 +100,7 @@
   "GET /api/runner/runs/:id/inputs/:fileId": ["computer", "the bytes of a run's input"],
   "POST /api/runner/runs/:id/artifacts": ["computer", "a file's id"],
   "POST /api/runner/runs/:id/names": ["computer", "names of files"],
+  "POST /api/runner/runs/:id/factory-access": ["computer", "permission to save or deliver the build"],
   "POST /api/runner/runs/:id/code": ["computer", "a permission to get the code of an earlier build"],
   "POST /api/runner/runs/:id/unfinished": ["computer", "a yes to keep the unfinished code of an ended build"],
   "POST /api/runner/runs/:id/events": ["computer", "what was taken, what to do next"],

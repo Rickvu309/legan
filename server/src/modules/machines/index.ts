@@ -66,6 +66,7 @@ export type RunSpec = {
   web?: boolean
   source?: string
   work?: WorkSpec
+  checkFactoryAccess?: true
   ask?: 'fork' | 'again'
   noSkills: string[] | false
   hub?: { join: string; name: string; account?: string; kind: WorkKind }

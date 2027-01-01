@@ -4,7 +4,7 @@ import type { AgentId, SourcePick, WorkSpec } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
-import { account, bench, joinedFactory, MARK, REPO, type Paired } from './testing/router.ts'
+import { account, bench, joinedFactory, MARK, putWorkOrders, REPO, type Paired } from './testing/router.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
 const ASKS = [409, 'agent_not_chosen', 'Codex works only for people who chose it themselves. Choose Codex to use it here, or choose another agent.']
@@ -115,8 +115,9 @@ for (const router of [true, false]) {
 
   test(`${how}: a delivery, the checks and a comparison of a build ask nobody whether they chose its agent`, async t => {
     byChoice(t)
-    const { plainWork, owner, colleague } = await world(router)
+    const { s, plainWork, owner, colleague } = await world(router)
     const of = { order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO }
+    await putWorkOrders(s, 'portal', [of.order])
     const none = { order: null, key: null, attempt: null, repository: REPO }
     const works = {
       delivery: { action: 'deliver', ...of, branch: 'legan/wo-1', base: 'a'.repeat(40), head: COMMIT, title: 'Add it', body: '', pullRequest: null },

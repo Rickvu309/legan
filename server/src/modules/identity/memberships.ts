@@ -24,6 +24,7 @@ export type Effects = Departure & {
   membershipWrite(actor: Reader & { role: Role | null; sole: boolean }, target: Member | null, role: Role | null): Decision
   joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member', name?: string, factory?: boolean): Promise<void>
   profileRevision?(tx: Tx, reader: Reader): Promise<number | undefined>
+  factoryLost?(tx: Tx, reader: Reader): Promise<void>
   roleChanged?(tx: Tx, reader: Reader, role: 'Admin' | 'Member', factory: boolean): Promise<void>
   leaving(tx: Tx, reader: Reader, self: boolean): Promise<void>
   wake(tx: Tx, workspace: AccountId): Promise<void>
@@ -103,6 +104,9 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
       await effects.roleChanged?.(tx, { workspace, person }, role, granted)
     }
     if (!joining && target?.role === 'Admin' && role !== 'Admin') await endInvitations(tx, { workspace, person })
+    if (target && hasFactory(open(), workspace, target) && !hasFactory(open(), workspace, { role, factory: granted })) {
+      await effects.factoryLost?.(tx, { workspace, person })
+    }
     await advanceReaders(tx, workspace, readers)
     await effects.wake(tx, workspace)
     return decision

@@ -24,6 +24,7 @@ export const checksUntil = (endedAt: string | null): number => endedAt ? Date.pa
 
 export function stoppedCheck(delivery: { endedAt: string | null; pullRequest: { state: string } | null; unseen?: { reason: string } }, now: number) {
   if (delivery.pullRequest?.state !== 'open') return null
+  if (delivery.unseen?.reason === 'factory_access_lost') return 'factory_access_lost'
   if (delivery.unseen?.reason === 'machine_revoked') return 'removed'
   return now >= checksUntil(delivery.endedAt) ? 'expired' : null
 }

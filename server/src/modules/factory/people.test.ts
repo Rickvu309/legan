@@ -183,7 +183,7 @@ for (const name of HANDED) {
 
   test(`${name}: a job that Legan sends again after its computer was lost keeps its starter`, async () => {
     const { s, last, id } = await waiting()
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague)
     for (let i = 0; i < 2; i++) {
@@ -208,7 +208,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: without a person of its own it counts as the starter’s of the attempt’s build`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await setStarter(s.platform.db, s.person.accountId, colleague, { build: true })
     const id = (await jobsOf(s, action)).at(-1)!.id
@@ -229,7 +229,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
   test(`${name}: a job for which no starter is known writes one line in the log`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    await giveDeskTo(s, somebodyElse())
+    await giveDeskTo(s, await factoryMember(s))
     await setStarter(s.platform.db, s.person.accountId, null)
     const id = (await jobsOf(s, action)).at(-1)!.id
     assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
@@ -344,7 +344,7 @@ for (const kind of ['timer', 'comparison'] as const) {
 
   test(`${name} belongs to the person who started the build, and goes to that person’s computer`, async () => {
     const s = await setupLook(kind)
-    const colleague = somebodyElse()
+    const colleague = await factoryMember(s)
     await giveDeskTo(s, colleague)
     await s.builtBy(colleague)
     await s.look()
@@ -357,7 +357,7 @@ for (const kind of ['timer', 'comparison'] as const) {
 test('a comparison leaves out a result whose build somebody else started', async () => {
   const s = await setupPresses()
   const [mine = '', theirs = ''] = await s.review(2)
-  await setStarter(s.platform.db, s.person.accountId, somebodyElse(), { build: true, order: theirs })
+  await setStarter(s.platform.db, s.person.accountId, await factoryMember(s), { build: true, order: theirs })
   await s.see(await s.open(), 'merged')
   await s.desk.claim()
   await s.askGitHub()
@@ -376,7 +376,7 @@ async function setupLine() {
 
 test('an order that starts from the line belongs to the person who pressed, and goes to that person’s computer', async () => {
   const s = await setupLine()
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   await giveDeskTo(s, colleague, s.laptop.machineId)
   await s.platform.db.query('update factory_presses set who = $2 where account_id = $1', [s.person.accountId, colleague])
   await s.merge()

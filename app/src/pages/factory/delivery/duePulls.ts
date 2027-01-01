@@ -8,7 +8,8 @@ export const canRefresh = (computer: Pick<Computer, 'status' | 'pausedAt'> | und
 export const duePulls = (open: readonly { id: string; seenAt: string }[], asked: ReadonlyMap<string, number>, now: number): string[] =>
   open.filter(({ id, seenAt }) => now - Math.max(Date.parse(seenAt) || 0, asked.get(id) ?? 0) >= EVERY_MS).map(one => one.id)
 
-export const mayHaveChanged = ({ stage }: Pick<WorkOrder, 'stage'>, delivery: Pick<WorkDelivery, 'reason' | 'pullRequest'>): boolean => {
+export const mayHaveChanged = ({ stage }: Pick<WorkOrder, 'stage'>, delivery: Pick<WorkDelivery, 'reason' | 'pullRequest' | 'unseen'>): boolean => {
+  if (delivery.unseen?.reason === 'factory_access_lost') return false
   const pull = delivery.pullRequest
   return isLate(delivery) || (!!pull && pull.state !== 'merged' && (stage === 'delivered' || (pull.state === 'open' && stage !== 'canceled' && stage !== 'delivering')))
 }

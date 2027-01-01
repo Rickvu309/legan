@@ -1,8 +1,8 @@
-import { recordScope, requireFactory } from './access.ts'
+import { workStillOpen, recordScope, requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { PullOptions, PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
-import type { RunView } from '../runs/index.ts'
+import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
 import { attemptId as idOfAttempt } from './attempts.ts'
 import { requestId } from './content.ts'
 import type { Reader } from '../workspace/index.ts'
@@ -177,8 +177,12 @@ export function createDeliveries(factory: Factory): Lane {
   const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, accountId, person, deliveryId, request, true))
 
   const learnHead = async (tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<void> => {
-    if (!delivery.pullRequest || (await pullOf(tx, accountId, delivery.order))?.run) return
+    if (!delivery.pullRequest || delivery.unseen?.reason === FACTORY_ACCESS_LOST.reason || (await pullOf(tx, accountId, delivery.order))?.run) return
     const starter = (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId
+    if (starter !== accountId) {
+      const order = await store.read(accountId, 'workOrders', delivery.order, tx)
+      if (!order || !await workStillOpen(records, tx, accountId, starter, order.data.project, delivery.id, true)) return
+    }
     const started = await check(tx, accountId, starter, delivery.id, `learn:${delivery.id}:${delivery.pullRequest.head}`, true)
     const row = await pullOf(tx, accountId, delivery.order)
     if (row) await plan(tx, accountId, clock.now(), row, true, { run: started.id, misses: 0 })
