@@ -4,7 +4,7 @@ const SHAPES = [
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   HUB_KEY,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgh[pousrx]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{16,}/g,
   /\bnpm_[A-Za-z0-9]{30,}/g,
