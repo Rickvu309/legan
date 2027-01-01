@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 export const LONGEST_MESSAGE = 100_000
 export const MIDWAY = 'A message that was written while you work:'
-const midway = text => `${MIDWAY}\n\n${text}`
+export const midway = text => `${MIDWAY}\n\n${text}`
 
 const parsed = line => { try { return JSON.parse(line) } catch { return null } }
 

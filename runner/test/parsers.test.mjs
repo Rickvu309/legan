@@ -29,14 +29,15 @@ for (const agent of ['codex', 'claude', 'grok']) test(`${agent} keeps Unicode se
   }
   const input = new PassThrough()
   const parse = AGENTS[agent].parser({ cwd: '/work' })
-  const events = []
-  readJsonLines(input, line => events.push(...parse(line)))
+  const lines = []
+  readJsonLines(input, line => lines.push(line))
   const done = once(input, 'end')
   const data = Buffer.from(JSON.stringify(answers[agent]) + '\r\n' + JSON.stringify({ type: 'end', stopReason: 'end_turn' }))
   for (const byte of data) input.write(Buffer.from([byte]))
   input.end()
   await done
-  assert.deepEqual(events.filter(event => event.type === 'text').map(event => event.text), [text])
+  assert.deepEqual(lines, [JSON.stringify(answers[agent]), JSON.stringify({ type: 'end', stopReason: 'end_turn' })])
+  assert.deepEqual(lines.flatMap(parse).filter(event => event.type === 'text').map(event => event.text), [text])
 })
 
 test('every recorded fixture replays to the same events as the original parsers', () => {

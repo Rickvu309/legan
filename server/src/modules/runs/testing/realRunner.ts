@@ -28,6 +28,7 @@ export type RealRunner<Line> = {
   me: AccountId
   headers: Record<string, string>
   post<T>(path: string, body?: object): Promise<T>
+  restarts(): Promise<void>
   lines(): ({ at: number } & Line)[]
   said(what: string): () => string
   records: WorkspaceHandle
@@ -51,7 +52,7 @@ const hears = work => {
     for (const line of lines) {
       const { type, uuid, message } = JSON.parse(line)
       if (type !== 'user') continue
-      last = last.then(() => work(message.content[0].text, () => out({ type: 'user', isReplay: true, uuid, message })))
+      last = last.then(() => work(message.content[0].text, () => out({ type: 'user', isReplay: true, uuid, message }), uuid))
     }
   }).on('end', () => last.then(() => process.exit(0)))
 }
@@ -110,8 +111,13 @@ export async function realRunner<Line extends object>(t: TestContext, { script, 
   assert.equal(exit, 0, output)
   platform.outbox.start()
   setPollHold(platform, 1000)
-  void cli('start')
+  let running = cli('start')
   await until(async () => (await h!.machines.list(me))[0]?.lookedAt, said('the runner to look at the computer'))
   setPollHold(platform, 25_000)
-  return { app, platform, me, headers, post, lines, said, records: h!.records, machine: (await h!.machines.list(me))[0]!.id }
+  const restarts = async () => {
+    children.at(-1)!.kill('SIGKILL')
+    await running
+    running = cli('start')
+  }
+  return { app, platform, me, headers, post, restarts, lines, said, records: h!.records, machine: (await h!.machines.list(me))[0]!.id }
 }
