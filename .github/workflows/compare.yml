@@ -20,8 +20,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: review, try: 1, more: claude, legan: b12904a4cf328b2d007e46bcbd16223bec27329a }
-          - { row: review, try: 1, more: codex, legan: b12904a4cf328b2d007e46bcbd16223bec27329a }
+          - { row: review, try: 1, more: claude, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 1, more: codex, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 2, more: claude, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 2, more: codex, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 3, more: claude, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 3, more: codex, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 4, more: claude, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 4, more: codex, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 5, more: claude, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
+          - { row: review, try: 5, more: codex, legan: 3cfe5fb852a53e435f20c439e4c85c4360f1b015 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

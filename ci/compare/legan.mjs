@@ -71,7 +71,7 @@ export async function openLegan({ work, real, codex = null, service, stops }) {
   }, 'both accounts')
   for (const { data: { machine, agent, method, label, person = null } } of accounts) await call('POST', `/machines/${machine}/accounts`, { agent, method, label, person })
   const at = Object.fromEntries(Object.entries(NAMES).map(([place, name]) => [place, machines.find(one => one.name === name).id]))
-  await call('POST', '/sync/mutations', { mutations: [{ mutationId: id(), collection: 'settings', id: 'computer', op: 'put', data: { machine: at.here, subagents: { on: true } } }] })
+  await call('POST', '/sync/mutations', { mutations: [{ mutationId: id(), collection: 'settings', id: 'computer', op: 'put', data: { machine: at.here, subagents: { on: true, ...(codex && { source: accounts.find(({ data }) => data.agent === 'codex').data.source }) } } }] })
   const answerOf = async (first, words, sessionId) => {
     let [run, after] = [first, 0]
     for (const end = Date.now() + 300_000; Date.now() < end;) {
