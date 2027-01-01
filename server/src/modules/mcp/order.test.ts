@@ -120,17 +120,28 @@ test('the connection, level and repository are checked at the write and a projec
   assert.equal((await s.start([id], { ...pick, computer: 'Gone' })).isError, true)
   assert.equal((await s.start([id], { ...pick, model: 'bad model!' })).isError, true)
   await s.connection.narrow({ repositories: [REPO] })
-  const change = (repository: string) => s.sync(s.person, { mutationId: repository, collection: 'workOrders', op: 'patch', id, data: { repository } })
-  s.between.act = async () => { await change('github.com/kestrel/other') }
-  assert.match((await s.start([id])).content[0].text, /may not use this repository/)
+  const change = async (repository: string) => {
+    const [edited] = await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: newId('mut'), collection: 'workOrders', op: 'patch', id, data: { repository } }])
+    assert.equal(edited?.status, 'applied')
+    assert.equal((await s.orderOf(id)).data.repository, repository)
+  }
+  const refused = async () => {
+    const sent = await s.start([id])
+    const fault = s.now.logs.findLast(note => note['event'] === 'mcp.failed')
+    if (fault) throw fault['error']
+    assert.equal(sent.isError, true)
+    return sent.content[0].text
+  }
+  s.between.act = () => change('github.com/kestrel/other')
+  assert.match(await refused(), /may not use this repository/)
   await change(REPO)
   s.between.act = () => s.connection.narrow({ repositories: [] })
-  assert.match((await s.start([id])).content[0].text, /may not use this repository/)
+  assert.match(await refused(), /may not use this repository/)
   s.between.act = () => s.connection.narrow({ level: 'read' })
   assert.deepEqual(await s.start([id]), refusal('There is no such tool.'))
   await s.connection.narrow({ level: 'act', repositories: [REPO] })
   s.between.act = s.connection.end
-  assert.match((await s.start([id])).content[0].text, /connection has ended/)
+  assert.match(await refused(), /connection has ended/)
   assert.equal((await s.orderOf(id)).data.attempts, 0)
 })
 
