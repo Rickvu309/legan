@@ -194,6 +194,16 @@ export const MoveNotStarted: Story = {
   },
 }
 
+export const MoveTooLate: Story = {
+  ...on({ state: 'stopped', moving: move('refused', { text: 'More than an hour had passed, so Legan didn’t start it there by itself. What it had written is kept.' }) }),
+  name: 'Work whose move came more than an hour late says so, and waits for the person',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText('This didn’t move to Office desktop, and the work has stopped. More than an hour had passed, so Legan didn’t start it there by itself. What it had written is kept. To go on, send a message, or choose another computer.')).toBeVisible()
+    await expect(t.getByRole('button', { name: 'Continue' })).toBeVisible()
+  },
+}
+
 export const MoveFromLost: Story = {
   ...on({ state: 'lost' }),
   name: 'Work whose computer is out of reach can move at once',
