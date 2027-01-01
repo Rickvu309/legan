@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, canOpen, changedVersion, forks, invalidRun, localAgent, opensFor, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
@@ -269,7 +269,8 @@ export function createRunner({
   function withoutMessages(run) {
     run.isUnheard = true
     run.pending = run.pending.map(event => event.type === 'message' ? { seq: event.seq, type: 'stepDone', id: 'message', ok: true } : event)
-    run.input?.close()
+    if (run.input?.disable) run.input.disable()
+    else run.input?.close()
     compact(run)
     log(`run ${run.id}: this server doesn’t take messages for work that goes on, so the agent gets no more of them.`)
   }
@@ -278,7 +279,8 @@ export function createRunner({
     const run = runs.get(runId)
     if (!run?.opens || typeof id !== 'string' || !MESSAGE_ID.test(id)) return
     if (type === 'unsay') {
-      if (run.toSay.delete(id)) tellMessage(run, id, 'back')
+      if (run.toSay.has(id) && AGENTS[run.agent].open.messagesStay) tellMessage(run, id, 'taken')
+      else if (run.toSay.delete(id)) tellMessage(run, id, 'back')
       else run.input?.unsay(id)
       return
     }
@@ -492,7 +494,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: opensFor(spec), input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
@@ -942,7 +944,12 @@ export function createRunner({
     try {
       if (tools?.opens) await door.open(tools.opens)
       if (!going()) return drop()
-      const given = [...args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
+      if (run.opens && !await canOpen(run, commands[run.agent], reach, agents.find(a => a.id === run.agent))) {
+        run.opens = false
+        run.toSay.clear()
+      }
+      if (!going()) return drop()
+      const given = [...args({ opens: run.opens, model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
@@ -1064,7 +1071,8 @@ export function createRunner({
       return true
     }
     if (run.opens) {
-      run.input = openInput({
+      run.input = (open.create ?? openInput)({
+        cwd: run.cwd, model, sessionId, onTimeout: () => kill(run),
         stdin: child.stdin, words: open, onOver: () => took(halfway), onWrite: (uuid, id) => wrote(run, uuid, id),
         onState(id, state) {
           if (state === 'read') halfway = null
@@ -1078,7 +1086,9 @@ export function createRunner({
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       silent = 0
-      run.input?.hear(line)
+      const normalized = run.input?.hear(line)
+      if (normalized === null) return
+      line = normalized ?? line
       if (differs || cut) return
       differs = differsIn(line)
       if (differs) return kill(run)
@@ -1145,6 +1155,7 @@ export function createRunner({
         snapshot()
       }
       if (halfway && !ending.outcome && !differs) took(halfway)
+      run.input?.close()
       if (run.opens) await learnRead(run)
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
@@ -1657,7 +1668,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true }) }))
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true, ...(AGENTS[agent.id].open.messagesStay && { messagesStay: true }) }) }))
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
