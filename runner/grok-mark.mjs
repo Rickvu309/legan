@@ -222,7 +222,7 @@ export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = 
   let holds = false
   const passed = () => performance.now() - since
   const late = () => passed() >= (holds ? heldMs.at(-1) : giveUpMs)
-  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
+  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : late() ? 0 : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
   const watch = async () => {
     while (!signal.aborted) {
       await sleep(since === null ? lookMs : next(), null, { signal, ref: false }).catch(() => {})
