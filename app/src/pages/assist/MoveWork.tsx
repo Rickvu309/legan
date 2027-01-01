@@ -79,7 +79,7 @@ export function MoveDialog({ session, run, activities, suggestion, close, onMove
             <Field label="Computer"><Select variant="field" value={place.id} onChange={choose} options={options} /></Field>
             <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(chooseAccount(place, value, { computers, aiSources }, choice, suggestion))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
             {held && <p role="status">{choice.suggested ? `The agent suggested ${AGENT_NAME[held.agent]} on ${place.name}. ${held.notice}` : held.reason} Choose an account.</p>}
-            {account?.notice && <p role="status">{account.notice}</p>}
+            {account?.notice && <p role="status">{account.notice}{destination?.waits && ' Choose another model.'}</p>}
             {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false, missingModel: '' })} {...(account.needsModel && { placeholder: 'Choose a model' })} options={[...firstModel, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
             {choice.missingModel && <p role="status">{choice.missingModel}</p>}
           </div>

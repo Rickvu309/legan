@@ -327,6 +327,7 @@ export const MoveLacksModel: Story = {
     await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeDisabled()
     await userEvent.click(dialog.getByLabelText('Model'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'GPT-6 Astra' }))
+    await waitFor(() => expect(dialog.getByText('This account doesn’t have GPT-6 Luna.')).toBeVisible())
     await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
     await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id, model: 'gpt-6-astra' }]]))
   },

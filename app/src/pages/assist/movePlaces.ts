@@ -58,7 +58,7 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
       const name = details ? `${label} (${details})` : label
       const lacks = lacksModel(run, account.agent, one, aiSources.find(address => address.machine === one.id && address.source === value))
       const wanted = lacks && run.requestedModel ? modelName(run.requestedModel, account.agent) ?? run.requestedModel : null
-      const notice = [wanted && `This account doesn’t have ${wanted}. Choose another model.`, charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
+      const notice = [wanted && `This account doesn’t have ${wanted}.`, charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
       const reason = reset ? `The plan for ${label} is used up until ${reset}.` : charge ? `${label} may cost money per use.` : `${label} is available again.`
       return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, ...(lacks && { needsModel: true }), notice, reason }]
     })

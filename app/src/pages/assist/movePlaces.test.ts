@@ -265,7 +265,7 @@ for (const agent of AGENT_IDS) test(`${agent}: an account without the chosen mod
   assert.equal(firstDestination(places, null)?.machine, reports ? 'unknown' : 'without')
   assert.deepEqual(move([without], {}).map(({ accounts }) => !!accounts[0]!.needsModel), [false])
   if (!reports) return
-  assert.match(places[0]!.accounts[0]!.notice ?? '', /^This account doesn’t have asked\. Choose another model\./)
+  assert.match(places[0]!.accounts[0]!.notice ?? '', /^This account doesn’t have asked\.$/)
   const known = { computers: [without] }
   const choice = atComputer(places[0], null)!
   assert.equal(destinationOf(places, choice, known)?.waits, true)
