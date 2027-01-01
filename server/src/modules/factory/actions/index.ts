@@ -13,7 +13,7 @@ import { createSuggestActions, type SuggestActions } from './suggest.ts'
 
 export type FactoryHandle = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
-  isBuilding(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
+  buildsIn(tx: Tx, accountId: AccountId, project: string): Promise<string[]>
   needs(accountId: AccountId, known: Known): Promise<Need[]>
   read: ReadActions
   plan: PlanActions
@@ -24,8 +24,8 @@ export type FactoryHandle = {
 
 export const createActions = (factory: Factory, connections: Connections): FactoryHandle => ({
   lock: factory.store.lock,
-  isBuilding: async (tx, accountId, project) =>
-    (await factory.records.list(accountId, 'workOrders', { fields: ['project', 'stage', 'line', 'archivedAt'], tx })).some(({ data }) => data?.project === project && (!mayArchiveOrder(data.stage) || (!!data.line && !data.archivedAt))),
+  buildsIn: async (tx, accountId, project) =>
+    (await factory.records.list(accountId, 'workOrders', { fields: ['project', 'stage', 'line', 'archivedAt'], tx })).flatMap(({ id, data }) => (data?.project === project && (!mayArchiveOrder(data.stage) || (!!data.line && !data.archivedAt)) ? [id] : [])),
   needs: createNeeds(factory.platform, factory.records),
   read: guarded(factory.store, createReadActions(factory)),
   plan: createPlanActions(factory),

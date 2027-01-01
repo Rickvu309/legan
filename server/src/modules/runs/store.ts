@@ -1368,6 +1368,7 @@ const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Lega
 type WorkAbout = { issue: string; project?: never } | { project: string; issue?: never }
 
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
+const PROJECT_GONE = { reason: 'project_gone', error: 'Its project was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
 const endedByIssue = (row: Pick<RunRow, 'state' | 'reason'>): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
 
@@ -1980,13 +1981,13 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
   await tx.query('update runs_runs set web = false, note = $2 where id = $1', [row.id, row.note])
 }
 
-export async function isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean> {
-  const { rows } = await tx.query<{ works: boolean }>(
-    `select exists (select 1 from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
-       and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2))) as works`,
+export async function workOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<{ id: RunId; order: string | null }[]> {
+  const { rows } = await tx.query<{ id: RunId; order: string | null }>(
+    `select id, work->>'order' as "order" from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
+       and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2)) order by n`,
     [accountId, about.issue ?? null, about.project ?? null],
   )
-  return !!rows[0]?.works
+  return rows
 }
 
 export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings }, search: Pick<Search, 'put'>): Store {
@@ -3428,7 +3429,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
-      if (input.issueId && issue && !(await records.get(accountId, 'issues', input.issueId, { tx }))?.data) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
+      if (input.issueId && issue) {
+        const now = (await records.get(accountId, 'issues', input.issueId, { tx }))?.data
+        if (!now) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
+        if ((now['project'] || null) !== (issue['project'] || null)) throw new AnswerEnded()
+      }
+      const { projectId } = context
+      if (projectId && read.some(record => record.collection === 'projects' && record.id === projectId && record.data) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data) throw new HttpError(409, PROJECT_GONE.reason, PROJECT_GONE.error)
       await requireSwitchedOn()
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
       if (reach.mode === 'outside' && !input.issueId) {
