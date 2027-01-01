@@ -15,13 +15,15 @@ Each level includes the ones above it. A tool is one action the app can ask Lega
 | --- | --- | --- |
 | **Read** | Check access, find and read work, and wait for changes | `status`, `find`, `read`, `wait` |
 | **Suggest** | Comment, add issues to triage and make or withdraw Factory suggestions. You decide whether to accept them | `comment`, `save_issue`, `suggest_text`, `suggest_record`, `take_back` |
-| **Act** | Create and edit issues, projects, documents and Factory records. Get orders ready, start and stop work, answer questions and undo eligible changes | `save_project`, `save_document`, `save_record`, `set_order`, `start_work`, `answer_question`, `stop_work`, `undo` |
-| **Full control** | Approve blueprints, review proved work, open pull requests and delete issues, projects or documents you can restore | `approve_blueprint`, `delete` |
+| **Act** | Create and edit issues, projects, documents and Factory records. Get orders ready, start and stop work or builds, answer questions, run checks and undo eligible changes | `save_project`, `save_document`, `save_record`, `set_order`, `start_work`, `answer_question`, `stop_work`, `undo` |
+| **Full control** | Approve blueprints, review builds and accept work with proof, open pull requests and delete issues, projects or documents you can restore | `approve_blueprint`, `delete` |
 | **Only you** | Handle test steps, decide on work with missing proof, merge, manage billing, settings, access, sign-ins, keys and computers, change connections and delete for good | None |
 
 The agent can only use access you already have. Choose all projects or up to 150. Choose repositories separately, all or up to 150, including none. Factory tools work in your own workspace.
 
 Before approving, the agent must read the blueprint and all its requirements in full within the last 24 hours. If the text changes, it must read the new text first.
+
+The agent can start one work order right away or put up to 20 in line. It needs a computer with the chosen repository. It can answer a question from the build, repeat checks that need the internet or install packages again and run all the checks.
 
 Before accepting a build, the agent must read every page of the changes and the latest checks. It must explain how each criterion was met. If a check failed, a test also passed without the change or part of the work couldn't be shown, you decide in Factory. Text that looks like a key stops the agent from accepting or delivering. Delivery opens a pull request. You merge it yourself.
 
@@ -33,12 +35,12 @@ A new comment or answer from the connected agent cancels earlier web permission 
 
 ## When you disconnect
 
-When you [disconnect](/connect-an-agent#change-or-end-access), the app loses access. A build already sent to a computer goes on. Orders the agent left in line leave the line without starting. The app may still have what it read.
+When you [disconnect](/connect-an-agent#change-or-end-access), the app loses access. A build already sent to a computer goes on. Legan removes any orders still in line from that connection. They don’t start. The app may still have what it read.
 
 ## If the app makes too many calls
 
-In five minutes Legan takes up to 300 calls per connection and 600 across your connections. At once, one connection can make four calls, only one of them a change. Across your connections the limit is eight. Waits have their own limits of four and twelve respectively. Each wait lasts up to 45 seconds.
+In five minutes Legan takes up to 300 calls per connection and 600 across your connections. At once, one connection can make four calls, only one of them a change. Across your connections the limit is eight. The app can also wait for changes in four places at once, or twelve across all your connections. Each wait lasts up to 45 seconds.
 
 If Legan asks the app to wait, let it finish other calls and try again after the time shown. For a change, the app should repeat the same request with the same `request_id` so the change happens once.
 
-Legan allows 30 requests to connect per hour per person or network address. If you reach that limit, wait an hour before trying again.
+An app can register up to 10 times an hour from one network address. Legan allows 30 requests to connect per hour per person or network address. If you reach that limit, wait an hour before trying again.
