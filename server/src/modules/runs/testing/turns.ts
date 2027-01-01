@@ -155,3 +155,4 @@ export function keepsWaitingLikeAnEarlierServer(db: Db): void {
 }
 
 export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/
+export const LOCKS_CHATS = /from unnest\(\$1::text\[\]\) as chat\(session\)/
