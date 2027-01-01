@@ -67,8 +67,7 @@ click link ~Verify computer
 drawn
 see For everyone.
 find-no region Repositories
-click switch Take new work
-see Paused.
+find switch Take new work
 tab A
 go /projects
 drawn
@@ -102,7 +101,7 @@ click button Approve
 see Approved revision 1
 click button New work order
 fill textbox Work order title = Add the low stock list
-fill textbox Description = Add lowStock(items) to src/stock.mjs and a test for it.
+fill textbox Description = {stand-in:wait} Add lowStock(items) to src/stock.mjs and a test for it.
 click button ~Repository
 click menuitemradio ~stock-room
 click button Create work order
@@ -125,8 +124,9 @@ click menuitemradio ~Verify computer
 in region Build with: click button ~Account:
 click menuitemradio ~Local model
 click button Build
+agents-working 1 here, 0 there
 see-no your computer
-shot binh-waits
+shot binh-builds
 tab A
 go /router
 drawn
