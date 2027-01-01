@@ -4,6 +4,8 @@ import type { createPlansLeft } from './left.ts'
 
 const WHOLE_PLAN = /^(?:five_hour|seven_day|\d+_minutes)$/
 
+export const isWholePlan = (window: string): boolean => WHOLE_PLAN.test(window)
+
 export type LimitEnd = { source: string; window: string | null; resetsAt: string; at: Date }
 export type ReadLimitEnds = (q: Queryable, accountId: AccountId, since: Date) => Promise<readonly LimitEnd[]>
 export type Rests = ReadonlyMap<string, string>
@@ -18,11 +20,11 @@ const saidOf = ({ window, used, reached, resetsAt, reportedAt }: PlanWindow): Wo
   (reached === undefined && used === 100 ? [] : [{ window, reached: reached === true, until: resetsAt, at: Date.parse(reportedAt) }])
 
 export const fullAsBefore = ({ plans }: PlansLeft, source: string, now: Date): boolean =>
-  (plans.find(plan => plan.source === source)?.windows ?? []).some(({ window, used, reached, resetsAt }) => reached === undefined && WHOLE_PLAN.test(window) && used === 100 && resetsAt !== null && Date.parse(resetsAt) > now.getTime())
+  (plans.find(plan => plan.source === source)?.windows ?? []).some(({ window, used, reached, resetsAt }) => reached === undefined && isWholePlan(window) && used === 100 && resetsAt !== null && Date.parse(resetsAt) > now.getTime())
 
 function restOf(words: readonly Word[], now: Date): string | null {
   const last = new Map<string, Word>()
-  for (const word of words) if (WHOLE_PLAN.test(word.window) && word.at >= (last.get(word.window)?.at ?? -Infinity)) last.set(word.window, word)
+  for (const word of words) if (isWholePlan(word.window) && word.at >= (last.get(word.window)?.at ?? -Infinity)) last.set(word.window, word)
   const ends = [...last.values()].flatMap(({ reached, until }) => (reached && until !== null && Date.parse(until) > now.getTime() ? [until] : []))
   return ends.toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0)).at(-1) ?? null
 }

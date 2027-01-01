@@ -40,6 +40,7 @@ const EXAMPLES = {
   [`telegram-link <words> at ${AT}`]: ['telegram-link Wrote report.md at site', { verb: 'telegram-link', words: 'Wrote report.md', at: 'site' }],
   'same-computer': ['same-computer', { verb: 'same-computer' }],
   'agent-finish': ['agent-finish', { verb: 'agent-finish' }],
+  'agent-reads': ['agent-reads', { verb: 'agent-reads' }],
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
@@ -73,6 +74,7 @@ const EXAMPLES = {
   'server-refuses {link}': ['server-refuses {link}', { verb: 'server-refuses' }],
   'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
   'grok-on': ['grok-on', { verb: 'grok-on' }],
+  'messages-now-on': ['messages-now-on', { verb: 'messages-now-on' }],
   woken: ['woken', { verb: 'woken' }],
   'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
   'silence-over': ['silence-over', { verb: 'silence-over' }],
@@ -249,6 +251,7 @@ test('the steps say which stack they need', () => {
   assert.deepEqual(needs('invitations-open', 'sign-in'), { twoAddresses: false, invitations: true })
   assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
   assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
+  assert.deepEqual(needs('messages-now-on').switches, ['messages-now'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
   assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
   assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)

@@ -3,7 +3,7 @@ import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentL
 import type { AccountId, Platform, Queryable, RunId } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
-import { time } from './computersText.ts'
+import { time } from './choiceRules.ts'
 import { quoted } from './names.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
@@ -228,3 +228,5 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   return { known, choose, check, checkAsked, checkCosts }
 }
+
+export type Ai = ReturnType<typeof createAi>

@@ -44,6 +44,7 @@ export type Chats = {
   used: typeof usedBy
   agentsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, AgentId>>
   showTalks(tx: Tx, accountId: AccountId, sessionId: string, talks: readonly SubagentsTalkSign[]): Promise<void>
+  showMoveSuggestion(tx: Tx, accountId: AccountId, sessionId: string, sign: { id: string; run: RunId } | null): Promise<void>
   showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 
@@ -52,9 +53,9 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
     `select "isLimit", plan_limit, model from (
        select distinct on ("isLimit", part) * from (
          select *, case when "isLimit" then plan_limit->>'window' else model end as part from (
-           select source, reason is not distinct from 'plan_limit' as "isLimit", plan_limit, coalesce(agent_model, model) as model, ended_at, state, claimed_by from runs_runs
+           select source, reason, reason is not distinct from 'plan_limit' as "isLimit", plan_limit, coalesce(agent_model, model) as model, ended_at, state, claimed_by from runs_runs
            where account_id = $1 and ended_at is not null order by ended_at desc limit $3) recent
-         where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input')) own
+         where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') and reason is distinct from 'runner_restarted') own
        order by "isLimit", part, ended_at desc) newest
      order by ended_at desc`,
     [accountId, source, RECENT_RUNS],
@@ -69,7 +70,7 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
   return null
 }
 
-export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showWishes' | 'showTalks'> = {
+export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(

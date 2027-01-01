@@ -145,9 +145,9 @@ test('a CI edit selects tests that read a sibling, copy it or launch it by a rel
   ]) assert.ok(pick(path).tests.includes(file), `${path} should select ${file}`)
 })
 
-test('an edit selects a directory reader without selecting unrelated tests', () => {
+test('a release harness edit selects its production importer and directory reader without unrelated tests', () => {
   const { tests } = pick(at('ci/ops', 'release/harness.mjs'))
-  assert.deepEqual(tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), ['ci/verify/clean-env.test.mjs'])
+  assert.deepEqual(tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), ['ci/production.test.mjs', 'ci/verify/clean-env.test.mjs'])
 })
 
 test('a helper can list a fixed folder or load a file named in pieces', t => {
