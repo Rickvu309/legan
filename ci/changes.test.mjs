@@ -161,6 +161,10 @@ test('a change to any file that holds a time the Privacy page states runs the si
   for (const name of ['grants', 'hub-usage', 'on-times', 'tailscale-sign-in']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
 })
 
+test('the docs page that lists the tools of connected agents also runs the server tests, which compare them', () => {
+  assertSelects(['docs-site/content/docs/connect-an-agent/levels-and-limits.mdx'], { lanes: ['server', 'docs'], stories: null })
+})
+
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
   assert.deepEqual(changes(['docs-site/public/shots/pages-factory--blueprint-approved-light.webp']).lanes.sort(), ['docs', 'site'])
   assertSelects(['docs-site/public/shots/pages--issue-light.webp'], docsSite)
