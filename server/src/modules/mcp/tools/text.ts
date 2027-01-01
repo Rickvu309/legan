@@ -5,9 +5,9 @@ import type { Facts } from '../types.ts'
 
 type Dropped = Awaited<ReturnType<DocumentsHandle['forAgents']['text']>>['dropped']
 
-export const FORMAT = 'Markdown: #, ## and ### headings, paragraphs, one-level lists, - [ ] tasks, > quotes, tables, code fences, bold, italic, underline as <u>, strikethrough and links. A line with only [Picture: what it shows] is a picture that is there already: keep, move or remove that line, with its number, but a picture can’t be added. A line with only [LEG-1](legan:issue/LEG-1) or [name](legan:doc/ID) is a live link to an issue or a document that this connection can open. Don’t repeat the title as a heading.'
+export const FORMAT = 'Markdown: # to ### headings, one-level lists, tasks, quotes, tables, code, <u>, links. A [Picture: …] line is a picture: keep or move it with its number, or remove it. None can be added. A line with only [LEG-1](legan:issue/LEG-1) or [name](legan:doc/ID) is a live link. Don’t repeat the title as a heading.'
 
-export const editsInput = z.array(z.strictObject({ find: z.string().min(1).describe('Text that occurs exactly once in the Markdown that read gave, copied exactly.'), replace: z.string() })).min(1).max(100)
+export const editsInput = z.array(z.strictObject({ find: z.string().min(1).describe('Exactly as read gave it, and there only once.'), replace: z.string() })).min(1).max(100)
 
 const LEFT_OUT = {
   no_image: 'the address of an image, because only a person can add a picture',

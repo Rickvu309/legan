@@ -27,7 +27,7 @@ const NAMED = 10
 const requestId = z
   .string()
   .regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
-  .describe('Your own id for this change, such as a random UUID. Choose a new one for every new change. When no answer came, send the same call with the same id: the change is made once. An id is remembered for 90 days.')
+  .describe('New for every change, the same when you repeat a call.')
 
 const writeInput = (tool: Extract<AgentTool, { writes: true }>) => z.strictObject({ ...tool.input, request_id: requestId })
 export const inputOf = (tool: AgentTool): z.ZodObject => (tool.writes ? writeInput(tool) : z.strictObject(tool.input))

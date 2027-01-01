@@ -19,32 +19,32 @@ const revision = z.int().min(1).max(2_147_483_647)
 
 const recordInput = {
   kind: z.enum(['requirement', 'blueprint', 'work_order']),
-  id: id.optional().describe('The record to change, such as REQ-3, BP-1 or WO-12. Leave it out to make a new one.'),
-  revision: revision.optional().describe('Needed with id: the revision that read gave. If the record has changed since, nothing is saved.'),
-  project: id.optional().describe('For a new record: the project it goes into.'),
-  title: z.string().trim().min(1).max(300).optional().describe('One line. Needed for a new record.'),
-  text: z.string().max(200_000).optional().describe(`The whole text, with everything that should stay, at most 200 KB. ${FORMAT}`),
-  edits: editsInput.optional().describe('Small changes to the text of a record that is there, made one after another. Give either edits or text.'),
-  criteria: z.array(z.strictObject({ id: z.string().min(1).max(64).optional().describe('The id that read gave, for a criterion that is there.'), text: z.string().trim().min(1).max(2_000) })).max(100).optional()
-    .describe('For a requirement or a work order: the whole list of acceptance criteria, with the ones that should stay.'),
-  section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Where it goes in the list. A requirement: overview or features. A blueprint: containers, components or features.'),
-  parent: id.optional().describe('For a new record: one of the same kind and project to put it under.'),
-  requirements: z.array(id).max(50).optional().describe('For a blueprint: the whole list of requirements that it answers.'),
-  blueprint: id.optional().describe('For a new work order: the approved blueprint it is cut from.'),
-  blocked_by: z.array(id).max(200).optional().describe('For a new work order: the work orders that must be done first.'),
-  out_of_scope: z.string().max(20_000).optional().describe('For a work order: what it leaves out.'),
-  repository: z.string().trim().min(1).max(300).nullable().optional().describe('For a work order: the repository it is built in, such as github.com/name/repository. It must be one that this connection may use. null takes it away.'),
+  id: id.optional().describe('Such as REQ-3, BP-1 or WO-12. Left out: a new record.'),
+  revision: revision.optional().describe('With id: the one that read gave.'),
+  project: id.optional().describe('Needed for a new record.'),
+  title: z.string().trim().min(1).max(300).optional().describe('Needed for a new record.'),
+  text: z.string().max(200_000).optional().describe(`The whole text, with all that should stay, at most 200 KB. ${FORMAT}`),
+  edits: editsInput.optional().describe('Instead of text: made one after another.'),
+  criteria: z.array(z.strictObject({ id: z.string().min(1).max(64).optional().describe('Of one that is there.'), text: z.string().trim().min(1).max(2_000) })).max(100).optional()
+    .describe('Requirement or work order: the whole list, with all that should stay.'),
+  section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Requirement: overview, features. Blueprint: containers, components, features.'),
+  parent: id.optional().describe('New record: the one above it, of its kind.'),
+  requirements: z.array(id).max(50).optional().describe('Blueprint: the whole list that it answers.'),
+  blueprint: id.optional().describe('New work order: the approved one it is cut from.'),
+  blocked_by: z.array(id).max(200).optional().describe('New work order: those to do first.'),
+  out_of_scope: z.string().max(20_000).optional().describe('Work order: what it leaves out.'),
+  repository: z.string().trim().min(1).max(300).nullable().optional().describe('Work order: such as github.com/name/repository.'),
 }
 
 const orderInput = {
-  id: id.describe('The work order, such as WO-12.'),
-  revision: revision.describe('The revision that read gave. If the work order has changed since, nothing is done.'),
+  id: id.describe('Such as WO-12.'),
+  revision: revision.describe('The one that read gave.'),
   action: z.enum(['ready', 'draft', 'cancel', 'reopen', 'link', 'blueprint', 'archive', 'restore'])
-    .describe('ready marks it ready to build, draft takes that back, cancel ends it and stops its build, reopen undoes a cancel, link sets its parent and what it waits for, blueprint moves it to an approved revision, archive puts it away and restore brings it back.'),
-  parent: id.nullable().optional().describe('With link: the work order to put it under, or null for none.'),
-  blocked_by: z.array(id).max(200).optional().describe('With link: the whole list of work orders that must be done first.'),
-  blueprint: id.optional().describe('With blueprint: the blueprint, when the work order has none yet or should get another one.'),
-  blueprint_revision: revision.optional().describe('With blueprint: the approved revision that you read.'),
+    .describe('draft takes ready back, cancel also stops its build, reopen undoes the cancel but not the stop, link sets parent and blocked_by, blueprint moves it to an approved revision.'),
+  parent: id.nullable().optional().describe('With link: the one above it.'),
+  blocked_by: z.array(id).max(200).optional().describe('With link: the whole list of those to do first.'),
+  blueprint: id.optional().describe('With blueprint: the first or another one.'),
+  blueprint_revision: revision.optional().describe('With blueprint: the approved one that you read.'),
 }
 
 type RecordAsked = Parameters<WriteTool<typeof recordInput>['write']>[0]
@@ -264,7 +264,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
   const saveRecord: WriteTool<typeof recordInput> = {
     name: 'save_record',
     title: 'Create or change a requirement, blueprint or work order',
-    words: 'Makes a new requirement, blueprint or work order of the Factory in a project, or changes the words and links of one that is there. The order of work: a requirement with acceptance criteria, a blueprint that answers it, the approval of the blueprint, then a work order cut from it. A work order starts as a draft: mark it ready with set_order. Never copy the steps of a test case into a record.',
+    words: 'Make a requirement, blueprint or work order of the Factory, or change one: only what you give is changed. A blueprint answers requirements, and a person approves it before a work order can be cut from it. A new work order is a draft: set_order makes it ready. Never copy the steps of a test case into a record.',
     app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true,
     input: recordInput, facts: droppedFacts,
     async write(asked, call) {
@@ -278,7 +278,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
   const orderTool: WriteTool<typeof orderInput> = {
     name: 'set_order',
     title: 'Set the stage and links of a work order',
-    words: 'Makes one change to a work order: marks it ready or a draft, cancels or reopens it, sets its parent and what it waits for, moves it to an approved revision of its blueprint, or archives or restores it. Ready needs a title, a text, acceptance criteria, a repository and an approved blueprint. Canceling stops a build that is running. It does not start a build.',
+    words: 'Make one change to a work order. Ready needs a title, a text, acceptance criteria, a repository and an approved blueprint. It doesn’t start a build.',
     app: 'factory', level: 'act', writes: true, destructive: true, idempotent: true,
     input: orderInput, facts: { action: ACTIONS },
     async write(asked, call) {
