@@ -5,7 +5,7 @@ import { turnsIn } from '../runs/testing/turns.ts'
 import { open } from './testing/messagesNow.ts'
 import { beside, deadlocksIn, meetAtWrite } from './testing/sideBySide.ts'
 
-const GIVES = { 'it gave a message to the computer': /set told_at = \$2/, 'it looked at the document': /data \?\| array\['outside', 'source'\]/ }
+const GIVES = { 'it gave a message to the computer': /set told_at = \$4/, 'it looked at the document': /data \?\| array\['outside', 'source'\]/ }
 const MOMENTS = { plain: { ...GIVES, 'it began to start the turn': /with chosen as/ }, marked: GIVES }
 const ACTS = ['the working turn is stopped', 'the waiting turn is stopped', 'the computer is removed'] as const
 

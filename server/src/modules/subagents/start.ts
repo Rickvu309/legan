@@ -16,7 +16,7 @@ import { nextId, startIds, type KeptStart, type LatestStart, type Store } from '
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string; each?: boolean }
 export type Subagent = { session: string; run: RunId; title: string; number: number }
-export type Place = 'waits' | 'waits_already' | 'has_it'
+export type Place = 'now' | 'waits' | 'waits_already' | 'has_it'
 export type StartAnswer = { ok: true; subagent: Subagent; isNew: boolean; note?: string; place?: Place } | RefusedStart
 export type Call = { seen?: Seen; started?: number }
 type Main = NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>
@@ -92,10 +92,10 @@ export function createStart({ platform, store, records, machines, runs, next, lo
       if (!isKnown) throw refused('unknown', 'This chat has no sub-agent with that id. Look at the list of its sub-agents.')
       if (newest.get(to)?.state === 'lost' && newest.get(to)?.goesOn) throw refused('lost', 'That sub-agent has lost contact with its computer, so it can’t take a message now. It may go on when the computer is back. You can wait, or start the work again elsewhere.')
     }
-    const messages: Pick<NextMessages, 'goes' | 'over'> = rows.length ? await next.of(tx, { accountId, main: main.sessionId }) : { goes: new Map(), over: [] }
+    const messages: Pick<NextMessages, 'inside' | 'goes' | 'over'> = rows.length ? await next.of(tx, { accountId, main: main.sessionId }) : { inside: new Map(), goes: new Map(), over: [] }
     const over = messages.over.filter(one => one.session === to)
     const waiting = to === undefined ? [] : [...over.flatMap(one => (one.isRestart ? one.messages : [])), ...messages.goes.get(to) ?? []]
-    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task, to }, newest.get(to), waiting)
+    const place = to === undefined ? null : await placeOf(tx, accountId, { run, task, to }, newest.get(to), { waiting, inside: messages.inside.get(to) ?? [] })
     const going = rows.filter(row => row.session !== to && (newest.get(row.session)?.goesOn || messages.goes.has(row.session))).length
     if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
     const chats: Pick<RunsHandle['chats'], 'asker'> = { asker: async (q, owner, one) => (one === run ? now : runs.chats.asker(q, owner, one)) }
@@ -107,15 +107,16 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     return { main: now, chat: chat.data as Record<string, unknown>, requestRun, first, usual: setting, going, sent, place, over, latest: sentTo }
   }
 
-  async function placeOf(tx: Tx, accountId: AccountId, { run, task, to }: Pick<StartAsk, 'run' | 'task' | 'to'>, its: NewestRun | undefined, waiting: readonly WaitingMessage[]): Promise<Place | null> {
+  async function placeOf(tx: Tx, accountId: AccountId, { run, task, to }: Pick<StartAsk, 'run' | 'task' | 'to'>, its: NewestRun | undefined, { waiting, inside }: Record<'waiting' | 'inside', readonly WaitingMessage[]>): Promise<Place | null> {
     if (its?.state === 'waiting_input') return null
     const own = to === undefined ? null : await runs.line.ownWaits(tx, accountId, to)
     if (!(its?.goesOn || waiting.length || own)) return null
     const turn = its?.goesOn ? await runs.chats.asker(tx, accountId, its.runId) : null
     if (turn?.writerRun === run && turn.message === task.trim()) return 'has_it'
+    if (its?.goesOn && inside.some(one => one.run === its.runId && one.state !== 'unclear' && one.writtenBy?.by === 'agent' && one.writtenBy.run === run && one.message === task.trim())) return 'has_it'
     if (waiting.some(({ message }) => message === task.trim())) return 'waits_already'
     if (own === 'held') throw refused('person_first', 'A message of the person waits in that sub-agent’s chat, and only they can let it start. Tell them, or start a new sub-agent for this.')
-    if (waiting.length >= WAITING_PER_SUBAGENT) throw refused('too_many_waiting', `${WAITING_PER_SUBAGENT} messages wait for that sub-agent already, and that is the most. It reads them one after the other. End your turn now: Legan starts your next turn when it is done.`)
+    if (waiting.length + inside.filter(({ state }) => state === 'handed').length >= WAITING_PER_SUBAGENT) throw refused('too_many_waiting', `${WAITING_PER_SUBAGENT} messages wait for that sub-agent already, and that is the most. It reads them one after the other. End your turn now: Legan starts your next turn when it is done.`)
     return 'waits'
   }
 
@@ -127,9 +128,9 @@ export function createStart({ platform, store, records, machines, runs, next, lo
         await next.end(tx, accountId, over)
         return found
       }
-      if (place === 'waits') await next.put(tx, { accountId, main: main.sessionId }, { session: latest.session, person: main.person, run: ask.run, key: nextId(main.sessionId, ask.key), request: first, message: ask.task })
-      await done?.keep(tx, undefined, place)
-      return { ok: true, subagent: subagentOf(latest), isNew: place === 'waits', place }
+      const placed = place !== 'waits' ? place : await next.put(tx, { accountId, main: main.sessionId }, { session: latest.session, person: main.person, run: ask.run, key: nextId(main.sessionId, ask.key), request: first, message: ask.task })
+      await done?.keep(tx, undefined, placed)
+      return { ok: true, subagent: subagentOf(latest), isNew: place === 'waits', place: placed }
     })
   }
 

@@ -593,3 +593,18 @@ test('the hourly limit in GitHub’s own words is named, and gives way, like the
   await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
   assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
 })
+
+test('an automatic check of a known target waits for a runner that reports it', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { target: 'main', seenAt: t.clock.now().toISOString() })
+  await t.waiting()
+  t.clock.advance(5 * MINUTE)
+  const old = () => t.desk.claim([], { version: '0.2.260' })
+  assert.deepEqual(await old(), [])
+  await t.round()
+  assert.deepEqual(await old(), [])
+  const [run] = await t.beat()
+  assert.ok(run?.work?.action === 'deliver' && run.work.quiet && run.work.needsTarget)
+  await t.answer(run, { state: 'merged' })
+  assert.equal((await t.delivery())?.pullRequest?.state, 'open')
+})

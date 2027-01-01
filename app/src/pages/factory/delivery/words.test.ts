@@ -52,6 +52,13 @@ test('a pull request that gained commits asks for a new build, and never to deli
   assert.equal(openedOf([{ n: 1, state: 'failed', reason: 'pull_request_moved', error: null }]), 'unknown')
 })
 
+test('a pull request that targets another branch is not said to have new commits', () => {
+  const { title, text, act } = failureWords({ reason: 'pull_request_moved', error: 'Pull request #7 now targets another branch. Check GitHub and build again.' }, place)
+  assert.equal(act, 'build')
+  assert.equal(title, 'The pull request targets another branch')
+  assert.match(text, /Nothing was changed/)
+})
+
 test('work that only a new build can deliver says it is reviewed again', () => {
   const acts = { machine_revoked: 'build', commit_missing: 'build', pull_request_moved: 'build', branch_moved: 'either', pull_request_closed: 'either' }
   for (const [reason, expected] of Object.entries(acts)) {
@@ -170,6 +177,7 @@ test('the delivery title and pull request status reflect the answer received', (
   const unfinished = 'Delivery didn’t finish'
   const cases = [
     ['GitHub refused the pull request.', refused, 'no'],
+    ['The branch was pushed, but no pull request was opened. Check the target branch and try again.', unfinished, 'no'],
     ["GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.", unconfirmed, 'unknown'],
     ["GitHub's answer about the pull request on kestrel/client-portal wasn't one Legan could read. Try again.", unconfirmed, 'unknown'],
     ['The computer reported a pull request that isn’t for github.com/kestrel/client-portal, so this doesn’t count as delivered.', unconfirmed, 'unknown'],
@@ -283,6 +291,7 @@ test('an open pull request says what was read, and nothing that was not', () => 
   const open = { url: '', number: 1, title: '', branch: '', head: '', state: 'open' as const, seenAt: '' }
   const said = (extra: Partial<PullRequest>) => pullFacts({ ...open, ...extra })
   const failed = { state: 'failed' as const, passed: 12, failed: 2, waiting: 0, failing: [{ name: 'Lint', url: 'https://github.com/acme/app/runs/1' }, { name: 'Types' }] }
+  assert.equal(said({ target: 'release', otherBranch: true, merge: 'conflicts' })[0]?.text, 'Conflicts with release')
   assert.deepEqual(said({ draft: true, merge: 'conflicts', review: 'changes_requested', checks: failed }).map(one => [one.text, one.look]), [
     ['Draft', undefined], ['Conflicts with the default branch', 'bad'], ['Changes requested', 'bad'], ['2 of 14 checks failed', 'bad'],
   ])

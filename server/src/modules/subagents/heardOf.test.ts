@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { answer, asker, office } from './testing/asks.ts'
 
-for (const read of [false, true]) test(`a question to a chat that ${read ? 'read' : 'only heard of'} marked work is ${read ? 'held to its folder' : 'asked as before'}`, async () => {
+for (const read of [false, true]) test(`a question to a chat that ${read ? 'read' : 'only heard of'} marked work is ${read ? 'held to its folder, and the chat that asked loses the web' : 'asked as before, and the chat that asked keeps the web'}`, async () => {
   const s = await office()
   s.runs.material(async (_tx, run) => (run.requestId === 'yes' ? { text: 'Notes', given: ['PLAN'], watched: read ? [] : ['PLAN'] } : null))
   await s.write('documents', 'PLAN', { title: 'Plan', body: 'x' })

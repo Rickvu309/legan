@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { PullRequest, WorkAttempt, WorkDelivery } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { HEAD, REPO, evidence } from './testing/builds.ts'
+import { startsOn } from './follow.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
 
@@ -104,6 +105,16 @@ const watched = async () => {
   const t = await deliverFirst(await setupDeliveries({ platform: { every: (ms, tick) => void jobs.push({ ms, job: tick }) } }))
   return { ...(await acceptedFollow(t)), jobs }
 }
+
+test('a follow-up uses the pull request target', async () => {
+  const t = await setupDeliveries()
+  await t.deliverAs(request(), { target: 'release', otherBranch: true })
+  assert.equal((await changes(t, t.attemptId, 'review-1')).status, 200)
+  assert.equal((await t.press(request())).status, 200)
+  const run = await t.claimed()
+  assert.deepEqual(job(run, 'build').onto, { number: 7, head: HEAD, target: 'release' })
+  assert.equal((await attemptOf(t, 2)).onto?.target, 'release')
+})
 
 test('a delivered pull request is updated in place, and the next build keeps other people’s commits', async () => {
   const { t, branch } = await acceptedFollow(await opened())
@@ -688,4 +699,34 @@ test('a follow-up that waits with earlier code does not move onto a pull request
   assert.deepEqual([moving?.state, moving?.text], ['refused', 'The starting code of this build is no longer available.'])
   assert.deepEqual(await laptop.claim(), [])
   assert.equal((await t.order()).attempts, 3)
+})
+
+test('a follow-up names the default branch too, so a pull request that was pointed elsewhere is not updated', async () => {
+  const t = await setupDeliveries()
+  await t.deliverAs(request(), { target: 'main' })
+  assert.equal((await changes(t, t.attemptId, 'review-1')).status, 200)
+  assert.equal((await t.press(request())).status, 200)
+  const onto = { number: 7, head: HEAD, target: 'main' }
+  const build = await t.claimed()
+  const { branch } = job(build, 'build')
+  assert.deepEqual(job(build, 'build').onto, onto)
+  const patch = await t.desk.upload(build, 'change.patch', 'diff --git a/src/remind.ts b/src/remind.ts\n')
+  assert.equal(await t.desk.report(build, [{ seq: 1, type: 'done', text: 'Built.', evidence: evidence({ branch, head: NEXT, patch }) }]), 200)
+  assert.equal((await accept(t, `${t.id}:2`)).status, 200)
+  assert.equal((await deliverAttempt(t, 2)).status, 200)
+  const run = await t.claimed()
+  assert.deepEqual(job(run, 'deliver').onto, onto)
+  await t.desk.report(run, [{ seq: 1, type: 'failed', error: 'Pull request #7 now targets another branch. Check GitHub and build again.', reason: 'pull_request_moved' }])
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ target: 'release', otherBranch: true, seenAt: seenAt(t) }) }])
+  assert.equal((await t.press(request())).status, 200)
+  const next = job(await t.claimed(), 'build')
+  assert.deepEqual([next.onto, next.from ?? null, next.code ?? null], [{ ...onto, target: 'release' }, null, null])
+})
+
+test('code of a follow-up from before targets were stored still goes on when the pull request did not change', () => {
+  const pull = { number: 7, head: HEAD, target: 'main' }
+  assert.equal(startsOn({ number: 7, head: HEAD }, pull), true)
+  assert.equal(startsOn(pull, pull), true)
+  assert.equal(startsOn({ number: 7, head: HEAD }, { ...pull, target: 'release', otherBranch: true }), false)
+  assert.equal(startsOn(pull, { ...pull, target: 'release', otherBranch: true }), false)
 })
