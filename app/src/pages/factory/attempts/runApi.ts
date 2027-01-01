@@ -16,8 +16,8 @@ export async function stopBuild(run: string): Promise<void> {
   else await reached(() => { if (!stopTry(run) && !stopPress(run)) stopRun(run) })
 }
 
-export async function cancelBuildMove(run: string): Promise<void> {
-  if (remote()) await api().runs.cancelMove(run)
+export async function cancelBuildMove(run: string, moveId: string | undefined): Promise<void> {
+  if (remote()) await api().runs.cancelMove(run, moveId)
   else await reached(() => cancelMove(run))
 }
 

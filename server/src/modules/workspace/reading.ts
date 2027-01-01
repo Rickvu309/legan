@@ -3,7 +3,7 @@ import type { DocAccessRole, PersonRole } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { roleOf } from './access.ts'
-import { dataFor, issuePlace, mayRead, namedTeamPlace, numbersFor, personIn, PLACED_BY_DATA, viewPlace } from './recordAccess.ts'
+import { dataFor, issuePlace, mayRead, namedTeamPlace, numbersFor, personIn, PLACED_BY_DATA, PROJECT_PLACED, projectRecordPlace, updatePlace, viewPlace } from './recordAccess.ts'
 import { leadOf, teamPlace } from './teamAccess.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
@@ -60,6 +60,7 @@ export function placesOf(workspace: Reader['workspace']) {
     orgViews: (data: WorkspaceRecord['data']) => viewPlace(workspace, data),
     templates: namedTeamPlace,
     automations: namedTeamPlace,
+    ...Object.fromEntries(PROJECT_PLACED.map(collection => [collection, collection === 'updates' ? updatePlace : projectRecordPlace])),
   }
 }
 

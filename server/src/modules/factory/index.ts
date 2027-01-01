@@ -36,7 +36,7 @@ import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
-const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions', 'checkTries'] as const
+const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
 const KEYED = ['testCases', 'feedback', 'feedbackThemes'] as const
 const EDITED = ['factoryPhases', 'factoryComments'] as const
 
@@ -47,21 +47,22 @@ export const factory: Module<FactoryHandle> = {
     const records = use(workspace)
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
-    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
     records.policy('workOrders', {
-      owner: 'factory', reads: 'sources',
+      owner: 'factory', reads: 'place',
       serverCreated: true,
       openWhile: factoryOn,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
     })
-    for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
-    for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'sources', openWhile: factoryOn })
-    records.policy('testRuns', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
-    for (const collection of FACTS) records.policy(collection, { owner: 'factory', reads: 'sources', serverOwned: true })
+    for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
+    for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'place', openWhile: factoryOn })
+    records.policy('testRuns', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
+    for (const collection of FACTS) records.policy(collection, { owner: 'factory', reads: 'place', serverOwned: true })
+    records.policy('checkTries', { owner: 'factory', reads: 'owner', serverOwned: true })
     const results = createResults({ platform, records, store })
-    records.policy('testResults', { owner: 'factory', reads: 'sources', openWhile: factoryOn, takes: results.take })
+    records.policy('testResults', { owner: 'factory', reads: 'place', openWhile: factoryOn, takes: results.take })
     const { requireAccount, requireReader, membershipIn } = use(identity)
     const parts: Omit<Factory, 'starts' | 'holds'> = {
       platform,
