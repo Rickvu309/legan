@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { createAi } from './ai.ts'
-import { checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
 import { computersText, whatItIs, type Choices } from './computersText.ts'
 import { oneLine, quoted, sameName, uniqueNames } from './names.ts'
 import { NotStarted } from './refused.ts'
@@ -51,6 +51,7 @@ const ONE: Record<string, (name: string) => string> = {
   'the newest step': step => checked({ step }),
   'a question': question => checked({ state: 'waiting_input', question }),
   'what one said at its end': said => checked({ state: 'stopped', said }),
+  'a file that went along as it was': path => asItWasText([path]),
   'the title of a stopped one': title => stoppedText({ name: 'A1', title }, true),
   'the title of one that had ended': title => stoppedText({ name: 'A1', title }, false),
   'the title of one with a message': title => messagedText({ name: 'A1', title }),
@@ -107,6 +108,7 @@ function aiWith(places: readonly object[], computers: readonly object[] = []) {
   const runs = { resolve: async () => ({ chosen: null, waiting: null, refused: null }), chats: { limit: async () => null } }
   return createAi({ platform: { db: {}, clock: { now: () => new Date('2026-12-31T08:00:00.000Z') } }, machines, runs } as unknown as Parameters<typeof createAi>[0])
 }
+const chooses = async (ai: Ai, pick: Parameters<Ai['choose']>[1], message: string) => ai.choose(ME, pick, { ...asked, message }, await ai.known({} as Queryable, ME))
 const refusal = (work: Promise<unknown>): Promise<string> => work.then(() => assert.fail('It was not refused.'), (error: unknown) => {
   if (error instanceof NotStarted) return error.answer.text
   throw error
@@ -119,8 +121,8 @@ const REFUSED: Record<string, (name: string) => Promise<string>> = {
   'an account that costs money': name => refusal(aiWith([place(name)]).check({} as Queryable, ME, chosen, asked)),
   'an account that is turned off': name => refusal(aiWith([place(name, { off: true })]).check({} as Queryable, ME, chosen, asked)),
   'the account of another chat': name => refusal(aiWith([place(name)]).checkCosts({} as Queryable, ME, { source: 'asrc_1/1', account: null }, { ...asked, isNamed: false })),
-  'an account that a start asks for': name => refusal(aiWith([place(name, { off: true })]).choose(ME, { source: 'asrc_1/1' }, { ...asked, message: `Use ${name}` })),
-  'a computer that a start asks for': name => refusal(aiWith([], [{ id: 'mach_1', name, state: 'offline', owner: ME }]).choose(ME, { agent: 'claude', machine: 'mach_1' }, { ...asked, message: 'Use Claude Code' })),
+  'an account that a start asks for': name => refusal(chooses(aiWith([place(name, { off: true })]), { source: 'asrc_1/1' }, `Use ${name}`)),
+  'a computer that a start asks for': name => refusal(chooses(aiWith([], [{ id: 'mach_1', name, state: 'offline', owner: ME }]), { agent: 'claude', machine: 'mach_1' }, 'Use Claude Code')),
 }
 
 for (const [where, textOf] of Object.entries(REFUSED)) test(`${where} stays inside one pair of quotation marks when it is refused`, async () => {

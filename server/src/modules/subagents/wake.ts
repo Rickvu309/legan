@@ -106,7 +106,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const last = turns.at(-1)
     const now = clock.now()
     const isAtLimit = last?.state === 'failed' && last.reason === 'plan_limit'
-    const known = last?.source ? [await machines.fullUntil(q, chat.accountId, { source: last.source, model: last.model }, now), (await runs.chats.limit(q, chat.accountId, last.source, now))?.resetsAt] : []
+    const known = last?.source ? [await machines.fullUntil(q, chat.accountId, { source: last.source, model: last.model }, now), (await runs.chats.limit(q, chat.accountId, last.source, last.model, now))?.resetsAt] : []
     const until = [...known, isAtLimit ? last.resetsAt : null].flatMap(at => (at ? [new Date(at)] : [])).toSorted((a, b) => b.getTime() - a.getTime())[0] ?? null
     return { isOpen: await isOpen(q, chat, last?.person, tx), state: last?.state ?? 'stopped', goesOn: !!last?.goesOn && last.state !== 'waiting_input', stopAsked: !!last?.stopAsked, isWake: last?.writtenBy?.by === 'legan', limitedWakes: turns.slice(turns.findLastIndex(turn => turn.writtenBy?.by !== 'legan' || turn.state !== 'failed' || turn.reason !== 'plan_limit') + 1).map(turn => turn.createdAt),
       withdrawnAt: last && !isOwn ? (await runs.chats.withdrawnAfter(q, chat.accountId, chat.main, last.runId)).at : null, waits: last?.state === 'queued' && last.cause !== null, isAtLimit, until, endedAt: last?.endedAt ?? null, isReported: told.some(({ run, what }) => run === last?.runId && what === 'reported'), isWaitTold: told.some(({ run, what, at }) => run === last?.runId && what === 'long_wait' && (until?.getTime() ?? 0) <= at.getTime() + LONG_WAIT_MS) }

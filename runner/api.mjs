@@ -131,8 +131,8 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
     return pool
   }
 
-  async function tools({ path, key }, body, { signal, version, call, keeps = false, isNew = false } = {}) {
-    const headers = { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(version && { 'mcp-protocol-version': version }), ...(call && { 'legan-call-id': call }) }
+  async function tools({ path, key }, body, { signal, version, call, files = false, keeps = false, isNew = false } = {}) {
+    const headers = { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(version && { 'mcp-protocol-version': version }), ...(call && { 'legan-call-id': call }), ...(files && { 'legan-files': 'sent' }) }
     const dispatcher = poolOf(keeps ? KEPT_MS : FRESH_MS, isNew)
     const res = await fetch(origin + path, { method: 'POST', headers, body, signal, redirect: 'manual', ...(dispatcher && { dispatcher }) })
     if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
@@ -245,6 +245,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
       check: json => grant('redeem', json, fine),
       redeem: json => grant('redeem', json, answer => word(answer?.proof) && word(answer.agent)),
       beat: json => grant('beat', json, fine),
+      handover: json => grant('handover', json, fine),
       finish: json => grant('finish', json, nothing),
     },
     code: {

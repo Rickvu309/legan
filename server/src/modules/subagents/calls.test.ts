@@ -15,9 +15,9 @@ import { calm, PRICES, TASK, TO, turnsOf, workplace } from './testing/work.ts'
 const ID = 'a1'.repeat(16)
 const NEW = 'b2'.repeat(16)
 
-async function call({ app }: Pick<Other, 'app'>, { tools }: RunSpec, name: string, input: object, id: string | null = ID): Promise<string> {
+async function call({ app }: Pick<Other, 'app'>, { tools }: RunSpec, name: string, input: object, id: string | null = ID, more: Record<string, string> = {}): Promise<string> {
   const res = await app.request(tools!.path, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}`, ...(id && { 'legan-call-id': id }) },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}`, ...(id && { 'legan-call-id': id }), ...more },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }),
   })
   assert.equal(res.status, 200)
@@ -248,8 +248,18 @@ test('the tools that act say that their id may come again, and a tool says so on
   assert.deepEqual(tools.filter(({ _meta: meta }) => meta?.['legan/repeats'] === 'same-id').map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
   assert.deepEqual(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
   assert.ok(tools.every(({ annotations }) => !('idempotentHint' in annotations)))
+  assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])), [['start_subagent', 'subagents']])
   const plain = tool('send', 'Send it', { reads: false, input: z.strictObject({}), use: async () => 'sent' })
   assert.ok(!JSON.stringify(await answerTools(JSON.stringify({ id: 1, method: 'tools/list' }), [plain])).includes('repeats'))
+})
+
+test('a runner that says it sent the files is believed, and any other word or none gives the sentence', async () => {
+  const s = await office()
+  const main = await asker(s, { inputs: [await s.file('plan.md')] })
+  const start = (key: string, more?: Record<string, string>) => call(s, main, 'start_subagent', { subagents: [{ key, title: key, task: TASK, files: ['plan.md'] }] }, null, more)
+  assert.match(await start('one'), /plan\.md.* went along as it was when this turn began/)
+  assert.match(await start('two', { 'legan-files': 'yes' }), /went along as it was/)
+  assert.doesNotMatch(await start('three', { 'legan-files': 'sent' }), /went along as it was/)
 })
 
 test('without an id everything goes as before', async () => {

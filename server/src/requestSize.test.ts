@@ -197,6 +197,7 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/runner/grants/open', '/runner/grants/open', { grant, address: 'f'.repeat(45) }, 403],
   ['POST /api/runner/grants/redeem', '/runner/grants/redeem', { grant, session, address: 'f'.repeat(45), signedIn: [lent('claude'), lent('codex')] }, 403],
   ['POST /api/runner/grants/beat', '/runner/grants/beat', { session }, 403],
+  ['POST /api/runner/grants/handover', '/runner/grants/handover', { session }, 403],
   ['POST /api/runner/grants/finish', '/runner/grants/finish', { session }, 204],
   ['POST /api/runner/hub/offer', '/runner/hub/offer', { join: 'j'.repeat(64), hash: 'a'.repeat(64), address: 'fd7a:115c:a1e0::1' }, 404],
   ['POST /api/runner/hub/answer', '/runner/hub/answer', { join: 'j'.repeat(64), refused: 'removed_on_hub' }, 404],

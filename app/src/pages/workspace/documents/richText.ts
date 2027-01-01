@@ -22,7 +22,7 @@ const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul
 const NAMED: Record<string, number> = { amp: 38, lt: 60, gt: 62, quot: 34, apos: 39, nbsp: 32, ensp: 32, emsp: 32, thinsp: 32, ndash: 8211, mdash: 8212, hellip: 8230, lsquo: 8216, rsquo: 8217, ldquo: 8220, rdquo: 8221, bull: 8226, middot: 183, copy: 169, reg: 174, trade: 8482, shy: 0 }
 export function decode(s: string) {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) => {
-    if (e[0] !== '#') return e in NAMED ? (NAMED[e] ? String.fromCodePoint(NAMED[e]) : '') : m
+    if (e[0] !== '#') return Object.hasOwn(NAMED, e) ? (NAMED[e] ? String.fromCodePoint(NAMED[e]) : '') : m
     const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
     if (!n || n > 0x10FFFF) return m
     return n === 0xA0 ? ' ' : String.fromCodePoint(n)
@@ -60,7 +60,7 @@ function tagReader(html: string) {
   }
 }
 
-function* tokens(source: string | null | undefined): Generator<Token> {
+export function* tokens(source: string | null | undefined): Generator<Token> {
   const html = String(source || '')
   const tagAt = html.includes('<') ? tagReader(html) : () => null
   const lastEnd = html.lastIndexOf('>')

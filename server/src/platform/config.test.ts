@@ -101,6 +101,11 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
+test('messages into work that goes on are off until MESSAGES_NOW says on, and a misspelt value is refused', () => {
+  assert.deepEqual([{}, { MESSAGES_NOW: 'off' }, { MESSAGES_NOW: 'on' }].map(env => loadConfig({ ...base, ...env }).messagesNow), [false, false, true])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => loadConfig({ ...base, MESSAGES_NOW: wrong }), /MESSAGES_NOW/)
+})
+
 const ownSources = (env: Record<string, string>) => loadConfig({ ...base, ...env }).ownSourcesFor
 
 test('nobody uses an AI address with a key until OWN_SOURCES says so, its list holds workspace ids, and a misspelt value is refused', () => {

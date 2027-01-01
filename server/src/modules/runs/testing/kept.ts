@@ -47,3 +47,7 @@ export const setHeld = async (db: Queryable, run: RunId, { outside, web }: { out
 export const setReason = async (db: Queryable, run: RunId, reason: string): Promise<void> => {
   await db.query('update runs_runs set reason = $2 where id = $1', [run, reason])
 }
+
+export const setKind = async (db: Queryable, run: RunId, kind: string): Promise<void> => {
+  await db.query('update runs_runs set kind = $2 where id = $1', [run, kind])
+}
