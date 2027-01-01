@@ -76,7 +76,7 @@ for (const how of ['narrow', 'words', 'lowered', 'ended'] as const) test(`probe:
     between.judged = AsyncResource.bind(async () => {
       delete between.judged
       changes += 1
-      await (how === 'ended' ? b.c.page(reader, 'DELETE', `/connections/${id}`) : b.c.db.query("update grants_grants set repositories = '{github.com/kestrel/other}' where id = $1", [id]))
+      await (how === 'ended' ? b.c.grants.disconnect(reader, id).then(isGone => assert.equal(isGone, true, 'control')) : b.c.db.query("update grants_grants set repositories = '{github.com/kestrel/other}' where id = $1", [id]))
     })
     const sent = await near('answer_question', { id: first.id, text: 'Hanoi' })
     assert.equal(changes, 1, 'control')

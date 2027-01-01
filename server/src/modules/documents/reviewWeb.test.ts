@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { Mutation } from '../workspace/index.ts'
-import { BODY, outsideSetup, p } from './testing/documents.ts'
+import { BODY, outsideSetup } from './testing/documents.ts'
 
 const agent = { id: 'grant-1', name: 'Claude' }
 const HELD = ['outside', false]

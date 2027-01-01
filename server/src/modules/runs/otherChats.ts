@@ -147,8 +147,8 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       const words = wordsOf(text).map(word => `'${word}'`)
       if (text.trim() && !words.length) return { words: 0, chats: [] }
       const { rows: hits } = await tx.query<{ session_id: string; run_id: string; has: number[] }>(words.length ? WITH_ANY : OWN, [reader.workspace, reader.person, ...(words.length ? [`'${ownerWord(reader)}' & (${words.join(' | ')})`, words] : [])])
-      const named = text.trim()
-      const { rows: [asked] } = await tx.query<{ session_id: string }>('select session_id from runs_runs where account_id = $1 and id = $2', [reader.workspace, named])
+      const asText = text.trim()
+      const { rows: [asked] } = await tx.query<{ session_id: string }>('select session_id from runs_runs where account_id = $1 and id = $2', [reader.workspace, asText])
       const found = [...Map.groupBy(hits, hit => hit.session_id)].filter(([, here]) => new Set(here.flatMap(hit => hit.has)).size === words.length)
       const { rows, titles, clean } = await open(tx, reader, [...new Set([...found.map(([id]) => id), ...(asked ? [asked.session_id] : [])])])
       const shown = await shut(tx, reader.workspace, [...rows.values()].flat())
