@@ -6,8 +6,8 @@ const find = (page: Element, name: string): HTMLElement[] => {
   return exact.length ? exact : [...page.querySelectorAll<HTMLElement>(`[data-part="${CSS.escape(kind)}"], [data-part^="${CSS.escape(kind)}:"]`)].slice(0, 1)
 }
 
-export function pointAt(at: string): void {
-  const page = document.querySelector('.fac-computers')
+export function pointAt(at: string, within = '.fac-computers'): void {
+  const page = document.querySelector(within)
   if (!page) return
   const parts = at.split(' ').flatMap(name => find(page, name))
   const place = parts[0] ?? page.querySelector<HTMLElement>('h1')

@@ -208,7 +208,7 @@ export function PlanDetails() {
         </SettingsCard>
       </SettingsSection>
       <div className="s-actions" style={{ marginTop: 26 }}>
-        <Button kind="primary" onClick={() => navigate('/settings/members')}>Manage members</Button>
+        <Button kind="primary" onClick={() => navigate('/members')}>Manage members</Button>
       </div>
     </Page>
   )

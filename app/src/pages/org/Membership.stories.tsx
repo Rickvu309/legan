@@ -275,8 +275,6 @@ export const NothingPending: Story = {
   },
 }
 
-export const PendingInSettings: Story = page('/settings/members', { setup, beforeEach: standIn })
-
 export const SearchPending: Story = {
   ...Pending,
   play: async ({ canvasElement }) => {
@@ -453,10 +451,10 @@ export const OwnerProfile: Story = {
 }
 
 export const ColleagueAccess: Story = {
-  ...page('/settings/members/colleague', { beforeEach: standIn, setup: withColleague }),
+  ...page('/person/colleague', { beforeEach: standIn, setup: withColleague }),
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
-    const person = (await screen.findByText('Mai')).closest('.s-user')!
+    const person = (await screen.findByRole('heading', { level: 1, name: 'Mai' })).closest('.operson-main')!
     await expect(person).not.toHaveTextContent('undefined')
     await expect(person).not.toHaveTextContent('@')
   },
@@ -549,7 +547,7 @@ export const PrivateTeam: Story = {
 }
 
 export const HiddenRoster: Story = {
-  ...page('/settings/teams', { setup: studio('outside') }),
+  ...page('/teams', { setup: studio('outside') }),
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
     const row = (await screen.findByRole('button', { name: 'More for Studio' })).closest('tr')!
@@ -568,7 +566,7 @@ export const OwnerEntry: Story = {
 }
 
 export const MakePrivate: Story = {
-  ...page('/settings/teams', { setup: studio('open') }),
+  ...page('/teams', { setup: studio('open') }),
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     await userEvent.click(await screen.findByRole('button', { name: 'More for Studio' }))

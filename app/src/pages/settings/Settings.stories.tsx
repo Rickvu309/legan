@@ -41,12 +41,12 @@ export const SettingsPersonal: Story = {
     await expect(nav.getByRole('link', { name: 'Preferences' })).toHaveAttribute('aria-current', 'page')
     await expect(c.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible()
     const groups = [...canvasElement.querySelectorAll('.s-group')].map(g => g.textContent)
-    await expect(groups[0]).toBe('Account')
+    await expect(groups[0]).toBe('My account')
     for (const name of ['Profile', 'Notifications', 'Appearance']) await expect(nav.getByRole('link', { name })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
     await expect(await c.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
-    await userEvent.click(nav.getByRole('link', { name: 'Members' }))
-    await expect(await c.findByRole('heading', { level: 1, name: 'Members' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Workspace' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Workspace' })).toBeVisible()
     await oneSurface(canvasElement)
   },
 }
@@ -129,7 +129,44 @@ export const WorkspaceTimeZoneAt320: Story = {
   },
 }
 
-export const SettingsMembers: Story = { ...page('/settings/members'), name: 'Members' }
+const asRole = (role: 'Owner' | 'Admin' | 'Member') => () => update(s => ({ workspace: { ...s.workspace, role, isShared: true } }))
+const oldAddresses = (role: 'Owner' | 'Admin' | 'Member'): Story => ({
+  ...page('/settings/preferences', { setup: asRole(role) }),
+  name: `Old addresses of Members and Teams, as ${role === 'Owner' ? 'the Owner' : `an ${role}`}`,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const person = getState().people.find(p => p.id !== getState().session.me)!
+    const team = getState().teams.find(t => !t.archived && t.members?.includes(getState().session.me))!
+    for (const [from, to, shows] of [
+      ['/settings/members', '/members', () => c.findByRole('table', { name: 'Members' })],
+      [`/settings/members/${person.id}`, `/person/${person.id}`, () => c.findByRole('heading', { level: 1, name: person.name })],
+      ['/settings/teams', '/teams', () => c.findByRole('table', { name: 'Teams' })],
+      [`/settings/teams/${team.id}`, `/settings/teams/${team.id}`, () => c.findByRole('heading', { level: 1, name: team.name })],
+    ] as const) {
+      navigate(from)
+      await waitFor(() => expect(getRoute().path, from).toBe(to))
+      await expect(await shows()).toBeVisible()
+    }
+    navigate('/settings/preferences')
+    const nav = within(await c.findByRole('navigation', { name: 'Settings sections' }))
+    await userEvent.click(nav.getByRole('link', { name: 'Members' }))
+    await waitFor(() => expect(getRoute().path).toBe('/members'))
+  },
+})
+export const SettingsOldAddressesOwner: Story = oldAddresses('Owner')
+export const SettingsOldAddressesAdmin: Story = oldAddresses('Admin')
+export const SettingsOldAddressesMember: Story = oldAddresses('Member')
+export const SettingsGroups: Story = {
+  ...page('/settings/preferences'),
+  name: 'Four groups: My account, Workspace, Office and Factory',
+  play: async ({ canvasElement }) => {
+    const nav = await within(canvasElement).findByRole('navigation', { name: 'Settings sections' })
+    await expect([...nav.querySelectorAll('.s-group')].map(g => g.textContent.trim())).toEqual(['My account', 'Workspace', 'Office', 'Factory'])
+    const items = within(nav)
+    await expect(items.getByRole('link', { name: 'Computers' })).toBeVisible()
+    await expect(items.queryByRole('link', { name: 'Create a team' })).toBeNull()
+  },
+}
 export const SettingsProjectStatuses: Story = {
   ...page('/settings/project-statuses'),
   name: 'Project statuses',
@@ -147,7 +184,7 @@ export const SettingsProjectStatuses: Story = {
   },
 }
 export const SettingsSearch: Story = {
-  ...page('/settings/members'),
+  ...page('/settings/preferences'),
   name: 'Search settings',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -165,7 +202,7 @@ export const SettingsSearch: Story = {
   },
 }
 export const SettingsFactory: Story = {
-  ...page('/settings/members'),
+  ...page('/settings/preferences'),
   name: 'Software factory, found by search and turned off and on',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -203,7 +240,6 @@ export const SettingsFactoryAsMember: Story = {
   },
 }
 
-export const SettingsTeams: Story = { ...page('/settings/teams'), name: 'Teams' }
 export const SettingsTeam: Story = {
   ...page('/settings/teams/mkt'),
   name: 'Team',
@@ -217,13 +253,13 @@ export const SettingsTeam: Story = {
     const edit = await screen.findByRole('dialog', { name: 'Edit team' })
     await waitFor(() => expect(edit).toBeVisible())
     const d = within(edit)
-    await expect(d.getByRole('textbox', { name: 'Team name' })).toHaveValue('Advisory')
-    const key = d.getByRole('textbox', { name: 'Team identifier' })
+    await expect(d.getByRole('textbox', { name: /^Team name/ })).toHaveValue('Advisory')
+    const key = d.getByRole('textbox', { name: /^Identifier/ })
     await expect(key).toHaveValue(getState().teams.find(t => t.id === 'mkt')!.key)
     await userEvent.clear(key)
     await userEvent.type(key, getState().teams.find(t => t.id !== 'mkt')!.key)
     await userEvent.click(d.getByRole('button', { name: 'Save' }))
-    await expect(await d.findByText(/is already used$/)).toBeVisible()
+    await expect(await d.findByText(/is taken$/)).toBeVisible()
     await userEvent.clear(key)
     await userEvent.type(key, 'mkg')
     await userEvent.click(d.getByRole('button', { name: 'Save' }))
@@ -268,24 +304,25 @@ export const SettingsDocumentTemplateChangedMeanwhile: Story = {
   },
 }
 export const SettingsMemberChangedMeanwhile: Story = {
-  ...page('/settings/members'),
-  name: 'Member access, changed by someone else while open',
+  ...page('/members'),
+  name: 'Member’s teams, changed by someone else while open',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const { people, teams, session } = getState()
     const person = people.find(p => p.role === 'Member' && p.id !== session.me)!
     const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members?.includes(person.id))
     const team = (id: string) => getState().teams.find(t => t.id === id)!
-    navigate(`/settings/members/${person.id}`)
-    await userEvent.click(await c.findByRole('switch', { name: `Member of ${mine!.name}` }))
+    navigate(`/person/${person.id}`)
+    const toggle = await c.findByRole('switch', { name: `Member of ${mine!.name}` })
     update(s => ({
       people: s.people.map(p => (p.id === person.id ? { ...p, role: 'Admin' as const } : p)),
       teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...(t.members ?? []), person.id] } : t)),
     }))
-    await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
+    await userEvent.click(toggle)
     await waitFor(() => expect(team(mine!.id).members).toContain(person.id))
     await expect(team(theirs!.id).members).toContain(person.id)
     await expect(getState().people.find(p => p.id === person.id)!.role).toBe('Admin')
+    await expect(await c.findByText('Can invite people, change roles, remove members and manage teams.')).toBeVisible()
   },
 }
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
@@ -877,7 +914,7 @@ export const SettingsLabelIsTitle: Story = {
 }
 
 export const SettingsNavFooter: Story = {
-  ...page('/settings/members'),
+  ...page('/settings/notifications'),
   name: 'Nav scrolls above its footer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -904,8 +941,6 @@ export const SettingsPageFrame: Story = {
     const titleLeft = async (name: string) => left(await c.findByRole('heading', { level: 1, name }))
     const column = await titleLeft('Workspace')
     const pages: [string, string, string?][] = [
-      ['/settings/members', 'Members', 'Search by name or email'],
-      ['/settings/teams', 'Teams', 'Filter by name…'],
       ['/settings/labels', 'Issue labels', 'Filter by name…'],
       ['/settings/templates', 'Templates'],
       ['/settings/connections', 'Integrations'],
@@ -961,7 +996,7 @@ export const SettingsOneMembersTable: Story = {
     await expect(sidebar.groups).toContain('Agents')
     await expect(sidebar.application).toBe(0)
     navigate('/settings/members')
-    await c.findByRole('heading', { level: 1, name: 'Members' })
+    await waitFor(() => expect(getRoute().path).toBe('/members'))
     await expect(await read()).toEqual(sidebar)
   },
 }
@@ -995,14 +1030,10 @@ const elementOf = (node: Node): Element => node as Element
 const looseText = (root: Element) => [...root.childNodes].flatMap(n => n.nodeType === 3 ? [n] : n.nodeType === 1 && !elementOf(n).matches('.setlist-page-head, .setlist-head, .setlist-card, .dtable, table, input, .empty-state, .s-tools, h1, h2') ? [n] : []).filter(n => n.textContent!.trim())
 
 export const SettingsFactsInPlace: Story = {
-  ...page('/settings/teams'),
+  ...page('/settings/import'),
   name: 'Facts sit in a row or the header',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('heading', { level: 1, name: 'Teams' })
-    const teamsPage = canvasElement.querySelector('.s-page')!
-    await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
-    navigate('/settings/import')
     await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,ADV'], 'brief.csv', { type: 'text/csv' }))
     await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
     const last = await c.findByRole('region', { name: 'Last import' })
@@ -1016,13 +1047,11 @@ export const SettingsSubPageBackLink: Story = {
   name: 'Every sub-page has one back link',
   play: async ({ canvasElement }) => {
     update({ computers: [STUDIO] })
-    const { people, teams } = getState()
+    const { teams } = getState()
     const spot = (el: Element) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] }
     let first: number[] | undefined, prev: Element | undefined
     const pages: [string, string, string][] = [
-      [`/settings/members/${people[0]!.id}`, 'Members', '/settings/members'],
-      ['/settings/members/nobody', 'Members', '/settings/members'],
-      [`/settings/teams/${teams[0]!.id}`, 'Teams', '/settings/teams'],
+      [`/settings/teams/${teams[0]!.id}`, 'Teams', '/teams'],
       ['/settings/templates/new?type=issue', 'Templates', '/settings/templates'],
       ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
       ['/settings/templates/missing', 'Templates', '/settings/templates'],
@@ -1088,22 +1117,6 @@ export const SettingsEmptyAudit: Story = {
   play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/audit'),
 }
 
-export const SettingsEmptyTeams: Story = {
-  ...page('/settings/teams', { setup: () => update(s => ({ teams: s.teams.map(t => ({ ...t, archived: true })) })) }),
-  name: 'Empty state, no active teams',
-  play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/teams'),
-}
-
-export const SettingsEmptyArchivedTeams: Story = {
-  ...page('/settings/teams', { setup: () => update(s => ({ teams: s.teams.map(t => ({ ...t, archived: false })) })) }),
-  name: 'Empty state, archived teams',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: /^Show teams/ }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Archived' }))
-    await oneShortLine(canvasElement, '/settings/teams archived')
-  },
-}
 export const SettingsOverviewCards: Story = {
   ...page('/settings'), name: 'Settings overview cards fill the row',
   play: async ({ canvasElement }) => {
