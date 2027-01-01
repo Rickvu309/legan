@@ -3,15 +3,15 @@ import { test } from 'node:test'
 import type { AccountId, RunId } from '../../platform/index.ts'
 import { standingOf, wordsBefore } from './rounds.ts'
 import type { TalkRow } from './talkRows.ts'
-import { shownOf, type RowEnd } from './talkState.ts'
+import { shownOf, type Asking, type RowEnd } from './talkState.ts'
 import { whyFor } from './talkWords.ts'
 
 const row = (run: string, more: Partial<TalkRow> = {}): TalkRow => ({ n: '1', kind: 'ask', main: 'main', key: run, run: run as RunId, asked: 'asked', talk: 'talk', mainRun: 'run_m' as RunId, requestRun: 'run_m', review: null, startedBy: 'me' as AccountId, tries: 1, stoppedBy: null, at: new Date(0), files: [], carried: [], ...more })
 const end = (state: RowEnd['state'], why: string | null = null): RowEnd => ({ state, why })
-const rest = { goesOn: false, isSameRequest: true }
+const rest: Asking = { goesOn: false, isSameRequest: true }
 const points = (...numbers: number[]) => ({ isAgreed: false, points: numbers.map(number => ({ number, text: 'It' })) })
 
-function shown(rows: readonly TalkRow[], ends: Record<string, RowEnd>, { verdicts = [], isStopped = false, asking = rest }: { verdicts?: readonly (ReturnType<typeof points> | null)[]; isStopped?: boolean; asking?: typeof rest } = {}) {
+function shown(rows: readonly TalkRow[], ends: Record<string, RowEnd>, { verdicts = [], isStopped = false, asking = rest }: { verdicts?: readonly (ReturnType<typeof points> | null)[]; isStopped?: boolean; asking?: Asking } = {}) {
   const review = rows.filter(one => one.review)
   const standing = review.length ? standingOf(review.map(({ run }, i) => ({ run, verdict: verdicts[i] ?? null }))) : null
   const latest = [rows.findLast(({ kind }) => kind === 'ask'), rows.findLast(({ kind }) => kind === 'work')].filter(one => !!one).toSorted((a, b) => rows.indexOf(a) - rows.indexOf(b))
@@ -37,6 +37,15 @@ test('each state of a review', () => {
   assert.deepEqual(shown([one], done, { verdicts: [points(1)], isStopped: true }), ['review', 'stopped', 1, 0, false, false, null])
   assert.deepEqual(shown([one, { ...two, stoppedBy: 'person' }], { a: end('done'), b: end('stopped') }, { verdicts: [points(1)] }), ['review', 'stopped', 2, 0, false, false, null])
   assert.deepEqual(shown([one], { a: end('failed', 'Why.') }), ['review', 'failed', 1, 0, false, false, 'Why.'])
+})
+
+test('a no is the reason only when nothing else ended the review', () => {
+  const said = { ...rest, saidNo: true }
+  const NO = 'You said no, so the review ended.'
+  const why = (end_: RowEnd, isStopped = false) => shown([one], { a: end_ }, { verdicts: [points(1)], isStopped, asking: said }).slice(1).filter((_, i) => i === 0 || i === 5)
+  assert.deepEqual(why(end('done')), ['stopped', NO])
+  assert.deepEqual(why(end('done'), true), ['stopped', null])
+  assert.deepEqual(why(end('stopped')), ['stopped', null])
 })
 
 test('questions and work: what still goes on is shown first', () => {

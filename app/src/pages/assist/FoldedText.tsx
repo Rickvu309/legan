@@ -3,7 +3,10 @@ import { Button } from '../../design-system/index.ts'
 import { visibleParts } from '../../lib/hiddenCharacters/hiddenCharacters.ts'
 import './askFirst.css'
 
-export const VisibleText = ({ text }: { text: string }) => visibleParts(text, { lines: true }).map((part, i) => (part.hidden ? <span key={i} className="ses-wish-hidden">{part.text}</span> : part.text))
+const partsShown = (parts: ReturnType<typeof visibleParts>) => parts.map((part, i) => (part.hidden ? <span key={i} className="ses-wish-hidden">{part.text}</span> : part.text))
+
+export const VisibleText = ({ text }: { text: string }) => partsShown(visibleParts(text, { lines: true }))
+export const HiddenShown = ({ text }: { text: string }) => partsShown(visibleParts(text))
 
 export function FoldedText({ text, start }: { text: string; start: string | null }) {
   const [isWhole, setWhole] = useState(false)
