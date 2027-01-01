@@ -116,7 +116,7 @@ export function noteMove(row: MovingRow, pick: SourcePick, person: AccountId, { 
 }
 
 const endOf = ({ work, lease_expires_at: until }: MovingRow, now: Date): Date =>
-  !work && until ? until : now
+  !work && until && until < now ? until : now
 
 export function endMoved(row: MovingRow, now: Date): void {
   Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: endOf(row, now), ...(!row.work && savedDraft(row.draft)), moving: row.moving && { ...row.moving, cut: true } })

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SourcePick } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { movedAnswer } from './moveContext.ts'
 import { newAccount } from './testing/setup.ts'
 import { bench, SHARED, type Paired } from './testing/router.ts'
 
@@ -244,6 +245,8 @@ test('Cancel applies to the move shown when pressed', async () => {
   assert.ok(first?.id && second?.id && first.id !== second.id)
   assert.equal(reply.body.run.moving.id, second.id)
   assert.equal((await s.run(run.id)).moving?.machine, third.machineId)
+  const session = await s.record(s.person.accountId, 'agentSessions', 'talk') as { runs: { id: string; moving?: unknown }[] }
+  assert.deepEqual(session.runs.find(item => item.id === run.id)?.moving, second)
   assert.equal((await cancel()).body.run.moving?.state, 'canceled')
 })
 
@@ -315,17 +318,23 @@ test('the move and the check before acting stay in a refreshed prompt', async ()
   const b = await s.computer('Laptop')
   const old = await s.start({ ...to(a), sources: [doc.id] })
   const [x] = await s.claim(a)
-  await s.report(a.token, old.id, x!.leaseToken, [{ seq: 1, type: 'started', sessionId: 'first' }, { seq: 2, type: 'text', text: 'Opening line' }])
+  const text = 'Opening line' + 'word '.repeat(5000) + 'Last line'
+  await s.report(a.token, old.id, x!.leaseToken, [{ seq: 1, type: 'started', sessionId: 'first' }, { seq: 2, type: 'text', text }])
   await s.post('/api/runs/' + old.id + '/move', to(b))
   await s.report(a.token, old.id, x!.leaseToken, [{ seq: 3, type: 'stopped' }])
   await s.outbox()
+  const next = (await s.run(old.id)).moving?.next
+  const { rows } = await s.platform.db.query<{ prompt: string }>('select prompt from runs_runs where id = $1', [next])
+  const context = /This request moved here.*?check before you do it again\./s
+  const queued = rows[0]!.prompt.match(context)?.[0]
+  assert.ok(queued && /Opening line.*middle.*Last line/s.test(queued))
   await s.records.mutate(s.person.accountId, 'browser', [{ ...doc, mutationId: 'del', op: 'delete' }])
   await s.outbox()
   const [y] = await s.claim(b)
   const delivered = y ?? (await s.claim(b))[0]
   assert.ok(delivered)
   assert.doesNotMatch(delivered.prompt, /Table contents/)
-  assert.match(delivered.prompt, /Opening line.*check before you do it again/s)
+  assert.equal(delivered.prompt.match(context)?.[0], queued)
 })
 
 test('the next computer hears when older files exceed the limit', async () => {
@@ -369,4 +378,28 @@ test('trying again after a move keeps what came along', async () => {
   const [again] = await s.claim(desk)
   assert.match(again!.prompt, /Early draft.*check before you do it again/s)
   assert.deepEqual(await s.claim(laptop), [])
+})
+
+test('a waiting message sent by hand stays in the chat when the chosen computer leaves', async () => {
+  const s = await bench({ router: true })
+  const desk = await s.computer('Desk')
+  const laptop = await s.computer('Laptop')
+  const run = await s.start(to(desk))
+  const sent = await s.post('/api/runs/' + run.id + '/rerun', { ...to(laptop), ifWaiting: true })
+  assert.equal(sent.body.run.choice?.reason, 'sent_by_hand')
+  assert.equal(sent.body.run.requestedMachineId, laptop.machineId)
+  assert.ok((await s.request('DELETE', '/api/machines/' + laptop.machineId, { headers: s.person.headers })).ok)
+  await s.runs.sweep()
+  assert.deepEqual(await s.claim(desk), [])
+  assert.match((await s.run(run.id)).error!, /was removed.*Try again or send a message/)
+})
+
+test('each part of a moved answer follows access to the run that wrote it', async () => {
+  const first = { id: 'run_first' as RunId, repeats: null, moved: true, last_seq: 2 } as const
+  const second = { id: 'run_second' as RunId, repeats: first.id, moved: true, last_seq: 2 } as const
+  const read = async (id: RunId) => id === first.id ? 'First' : 'Second'
+  for (const [hidden, expected] of [[first.id, 'Second'], [second.id, 'First']] as const) {
+    assert.equal(await movedAnswer([first, { ...second, moved: false }], second.id, 'Second', [hidden], read), expected)
+    assert.equal(await movedAnswer([first, second], first.id, undefined, [hidden], read), expected)
+  }
 })

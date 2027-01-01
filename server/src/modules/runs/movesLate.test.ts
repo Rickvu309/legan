@@ -135,3 +135,14 @@ test('the hour for a move after lost contact starts at lease expiry', async () =
   await s.outbox()
   assert.equal((await now()).moving, 'refused')
 })
+
+test('a move recovered from a lost row ends no later than recovery', async () => {
+  const { s, move, run } = await moving()
+  await move()
+  const { clock, db } = s.platform
+  const now = clock.now()
+  await db.query(`update runs_runs set ${OLD_SERVER.lost} where id = $1`, [run.id, new Date(now.getTime() + MINUTE)])
+  await s.runs.sweep()
+  const { rows } = await db.query<{ ended_at: Date }>('select ended_at from runs_runs where id = $1', [run.id])
+  assert.deepEqual(rows[0]?.ended_at, now)
+})

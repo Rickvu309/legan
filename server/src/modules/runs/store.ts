@@ -5207,7 +5207,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function endOnComputer(tx: Tx, row: RunRow, ended: { reason: string; error: string }, revoked: boolean) {
-    if (revoked && chosenByHand(row) && (row.state === 'queued' || (!row.confirmed_at && !row.last_seq && !row.draft))) return endWithoutRunner(tx, row, removedPlace('The computer you chose'))
+    if (revoked && chosenByHand(row) && (row.state === 'queued' || (!row.confirmed_at && !row.last_seq && !row.draft))) return endWithoutRunner(tx, row, removedPlace(row))
     if (row.state === 'queued') {
       if (row.work) await endWithoutRunner(tx, row, ended)
     } else if (revoked && (row.state !== 'lost' || row.work)) {
@@ -5466,7 +5466,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         for (const row of locked.rows) {
           const gone = goneTarget(computers, row)
           if (gone) {
-            await endWithoutRunner(tx, row, row.work ? endedBy(gone.name, gone.change) : removedPlace(gone.name))
+            await endWithoutRunner(tx, row, row.work ? endedBy(gone.name, gone.change) : removedPlace(row))
             changed++
             continue
           }

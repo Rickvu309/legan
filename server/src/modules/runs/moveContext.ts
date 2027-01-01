@@ -8,7 +8,10 @@ export const savedDraft = (draft?: RunFile | null) => draft ? { result_files: dr
 export const chosenByHand = (row: { work: unknown; source_reason: string | null; machine_id: string | null }) =>
   !row.work && row.source_reason === 'sent_by_hand' && row.machine_id !== null
 
-export const removedPlace = (name: string) => ({ reason: 'machine_revoked', error: `${name} was removed, so this didn’t start. Move it again or send a message.` })
+export const removedPlace = ({ request_id }: { request_id: string | null }) => ({
+  reason: 'machine_revoked',
+  error: `The computer you chose was removed, so this didn’t start. ${request_id?.startsWith('move:') ? 'Move it again' : 'Try again'} or send a message.`,
+})
 
 const LIMIT = 20_000
 const GAP = '\n[The middle of the answer is missing.]\n'
