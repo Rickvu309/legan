@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import { WORKSPACE_LIMITS, type Mutation } from '../../workspace/index.ts'
+import { MOST_MILESTONES, projectFits } from '../kinds/choosing.ts'
+import { createNames } from '../kinds/names.ts'
 import { linksIn, type Collection } from '../links.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
@@ -52,6 +54,26 @@ function reverted(collection: Collection, { earlier, written, current, later: ch
     else for (const field of group) if (!isDeepStrictEqual(earlier[field], written[field])) data[field] = earlier[field]
   }
   return data
+}
+
+async function keepValid(records: Sources['records'], tx: Tx, scope: WriteScope, id: string, team: unknown, data: Values, skipped: Set<string>) {
+  const keep = (field: string) => {
+    delete data[field]
+    skipped.add(field)
+  }
+  const { grant } = scope
+  const { project, parent, labels, milestones } = data
+  if (typeof project === 'string') {
+    const open = await scope.keep([project], ref => ({ projects: [ref] }))
+    const row = open.length && await records.get(grant.workspace, 'projects', project, { tx })
+    if (!row || !projectFits(team, row.data?.team)) keep('project')
+  }
+  if (typeof parent === 'string' && (!(await scope.keep([parent], ref => ({ issues: [ref] }))).length || await records.forAgents.isAtOrUnder(tx, grant.workspace, parent, id))) keep('parent')
+  if (Array.isArray(labels) && labels.length) {
+    const known = await createNames(records).namesIn(tx, grant, 'labels')
+    if (labels.some(label => !known.has(label))) keep('labels')
+  }
+  if (Array.isArray(milestones) && milestones.length > MOST_MILESTONES) keep('milestones')
 }
 
 const places = new Map(Object.entries(LOGGED).map(([place, kind]) => [kind, place]))
@@ -148,6 +170,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
       if (history.length !== changes.length) throw new ToolRefused(MISSING)
       for (const past of history) {
         const data = reverted(collection, past, skipped)
+        await keepValid(records, tx, scope, past.id, past.current['team'], data, skipped)
         if (!Object.keys(data).length) continue
         const { id, rev } = past
         const links = linksIn(collection, data)
@@ -157,7 +180,6 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
           documents: links.flatMap(([kind, ref]) => kind === 'documents' ? [ref] : []),
           projects: links.flatMap(([kind, ref]) => kind === 'projects' ? [ref] : []), files,
         })
-        if (typeof data['parent'] === 'string' && await records.forAgents.isAtOrUnder(tx, workspace, data['parent'], id)) throw new ToolRefused(later)
         if (collection === 'documents') touched.push({ kind: first.kind, id, before: Number(rev), after: await documents.forAgents.undo(tx, grant, id, data) })
         else add({ collection, id, op: 'patch', baseRev: Number(rev), data })
       }
