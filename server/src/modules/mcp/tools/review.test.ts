@@ -226,3 +226,105 @@ test('a connection checks the repository of the attempt even if the order is all
   await d.save('patch', 'workAttempts', d.id, { repository: 'github.com/kestrel/other' })
   refused(await d.review(), /repository/)
 })
+
+test('reading history on a finished attempt without evidence', async t => {
+  const d = await desk(t)
+  await d.save('patch', 'workAttempts', d.id, { evidence: null })
+  refused(await d.review(), /no evidence/i)
+  const result = await d.review(changes)
+  const rows = await d.records.everyId(d.place, 'workReviews')
+  assert.deepEqual([result.isError, rows.length], [true, 0])
+})
+
+test('a person decides on an attempt without evidence', async t => {
+  const { s, d, id } = await finished(t)
+  await d.save('patch', 'workAttempts', id, { evidence: null })
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true })
+  refused(await d.full.use('deliver_work', { id, review }), /nothing to deliver/)
+})
+
+test('each criterion is read as it stands', async t => {
+  const d = await desk(t)
+  await d.read()
+  await d.save('patch', 'workAttempts', d.id, { criteria: CRITERIA.map(one => ({ ...one, text: 'New wording' })) })
+  refused(await d.review(), /read/i)
+})
+
+test('each review has its own reading', async t => {
+  const d = await desk(t)
+  await d.read()
+  const first = factOf(await d.review(changes))['id']
+  await d.readOne(d.id)
+  const after = factOf(await d.review({ ...changes, after: first, note: 'Again' }))['id']
+  refused(await d.review({ after }), /read/i)
+})
+
+test('reads expire and reasons have a bound', async t => {
+  const d = await desk(t)
+  await d.read()
+  refused(await d.review({ criteria: verdicts.map(one => ({ ...one, reason: 'x'.repeat(2001) })) }), /./)
+  await d.c.db.query("update mcp_served set served_at = served_at - interval '25 hours' where record_id = $1", [d.id])
+  refused(await d.review(), /page 1/)
+})
+
+const sample = 'ghp_' + 'a'.repeat(36)
+for (const place of ['title', 'outOfScope', 'files', 'reason', 'patch', 'pages', 'lines', 'empty']) test(`review of ${place}`, async t => {
+  const d = await desk(t)
+  const content = place === 'empty' ? '' : place === 'pages' ? '+'.repeat(15990) + sample : place === 'lines' ? sample.slice(0, 10) + '\n+' + sample.slice(10) : '+' + sample
+  const patch = ['patch', 'pages', 'lines', 'empty'].includes(place) ? await d.upload(content) : d.shown.patch
+  const files = place === 'files' ? [{ path: sample, added: 1, removed: 0, change: 'added' }] : d.shown.files
+  await d.save('patch', 'workAttempts', d.id, { evidence: { ...d.shown, patch, files }, ...(['title', 'outOfScope'].includes(place) && { [place]: sample }) })
+  await d.readOne(d.id)
+  for (let page = 1; page <= 3; page++) await d.full.use('read', { ids: [d.id], from: `patch.${page}.${patch}` })
+  refused(await d.review(place === 'reason' ? { criteria: verdicts.map(one => ({ ...one, reason: sample })) } : {}), /key|page/i)
+})
+
+for (const place of ['title', 'outOfScope', 'files', 'again', 'unproved', 'agent']) test(`delivery of ${place}`, async t => {
+  const { s, d, id, proof, claim } = await finished(t)
+  const files = place === 'files' ? [{ path: sample, added: 1, removed: 0, change: 'added' }] : proof.files
+  await d.save('patch', 'workAttempts', id, { evidence: { ...proof, files }, ...(['title', 'outOfScope', 'agent'].includes(place) && { [place === 'agent' ? 'title' : place]: place === 'agent' ? 'Stand-in' : sample }) })
+  const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, criteria: place === 'unproved' ? [] : [{ id: 'c1', verdict: 'met' }] })
+  if (place === 'again') await d.save('patch', 'workAttempts', id, { evidence: { ...proof, again: { at: AT } } })
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  const sent = await d.full.use('deliver_work', { id, review })
+  if (place === 'again' || place === 'unproved') return refused(sent, /read|proved/i)
+  if (sent.isError) return refused(sent, /key/i)
+  const work = (await claim()).work
+  assert.ok(work?.action === 'deliver')
+  assert.equal((work.title + work.body).replaceAll('\\', '').includes(place === 'agent' ? 'Stand-in' : sample), false)
+})
+
+test('delivery after a repeat decision and retry', async t => {
+  const { s, d, id, proof, claim } = await finished(t)
+  await d.readOne(id)
+  await d.readOne(id, `patch.1.${proof.patch}`)
+  const input = { ...accept, id, criteria: verdicts.slice(0, 1), request_id: 'keep' }
+  const accepted = await d.full.use('review_work', input)
+  const review = factOf(accepted)['id']
+  await d.readOne(id)
+  const send = (request_id: string) => d.full.use('deliver_work', { id, review, request_id })
+  const replies = await Promise.all([send('one'), send('two')])
+  assert.equal(factOf(replies[0]!)['id'], factOf(replies[1]!)['id'])
+  await s.opened(await claim(), 'open')
+  assert.deepEqual(await send('one'), replies[0])
+  assert.deepEqual(await send('three'), replies[0])
+  assert.deepEqual(await d.full.use('review_work', input), accepted)
+  assert.deepEqual(await s.desk.claim(), [])
+})
+
+test('a request to change keeps the initial decision on replay', async t => {
+  const d = await desk(t)
+  await d.read()
+  const first = await d.review({ request_id: 'first' })
+  await d.readOne(d.id)
+  factOf(await d.review({ ...changes, after: factOf(first)['id'] }))
+  assert.deepEqual(await d.review({ request_id: 'first' }), first)
+})
+
+test('a full review can still request changes with an unavailable patch', async t => {
+  const d = await desk(t, { patchTruncated: true })
+  await d.readOne(d.id)
+  refused(await d.review(), /page/)
+  refused(await d.review(changes), /page/)
+})
