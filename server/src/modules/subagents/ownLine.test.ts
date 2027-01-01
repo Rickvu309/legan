@@ -151,6 +151,7 @@ test('an edited message sent as the answer takes the place of the old one once, 
   assert.ok(again.run)
   assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One, better'], ['waiting']])
   assert.equal((await s.send('One', { requestId: 'one' })).waiting?.state, 'removed')
+  assert.equal((await s.send('One, other', { insteadOf: ['one'] })).error?.code, 'edited_elsewhere')
   await s.ends()
   await s.ends()
   assert.deepEqual(await s.messages(), ['Go', 'One, better', 'Two'])

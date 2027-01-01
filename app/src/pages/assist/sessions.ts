@@ -837,7 +837,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
     const answer = { ...answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...(replaced ? withDocument(brought, documentId, session.document) : brought) }), ...replaced, ...(replaced && original?.pick && { pick: original.pick }) }
     const inTurn = (error: Failure) => {
-      if (!replaced || !lines || computer?.status !== 'online' || !ANSWERED.has(error?.code)) throw error
+      if (!replaced || computer?.status !== 'online' || !ANSWERED.has(error?.code)) throw error
       return { ...inputTo(computer.id, requestId), waits: true as const, ...replaced }
     }
     const sends = { documentId, sources: added.sources }

@@ -121,6 +121,15 @@ test('the answer brings along a document that only the edited message had', asyn
   assert.deepEqual([answered[0]?.[1].sources, answered[0]?.[1].addedByHand], [['doc-3', 'doc-1'], ['doc-1']])
 })
 
+test('the document of the chat is not brought along as another one', async t => {
+  const { answered } = open(t, 'waiting_input')
+  update({ agentSessions: [{ ...chatOf('waiting_input'), document: 'doc-1' }] })
+  putInBox(ID, { text: 'By train', sent: { ...sonnet, documentId: 'doc-1' }, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  assert.deepEqual([answered[0]?.[1].insteadOf, answered[0]?.[1].sources], [['one'], undefined])
+})
+
 test('an edited message that failed while Legan asks something is sent again as the same answer', async t => {
   const { sent, answered, refusals } = open(t, 'waiting_input')
   refusals.push({ network: true })
