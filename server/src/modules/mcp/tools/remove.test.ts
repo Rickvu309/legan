@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import type { AccountId, RunId, Tx } from '../../../platform/index.ts'
-import { untilWaiting } from '../../../platform/testing/index.ts'
+import { outboxMessages, untilWaiting } from '../../../platform/testing/index.ts'
+import { storedRows, type StoredRow } from '../../workspace/testing/queries.ts'
 import type { Sent } from '../answers.ts'
 import { MISSING } from '../scope.ts'
 import { evidence, factoryDesk } from '../testing/factoryDesk.ts'
@@ -10,7 +11,6 @@ import { deskOf, factOf, issue, office } from '../testing/office.ts'
 import type { Outcome } from '../types.ts'
 
 type Data = Record<string, unknown>
-type Row = { data: Data | null; rev: number; deleted: boolean }
 type Kind = 'issue' | 'project' | 'document'
 type Case = { name: string; shared?: true; delete: { collection: string; id: string }; rows: Record<string, Record<string, Data>>; gone: string[]; changed: Record<string, Data>; bin?: Data }
 type Desk = Awaited<ReturnType<typeof office>>
@@ -33,12 +33,7 @@ const said = (sent: Sent) => {
 const ask = (kind: Kind, id: string, revision = 1): Data => ({ kind, id, revision })
 const page = (title: string, more: Data = {}): Data => ({ title, owner: 'mv', visibility: 'Workspace', body: [], ...more })
 
-async function rowsIn({ c }: Pick<Desk, 'c'>, place: AccountId): Promise<Map<string, Row>> {
-  const { rows } = await c.db.query<{ name: string } & Row>(`select collection || '/' || id as name, data, rev::int as rev, deleted from workspace_records where account_id = $1 order by 1`, [place])
-  return new Map(rows.map(({ name, ...row }) => [name, row]))
-}
-
-function movedIn(before: ReadonlyMap<string, Row>, after: ReadonlyMap<string, Row>) {
+function movedIn(before: ReadonlyMap<string, StoredRow>, after: ReadonlyMap<string, StoredRow>) {
   const moved = [...after].filter(([name, row]) => row.rev !== before.get(name)?.rev)
   const gone = moved.filter(([, row]) => row.deleted).map(([name]) => name)
   const changed = Object.fromEntries(moved.filter(([, row]) => !row.deleted).map(([name, row]) => {
@@ -68,9 +63,9 @@ for (const { name, shared, delete: { collection, id }, rows, gone, changed, bin 
     await b.put(owner.workspace, Object.entries(rows).flatMap(([kind, all]) => Object.entries(all).map(([one, data]) => [kind, one, data] as const)))
     if (shared) await b.c.join(owner, await b.c.person('Workshop'))
     const { use, id: connection } = await b.connect(owner)
-    const before = await rowsIn(b, owner.workspace)
+    const before = await storedRows(b.c, owner.workspace)
     const answer = factOf(await use('delete', ask(KIND_OF[collection] as Kind, id, before.get(`${collection}/${id}`)?.rev)))
-    const after = await rowsIn(b, owner.workspace)
+    const after = await storedRows(b.c, owner.workspace)
     const { [`${BIN}/${id}`]: kept, ...others } = movedIn(before, after).changed
     assert.deepEqual(movedIn(before, after).gone.toSorted(), gone.toSorted())
     assert.deepEqual(others, changed)
@@ -125,7 +120,7 @@ test('a missing record and one that is closed to the connection get the same ans
 })
 
 test('a project with something out of sight is refused without naming it, and nothing changes', async t => {
-  const { c, owner, place, put, connect, ...b } = await deskOf(t)
+  const { c, owner, place, put, connect } = await deskOf(t)
   const member = await c.join(owner, await c.person('Workshop'))
   await put(place, [
     ['projects', 'later', { name: 'Later', team: 'crew', members: [member.person] }],
@@ -134,9 +129,9 @@ test('a project with something out of sight is refused without naming it, and no
     ['issues', 'A-1', issue('Open', { team: 'crew' })], ['issues', 'SHUT-2', issue('Under it', { team: 'quiet', parent: 'A-1' })],
   ])
   const { use } = await connect(member)
-  const before = await rowsIn({ c, ...b }, place)
+  const before = await storedRows(c, place)
   for (const [kind, id] of [['project', 'launch'], ['project', 'later'], ['issue', 'A-1']] as const) assert.equal(said(await use('delete', ask(kind, id))), OUT_OF_SIGHT)
-  assert.deepEqual(await rowsIn({ c, ...b }, place), before)
+  assert.deepEqual(await storedRows(c, place), before)
 })
 
 test('an issue stays while work on it waits, or any work of a chat that was about it, and goes once that was stopped', async t => {
@@ -232,32 +227,33 @@ test('deleting an issue on the page clears only the line of messages of its chat
     const results = await records.mutate<string>(place, 'browser', names.map(([collection, id]) => ({ mutationId: `gone-${id}`, collection, id, op: 'delete' })))
     assert.deepEqual(results.map(({ status }) => status), names.map(() => 'applied'))
     const after = await tablesIn(desk)
-    return [...after].filter(([name, sum]) => before.get(name) !== sum && !name.startsWith('workspace_') && !name.startsWith('identity_')).map(([name]) => name)
+    return [...after].flatMap(([name, sum]) => (before.get(name) !== sum && !/^(workspace|identity|platform)_/.test(name) ? [name.replace('_', ': ')] : []))
   }
-  assert.deepEqual(await remove(['issues', 'A-1']), ['platform_outbox'])
-  assert.deepEqual(await remove(['issues', 'A-2'], ['agentSessions', 'ses-1']), ['platform_outbox', 'runs_search', 'runs_waiting'])
+  assert.deepEqual(await remove(['issues', 'A-1']), [])
+  assert.deepEqual((await outboxMessages(desk.c)).slice(-1).map(({ topic }) => topic), ['runs.issues.gone'])
+  assert.deepEqual(await remove(['issues', 'A-2'], ['agentSessions', 'ses-1']), ['runs: search', 'runs: waiting'])
 })
 
 test('the answer says what does not come back', async t => {
-  const { c, owner, connect, put, place } = await withChat(t)
+  const { c, owner, connect, put, place, records, runs } = await withChat(t)
   const { use } = await connect(owner)
   await put(place, [['documents', 'd-1', page('Mine', { visibility: 'Only you' })], ['documents', 'd-2', page('Placed', { project: 'launch' })]])
-  const words = async (kind: Kind, id: string) => (await use('delete', ask(kind, id, (await c.db.query<{ rev: number }>('select rev::int as rev from workspace_records where account_id = $1 and id = $2 and collection = $3', [place, id, `${kind}s`])).rows[0]?.rev))).content[0].text
+  const words = async (kind: Kind, id: string) => (await use('delete', ask(kind, id, (await records.get<string>(place, `${kind}s`, id))?.rev))).content[0].text
   const issueGone = await words('issue', 'A-2')
   assert.match(issueGone, LOST)
   assert.match(issueGone, /It is not in a bin/)
-  const { rows } = await c.db.query<{ message: string; state: string }>('select message, state from runs_waiting where account_id = $1', [place])
-  assert.deepEqual(rows, [{ message: '', state: 'refused' }])
+  const waiting = await runs.line.of(c.db, place, 'ses-2')
+  assert.deepEqual(waiting.map(({ message, state }) => ({ message, state })), [{ message: '', state: 'refused' }])
   assert.doesNotMatch(await words('issue', 'A-1'), LOST)
   assert.match(await words('document', 'd-1'), /A person can restore it for 30 days under Recently deleted/)
   assert.match(await words('document', 'd-2'), /It is not in a bin/)
 })
 
 test('a file, a sample and anything else that would be gone for good is refused, and no other tool deletes', async t => {
-  const { owner, place, put, upload, records, tools, connect, c } = await deskOf(t)
+  const { owner, place, upload, records, tools, connect } = await deskOf(t)
   const file = await upload(place, 'note.txt', 'One')
-  await put(place, [['documents', 'd-1', page('Sample')]])
-  await c.db.query(`update workspace_records set data = data || '{"sample": true}' where account_id = $1 and id = 'd-1'`, [place])
+  const [sample] = await records.mutate(place, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'd-1', data: page('Sample', { sample: true }) }])
+  assert.equal(sample?.status, 'applied')
   const { use } = await connect(owner)
   assert.match(said(await use('delete', ask('document', file))), /^This is a file, and no tool deletes a file\./)
   assert.match(said(await use('delete', ask('document', 'd-1'))), /^This is a sample, which would be deleted for good\./)
