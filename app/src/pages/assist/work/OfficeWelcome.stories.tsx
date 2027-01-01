@@ -24,8 +24,8 @@ export const Welcome: Story = {
     await expect(c.getByRole('button', { name: /Create a new project/ })).toBeVisible()
     await expect(c.getByRole('button', { name: /Research a topic/ })).toBeVisible()
     await expect(c.getByRole('button', { name: /Set up new team/ })).toBeVisible()
-    await expect(c.getByText('What’s new in Legan')).toBeVisible()
-    await expect(c.getByText('One place to plan, draft, and send.')).toBeVisible()
+    await expect(c.queryByText('What’s new in Legan')).toBeNull()
+    await expect(c.getByRole('button', { name: 'New chat' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Agent' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'History' })).toBeVisible()
   },

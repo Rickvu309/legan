@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId } from '../../../../../shared/index.ts'
-import { Button, Composer, Icon, IconButton, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import { Button, Composer, Icon, IconButton, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { officeHome } from '../officeHome.ts'
 import { holdComposer } from './newChat.ts'
@@ -429,52 +429,56 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     ? recentChats.map(item => ({ id: item.id, label: item.label, icon: 'asChat', onSelect: () => navigate('/work/' + item.id) }))
     : [{ id: 'none', label: 'No other chats', disabled: true }]
   if (welcome) return (
-    <Panel title={<>
-      <Button ref={chatMenu.ref} kind="ghost" icon="asChat" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle}>
-        New chat
-        <Icon name="chevronDown" />
-      </Button>
-      {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} label="Chats" items={chatItems} />}
-    </>} actions={<>
-      <Button kind="ghost" size="sm" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
-      <IconButton ref={historyMenu.ref} icon="clock" label="History" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle} />
-      {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} label="History" items={chatItems} />}
-    </>} bodyClassName="office-body" bodyRef={zone}>
-      <div className="office-col" ref={wrap} data-drop={dropping || undefined}>
-        <h1 className="office-title">Welcome to Legan</h1>
-        <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} value={text} onChange={setText} onSubmit={send}
-          attachments={attachments} submitReason={reason?.text}
-          placeholder="What would you like to work on or ask about?"
-          enterSends submitting={blocked && !reason.action}
-          backgroundLabel={reason?.action ? undefined : 'Start without opening'}
-          submitLabel="Start chat"
-          footerLeft={<>
-            <ComputerChip chosen={placed} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} idle="No computer" idleMark="dashed" />
-            <span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>
-            {chosenProject && projectChip}
-          </>}
-          footerRight={tools} />
-        {beforeSending}
-        {!placed && <div className="office-acts"><Button kind="secondary" size="sm" icon="computer" onClick={addComputer}>Set up a computer</Button></div>}
-        {!text && showExamples && (
-          <section className="office-examples" aria-labelledby="office-examples-heading">
-            <div className="office-examples-head">
-              <h2 id="office-examples-heading">Get started with some examples</h2>
-              <IconButton icon="close" label="Dismiss examples" size="sm" onClick={() => setShowExamples(false)} />
-            </div>
-            <div className="office-cards">
-              {OFFICE_CARDS.map(card => (
-                <Button key={card.title} kind="ghost" className="office-card" onClick={() => start(card.prompt)}>
-                  <Icon name={card.icon} />
-                  <span className="office-card-title">{card.title}</span>
-                  <span className="office-card-text">{card.text}</span>
-                </Button>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-    </Panel>
+    <div className="office-work">
+      <Panel title={<>
+        <Button ref={chatMenu.ref} kind="ghost" className="office-chat" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle}>
+          New chat
+          <Icon name="chevronDown" />
+        </Button>
+        {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} label="Chats" items={chatItems} />}
+      </>} bodyClassName="office-body" bodyRef={zone}>
+        <div className="office-col" ref={wrap} data-drop={dropping || undefined}>
+          <h1 className="sr-only">Welcome to Legan</h1>
+          <div className="office-mark" aria-hidden="true"><LeganLogo size={380} color="currentColor" /></div>
+          <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} value={text} onChange={setText} onSubmit={send}
+            attachments={attachments} submitReason={reason?.text}
+            placeholder="What would you like to work on or ask about?"
+            enterSends submitting={blocked && !reason.action}
+            backgroundLabel={reason?.action ? undefined : 'Start without opening'}
+            submitLabel="Start chat"
+            footerLeft={<>
+              <ComputerChip chosen={placed} computers={computers} synced={synced} checking={checking} onPick={runOn} onAdd={addComputer} chipRef={computerChip} idle="No computer" idleMark="dashed" />
+              <span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>
+              {chosenProject && projectChip}
+            </>}
+            footerRight={tools} />
+          {beforeSending}
+          {!placed && <div className="office-acts"><Button kind="secondary" icon="code" onClick={addComputer}>Set up a computer</Button></div>}
+          {!text && showExamples && (
+            <section className="office-examples" aria-labelledby="office-examples-heading">
+              <div className="office-examples-head">
+                <h2 id="office-examples-heading">Get started with some examples</h2>
+                <IconButton icon="close" label="Dismiss examples" size="sm" onClick={() => setShowExamples(false)} />
+              </div>
+              <div className="office-cards">
+                {OFFICE_CARDS.map(card => (
+                  <Button key={card.title} kind="ghost" className="office-card" onClick={() => start(card.prompt)}>
+                    <Icon name={card.icon} />
+                    <span className="office-card-title">{card.title}</span>
+                    <span className="office-card-text">{card.text}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </Panel>
+      <footer className="office-footer">
+        <Button kind="ghost" size="sm" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
+        <IconButton ref={historyMenu.ref} icon="clock" label="History" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle} />
+        {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} label="History" items={chatItems} />}
+      </footer>
+    </div>
   )
 
   return (
