@@ -12,6 +12,9 @@ const orders: Facts['orders'] = [7, 8, 9].map(n => ({ id: `o${n}`, key: `WO-${n}
 const since = (deliveries: Facts['deliveries'], own = orders) => mergedSince(attempt, fits, { orders: own, deliveries })
 
 test('only a merge seen after the comparison, in the same repository, makes it old', () => {
+  const release = delivery(8, 'merged', '09:01')
+  release.pullRequest.otherBranch = true
+  assert.deepEqual(since([release]), [])
   assert.deepEqual(since([delivery(8, 'merged', '09:01')]), ['WO-8'])
   assert.deepEqual(since([delivery(8, 'merged', '08:59')]), [])
   assert.deepEqual(since([delivery(8, 'open', '09:01'), delivery(9, 'closed', '09:01')]), [])
