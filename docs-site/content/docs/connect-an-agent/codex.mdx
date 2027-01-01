@@ -1,0 +1,39 @@
+---
+title: Connect Codex
+description: Add Legan to Codex from the command line and sign in through your browser.
+icon: agent
+waits: connections
+---
+
+You can connect from the terminal where you use Codex.
+
+## Set it up
+
+<Steps>
+<Step title="Add Legan">
+
+Run this command.
+
+```bash
+codex mcp add legan --url https://mcp.legan.app/mcp
+```
+
+</Step>
+<Step title="Sign in">
+If your browser hasn't opened, run `codex mcp login legan`.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access). Then return to Codex and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+Run `codex mcp list`. If Legan is missing, add it again. If it is listed, run `codex mcp login legan` and finish signing in. Start a new Codex session.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>

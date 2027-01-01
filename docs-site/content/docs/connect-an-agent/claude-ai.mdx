@@ -1,0 +1,36 @@
+---
+title: Connect Claude on the web
+description: Add Legan as a custom connector on claude.ai.
+icon: agent
+waits: connections
+---
+
+Open claude.ai in your browser. You can add Legan from the list of connectors.
+
+## Set it up
+
+<Steps>
+<Step title="Add a connector">
+Open **Connectors** and select **Add**. Under **Custom**, select **Web**.
+</Step>
+<Step title="Enter the address">
+Name the connector `Legan`. Enter `https://mcp.legan.app/mcp` and select **Continue**. Check the sign-in settings and select **Continue** again.
+</Step>
+<Step title="Sign in">
+Choose **Sign in now** and **Use Claude’s published identity**. Select **Add**, then **Connect** if asked.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access). Then return to Claude on the web and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+Check the address, including the final `/mcp`. If Claude cannot use its published identity, try **Register automatically** under **OAuth client**. If you can’t add connectors, ask your workspace owner.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>
