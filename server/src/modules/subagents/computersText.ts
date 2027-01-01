@@ -1,7 +1,7 @@
 import type { AgentAbility, AgentId, PlanWindow } from '../../../../shared/index.ts'
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import { sameName, uniqueNames } from './names.ts'
+import { plainName, quoted, sameName, uniqueNames } from './names.ts'
 
 export type Choices = Awaited<ReturnType<RunsHandle['choices']>>
 type ComputerChoices = Choices[number]
@@ -80,15 +80,15 @@ const running = (windows: readonly PlanWindow[], now: Date): PlanWindow[] => win
 
 const LIKE_AN_ADDRESS = /@|:\/\/|:\d+$|^\S+\.\S+$/
 
-const nameShown = (name: string): string | null => (LIKE_AN_ADDRESS.test(name.trim()) ? null : name.replace(/[“”"\s]+/g, ' ').trim())
+const nameShown = (name: string): string | null => (LIKE_AN_ADDRESS.test(name.trim()) ? null : plainName(name))
 
 export function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   const shown = name === null ? null : nameShown(name)
   const program = nameOf(agent)
   if (kind === 'account') return costs ? `${program} with an account that may cost money per use` : program
-  if (kind === 'hub') return `${program} through the hub on ${shown ? `“${shown}”` : 'another of these computers'}`
+  if (kind === 'hub') return `${program} through the hub on ${shown ? quoted(shown) : 'another of these computers'}`
   if (kind === 'guest_hub') return `${program} through a hub of another person`
-  return `${program} with ${shown ? `“${shown}”` : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
+  return `${program} with ${shown ? quoted(shown) : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
 }
 
 function whyNot(choice: AgentChoice, { ownSource, usual, not }: Asked): string | null {
@@ -126,8 +126,8 @@ export function computersText(all: Choices, asked: Asked): string {
   if (!all.length) return 'The person has no computer connected to Legan. They can connect one in Router.'
   const listedHere = wanted.computer === null ? all : all.filter(computer => sameName(nameAt(computer), wanted.computer ?? ''))
   const twins = listedHere.length || wanted.computer === null ? [] : all.filter(({ name }) => sameName(name, wanted.computer ?? ''))
-  if (twins.length) return `${JSON.stringify(wanted.computer)} fits ${twins.length} computers. Name one of them: ${twins.slice(0, NAMED).map(computer => `“${nameAt(computer)}” (${computer.state === 'ready' ? 'online' : computer.state})`).join(', ')}.`
-  if (!listedHere.length) return `The person has no computer named ${JSON.stringify(wanted.computer)}. Their computers: ${all.slice(0, NAMED).map(computer => `“${nameAt(computer)}”`).join(', ')}${all.length > NAMED ? ` and ${all.length - NAMED} more` : ''}.`
+  if (twins.length) return `${JSON.stringify(wanted.computer)} fits ${twins.length} computers. Name one of them: ${twins.slice(0, NAMED).map(computer => `${quoted(nameAt(computer))} (${computer.state === 'ready' ? 'online' : computer.state})`).join(', ')}.`
+  if (!listedHere.length) return `The person has no computer named ${JSON.stringify(wanted.computer)}. Their computers: ${all.slice(0, NAMED).map(computer => quoted(nameAt(computer))).join(', ')}${all.length > NAMED ? ` and ${all.length - NAMED} more` : ''}.`
 
   const chosen = listedHere.map(computer => ({ ...computer, agents: computer.agents.filter(({ agent }) => wanted.agent === null || agent === wanted.agent) }))
   const usable = (computer: ComputerChoices) => computer.state === 'ready' && computer.agents.some(choice => whyNot(choice, asked) === null)
@@ -145,17 +145,17 @@ export function computersText(all: Choices, asked: Asked): string {
     const key = `${choice.agent} ${models}`
     const before = shownAt.get(key)
     if (before === undefined) shownAt.set(key, computer)
-    return `- ${whatItIs(choice)}: ${before !== undefined && models.length > 60 ? `the same models as on “${before}”` : models}${planOf(choice, now)}.`
+    return `- ${whatItIs(choice)}: ${before !== undefined && models.length > 60 ? `the same models as on ${quoted(before)}` : models}${planOf(choice, now)}.`
   }
 
   const blocks = inFull.map(computer => {
     const name = nameAt(computer)
     const agents = computer.agents.filter(({ state }) => !isOfTheAgent(state)).toSorted((a, b) => Number(whyNot(a, asked) !== null) - Number(whyNot(b, asked) !== null))
     const left = agents.length - LINES
-    return [`“${name}”: online, ${placesOf(computer)}`, ...agents.slice(0, LINES).map(choice => lineOf(choice, name)), left > 0 && `- ${left} more, which you see when you name this computer and an agent.`].filter(Boolean).join('\n')
+    return [`${quoted(name)}: online, ${placesOf(computer)}`, ...agents.slice(0, LINES).map(choice => lineOf(choice, name)), left > 0 && `- ${left} more, which you see when you name this computer and an agent.`].filter(Boolean).join('\n')
   })
 
-  const rest = [...online.slice(IN_FULL).map(computer => `“${nameAt(computer)}” (online, ${placesOf(computer)})`), ...sorted.filter(({ state }) => state !== 'ready').map(computer => `“${nameAt(computer)}” (${computer.state})`)]
+  const rest = [...online.slice(IN_FULL).map(computer => `${quoted(nameAt(computer))} (online, ${placesOf(computer)})`), ...sorted.filter(({ state }) => state !== 'ready').map(computer => `${quoted(nameAt(computer))} (${computer.state})`)]
   const never = new Map(chosen.flatMap(({ agents }) => agents.flatMap(({ agent, state }) => (isOfTheAgent(state) ? [[agent, state] as const] : []))))
   const able = [...new Set(inFull.flatMap(({ agents }) => agents.flatMap(choice => (whyNot(choice, asked) === null ? [choice.agent] : []))))]
   const count = sorted.filter(usable).length
