@@ -4,7 +4,7 @@ import { factLine, lineOf, shownFact } from '../kinds/facts.ts'
 import { namedIn } from '../kinds/matching.ts'
 import { ONLY_NAMED } from '../kinds/runs.ts'
 import { oneLine } from '../names.ts'
-import { MISSING, type Scope, type WriteScope } from '../scope.ts'
+import { MISSING, type Named, type Scope, type WriteScope } from '../scope.ts'
 import type { Actor, JudgedActor, Outcome, Parts, WorkTarget, WriteCall, WritePart } from '../types.ts'
 
 const LONGEST_NAME = 80
@@ -17,7 +17,7 @@ const NAME_THE_AGENT = 'To choose a model or a computer, name the agent too. Not
 const OF_SOMEBODY_ELSE = 'Somebody else’s Legan already works on this issue, so nothing was started.'
 const CLOSED_THREAD = 'Legan already works on this issue, in a thread that this connection can’t open. Nothing was started.'
 const NOT_WAITING = 'This question doesn’t wait for an answer any more, so this answer was not used. Somebody may have answered it first. Look at the run to see how it goes on.'
-const OF_A_BUILD = 'This run is a build of a work order, so it can’t be stopped here.'
+const OF_A_BUILD = 'This run is a build of a work order, so it can’t be stopped here. Use stop_work with kind work_order and the order or attempt id.'
 const ONLY_THE_PERSON = 'The person keeps their chats closed to agents, so only they can read and answer what this thread asks.'
 const LISTED = 10
 
@@ -40,26 +40,41 @@ async function tellOf(tx: Tx, call: WriteCall, actor: JudgedActor, { run, isOwn:
   await actor.done(tx, [{ kind: 'run', id: run, before: null, after: null }])
 }
 
-export const issueTargets = ({ platform: { db, clock }, records, machines, runs }: Pick<Parts, 'platform' | 'records' | 'machines' | 'runs'>): readonly WorkTarget[] => {
-  const isOwn = async (tx: Tx, { workspace, person }: Actor, run: RunId): Promise<boolean> => (await runs.askedBy(tx, workspace, run))?.person === person
+const isOwn = async (runs: Parts['runs'], tx: Tx, { workspace, person }: Actor, run: RunId): Promise<boolean> => (await runs.askedBy(tx, workspace, run))?.person === person
 
-  async function goingOn(tx: Tx, actor: Actor, issue: string, beside?: string): Promise<Going | null> {
-    const threads = await records.list(actor.workspace, 'agentSessions', { issue, fields: ['runs'], tx })
-    for (const { id, data } of threads) {
-      const last = data?.runs.at(-1)
-      const run = parseId('run', last?.id)
-      if (id !== beside && run && AT_WORK.includes(last?.state)) return { run, isOwn: await isOwn(tx, actor, run) }
+async function requireNew(runs: Parts['runs'], tx: Tx, actor: Actor, runId: RunId): Promise<void> {
+  const run = await runs.get(actor.workspace, runId, { tx })
+  if (run?.state === 'failed') throw new ToolRefused(run.error ?? MISSING)
+}
+
+export async function answerRun(runs: Parts['runs'], { id, text }: { id: string; text: string }, call: WriteCall, before: Named = {}) {
+  const runId = parseId('run', id)
+  if (!runId) throw new ToolRefused(MISSING)
+  await call.act(async ({ actorFor, key }) => {
+    const actor = actorFor({ ...before, runs: [runId] })
+    const { workspace, person } = actor
+    const still: JudgedActor['still'] = async (tx, about) => {
+      const run = await runs.get(workspace, runId, { tx })
+      await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
+      if (!run || !(await isOwn(runs, tx, actor, runId))) throw new ToolRefused(MISSING)
+      if (run.work) await actor.mayBuild(tx, run.work)
+      else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
     }
-    return null
-  }
+    try {
+      await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
+        still,
+        async done(tx, touched) {
+          for (const one of touched) if (one.before === null) await requireNew(runs, tx, actor, one.id)
+          await actor.done(tx, [...touched])
+        },
+      })
+    } catch (error) {
+      throw error instanceof HttpError && USED_BEFORE.includes(error.code) ? new ToolRefused(NOT_WAITING) : error
+    }
+  })
+}
 
-  async function threadOf(tx: Tx, scope: WriteScope, actor: Actor, issue: string): Promise<string | null> {
-    if (await runs.search.onlyNamed(tx, actor.workspace)) return null
-    const last = await runs.latestForIssue(actor.workspace, issue, { tx, startedBy: actor.person, ownOnly: true })
-    const run = parseId('run', last?.runId)
-    return last && run && (await scope.keep([run], id => ({ runs: [id] }))).length ? last.sessionId : null
-  }
-
+export function choices(machines: Parts['machines']) {
   async function computerNamed({ workspace, person }: Actor, asked: string): Promise<MachineId> {
     const own = (await machines.list(workspace)).filter(({ owner }) => owner === person)
     const found = namedIn(own, ({ id, name }) => [id, name])(asked)
@@ -76,10 +91,28 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     if (listed.length && !listed.includes(model)) throw new ToolRefused(`${AGENTS[program].name} has no model “${oneLine(model)}” there. ${factLine('Models', { own: listed.slice(0, LISTED).map(name => oneLine(name, LONGEST_NAME)).join(', ') })}. Nothing was started.`)
   }
 
-  async function requireNew(tx: Tx, actor: Actor, runId: RunId): Promise<void> {
-    const run = await runs.get(actor.workspace, runId, { tx })
-    if (run?.state === 'failed') throw new ToolRefused(run.error ?? MISSING)
+  return { computerNamed, requireModel }
+}
+
+export const issueTargets = ({ platform: { db, clock }, records, machines, runs }: Pick<Parts, 'platform' | 'records' | 'machines' | 'runs'>): readonly WorkTarget[] => {
+  async function goingOn(tx: Tx, actor: Actor, issue: string, beside?: string): Promise<Going | null> {
+    const threads = await records.list(actor.workspace, 'agentSessions', { issue, fields: ['runs'], tx })
+    for (const { id, data } of threads) {
+      const last = data?.runs.at(-1)
+      const run = parseId('run', last?.id)
+      if (id !== beside && run && AT_WORK.includes(last?.state)) return { run, isOwn: await isOwn(runs, tx, actor, run) }
+    }
+    return null
   }
+
+  async function threadOf(tx: Tx, scope: WriteScope, actor: Actor, issue: string): Promise<string | null> {
+    if (await runs.search.onlyNamed(tx, actor.workspace)) return null
+    const last = await runs.latestForIssue(actor.workspace, issue, { tx, startedBy: actor.person, ownOnly: true })
+    const run = parseId('run', last?.runId)
+    return last && run && (await scope.keep([run], id => ({ runs: [id] }))).length ? last.sessionId : null
+  }
+
+  const { computerNamed, requireModel } = choices(machines)
 
   const starting = (issue: string, { agent, model, computer }: Omit<Parameters<WorkTarget['start']>[0], 'ids'>, call: WriteCall) => async ({ actorFor, key }: WritePart): Promise<void> => {
     const actor = actorFor({ issues: [issue] })
@@ -113,7 +146,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           const going = await goingOn(tx, actor, issue, sessionId)
           if (going) throw new AtWork(going)
           if (run.state === 'queued' && run.queuedCause && run.queuedCause !== FULL) throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
-          await requireNew(tx, actor, run.id)
+          await requireNew(runs, tx, actor, run.id)
           if (program && model) await requireModel(tx, actor, { model, machine, source: run.choice?.source ?? null }, program)
         },
       })
@@ -155,32 +188,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
       )
     },
 
-    async answer({ id, text }, call) {
-      const runId = parseId('run', id)
-      if (!runId) throw new ToolRefused(MISSING)
-      await call.act(async ({ actorFor, key }) => {
-        const actor = actorFor({ runs: [runId] })
-        const { workspace, person } = actor
-        const still: JudgedActor['still'] = async (tx, about) => {
-          const run = await runs.get(workspace, runId, { tx })
-          await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
-          if (!run || !(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
-          if (run.work) await actor.mayBuild(tx, run.work)
-          else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
-        }
-        try {
-          await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
-            still,
-            async done(tx, touched) {
-              for (const one of touched) if (one.before === null) await requireNew(tx, actor, one.id)
-              await actor.done(tx, [...touched])
-            },
-          })
-        } catch (error) {
-          throw error instanceof HttpError && USED_BEFORE.includes(error.code) ? new ToolRefused(NOT_WAITING) : error
-        }
-      })
-    },
+    answer: (asked, call) => answerRun(runs, asked, call),
 
     async stop(id, call) {
       const runId = parseId('run', id)
@@ -191,7 +199,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           done: (tx, touched) => actor.done(tx, [...touched]),
           async still(tx, about) {
             await actor.still(tx, about)
-            if (!(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
+            if (!(await isOwn(runs, tx, actor, runId))) throw new ToolRefused(MISSING)
             if ((await runs.get(actor.workspace, runId, { tx }))?.work) throw new ToolRefused(OF_A_BUILD)
           },
         })

@@ -87,6 +87,7 @@ export type ReadTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
 
 export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
   writes: true
+  factoryTarget?: { kind: string; office: WriteTool }
   destructive: boolean
   idempotent: boolean
   facts?: Readonly<Record<string, FactKind>>
