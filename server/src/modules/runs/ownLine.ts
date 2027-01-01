@@ -1,7 +1,7 @@
 import type { AgentId, NotNow, SourcePick, WaitingAnswer, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type FileId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { backUntold, handTo, leftInside, noList, whyNotNow } from './insideTurn.ts'
+import { backUntold, handTo, leftInside, noList, whyNotNow, type CostsOf } from './insideTurn.ts'
 import type { StartGivesLess } from './judged.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
@@ -51,7 +51,7 @@ type Deps = {
   issuesBehind(tx: Tx, accountId: AccountId, sent: Sent): Promise<string[]>
   targetClosed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
   closed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
-  costs(q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null>
+  costs: CostsOf
   resolves(accountId: AccountId, person: AccountId, session: string, sent: Sent): Promise<boolean | null>
   named(accountId: AccountId, files: readonly { fileId: FileId }[]): Promise<{ fileId: FileId; name?: string; size?: number }[]>
   startGivesLess: StartGivesLess

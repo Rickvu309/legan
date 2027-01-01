@@ -602,6 +602,28 @@ test('a message that cost nothing when it was sent does not go into work that co
   assert.deepEqual([state, notNow], ['waiting', 'costs'])
 })
 
+const COSTS = signIn('claude', { address: { host: 'ai.example.net', custom: false } })
+
+test('the AI costs money from the moment between the handing over and the giving out: what cost nothing waits and says why, and what the person sends at that price goes in', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  assert.equal((await s.writes('One')).state, 'handed')
+  s.signsIn(COSTS)
+  assert.deepEqual(await s.gets(spec), [])
+  assert.deepEqual((await s.line()).map(({ state, notNow }) => [state, notNow]), [['waiting', 'costs']])
+  assert.equal((await s.writes('Two')).state, 'handed')
+  assert.deepEqual([await s.gets(spec), await s.rows(), (await s.record(spec.id)).state], [['say Two'], ['One own_waiting', 'Two handed'], 'running'])
+})
+
+test('a message that the computer has not answered is not said again once the AI costs money', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  await s.handed(spec, 'One')
+  s.signsIn(COSTS)
+  s.platform.clock.advance(10_000)
+  assert.deepEqual([await s.gets(spec), await s.rows()], [[], ['One handed']])
+})
+
 test('a message inside a turn gives its agent no new twenty messages', async () => {
   const s = await open({ agents: TAKING.map(program => ({ ...program, forks: true })) })
   await oldChat(s, 'ses-prices00')
