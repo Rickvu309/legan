@@ -164,11 +164,13 @@ test('an issue closed to Legan or outside the connection is answered like one th
   await s.c.join(s.owner, await s.c.person('Guest'))
   await s.put(s.place, [
     ['issues', 'closed', { title: 'Closed', team: 'quiet', status: 'todo', project: 'launch', labels: [] }],
-    ['issues', 'private', { title: 'Private', team: 'crew', status: 'todo', project: 'launch', labels: [], importedPrivate: true }],
+    ['issues', 'private', { title: 'Private', team: 'crew', status: 'todo', project: null, labels: [], importedPrivate: true }],
   ])
-  const { use } = await s.connect(s.owner, { projects: ['launch'] })
+  const near = await s.connect(s.owner, { projects: ['launch'] })
+  const wide = await s.connect(s.owner)
   const before = await s.work()
-  for (const id of ['nowhere', 'far', 'closed', 'private']) assert.deepEqual(await use('start_work', { ids: [id] }), refusal(MISSING), id)
+  for (const id of ['nowhere', 'far', 'closed', 'private']) assert.deepEqual(await near.use('start_work', { ids: [id] }), refusal(MISSING), id)
+  for (const id of ['nowhere', 'closed', 'private']) assert.deepEqual(await wide.use('start_work', { ids: [id] }), refusal(MISSING), id)
   assert.deepEqual(await s.work(), before)
 })
 
