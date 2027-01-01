@@ -524,7 +524,7 @@ console.log(JSON.stringify(await grokNamed({ command: ${JSON.stringify(g.command
   for (const [what, value] of Object.entries(wrong)) assert.match(await sends(request(value)), / 404 /, what)
   assert.match(await sends(request(secret, { path: '/v1/traces' })), / 404 /)
   assert.match(await sends(request(secret, { method: 'PUT' })), / 404 /)
-  assert.match(await sends(request('a', { body: 'x'.repeat(3_000_000) })), /^$| 404 /)
+  assert.match(await sends(request('a', { body: 'x'.repeat(3_000_000) })), / 404 /)
   for (const bytes of ['no request at all\r\n\r\n', '\0\xff\xfe', `GET / HTTP/1.1\r\nA: ${'a'.repeat(100_000)}\r\n\r\n`, `CONNECT made-up.example:443 HTTP/1.1\r\nHost: a\r\n\r\n`, request('a', { more: 'Connection: Upgrade\r\nUpgrade: websocket\r\n' }), request('a', { more: 'Expect: 100-continue\r\n' }), request('a', { more: 'Expect: made-up\r\n' })]) assert.doesNotMatch(await sends(bytes), / 200 /)
   await sends(request('a', { length: 5000 }), true)
   await sends(request(secret, { length: 5000 }), true)
