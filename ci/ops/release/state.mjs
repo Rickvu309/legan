@@ -78,7 +78,7 @@ function range(git, live, main, kind) {
 }
 
 export async function ciState(root, env, commit) {
-  const r = await runProgram('gh', ['run', 'list', '--workflow', 'ci', '--commit', commit, '--limit', '1', '--json', 'status,conclusion'], { cwd: root, env, timeout: MINUTE })
+  const r = await runProgram('gh', ['run', 'list', '--workflow', 'ci', '--branch', 'main', '--event', 'push', '--commit', commit, '--limit', '1', '--json', 'status,conclusion'], { cwd: root, env, timeout: MINUTE })
   if (r.missing) return { green: false, text: 'unknown, gh is not on PATH', setup: true }
   if (r.code !== 0) return { green: false, text: 'unknown, gh run list failed (is gh signed in?)', setup: true }
   let run
@@ -93,7 +93,7 @@ export async function ciState(root, env, commit) {
 }
 
 export async function newestGreen(root, env) {
-  const r = await runProgram('gh', ['run', 'list', '--workflow', 'ci', '--branch', 'main', '--limit', '40', '--json', 'headSha,status,conclusion'], { cwd: root, env, timeout: MINUTE })
+  const r = await runProgram('gh', ['run', 'list', '--workflow', 'ci', '--branch', 'main', '--event', 'push', '--limit', '40', '--json', 'headSha,status,conclusion'], { cwd: root, env, timeout: MINUTE })
   if (r.code !== 0) return null
   try {
     return JSON.parse(r.stdout).find(run => run.status === 'completed' && run.conclusion === 'success')?.headSha ?? null
