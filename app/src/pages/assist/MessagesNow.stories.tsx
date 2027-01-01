@@ -222,7 +222,7 @@ export const Refused: Story = {
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await userEvent.click(await named(c, `Remove: ${TRAIN}`))
-    await expect(await screen.findByText('Legan’s agent already has this message, so it can’t be taken back.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Legan’s agent already has this message, so it can’t be taken back.')).toBeVisible())
     await expect(c.getByText(TRAIN)).toBeVisible()
   },
 }
