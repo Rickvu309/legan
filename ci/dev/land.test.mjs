@@ -1251,3 +1251,111 @@ test('a failed job log download keeps the retry command and omits temporary URLs
   const [failure] = await failuresOf(gh, [{ name: 'checks', state: 'fail', url: 'https://github.com/o/r/actions/runs/2/job/7' }])
   assert.deepEqual(failure.lines, ['Could not read the log (Get "[download URL]": HTTP 403 from [download URL]). Try: gh api repos/{owner}/{repo}/actions/jobs/7/logs'])
 })
+
+function competingRunners({ main = '0.2.262', head = '0.2.262', threshold, race = false } = {}) {
+  const pkg = 'runner/package.json'
+  const version = value => JSON.stringify({ version: value })
+  const s = setup({ file: pkg, content: version('0.2.261') })
+  const { git, work } = s
+  git('branch', '-f', 'main', 'HEAD')
+  git('push', '-q', 'origin', 'main')
+  const commit = subject => {
+    git('add', '-A')
+    git('commit', '-qm', subject)
+    return git('rev-parse', 'HEAD')
+  }
+  if (head) {
+    writeFileSync(join(work, pkg), version(head))
+    writeFileSync(join(work, 'runner/second.mjs'), 'second')
+  }
+  if (threshold) {
+    const dir = join(work, 'server/src/modules/machines')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'install.ts'), `export const SECOND_FROM = '${threshold}'\n`)
+  }
+  if (!head && !threshold) writeFileSync(join(work, 'other.txt'), 'unrelated')
+  commit('second branch')
+  git('switch', '-q', 'main')
+  writeFileSync(join(work, pkg), version(main))
+  writeFileSync(join(work, 'runner/first.mjs'), 'first')
+  const first = commit('first release (#2711)')
+  if (!race) git('push', '-q', 'origin', 'main')
+  git('switch', '-q', 'feat/land')
+  onGitHub(s)
+  return { ...s, first }
+}
+
+for (const main of ['0.2.262', '0.2.263']) {
+  test(`land refuses runner 0.2.262 before updating or merging over ${main}`, async () => {
+    const s = competingRunners({ main })
+    mainGains(s, 'later.txt', 'unrelated main commit')
+    const r = await s.land(['--follow'], {}, { follow: true })
+    assert.equal(r.code, 1, r.text)
+    assert.ok(r.text.includes(`Main already has runner ${main} from ${s.first.slice(0, 7)}`), r.text)
+    assert.ok(r.text.includes(main === '0.2.262' ? '0.2.263' : '0.2.264'))
+    assert.deepEqual([...updates(s), ...merges(s)], [])
+  })
+}
+
+test('land checks new runner thresholds even without shipped file changes', async () => {
+  const s = competingRunners({ head: null, threshold: '0.2.262' })
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /SECOND_FROM starts at 0.2.262/)
+  assert.deepEqual([...updates(s), ...merges(s)], [])
+})
+
+test('an unrelated branch still lands directly after a runner release', async () => {
+  const s = competingRunners({ head: null })
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.deepEqual(mergeCall(s), squashOf(s.git('rev-parse', 'HEAD')))
+  assert.deepEqual(updates(s), [])
+})
+
+test('land reports a release that slipped in during the squash even if main moved again', async () => {
+  const s = competingRunners({ race: true })
+  const { git } = s
+  git('switch', '-q', 'main')
+  git('merge', '--squash', 'feat/land')
+  git('commit', '-qm', 'second release')
+  const squash = git('rev-parse', 'HEAD')
+  git('commit', '-q', '--allow-empty', '-m', 'later')
+  git('switch', '-q', 'feat/land')
+  const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  rules.at(-1).run = 'git push -q origin main'
+  rules.at(-1).stdout = squash
+  writeFileSync(s.rulesFile, JSON.stringify(rules))
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /MERGED! Runner release collision/)
+  assert.ok(r.text.includes(squash))
+  assert.match(r.text, /Publish a corrective release/)
+  assert.equal(merges(s).length, 1)
+  git('switch', '-q', 'main')
+  const ci = spawnSync(process.execPath, [join(import.meta.dirname, '../runner-release.mjs'), s.first + '^'], { cwd: s.work, encoding: 'utf8' })
+  assert.equal(ci.status, 1, ci.stderr)
+  assert.ok(ci.stderr.includes(squash))
+})
+
+test('land fetches main again after the final mergeability read', async () => {
+  const s = competingRunners({ race: true })
+  const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  const view = rules.find(rule => rule.read === 'view')
+  rules.splice(rules.indexOf(view), 1, { ...view, once: true }, { ...view, once: true }, { ...view, run: `git push -q origin main && ${view.run}` })
+  writeFileSync(s.rulesFile, JSON.stringify(rules))
+  const r = await s.land(['--follow', '--pr', '7'], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.text, /Main already has runner 0.2.262/)
+  assert.deepEqual([...updates(s), ...merges(s)], [])
+})
+
+test('a newer release passes both the branch check and the squash check', async () => {
+  const s = competingRunners({ race: true, threshold: '0.2.262' })
+  const rules = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  rules.at(-1).run = 'git push -q origin HEAD:main && git rev-parse HEAD'
+  writeFileSync(s.rulesFile, JSON.stringify(rules))
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(merges(s).length, 1)
+})
