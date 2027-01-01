@@ -89,11 +89,11 @@ test('a start gives the issue to the agent, model and computer that were named, 
     ['documents', 'menu', { title: 'The menu', body: [{ id: 'b', type: 'p', text: 'Saffron rice' }], owner: s.owner.person, visibility: 'Workspace', project: 'launch', issue: 'full' }],
   ])
   const { use } = await s.connect(s.owner)
-  const told = factOf(await use('start_work', { ids: ['full'], agent: 'codex', model: 'gpt-6.3-astra', computer: 'lab' }))
-  assert.deepEqual([told['agent'], told['model'], told['issue'], told['changed']], ['codex', 'gpt-6.3-astra', 'full', true])
+  const told = factOf(await use('start_work', { ids: ['full'], agent: 'claude', model: 'haiku', computer: 'lab' }))
+  assert.deepEqual([told['agent'], told['model'], told['issue'], told['changed']], ['claude', 'haiku', 'full', true])
   assert.deepEqual(await desk.claim(), [])
   const run = await s.only(lab)
-  assert.deepEqual([run.id, run.agent, run.model], [told['id'], 'codex', 'gpt-6.3-astra'])
+  assert.deepEqual([run.id, run.agent, run.model], [told['id'], 'claude', 'haiku'])
   assert.match(run.prompt, /Invite the guests/)
   assert.match(JSON.stringify(run), /Saffron rice/)
   assert.ok(run.inputs.some(({ path }) => path.endsWith('guests.txt')))
@@ -122,7 +122,7 @@ test('the issue is given to Legan as from its page, and the thread names the age
   await page.end()
   const issue = await s.get('issues', 'open')
   assert.deepEqual([issue?.['delegate'], issue?.['assignee'], issue?.['status']], ['legan', 'mv', 'in-progress'])
-  const lines = (await s.rows('activity')).map(({ data: { at: _, ...line } }) => line)
+  const lines = (await s.rows('activity')).map(({ data: { at: _at, ...line } }) => line)
   assert.deepEqual(lines.toSorted((a, b) => String(a['kind']).localeCompare(String(b['kind']))), [
     { issue: 'open', who: 'legan', agent, kind: 'event', text: 'changed status to In Progress' },
     { issue: 'open', who: 'legan', agent, kind: 'session', session: thread },
@@ -161,6 +161,7 @@ test('a start that nothing can do now is refused in words, and changes nothing',
 test('an issue closed to Legan or outside the connection is answered like one that is not there', async t => {
   const s = await studio(t)
   await s.computer()
+  await s.c.join(s.owner, await s.c.person('Guest'))
   await s.put(s.place, [
     ['issues', 'closed', { title: 'Closed', team: 'quiet', status: 'todo', project: 'launch', labels: [] }],
     ['issues', 'private', { title: 'Private', team: 'crew', status: 'todo', project: 'launch', labels: [], importedPrivate: true }],

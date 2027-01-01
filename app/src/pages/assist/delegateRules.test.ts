@@ -38,7 +38,8 @@ for (const { name, was, before, record, lines } of table.cases) {
     const earlier = before ? [{ id: 'line-before', kind: 'session', who: 'legan', session: before }] : []
     update({ session: { me: 'mv' }, issues: [issue], activity: { [issue.id]: earlier } } as unknown as Partial<AppState>)
     delegate(issue, table.session)
-    assert.deepEqual(getState().issues[0], { ...issue, ...record })
+    const { changedAt: _changedAt, ...now } = getState().issues[0]!
+    assert.deepEqual(now, { ...issue, ...record })
     const said = getState().activity[issue.id]!.slice(earlier.length).map(({ id: _id, time: _time, at: _at, ...line }) => line)
     assert.deepEqual(said, lines.map(line => ({ issue: issue.id, who: 'legan', ...line })))
   })
