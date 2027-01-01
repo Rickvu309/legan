@@ -67,10 +67,11 @@ function asChecker(items, { shop }) {
   if (!isAsked) return { text: 'Good, I check what comes.' }
   const result = turn.findLast(({ is }) => is === 'result')
   const offer = offerIn(result?.text ?? heard, shop)
-  const path = [...heard.matchAll(new RegExp(`[\\w./-]*${fileOf(shop)}`, 'g'))].at(-1)?.[0]
+  const paths = [...heard.matchAll(new RegExp(`[\\w./-]*${fileOf(shop)}`, 'g'))].map(([one]) => one)
+  const path = paths.find(one => one.includes('inputs/')) ?? paths.at(-1)
   if (!offer && !result && path) return { read: path }
   const newest = versions.get(shop)
-  if (!offer) return { check: { seen: null, newest }, text: `I have no offer to read.\n\nOpen points:\n9. The offer is missing.`, why: result?.text?.slice(0, 1500) }
+  if (!offer) return { check: { seen: null, newest }, text: `I have no offer to read.\n\nOpen points:\n9. The offer is missing.`, why: `${result?.text?.slice(0, 600)} HEARD ${heard.slice(-2500)}` }
   const open = openIn(offer[0])
   const seen = Number(offer[1])
   return { check: { seen, newest, open: open.length }, text: open.length ? `I read version ${seen}.\n\nOpen points:\n${open.join('\n')}` : `I read version ${seen}.\n\nAgreed` }

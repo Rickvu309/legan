@@ -76,7 +76,7 @@ export async function openT3({ work, real, codex = null, service, stops, out }) 
     mkdirSync(join(base, 'userdata'), { recursive: true })
     mkdirSync(project, { recursive: true })
     putClaude(join(home, 'bin'), { real, service, email: 'person@compare.test' })
-    if (codex) await putCodex(home, { real: codex, service })
+    if (codex) await putCodex(home, { real: codex, service, auth: JSON.stringify({ OPENAI_API_KEY: 'made-up' }) })
     const env = { ...withoutOwn(), HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}`, T3CODE_TELEMETRY_ENABLED: 'false' }
     const t3 = (...args) => output(program, args, { env, cwd: project })
     writeFileSync(join(project, 'README.md'), '# Shop\n')
