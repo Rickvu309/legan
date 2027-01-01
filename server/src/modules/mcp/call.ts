@@ -92,7 +92,6 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       return made.sent
     }
     const { request_id, ...asked } = parsed(writeInput(tool), args)
-    if (tool.factoryTarget && 'kind' in asked && asked.kind === tool.factoryTarget.kind) tool = { ...tool, app: 'factory' }
     const { request_id: _sent, ...given } = args as Record<string, unknown>
     let nextId = createNewIds(grant, request_id)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tx, tool, await grants[by](tx, grant.id))
