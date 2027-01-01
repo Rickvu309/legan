@@ -116,7 +116,7 @@ export const HomeStartWindows: Story = {
   play: async ({ canvasElement }) => {
     const t = await started(canvasElement)
     await expect(t.getByText('Front desk')).toBeVisible()
-    await waitFor(() => expect(t.getByText('Legan doesn’t start work on Windows yet. Use a Mac or a Linux computer.')).toBeVisible())
+    await waitFor(() => expect(t.getByText('Legan can’t work on Windows yet. Add a Mac or a Linux computer.')).toBeVisible())
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
     await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
   },

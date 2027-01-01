@@ -71,7 +71,7 @@ test('waiting jobs say what they wait for, the oldest first, and one finished jo
     run('done', HUB, { state: 'done', machine: 'laptop', endedAt: ago(18) }), run('older', HUB, { state: 'done', endedAt: ago(90) }), run('failed', HUB, { state: 'failed', endedAt: ago(2) }),
   ])
   assert.equal(now.length, 0)
-  assert.deepEqual(waiting.map(({ id, says }) => [id, says]), [['a', 'Laptop, starts by itself when the hub is back'], ['b', 'Studio, waits in line'], ['c', 'waits for the account’s limit to reset'], ['d', 'waits for an account']])
+  assert.deepEqual(waiting.map(({ id, says }) => [id, says]), [['a', 'Laptop, starts when the hub is back'], ['b', 'Studio, waits in line'], ['c', 'waits for the account’s limit to reset'], ['d', 'waits for an account']])
   assert.deepEqual([last!.id, last!.says, last!.time], ['done', 'Laptop, done', '1:02 PM'])
 })
 
@@ -82,8 +82,8 @@ test('a job that waits for something else than the hub says what, and isn’t co
   assert.deepEqual(says('held', 'still_held', SILENT), [SILENT, false])
   assert.deepEqual(says('sign', 'sign_in', 'Sign in to Claude Code there, and the work begins.'), ['Sign in to Claude Code there, and the work begins.', false])
   assert.deepEqual(says('new', null, null), ['Laptop, waits', false])
-  assert.deepEqual(says('hub', 'hub_off', 'The hub doesn’t answer.'), ['Laptop, starts by itself when the hub is back', true])
-  assert.deepEqual(says('own', 'chosen_offline', '“Desktop” is offline.', { requestedMachine: 'desktop' }, 'Claude/mark'), ['Desktop, starts by itself when the hub is back', true])
+  assert.deepEqual(says('hub', 'hub_off', 'The hub doesn’t answer.'), ['Laptop, starts when the hub is back', true])
+  assert.deepEqual(says('own', 'chosen_offline', '“Desktop” is offline.', { requestedMachine: 'desktop' }, 'Claude/mark'), ['Desktop, starts when the hub is back', true])
 })
 
 test('the table says who uses what, and while the hub is off who waits', () => {

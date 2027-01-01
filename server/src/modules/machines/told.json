@@ -314,7 +314,7 @@
   "hubs.ts movedBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "join": "or changes over to another hub"
+      "join": "or switches to another hub"
     }
   },
   "hub-usage.ts usageBody": {

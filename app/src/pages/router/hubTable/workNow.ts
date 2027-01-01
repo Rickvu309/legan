@@ -55,7 +55,7 @@ export function workOn({ hub, held, runs, sessions, computers, factory, now }: W
   const waitingJob = (run: Run): HubJob => {
     const { queuedCause: cause, queuedReason: reason } = run
     const own = !through.has(run.choice!.source!) && (run.machine ?? run.requestedMachine ?? hub.machine) === hub.machine
-    if (cause === 'hub_off' || (own && (cause === 'chosen_offline' || cause === 'all_offline'))) return jobOf(run, 'starts by itself when the hub is back', null, { forHub: true })
+    if (cause === 'hub_off' || (own && (cause === 'chosen_offline' || cause === 'all_offline'))) return jobOf(run, 'starts when the hub is back', null, { forHub: true })
     return reason ? jobOf(run, reason, null, { alone: true }) : jobOf(run, (cause && SHORT[cause]) ?? 'waits', null)
   }
   const newest = (a: string, b: string) => b.localeCompare(a)

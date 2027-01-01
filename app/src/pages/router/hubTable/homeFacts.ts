@@ -1,6 +1,7 @@
 import type { AgentAccount, AgentRun, AgentSession, Computer, HeldWindow, PlansLeft } from '../../../../../shared/index.ts'
 import { sourcesOf, type Source } from '../../../lib/accounts/accountStates.ts'
 import type { Account } from '../../../lib/accounts/accounts.ts'
+import { isWindows } from '../../../lib/agent/computer.ts'
 import { capital } from '../../../lib/hubs/hubs.ts'
 import { isWholePlan } from '../../../lib/planWindows/planWindows.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -66,7 +67,8 @@ export function homeComputers(computers: readonly Computer[], runs: readonly Run
     const own = lit ? runs.filter(run => isNow(run) && run.machine === id) : []
     const used = new Set(own.map(({ choice }) => choice?.source))
     const account = used.size === 1 ? accounts.find(one => one.id === [...used][0]) : undefined
-    return { id, name, shape: shapeOf(computer, false), lit, does: own.length ? { tone: 'review', text: account ? `Uses ${account.name}` : jobsText(own.length, 'run') } : null }
+    const idle: Says | null = lit && isWindows(computer) ? { tone: 'neutral', text: 'Runs Windows' } : null
+    return { id, name, shape: shapeOf(computer, false), lit, does: own.length ? { tone: 'review', text: account ? `Uses ${account.name}` : jobsText(own.length, 'run') } : idle }
   })
   return [...shown.filter(({ lit }) => lit), ...shown.filter(({ lit }) => !lit)]
 }

@@ -26,9 +26,9 @@ export const On: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('14 days without a break')).toBeVisible()
     await waitFor(() => expect(list(canvasElement, 'Your other computers')).toEqual(['LaptopUses DeepSeek', 'StudioConnected', 'MiniOffline']))
-    await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub')).toEqual(['ClaudeMax subscription62% left at 1:20 PM', 'ChatGPTPro subscription81% left at 1:20 PM', 'DeepSeekAPI key1.2M tokens this week', 'Add an AI accountA subscription, an API key or a model on Desktop.']))
-    await expect(jobs(canvasElement, 'Going through the hub')).toEqual(['Pricing page, second draftDesktop, document1 min', 'Q3 board deckLaptop, document4 min', 'Login redirect loses the return addressDesktop, build11 min', 'Summary of the Friday callStudio, done1:02 PM'])
-    const day = part(canvasElement, 'Work today')
+    await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub')).toEqual(['ClaudeMax subscription62% left at 1:20 PM', 'ChatGPTPro subscription81% left at 1:20 PM', 'DeepSeekAPI key1.2M tokens this week', 'Add an AI accountYour subscription, an API key or a local model.']))
+    await expect(jobs(canvasElement, 'Running now')).toEqual(['Pricing page, second draftDesktop, document1 min', 'Q3 board deckLaptop, document4 min', 'Login redirect loses the return addressDesktop, build11 min', 'Summary of the Friday callStudio, done1:02 PM'])
+    const day = part(canvasElement, 'Today')
     await expect(day.getByText('2.5M')).toBeVisible()
     await expect(day.getByText('tokens, 750 requests')).toBeVisible()
     await expect(day.getByText('19% more than yesterday by 1:00 PM')).toBeVisible()
@@ -91,7 +91,7 @@ export const Leads: Story = {
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'ChatGPT' })).toBeNull())
     await expect(getRoute().raw).toBe('/router/hub/desktop')
     await userEvent.click(c.getByRole('button', { name: 'More for the hub' }))
-    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Use another computer', 'Restart the hub', 'Turn off the hub'])
+    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'Usage', 'Hub details', 'Move the hub', 'Restart the hub', 'Turn off the hub'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Teammates' }))
     await waitFor(() => expect(getRoute().query).toEqual({ open: 'hub', part: 'teammates' }))
     await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())
@@ -110,9 +110,9 @@ export const Quiet: Story = {
   ...shows({ runs: [], calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: true }), staysOn: async () => FINE, usage: async () => ({ ...WEEK, rows: [] }) } }),
   name: 'A hub on a day without work',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('No job uses the hub now.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Nothing is running right now.')).toBeVisible()
     await expect(await within(canvasElement).findByText('Not used this week')).toBeVisible()
-    await expect(await within(canvasElement).findByText('Doesn’t end')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Doesn’t expire')).toBeVisible()
     await expect(canvasElement.querySelectorAll('.hubt-pulse')).toHaveLength(0)
   },
 }
@@ -154,7 +154,7 @@ export const Off: Story = {
     await expect(c.getByText(/^Legan hasn’t heard from Desktop since then\. It may be asleep, off or without internet, .* 2 jobs wait for it\.$/)).toBeVisible()
     await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub').slice(0, 3).join(', ')).toMatch(/^Claude(?:Max subscription62% left at 2:05 AM|62% left), ChatGPT(?:Pro subscriptionComputer is offline|Offline), DeepSeek(?:API key1\.2M tokens this week|1\.2M tokens)$/))
     await expect(list(canvasElement, 'Your other computers')).toEqual(['Laptop1 job waits', 'Studio1 job waits', 'MiniOffline'])
-    await expect(jobs(canvasElement, 'Waiting for the hub')).toEqual(['Q3 board deckLaptop, starts by itself when the hub is back', 'Pricing page, second draftStudio, starts by itself when the hub is back'])
+    await expect(jobs(canvasElement, 'Waiting for the hub')).toEqual(['Q3 board deckLaptop, starts when the hub is back', 'Pricing page, second draftStudio, starts when the hub is back'])
     await expect(await c.findByText('Hub off')).toBeVisible()
     await expect(c.getByText('4.2M yesterday')).toBeVisible()
     await expect(await part(canvasElement, 'Stays on 24/7').findByText('Can’t tell. Desktop is offline.')).toBeVisible()
@@ -181,7 +181,7 @@ export const OldCounts: Story = {
   ...shows({ calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: false }) } }),
   name: 'A hub that doesn’t tell its hours isn’t said to have done nothing',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('Legan on Desktop is too old to show today. It updates itself when it is idle, then today shows here.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('Legan on Desktop needs an update to show today. It updates itself when it is idle, then today shows here.')).toBeVisible()
     await expect(within(canvasElement).queryByText(/0 requests/)).toBeNull()
   },
 }
@@ -228,7 +228,7 @@ export const TurnedOff: Story = {
     await expect(await c.findByText('Desktop was on all week')).toBeVisible()
     await expect(c.getByText('It was turned off. Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
     const on = c.getByRole('button', { name: 'Turn the hub on' })
-    await expect(c.getByRole('button', { name: 'Use another computer' }).getBoundingClientRect().left - on.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
+    await expect(c.getByRole('button', { name: 'Move the hub' }).getBoundingClientRect().left - on.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
     await userEvent.click(on)
     await expect(await c.findByText('Turning on…')).toBeVisible()
   },

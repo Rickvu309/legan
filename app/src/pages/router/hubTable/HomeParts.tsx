@@ -37,10 +37,11 @@ export function HomeWeekPart({ read: { answer, busy, again }, now, onAll }: { re
     </Part>
   )
   const used = bars.filter(bar => bar.tokens > 0)
+  if (!used.length && !notCounted) return <Part id="home-week" title="This week"><p className="hubt-quiet">Nothing counted yet. When a job ends, its tokens show here, day by day.</p></Part>
   return (
     <Part id="home-week" title="This week" end={<Button size="sm" kind="ghost" onClick={onAll}>Details</Button>}>
       <p className="hubt-big">{compact(tokens)}<span>{tokens === 1 ? 'token' : 'tokens'}</span></p>
-      <div className="hubt-hours" data-days role="img" aria-label={used.length ? used.map(bar => `${bar.name}, ${compact(bar.tokens)} tokens`).join('. ') : 'No tokens yet this week'}>
+      <div className="hubt-hours" data-days role="img" aria-label={used.map(bar => `${bar.name}, ${compact(bar.tokens)} tokens`).join('. ') || 'No tokens counted'}>
         {bars.map(({ day, name, tokens: own }) => (
           <Tooltip key={day} label={own ? `${name}, ${compact(own)} tokens` : null}>
             <span className="hubt-hour" data-now={day === today || undefined}><i style={{ height: `${own ? Math.max(4, own / most * 100) : 0}%` }} /></span>

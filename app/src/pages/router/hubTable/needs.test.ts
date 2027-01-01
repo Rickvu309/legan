@@ -54,7 +54,7 @@ test('the top is quiet while the hub works, turns on or is away', () => {
 })
 
 test('only the first sign-in is said to make the private network', () => {
-  const first = (state: TailscaleOnComputer) => leadOf(state, 'Desktop').text.startsWith('The first sign-in')
+  const first = (state: TailscaleOnComputer) => leadOf(state, 'Desktop').text.startsWith('Tailscale gives you a private network')
   assert.deepEqual((['missing', 'signed_out', 'ended', 'stopped', 'needs_approval'] as const).map(one => first(found(one))), [true, true, false, false, false])
   assert.deepEqual((['signed_out', 'ended', 'stopped'] as const).map(one => leadOf(found(one), 'Desktop').title), ['Sign in to Tailscale', 'Sign in to Tailscale again', 'Connect Desktop to Tailscale'])
 })
@@ -70,7 +70,7 @@ test('an answer that comes late leads nowhere once the person has moved, also wh
 
 test('a turn off that didn’t work leaves two ways, and the setup says that it stands still', () => {
   const ask: TopAsk = { state: 'online', turning: null, need: null, problem: 'Desktop didn’t answer.', failed: 'hub_off', text: null, stopped: true }
-  assert.deepEqual(topOf(ask), { text: 'Desktop didn’t answer. You asked to turn this hub off, so the setup doesn’t go on by itself.', alert: true, does: 'again', goOn: true, main: true })
+  assert.deepEqual(topOf(ask), { text: 'Desktop didn’t answer. You turned this hub off, so the setup has stopped.', alert: true, does: 'again', goOn: true, main: true })
   assert.equal(topOf({ ...ask, problem: null, failed: null })?.does, null)
   assert.equal(topOf({ ...ask, turning: 'hub_off' }), null)
 })

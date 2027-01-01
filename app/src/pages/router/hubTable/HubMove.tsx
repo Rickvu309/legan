@@ -80,10 +80,10 @@ export function HadPart({ had, from, to, asOf, unread, trying = IDLE, onAct, onU
   const use = async (one: Had, offer: Offer, yes: CostYes | null) => { if (await onUse(one, offer, yes)) setOpen(null) }
   return (
     <section aria-labelledby="hubt-had">
-      <header><h2 id="hubt-had" tabIndex={-1}>What {shortName(from)} had</h2><span role="status">{hadCount(had, to)}</span></header>
+      <header><h2 id="hubt-had" tabIndex={-1}>Accounts from {shortName(from)}</h2><span role="status">{hadCount(had, to)}</span></header>
       {asOf && <p className="hubt-asof">{asOf}</p>}
       {unread && <div className="hubt-news"><p role="alert">{unread.text}</p><Button size="sm" onClick={unread.again}>Try again</Button></div>}
-      {had.length > 0 ? <ul className="hubt-checks" aria-label={`What ${shortName(from)} had`}>{had.map(one => <HadRow key={one.id} had={one} onAct={onAct} onOffers={({ id }) => setOpen(id)} />)}</ul>
+      {had.length > 0 ? <ul className="hubt-checks" aria-label={`Accounts from ${shortName(from)}`}>{had.map(one => <HadRow key={one.id} had={one} onAct={onAct} onOffers={({ id }) => setOpen(id)} />)}</ul>
         : !unread && <p>{shortName(from)} had no AI accounts. Add one on {shortName(to)}.</p>}
       {!chosen && <Failed text={trying.failed} />}
       {chosen && chosen.offers.length > 0 && <OffersDialog key={chosen.id} had={{ ...chosen, pair: chosen.id }} to={to} trying={trying} onUse={(offer, yes) => { void use(chosen, offer, yes) }} onClose={() => setOpen(null)} />}
@@ -134,7 +134,7 @@ export function KeepsPart({ id: own = 'hubt-keeps', title, keeps, nothing, main,
             </li>
           ))}
         </ul>
-      ) : <p>This page goes on by itself in a moment.</p>}
+      ) : <p>This page continues in a moment.</p>}
       <Failed text={failed} />
       {children && <div className="hubt-acts">{children}</div>}
     </section>
