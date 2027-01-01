@@ -11,6 +11,7 @@ import type { AgentTool, Outcome, ToolParts, WriteCall, WriteTool } from '../typ
 const LISTED = 10
 const LONGEST_NAME = 200
 const MOST_LABELS = 50
+const MOST_FINISHED = 1_000
 const LONGEST_TITLE = WORKSPACE_LIMITS.titleChars
 const FIRST = 'triage'
 const OPEN = [FIRST, 'backlog', 'todo', 'in-progress', 'in-review'] as const
@@ -33,6 +34,7 @@ const BOTH_WAYS = 'The same label stands in add_labels and in remove_labels. Giv
 const READ_FIRST = 'This would replace text that is there, and somebody may have changed it. Read the issue, then give the revision that you read as expected. Nothing was changed.'
 const KEEPS_A_PROJECT = 'This connection only reaches some projects, so the issue has to stay in one of them.'
 const LOOP = 'This parent is the issue itself or stands somewhere under it, so nothing was changed. Choose another parent.'
+const TOO_MANY = `More than ${MOST_FINISHED.toLocaleString('en-US')} open issues under this one would be done too, which is more than one call can do, so nothing was changed. Finish parts of the tree first: give done to issues further down, then to this one.`
 const FIELD_NAMES: Readonly<Record<string, string>> = {
   title: 'title', description: 'description', status: 'status', priority: 'priority', assignee: 'assignee', labels: 'labels', team: 'team', project: 'project', parent: 'parent',
   due: 'due', dueDate: 'due', dueFull: 'due', dueSort: 'due', files: 'files',
@@ -177,6 +179,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     if (!Object.keys(change.data).length) return { records: [{ kind: 'issue', id, before: rev, after: rev }], facts: { change: 'unchanged' } }
     if (change.replacesText && expected === undefined) throw new ToolRefused(READ_FIRST)
     const { finishes, left } = change.data.status === 'done' ? await forAgents.openBelow(tx, grant, id, ids => openIn(scope, ids)) : { finishes: [], left: 0 }
+    if (finishes.length > MOST_FINISHED) throw new ToolRefused(TOO_MANY)
     const results = await scope.change({ issues: [id, ...(parent ? [parent] : []), ...finishes], projects: inProject ? [inProject] : [] }, newId =>
       forAgents.changeIssue(tx, grant, call.actor.agent, { key: call.key, id, change, finishes, newLine: () => newId('activity') }))
     return {
@@ -205,7 +208,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       const said = [
         ...(change === 'unchanged' ? ['The issue already was like this, so nothing changed.'] : []),
         ...(finished ? [`Open issues under it that are done now too: ${finished}.`] : []),
-        ...(left ? [`Open issues under it that this connection can’t open, so they were left as they are: ${left}.`] : []),
+        ...(left ? [`Open issues under it that were not finished and stay open: ${left}. They, or an issue above them, are closed to this connection or already done or canceled.`] : []),
         ...(hasMoved ? ['Somebody has changed it since. Read it again before you change it.'] : []),
       ]
       return {
