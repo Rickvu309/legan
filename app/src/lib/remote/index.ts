@@ -307,7 +307,7 @@ export async function startRemote({
   const joined = page.workspace && page.workspace !== account.id ? page.workspace : null
   const roleIn = (places: typeof membership) => (joined ? places?.workspaces.find(entry => entry.id === joined)?.role ?? 'Member' : 'Owner')
   const info = { name: nameFromAddress(account.email), workspace: answer.workspace.name, ...(joined ? { me: account.id } : { email: account.email }) }
-  const session = { ...getState().session, email: account.email, invited: answer.invited === true }
+  const session = { ...getState().session, account: account.id, email: account.email, invited: answer.invited === true }
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
   const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({

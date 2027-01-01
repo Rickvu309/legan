@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Blueprint, Requirement, SpecVersion, TextAuthor } from '../../../../../shared/index.ts'
 import { byline } from '../../../lib/byline/byline.tsx'
-import { useDisplayPeople } from '../../../lib/presentation.ts'
+import { useNamed } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { whenText } from '../kit/clock.ts'
@@ -75,9 +75,9 @@ export function useSpecVersions(record: Spec, dialog?: { initial: number | undef
 
 export function useHistoryPeople() {
   const me = useStore(s => s.session.me)
-  const people = useDisplayPeople()
-  const nameOf = (id: string) => people.find(p => p.id === id)?.name
-  return { me, nameOf, person: (id: string) => id === me ? 'you' : nameOf(id) }
+  const named = useNamed()
+  const nameOf = (id: string) => named(id)?.name
+  return { me, nameOf, person: (id: string) => named(id)?.id === me ? 'you' : nameOf(id) }
 }
 
 type PersonOf = (id: string) => string | undefined

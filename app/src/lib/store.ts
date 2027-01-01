@@ -4,7 +4,7 @@ import { fresh, seed } from '../data/seed.ts'
 import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
 
-type Session = ReturnType<typeof seed>['session'] & { email?: string; invited?: boolean }
+type Session = ReturnType<typeof seed>['session'] & { account?: string; email?: string; invited?: boolean }
 
 type FreshInfo = Parameters<typeof fresh>[1]
 

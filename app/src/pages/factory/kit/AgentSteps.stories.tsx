@@ -202,7 +202,11 @@ const markIsBeside = async (doc: Document) => {
 export const OrderRows: Story = {
   ...page('/work-order/WO-7', { beforeEach: online, setup: showOrder }),
   name: 'A work order names the agent that started an attempt, reviewed it and delivered it',
-  play: async () => seesRows(document, ORDER_ROWS()),
+  play: async () => {
+    await seesRows(document, ORDER_ROWS())
+    update(s => ({ session: { ...s.session, account: 'account-of-the-owner' }, workDeliveries: s.workDeliveries!.map(one => ({ ...one, startedBy: long('account-of-the-owner') })) }))
+    await seesRows(document, [{ says: `Delivery started by ${LONG_AGENT} for ${nameHere(getState().session.me)}` }])
+  },
 }
 
 const APPROVED = 'pages-factory-agent-steps--approved-row'

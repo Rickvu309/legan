@@ -1,15 +1,15 @@
 import type { AgentStep } from '../../../../../shared/index.ts'
 import { ActivityItem } from '../../../design-system/index.ts'
 import { AGENT_ICON, AgentMark, byline } from '../../../lib/byline/byline.tsx'
-import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
+import { useDisplayPeople, useNamed, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from './clock.ts'
 import type { StepEvent } from './steps.ts'
 import './step.css'
 
 export function useNameOf(): (id: string) => string {
-  const people = useDisplayPeople()
-  return id => people.find(one => one.id === id)?.name ?? 'someone who left'
+  const named = useNamed()
+  return id => named(id)?.name ?? 'someone who left'
 }
 
 export function StepName({ step: { by, agent } }: { step: AgentStep }) {
