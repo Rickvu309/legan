@@ -21,11 +21,9 @@ export function createStop({ platform, store, runs, next, others }: Deps) {
     let rows = await found()
     if (!rows.length && !also) return { chats: 0, unread: 0 }
     const waiting = await next.waiting(tx, { accountId, main: mainSession }, rows.map(row => row.session))
-    if (waiting.size) {
-      await runs.line.lockChats(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
-      rows = await found()
-    }
+    if (waiting.size) await runs.line.lockChats(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
     const newest = await runs.chats.newest(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
+    rows = await found()
     const goes = [...newest.values()].filter(run => run.goesOn && !(run.sessionId === mainSession && run.state === 'waiting_input'))
     const stopped = new Set(goes.map(run => run.sessionId))
     let unread = 0

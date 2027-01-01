@@ -153,3 +153,5 @@ export function keepsWaitingLikeAnEarlierServer(db: Db): void {
     return work(held)
   }, ...more)
 }
+
+export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/

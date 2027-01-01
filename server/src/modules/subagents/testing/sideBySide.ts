@@ -127,3 +127,20 @@ export const clear = async (s: Bench, session: string) => {
   for (const { id, state } of await turnsIn(s.platform.db, s.me, session)) if (state === 'queued' || state === 'running') await s.runs.stop(s.me, id)
   await s.poll(s.desk)
 }
+
+export function beforeQuery({ platform: { db } }: Pick<Other, 'platform'>, when: RegExp, act: () => Promise<unknown>): () => number {
+  const { tx } = db
+  let times = 0
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => {
+      if (!times && when.test(String(sql))) {
+        times++
+        await act()
+      }
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => times
+}
