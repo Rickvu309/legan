@@ -8,7 +8,7 @@ export const HISTORY = 20
 const MAX_FILES = 3000
 const ANSWER_MS = 30_000
 const COMMIT = /^[0-9a-f]{40}$/
-const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg)$/
+const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg|pdf)$/
 export const isHashed = path => HASHED.test(path) && !path.includes('..')
 
 export function hashedFiles(dist) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, MouseEvent, ReactNode, Ref } from 'react'
-import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
+import { ActionMenu, Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { getState, uid } from '../../lib/store.ts'
 import { cutText } from '../../lib/cutText.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
@@ -300,10 +300,11 @@ export function Thread({ messages, stream, arrived, onTask, onEdit, onReply, onB
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, keeps = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
+export function ReplyPill({ value, onChange, onSend, onSendLater, onStop, busy: working, sending = false, stopping = false, keeps = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
+  onSendLater?: (() => void) | undefined
   onStop?: (() => unknown) | undefined
   stopLabel?: string | undefined
   busy: boolean
@@ -325,6 +326,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
   const typed = value.trim().length > 0
   const ready = typed && !uploads?.uploading && !stuck
   const busy = (working && !(keeps && ready)) || sending
+  const stopStays = working && !!onSendLater
   const field = useRef<HTMLTextAreaElement | null>(null)
   const setField = useCallback((node: HTMLTextAreaElement | null) => {
     field.current = node
@@ -346,9 +348,11 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
   if (shownBusy !== busy) {
     setShownBusy(busy)
     setSwapped(true)
-    setPressedStop(false)
+    if (!stopStays) setPressedStop(false)
   }
-  const halting = busy && (stopping || pressedStop)
+  if (pressedStop && !working && !sending) setPressedStop(false)
+  const halting = (busy || stopStays) && (stopping || pressedStop)
+  const sendName = stopStays ? 'Send now' : 'Send'
   const stopName = halting ? stateLine('stopping') : stopLabel ?? 'Stop responding'
   const stop = () => {
     if (halting) return
@@ -387,9 +391,11 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
               onChange={model.onChange} align="end" width={220} />
           )}
           {tools}
-          {busy
-            ? <Tooltip label={stopName}><button key="stop" type="button" className={circle} aria-label={stopName} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
-            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && !typesByTouch() && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
+          {stopStays && !busy && (
+            <ActionMenu icon="chevronDown" label="When to send" size="md" width={180} onMouseDown={keepFocus} items={[{ id: 'now', label: 'Send now', onSelect: thenType(onSend) }, { id: 'later', label: 'Send after this', onSelect: thenType(onSendLater) }]} />
+          )}
+          {!busy && <Tooltip label={stuck ?? sendName} {...(!stuck && !typesByTouch() && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label={sendName} disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
+          {(busy || stopStays) && <Tooltip label={stopName}><button key="stop" type="button" className={stopStays ? 'as-circle send pressable' : circle} aria-label={stopName} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>}
         </div>
       </div>
     </>

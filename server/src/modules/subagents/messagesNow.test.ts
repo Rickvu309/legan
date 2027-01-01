@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { AgentSession } from '../../../../shared/index.ts'
+import type { AgentSession, WaitingAnswer } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
@@ -337,6 +337,7 @@ test('on two servers: a turn beside a lost one never gets what the first compute
   assert.equal((await s.tell(spec, [{ type: 'done', text: 'Late.', messages: { read: [one], unread: [two], unclear: [] } }], other)).status, 200)
   assert.deepEqual(await s.rows(), ['One read', 'Two own_waiting', 'Three own_waiting'])
   assert.deepEqual((await s.line()).map(({ id, state }) => [id, state]), [[two, 'paused'], [three, 'waiting']])
+  assert.equal((await s.line())[0]?.reason, 'late_report')
   await s.tell(next, [{ type: 'done', text: 'So' }], other)
   await Promise.all([s.drain(), other.platform.outbox.drain()])
   assert.deepEqual(await s.messages(), ['Go', 'Go on', 'Three'])
@@ -467,7 +468,7 @@ test('a message to a turn that stops waits, and one that waits goes in when the 
   const two = (await s.waits('Two')).id
   await s.runs.stop(s.me, spec.id as RunId)
   const { state, notNow } = await s.presses(two)
-  assert.deepEqual([state, notNow], ['paused', 'stopping'])
+  assert.deepEqual([state, notNow], ['paused', undefined])
   assert.equal((await s.record(spec.id)).takesMessages, undefined)
 })
 
@@ -664,7 +665,8 @@ test('a message that was held after a while away loses that reason when the pers
   await s.drain()
   assert.deepEqual((await s.line()).map(({ state, reason }) => [state, reason]), [['paused', 'away'], ['paused', 'away']])
   const spec = await s.begin('Go on')
-  assert.equal((await s.presses(one)).state, 'handed')
+  const shown = (await s.line())[0]!
+  assert.equal((await s.request<WaitingAnswer>('/api/runs/waiting/' + one + '/now', { state: shown.state, reason: shown.reason, revision: shown.revision })).state, 'handed')
   assert.equal((await s.press('send', two)).state, 'waiting')
   assert.deepEqual((await insideOf(s.platform.db)).map(({ message, state, reason }) => [message, state, reason]), [['One', 'handed', null], ['Two', 'own_waiting', null]])
   assert.deepEqual(await s.gets(spec), ['say One'])

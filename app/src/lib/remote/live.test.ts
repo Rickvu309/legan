@@ -314,3 +314,10 @@ test('the live thread keeps every character of a reply once the run has ended', 
     for (const type of ['failed', 'stopped']) assert.deepEqual(said({ type: 'text', text }, { type })[0], ['thought', text], `${type} ${last}`)
   }
 })
+
+test('a message read during the turn stands between the steps, where it was read', () => {
+  const read: LiveActivity = { id: 'later', requestId: 'req_2', runId: RUN, at: at(20), type: 'prompt', body: 'By train', inside: true }
+  const step = (id: string, seq: number): RunEvent => ({ seq, at: at(seq), type: 'step', id, tool: 'Read', label: `Read ${id}`, detail: '' })
+  const view = liveView(session('running', [prompt, read]), { runId: RUN, events: [step('s1', 10), step('s2', 30)] })
+  assert.deepEqual(view.activities.map(({ id }) => id), ['req_1', `${RUN}:s1`, 'later', `${RUN}:s2`])
+})
