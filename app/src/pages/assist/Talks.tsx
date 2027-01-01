@@ -6,7 +6,7 @@ import { hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { seesSubagents } from './seesSubagents.ts'
 import { startOf } from './askFirst.ts'
-import { OUTSIDE, wentLine } from './filesAlong.ts'
+import { OUTSIDE, lineFor } from './filesAlong.ts'
 import { FilesAlong } from './FilesAlong.tsx'
 import { FoldedText, VisibleText } from './FoldedText.tsx'
 import { usePendingReplies } from './replies.ts'
@@ -25,9 +25,9 @@ const Points = ({ points }: { points: readonly SubagentsPoint[] }) => (
   <ol className="ses-talk-points">{points.map(({ number, text }) => <li key={number} value={number} dir="auto"><VisibleText text={text} /></li>)}</ol>
 )
 
-const Said = ({ message: { text, missing, files } }: { message: SubagentsTalkMessage }) => text === null ? <p className="ses-why">{GONE[missing ?? 'closed']}</p> : <>
+const Said = ({ message: { text, missing, files, filesState } }: { message: SubagentsTalkMessage }) => text === null ? <p className="ses-why">{GONE[missing ?? 'closed']}</p> : <>
   {text && <FoldedText text={text} start={startOf(text)} />}
-  <FilesAlong files={files} line={wentLine} />
+  <FilesAlong files={files} line={lineFor(filesState)} />
 </>
 
 function Ended({ end }: { end: NonNullable<SubagentsTalkMessage['end']> }) {

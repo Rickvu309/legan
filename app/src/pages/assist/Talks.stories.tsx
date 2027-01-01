@@ -129,14 +129,17 @@ export const NotAgreed: Story = {
 }
 
 const WENT = [
-  message('m1', 'asks', 2, 'Please check this contract.', { files: [{ id: 'f1', name: 'contract.md', outside: false }, { id: 'f2', name: 'mail-from-the-client.md', outside: true }] }),
+  message('m1', 'asks', 2, 'Please check this contract.', { files: [{ id: 'f1', name: 'contract.md', outside: false }, { id: 'f2', name: 'mail-from-the-client.md', outside: true }], filesState: 'went' }),
   message('m2', 'answers', 3, 'The notice period is missing.', { end: { state: 'open', points: POINTS.slice(0, 1), why: null } }),
-  message('m3', 'asks', 5, 'I added it.', { round: 2, files: [{ closed: true }] }),
+  message('m3', 'asks', 5, 'I added it.', { round: 2, files: [{ closed: true }], filesState: 'went' }),
+  message('m4', 'answers', 6, 'And the price?', { round: 2, end: { state: 'open', points: POINTS.slice(1), why: null } }),
+  message('m5', 'asks', 7, 'It is in the annex.', { round: 3, files: [{ id: 'f3', name: 'annex.md', outside: false }], filesState: 'waits' }),
 ]
+const KEPT_BACK = message('m6', 'asks', 7, 'Is this offer right?', { kind: 'question', round: null, files: [{ id: 'f4', name: 'offer.md', outside: true }] })
 
 export const FilesWentAlong: Story = {
   ...open([talk('waits')], { title: 'Plan the business trip to Đà Nẵng', read: async () => text(talk('waits'), { messages: WENT, open: null }) }),
-  name: 'Each message of a talk shows the files that went along with it',
+  name: 'Each message of a talk shows its files, and whether they arrived',
   play: async ({ canvasElement }) => {
     const c = await section(canvasElement)
     await userEvent.click(c.getByRole('button', { name: show }))
@@ -144,6 +147,7 @@ export const FilesWentAlong: Story = {
     await expect(first.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['contract.md', 'mail-from-the-client.mdText from someone else'])
     await expect(within(c.getByRole('list', { name: '1 file went along:' })).getByText('A file that is no longer here')).toBeVisible()
     await expect(first.getByRole('button', { name: 'contract.md' })).toBeVisible()
+    await expect(within(c.getByRole('list', { name: '1 file goes along:' })).getByRole('button', { name: 'annex.md' })).toBeVisible()
   },
 }
 
@@ -219,12 +223,15 @@ export const NotSent: Story = {
   ...open([
     talk('stopped', { why: SAID_NO }),
     talk('failed', { id: 'talk-2', chat: HOTELS, kind: 'question', round: 0, messages: 1, why: FILE_MARKED.slice('Couldn’t answer. '.length) }),
-  ]),
+  ], { hotels: 'Compare the hotel offers', read: async () => text(talk('failed'), { messages: [KEPT_BACK], open: null }) }),
   name: 'A no ends a review, and a file with a new mark keeps a question from being sent',
   play: async ({ canvasElement }) => {
     const c = await section(canvasElement)
     for (const words of [SAID_NO, FILE_MARKED]) await expect(c.getByText(words)).toBeVisible()
     await expect(c.queryByRole('button', { name: /^Stop the talk with/ })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Show talk with “Compare the hotel offers”' }))
+    await expect(within(await c.findByRole('list', { name: '1 file belongs to this message:' })).getByRole('button', { name: 'offer.md' })).toBeVisible()
+    await expect(c.queryByText(/went along|goes along/)).toBeNull()
   },
 }
 

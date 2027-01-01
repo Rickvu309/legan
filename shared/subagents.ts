@@ -65,6 +65,7 @@ export type SubagentsTalkMessage = {
   text: string | null
   missing: 'deleted' | 'closed' | null
   files?: SubagentsFile[]
+  filesState?: 'waits' | 'went'
   outside: boolean
   end: { state: 'agreed' | 'open' | 'answered' | 'done' | 'failed' | 'stopped'; points: SubagentsPoint[]; why: string | null } | null
 }

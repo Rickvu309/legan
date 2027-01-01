@@ -27,13 +27,18 @@ const CHARS_AT_ONCE = 400_000
 const kindOf = ({ kind, review }: TalkRow): SubagentsTalkMessage['kind'] => (kind === 'work' ? 'work' : review ? 'review' : 'question')
 const textOr = (text: string | null | undefined, isClosed: boolean): Pick<SubagentsTalkMessage, 'text' | 'missing'> => (isClosed ? { text: null, missing: 'closed' } : text === null || text === undefined ? { text: null, missing: 'deleted' } : { text, missing: null })
 
+const filesStateOf = (ask: AskEnd | undefined): Pick<SubagentsTalkMessage, 'filesState'> => {
+  const { state } = askEnd(ask, false)
+  return ask?.wasTaken || state === 'done' ? { filesState: 'went' } : state === 'waits' ? { filesState: 'waits' } : {}
+}
+
 function asksOf(row: TalkRow, { asks, lines, rounds, look, agents, closed, outside, chats }: Known): SubagentsTalkMessage | null {
   const agent = agents.get(row.mainRun)
   const words = (row.kind === 'work' ? lines.get(row.run)?.message : asks.get(row.run)?.question) || null
   if (!agent) return null
   const its = textOr(words, closed.has(row.mainRun))
   const files = its.missing ? [] : shownFiles(row.files.filter(({ kept }) => !kept), look)
-  return { id: `${row.key}:asks`, chat: chats.main, agent, side: 'asks', kind: kindOf(row), round: rounds.get(row.run)?.round ?? null, at: row.at.toISOString(), ...its, ...(files.length > 0 && { files }), outside: outside.has(row.mainRun), end: null }
+  return { id: `${row.key}:asks`, chat: chats.main, agent, side: 'asks', kind: kindOf(row), round: rounds.get(row.run)?.round ?? null, at: row.at.toISOString(), ...its, ...(files.length > 0 && { files, ...filesStateOf(asks.get(row.run)) }), outside: outside.has(row.mainRun), end: null }
 }
 
 function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside, answerer, chats }: Known): SubagentsTalkMessage | null {

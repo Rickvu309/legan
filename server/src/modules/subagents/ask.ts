@@ -243,7 +243,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const { said: _said, ...its } = file
       return named.includes(file) ? its : { ...its, kept: true }
     })
-    if (seen && (open.length !== seen.ids.size || open.some(({ id }) => !seen.ids.has(id)))) throw no('The files of this message changed after the person saw them. Nothing was sent.')
+    if (seen && (open.some(({ id }) => !seen.ids.has(id)))) throw no('The files of this message changed after the person saw them. Nothing was sent.')
     const texts = await askFiles.texts(chat.accountId, open)
     checkSizes(open, texts)
     return { files: open, outside, texts }

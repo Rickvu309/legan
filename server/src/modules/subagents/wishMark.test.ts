@@ -56,6 +56,42 @@ for (const kind of ['ask', 'review'] as const) test(`a file that is marked after
   assert.deepEqual([after.state, after.messages], ['waits', 1])
 })
 
+test('the talk says of the files that they wait, and not that they went, when the message was not sent', async () => {
+  const t = await scene()
+  const page = pageOf(t.s)
+  const asks = async () => (await page.text((await page.talk(t.main.sessionId)).id)).messages.find(({ side }) => side === 'asks')!
+  await t.ask()
+  await t.press('yes')
+  const waits = await asks()
+  assert.deepEqual([waits.files!.length, waits.filesState], [1, 'waits'])
+  await t.isMarked()
+  const refused = await asks()
+  assert.deepEqual([refused.files!.length, refused.filesState], [1, undefined])
+  await t.ask()
+  await t.press('yes')
+  const copy = await copyOf(t.s)
+  await t.s.report(copy, [{ type: 'failed', error: 'It broke.' }])
+  await calm(t.s)
+  assert.equal((await asks()).filesState, 'went')
+})
+
+test('a file that is marked while Legan prepares the message stops it before it is sent', async () => {
+  const t = await scene()
+  await t.ask()
+  await t.press('yes')
+  await t.s.done(await copyOf(t.s), { text: 'It is right.' })
+  const { asks } = t.s.runs
+  const { plan } = asks
+  asks.plan = async (...asked) => {
+    asks.plan = plan
+    await mark(t.s, { fileId: t.id, path: 'plan.md' })
+    return plan(...asked)
+  }
+  const { text } = await sendWith(t.s, t.main, ['plan.md'], 'ask', 'And now?').told()
+  assert.match(text, /now holds text from someone else, so Legan didn’t send it\. Send the same message again/)
+  assert.equal(await t.copies(), 1)
+})
+
 test('in the same turn too: a new request, one message, and its answer', async () => {
   const t = await scene()
   await t.ask()

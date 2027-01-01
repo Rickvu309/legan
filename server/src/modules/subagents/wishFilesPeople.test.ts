@@ -47,11 +47,32 @@ for (const isShared of [false, true]) {
     const { id } = await page.talk(main.sessionId)
     const filesIn = async () => (await page.text(id)).messages.map(({ files }) => files)
     assert.deepEqual(await filesIn(), [shown, undefined])
+    assert.deepEqual((await page.text(id)).messages.map(({ filesState }) => filesState), ['went', undefined])
     await mark(s, { fileId: ids[0]!, path: NAMES[0]! })
     await s.files.remove(s.me, ids[1]!)
     assert.deepEqual(await filesIn(), [[{ id: ids[0], name: 'plan.md', outside: true }, { closed: true }], undefined])
   })
 }
+
+test('once something behind the message is private, neither the request nor the talk shows the names of its files', async () => {
+  const t = await scene(false)
+  const { s, main } = t
+  const { closedRuns } = s.runs
+  const isClosed = (is: boolean) => { s.runs.closedRuns = is ? async (_account, runs) => new Set(runs.filter(run => run === main.id)) : closedRuns }
+  await sendWith(s, main, NAMES).told()
+  isClosed(true)
+  const [wish] = await t.open()
+  assert.deepEqual([wish!.text, wish!.files, wish!.shows], [null, undefined, undefined])
+  isClosed(false)
+  await t.press('yes')
+  const page = pageOf(s)
+  const { id } = await page.talk(main.sessionId)
+  const asks = async () => (await page.text(id)).messages.find(({ side }) => side === 'asks')!
+  assert.equal((await asks()).files!.length, 2)
+  isClosed(true)
+  const { text, missing, files, filesState } = await asks()
+  assert.deepEqual([text, missing, files, filesState], [null, 'closed', undefined, undefined])
+})
 
 test('the other member gets neither the request, nor its files, nor the talk, and can’t answer for the person', async () => {
   const t = await scene(true)

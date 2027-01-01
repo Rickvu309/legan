@@ -5,7 +5,7 @@ import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/i
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
 const { alsoLine, askedAloud, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
-const { goesLine, mayBeSent, wentLine } = await import('./filesAlong.ts')
+const { goesLine, lineFor, mayBeSent } = await import('./filesAlong.ts')
 const { moveSign } = await import('./seesSubagents.ts')
 const { workList } = await import('./workList.ts')
 
@@ -67,7 +67,14 @@ test('a message with files says what Send allows for them, and one with a delete
   const gone = wish('a', { files: [file('a.md'), { closed: true }] })
   assert.equal(alsoLine(gone), 'A file of this message was deleted or is private now. So it can’t be sent.')
   assert.deepEqual([wish('a'), wish('a', { files: [file('a.md')] }), gone, wish('a', { text: null })].map(mayBeSent), [true, true, false, false])
-  assert.deepEqual([goesLine([file('a')]), goesLine(Array.from({ length: 10 }, () => file('a'))), wentLine([file('a')]), wentLine([file('a'), { closed: true }])], ['1 file goes along:', '10 files go along:', '1 file went along:', '2 files went along:'])
+  assert.deepEqual([goesLine([file('a')]), goesLine(Array.from({ length: 10 }, () => file('a')))], ['1 file goes along:', '10 files go along:'])
+})
+
+test('the line over the files of a message says only what is true: on the way, arrived, or neither', () => {
+  const [one, two] = [[{ id: 'a', name: 'a.md', outside: false }], [{ id: 'a', name: 'a.md', outside: false }, { closed: true as const }]]
+  assert.deepEqual((['waits', 'went', undefined] as const).map(state => [one, two].map(lineFor(state))), [
+    ['1 file goes along:', '2 files go along:'], ['1 file went along:', '2 files went along:'], ['1 file belongs to this message:', '2 files belong to this message:'],
+  ])
 })
 
 test('a long text is cut at letters or lines, and never inside a letter', () => {

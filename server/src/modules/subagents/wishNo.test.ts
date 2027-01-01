@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import type { FileId, RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { askRowOf } from '../runs/testing/turns.ts'
 import { askedWith, sendWith, untilAsked } from './testing/askFiles.ts'
@@ -73,6 +73,25 @@ test('a question that was sent before the no still arrives, and its answer is re
   assert.match((await told).text, /It is 700/)
 })
 
+test('a question that was sent before the no and is prepared again after it still arrives', async () => {
+  const t = await agreeing()
+  const fileId = await makes(t.s, t.main, 'plan.md', 'Text of the plan') as FileId
+  await sendWith(t.s, t.main, ['plan.md']).told()
+  await t.press('yes')
+  await t.s.done(await copyOf(t.s), { text: 'Fine.' })
+  const told = t.write(t.main, 'ask', 'And the tax?')
+  const first = await untilAsked(t.s, t.main, 2)
+  t.s.platform.clock.advance(1_000)
+  await refusesWork(t)
+  await t.s.files.remove(t.s.me, fileId)
+  const copy = await copyOf(t.s)
+  assert.notEqual(copy.id, first)
+  assert.match(copy.prompt, /And the tax\?/)
+  await t.s.done(copy, { text: 'It has tax.' })
+  assert.match((await told).text, /It has tax/)
+  assert.deepEqual((await askedWith(t.s, t.main)).map(({ tries }) => tries), [1, 2])
+})
+
 test('work that was sent before the no still starts', async () => {
   const t = await agreeing()
   await makes(t.s, t.main, 'plan.md', 'The plan')
@@ -123,6 +142,36 @@ test('a no ends a review under way: the page and the agent read why', async () =
   assert.deepEqual([state, why, mayStop, openPoints], ['stopped', 'You said no, so the review ended.', false, 0])
   assert.notEqual((await page.signs(t.main.sessionId))[0]!.rev, sign!.rev)
   assert.match((await review(t.s, t.main, 'Better').told()).text, NO)
+})
+
+test('after a yes to round 1 and a no to round 2, round 2 with only the file of round 1 is refused, and the talk is over', async () => {
+  const t = await agreeing()
+  for (const name of ['plan.md', 'prices.md']) await makes(t.s, t.main, name, `Text of ${name}`)
+  const round = (names: readonly string[], message: string) => sendWith(t.s, t.main, names, 'review', message).told()
+  await round(['plan.md'], 'One')
+  await t.press('yes')
+  const copy = await copyOf(t.s)
+  const answer = round(['plan.md'], 'One')
+  await t.s.done(copy, { text: points(1) })
+  await answer
+  await round(['prices.md'], 'Two')
+  assert.deepEqual(await t.press('no'), { state: 'no' })
+  assert.match((await round(['plan.md'], 'Two again')).text, NO)
+  await calm(t.s)
+  const { state, why, mayStop } = await pageOf(t.s).talk(t.main.sessionId)
+  assert.deepEqual([state, why, mayStop, await t.copies(), await t.open()], ['stopped', 'You said no, so the review ended.', false, 1, []])
+})
+
+test('a chat that the person names is open whatever they answered before, and nobody is asked', async () => {
+  const t = await agreeing()
+  await refusesWork(t)
+  await t.s.done(t.main)
+  const next = await asker(t.s, { sessionId: t.main.sessionId, message: `Ask @${PRICES}` })
+  await t.s.platform.db.query('update subagents_wishes set main_run = $1, request_run = $1 where main_session = $2', [next.id, t.main.sessionId])
+  const told = t.write(next, 'ask')
+  await t.s.done(await copyOf(t.s), { text: 'It is 700.' })
+  assert.match((await told).text, /It is 700/)
+  assert.deepEqual([await t.copies(), await t.open()], [1, []])
 })
 
 test('a round that was sent before the no is still answered, and asks for no other one', async () => {
