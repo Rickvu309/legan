@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
 import { bench, type Bench, type Computer } from './testing/bench.ts'
+import { toolsOf } from './testing/tools.ts'
 
 async function sized(s: Bench, at: Computer, atOnce: number) {
   const res = await s.app.request(`/api/machines/${at.machineId}/at-once`, { method: 'PUT', headers: s.person.headers, body: JSON.stringify({ atOnce }) })
@@ -47,4 +49,14 @@ test('the next message to a sub-agent goes to the computer of its conversation, 
   await sized(s, s.desk, 1)
   const next = await s.started(main.id, { to: sub.session })
   assert.equal((await s.run(next.run)).queuedReason, 'Waiting for “Desk”. This is next.')
+})
+
+for (const first of ['Desk', 'Lab']) test(`three parts of one call spread over one free place on Desk and two on Lab, with ${first} asking first`, async () => {
+  const { s, main, lab } = await two('none', 2, 2)
+  await (await toolsOf(s, main.id)).begin({}, {}, {})
+  const asks = [() => s.poll(s.desk, { running: [main.id] }), () => s.poll(lab)]
+  for (const ask of first === 'Desk' ? asks : asks.toReversed()) await ask()
+  const all = await Promise.all((await s.subagents.list(s.me, main.id as RunId)).map(({ run }) => s.run(run)))
+  assert.deepEqual(all.map(({ state }) => state), ['running', 'running', 'running'])
+  assert.deepEqual(all.map(({ machineId }) => machineId).toSorted(), [s.desk.machineId, lab.machineId, lab.machineId].toSorted())
 })

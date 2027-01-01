@@ -120,7 +120,7 @@ export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; q
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; also?: Also }): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; hasChecked?: boolean; also?: Also }): Promise<RunView>
   chats: Chats
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
@@ -460,7 +460,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; also?: Also } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
@@ -496,7 +496,7 @@ export const runs: Module<RunsHandle> = {
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
-        ...(options.still && { still: options.still }),
+        ...(options.still && { still: options.still, hasChecked: !!options.hasChecked }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
         ...((input.carries || input.writtenBy?.by === 'agent') && { carries: [...input.carries ?? [], ...(input.writtenBy?.by === 'agent' ? [input.writtenBy.run] : [])] }),

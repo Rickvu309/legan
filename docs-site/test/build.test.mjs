@@ -140,6 +140,7 @@ test('a production build has no kitchen sink and nothing that waits', async () =
   }
   assert.ok(!existsSync(join(dist, KIT_URL)))
   assert.ok(!existsSync(join(dist, 'shots/kit--sample-window-light.webp')))
+  assert.equal(existsSync(join(dist, 'shots/pages-subagents--at-work-still-light.webp')), OPEN.subagents)
   for (const { path, frontmatter } of waiting.filter(({ frontmatter }) => !OPEN[frontmatter.waits])) {
     assert.deepEqual(filesNaming(path.split('/').at(-1).replace(/\.mdx$/, '')), [])
     assert.deepEqual(filesNaming(frontmatter.title), [])
