@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentAccount, AgentRun, AiSource, Computer, Hub, HubUse } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { headlineOf } from './headline.ts'
+import { headlineOf, type Headline } from './headline.ts'
 import { jobsOn, runningNow } from './jobs.ts'
+
+const wordsOf = ({ title, text }: Headline): string[] => [title, text]
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false,
@@ -14,7 +16,7 @@ const CLAUDE: AgentAccount = { id: 'a', machine: 'laptop', agent: 'claude', meth
 const CODEX: AgentAccount = { ...CLAUDE, id: 'b', agent: 'codex' }
 
 test('the heading names the one thing that matters now', () => {
-  const says = (computers: Computer[], accounts: AgentAccount[], running = 0) => Object.values(headlineOf(computers, accounts, running, []))
+  const says = (computers: Computer[], accounts: AgentAccount[], running = 0) => wordsOf(headlineOf(computers, accounts, running, []))
   assert.equal(says([], [])[0], 'Add your first computer')
   assert.equal(says([STUDIO], [CLAUDE])[0], 'Studio is offline')
   assert.equal(says([STUDIO, { ...STUDIO, id: 'b' }], [])[0], 'All computers are offline')
@@ -29,14 +31,14 @@ test('the heading names the one thing that matters now', () => {
 test('a Windows computer never counts as able to take work', () => {
   const PC: Computer = { ...LAPTOP, id: 'pc', name: 'Office PC', os: 'Windows 11' }
   const there = { ...CLAUDE, id: 'c', machine: 'pc' }
-  assert.deepEqual(Object.values(headlineOf([PC], [there], 0, [])), ['Legan doesn’t start work on Windows yet', 'Use a Mac or a Linux computer.'])
+  assert.deepEqual(wordsOf(headlineOf([PC], [there], 0, [])), ['Legan doesn’t start work on Windows yet', 'Use a Mac or a Linux computer.'])
   assert.equal(headlineOf([LAPTOP, PC], [there], 0, []).title, 'Sign in on Laptop')
   assert.equal(headlineOf([LAPTOP, PC], [{ ...there, state: 'changed' }, CODEX], 0, []).text, '2 of 2 computers are online. Codex is ready.')
 })
 
 test('the heading never advises a sign-in that would not help', () => {
   const old: Computer = { ...LAPTOP, updateAvailable: true }
-  assert.deepEqual(Object.values(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
+  assert.deepEqual(wordsOf(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
   const needs: Computer = { ...old, id: 'c', runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand: 'update' }
   const text = (...computers: Computer[]) => headlineOf(computers, [], 0, []).text
   assert.equal(headlineOf([needs], [], 0, []).title, 'Legan on Laptop is out of date')
@@ -46,7 +48,7 @@ test('the heading never advises a sign-in that would not help', () => {
   assert.equal(text(old, { ...old, id: 'd' }), 'It updates by itself when it isn’t working, then your accounts show here.')
   assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0, []).title, 'Sign in on Laptop')
   assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0, []).title, 'Sign in on Desktop')
-  assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
+  assert.deepEqual(wordsOf(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
   assert.equal(headlineOf([LAPTOP], [{ ...CLAUDE, state: 'expired' }], 0, []).title, 'Sign in on Laptop')
 })
 
@@ -61,7 +63,7 @@ const HOME: Computer = { ...LAPTOP, id: 'studio', name: 'Studio' }
 const HUB: Hub = { id: 'studio', machine: 'studio', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }] }
 const GATEWAY: AiSource = { id: 'asrc_a', machine: 'laptop', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: null, source: 'asrc_a/1', state: 'ready' }
 const saysWith = (own: { hubs?: Hub[]; hubUses?: HubUse[]; aiSources?: AiSource[] }, computers = [out(LAPTOP), out(HOME)], agentAccounts: AgentAccount[] = [], running = 0) =>
-  Object.values(headlineOf(computers, agentAccounts, running, accountsOf({ computers, agentAccounts, ...own })))
+  wordsOf(headlineOf(computers, agentAccounts, running, accountsOf({ computers, agentAccounts, ...own })))
 const SIGN_IN = ['Sign in on a computer', 'Sign in to Claude Code or Codex to start work.']
 
 test('a person with only a hub is ready for work, and Codex is never named for it', () => {

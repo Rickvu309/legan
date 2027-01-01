@@ -11,7 +11,7 @@ import { useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
 import { agentsShown, asksSignIn, commandsByItself, commandsFor, problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
-import { followLeft, hasPlan, leftLines } from './planLeft.ts'
+import { followLeft, hasPlan, leftLines } from '../../lib/planWindows/planLeft.ts'
 import './computer.css'
 
 function usePlansLeft(accounts: readonly AgentAccount[]): PlansLeft | null {
