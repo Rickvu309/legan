@@ -22,7 +22,7 @@ export type Brings = {
 }
 
 export const LOOK_TOPIC = 'runs.changed.subagents'
-export type SubagentsLook = { accountId: AccountId; sessionId: string; waits?: { run: RunId; since: string } }
+export type SubagentsLook = { accountId: AccountId; sessionId: string; waits?: { run: RunId; since: string }; given?: { run: RunId; at: string } }
 
 export const isHindered = (cause: string | null): boolean => cause !== null && cause !== 'computer_full'
 export const WITHDRAWN = 'withdrawn'

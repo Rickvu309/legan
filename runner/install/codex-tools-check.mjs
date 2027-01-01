@@ -129,13 +129,17 @@ async function standIn(steps, childSteps) {
   return { ...server, state }
 }
 
+export function signedInCodex() {
+  const claims = { email: 'person@example.com', exp: Math.floor(Date.now() / 1000) + 864000, 'https://api.openai.com/auth': { chatgpt_plan_type: 'pro', chatgpt_user_id: 'made-up', chatgpt_account_id: 'made-up' } }
+  return JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: token(claims), access_token: token(claims), refresh_token: 'made-up', account_id: 'made-up' }, last_refresh: new Date().toISOString() })
+}
+
 function madeUpHome(home, { model, sameName, loose }) {
   const at = (...names) => join(home, ...names)
   const started = at('started.txt')
   put(at('service.mjs'), PROGRAM)
   put(started, '')
-  const claims = { email: 'person@example.com', exp: Math.floor(Date.now() / 1000) + 864000, 'https://api.openai.com/auth': { chatgpt_plan_type: 'pro', chatgpt_user_id: 'made-up', chatgpt_account_id: 'made-up' } }
-  put(at('.codex/auth.json'), JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: token(claims), access_token: token(claims), refresh_token: 'made-up', account_id: 'made-up' }, last_refresh: new Date().toISOString() }))
+  put(at('.codex/auth.json'), signedInCodex())
   put(at('.codex/config.toml'), `model_provider = "stand"
 ${loose ? 'sandbox_mode = "danger-full-access"\n' : ''}chatgpt_base_url = ${toml(`${model}/backend-api`)}
 [features]

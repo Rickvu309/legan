@@ -18,6 +18,8 @@ const BRANCH = 'legan/wo-1-attempt-2'
 const PUSH = ['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', 'origin']
 const VIEW = ['pr', 'view', '7', '-R', 'github.com/acme/app', '--json', 'number,url,title,state,headRefName,headRefOid,isCrossRepository']
 const CREATE = ['pr', 'create', '-R', 'github.com/acme/app', '--head', BRANCH, '--base', 'main', '--title=Add a greeting', '--body-file', '-']
+const FETCH = ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', 'origin']
+const COPY = ['commit-tree', COMMIT, '-p', COMMIT, '-F', '-']
 const ASK = ['api', 'graphql', '--hostname', 'github.com', '-f', 'query=query{viewer{login}}', '-f', 'owner=acme', '-f', 'name=app', '-F', 'number=7']
 
 const REFUSED = {
@@ -29,6 +31,7 @@ const REFUSED = {
     [...PUSH, `${COMMIT}:refs/heads/main`], [...PUSH, `+${COMMIT}:refs/heads/${BRANCH}`], [...PUSH, `:refs/heads/${BRANCH}`], [...PUSH, `HEAD:refs/heads/${BRANCH}`], [...PUSH, `${COMMIT}:${BRANCH}`], [...PUSH, `${COMMIT}:refs/tags/${BRANCH}`],
     PUSH, [...PUSH, `${COMMIT}:refs/heads/${BRANCH}`, `${COMMIT}:refs/heads/main`], [...PUSH.with(1, '--force'), `${COMMIT}:refs/heads/${BRANCH}`], [...PUSH.with(5, '--mirror'), `${COMMIT}:refs/heads/${BRANCH}`],
     ['-C', '/tmp', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['-c', 'core.hooksPath=x', ...PUSH, `${COMMIT}:refs/heads/${BRANCH}`], ['send-pack', 'origin', 'main'], ['commit', '-m', 'x'], ['config', 'remote.origin.url', 'x'], ['rev-parse', 'HEAD'],
+    [...FETCH, '+refs/pull/7/head:refs/heads/main'], [...FETCH, '+refs/pull/7/head:refs/legan-pull/8'], [...FETCH, 'refs/heads/main:refs/legan-pull/7'], ['update-ref', '-d', `refs/heads/${BRANCH}`], ['update-ref', 'refs/legan-pull/7', COMMIT], ['cat-file', 'blob', COMMIT], COPY.with(4, '-m'),
   ],
 }
 
@@ -37,7 +40,7 @@ function noting(t) {
   t.after(() => rmSync(dir, REMOVE))
   const ran = join(dir, 'ran')
   const tool = fakeAgent(dir, 'tool', `require('node:fs').appendFileSync(${JSON.stringify(ran)}, JSON.stringify(process.argv.slice(2)) + '\\n')`)
-  const ask = (name, args, base = 'main') => start(name, { git: tool, gh: tool }, args, { cwd: dir, timeoutMs: 30_000, base })
+  const ask = (name, args, base = 'main', person = {}) => start(name, { git: tool, gh: tool }, args, { cwd: dir, timeoutMs: 30_000, base, person })
   return { ask, started: () => existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [] }
 }
 
@@ -57,6 +60,14 @@ test('a delivery pushes one commit to one branch of a build, and never to the de
   assert.equal((await ask('git', push)).code, 0)
   const [args, ...rest] = started()
   assert.deepEqual([args.slice(-push.length), rest], [push, []])
+})
+
+test('a delivery copies a commit under the name of its author, and sets nothing else for git', async t => {
+  const { ask, started } = noting(t)
+  for (const name of ['GIT_SSH_COMMAND', 'GIT_DIR', 'GIT_AUTHOR_NAME_2']) await assert.rejects(ask('git', COPY, 'main', { GIT_AUTHOR_NAME: 'Ana Lee', [name]: 'x' }), /a delivery does not run this/, name)
+  assert.deepEqual(started(), [])
+  assert.equal((await ask('git', COPY, 'main', { GIT_AUTHOR_NAME: 'Ana Lee', GIT_COMMITTER_DATE: '1 +0000' })).code, 0)
+  assert.deepEqual(started().map(args => args.slice(-COPY.length)), [COPY])
 })
 
 test('the other two places that start git send nothing to a remote, and read and write here as before', async t => {

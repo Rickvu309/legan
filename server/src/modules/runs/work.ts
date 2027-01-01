@@ -175,7 +175,8 @@ const pullRequest = z.object({
   merge: z.enum(['clean', 'conflicts', 'unknown']).optional().catch(undefined),
   review: z.enum(['approved', 'changes_requested', 'required', 'none']).optional().catch(undefined),
   checks: pullChecks.optional().catch(undefined),
-}).transform(({ lost, draft, merge, review, checks, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }))
+  pushed: commit.optional(),
+}).transform(({ lost, draft, merge, review, checks, pushed, ...rest }): PullRequest => ({ ...rest, ...(lost && { lost }), ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }), ...(pushed && { pushed }) }))
 
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))

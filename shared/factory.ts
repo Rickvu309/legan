@@ -295,6 +295,7 @@ export type PullRequest = {
   merge?: 'clean' | 'conflicts' | 'unknown'
   review?: 'approved' | 'changes_requested' | 'required' | 'none'
   checks?: PullChecks
+  pushed?: string
 }
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
@@ -322,6 +323,7 @@ export type WorkSpec =
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
+    onto?: { number: number; head: string }
   }
   | {
     action: 'deliver'
@@ -336,6 +338,7 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
     quiet?: true
+    onto?: { number: number; head: string }
   }
   | {
     action: 'checks'
@@ -431,6 +434,7 @@ export type WorkFailure =
   | 'pull_request_refused'
   | 'pull_request_closed'
   | 'branch_moved'
+  | 'pull_request_moved'
   | 'commit_missing'
   | 'unfinished_not_here'
   | 'checks_changed'
