@@ -58,7 +58,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
         change(before => [...before, { ...waiting, state: 'waiting', at: at(10) }])
         return { waiting }
       }
-      const answer = async (run: string, { text, insteadOf }: { text: string; insteadOf?: string[] }) => {
+      const toQuestion = async (run: string, { text, insteadOf }: { text: string; insteadOf?: string[] }) => {
         sent.push({ message: text, ...(insteadOf && { insteadOf }), run })
         return { id: 'run-answer', state: 'queued' }
       }
@@ -85,7 +85,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
           return { ...textOf(id), state: 'removed' }
         },
       }
-      scriptRuns({ start, stop: start, answer, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
+      scriptRuns({ start, stop: start, answer: toQuestion, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
       return () => { scriptRuns(null); if (choices) scriptWillRun(null) }
     },
     setup: () => {
