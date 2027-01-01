@@ -108,6 +108,15 @@ test('the text for a fresh start is kept while the turn only heard of messages, 
   assert.equal(await kept(), false)
 })
 
+test('the text for a fresh start goes too when a turn that only heard of a message fails before it begins', async () => {
+  const { c, next } = await goesOn()
+  const id = await writes(c, next, 'In euros')
+  await c.reports(next, { type: 'message', id, state: 'taken' })
+  assert.equal(await keepsFreshStart(c.s.platform.db, next.id), true)
+  await c.reports(next, { type: 'failed', error: 'No room', messages: { read: [], unread: [id], unclear: [] } })
+  assert.deepEqual([(await given(c)).state, await keepsFreshStart(c.s.platform.db, next.id)], ['failed', false])
+})
+
 for (const together of [false, true]) test(`a turn that read a message has begun${together ? ', also when it says so in its last report' : ''}: it ends with the error, and the message stays read and never comes again`, async () => {
   const { c, next } = await goesOn()
   const id = await writes(c, next, 'In euros')

@@ -19,7 +19,7 @@ import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
 import { HAS_WAITING, lineAfter, messageOf, pauseLate, stopLine, tellWriterOf, tellWriters, type MayRead, type Stops } from './waiting.ts'
-import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type CostsOf, type Giving } from './insideTurn.ts'
+import { backInLine, forgetReasons, hasOldReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type CostsOf, type Giving } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { KEPT_MS, keptCodeOf, type Told } from './unfinished.ts'
 import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
@@ -2424,13 +2424,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const holdWorkspace = (tx: Tx, { account_id: accountId }: Pick<RunRow, 'account_id'>) => records.mutate(accountId, ORIGIN, [], { tx })
 
-  async function settle(tx: Tx, row: RunRow, announce = true) {
+  async function settle(tx: Tx, row: RunRow, announce = true, isHeld = false) {
     unreadSince.delete(row.id)
     preparations.delete(row.id)
     oldHubs.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
     if (!row.work) {
-      await holdWorkspace(tx, row)
+      if (!isHeld) await holdWorkspace(tx, row)
       if (await noList(tx, platform, [row.id])) await showLine(tx, row)
     }
     if (row.reason === NOT_HERE.reason && row.work?.action === 'build') {
@@ -4749,7 +4749,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
           const taking = await takes(tx, row, poll)
-          if (taking.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
+          if (taking.takes_messages && await hasOldReasons(tx, row.account_id, row.session_id)) {
+            await holdWorkspace(tx, row)
+            if (await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
+          }
           if (await changedAtStart(tx, row, left)) {
             lookAgain = true
             continue
@@ -4930,9 +4933,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           return {}
         }
       }
-      if (tookMessages && (started || ends || heard.some(e => e.type === 'message'))) await holdWorkspace(tx, row)
-      const isChanged = !row.work && !row.turn && await heardMessages(tx, platform, row.id, heard)
       const isClosed = tookMessages && !!started && started['opens'] !== true
+      const isHeld = tookMessages && (isClosed || ends || heard.some(e => e.type === 'message'))
+      if (isHeld) await holdWorkspace(tx, row)
+      const isChanged = !row.work && !row.turn && await heardMessages(tx, platform, row.id, heard)
       if (isClosed) Object.assign(row, { takes_messages: false, messages_stay: null })
       if ((isClosed && await backInLine(tx, platform, row.id)) || isChanged) await showLine(tx, row)
       if (isChanged) await search.put(tx, row)
@@ -4993,9 +4997,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const looked = ended && (row.state === 'done' || row.state === 'waiting_input') && rules.namedFiles && heardFiles(row.read, heard.at(-1)?.['read'])
       if (looked) await platform.outbox.add(tx, FILES_LOOKED_TOPIC, row.id, { order: 'none', account: row.account_id, run: row.id } satisfies FilesLooked)
       if (ended && startsAgain(row)) {
-        await settle(tx, row, false)
+        await settle(tx, row, false, isHeld)
         await platform.outbox.add(tx, ANSWER_AGAIN_TOPIC, row.id, { accountId: row.account_id, runId: row.id } satisfies AnswerAgain)
-      } else if (ended) await settle(tx, row)
+      } else if (ended) await settle(tx, row, true, isHeld)
       else if (before === 'lost' || before === 'queued') {
         await show(tx, row, true)
         await notice(tx, row, `inbox-back-${row.rev}`)
@@ -5268,7 +5272,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function beginAgain(tx: Tx, row: RunRow) {
     if (row.last_seq > 0) await tx.query('delete from runs_events where run_id = $1', [row.id])
-    Object.assign(row, { last_seq: 0, shown_seq: 0 })
+    row.last_seq = 0
     await requeue(tx, row)
   }
 

@@ -147,6 +147,11 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: (tx: Tx) => Promise<T
   return act(tx)
 })
 
+export const whileMessageHeld = <T>(db: Db, id: string, act: () => Promise<T>): Promise<T> => db.tx(async tx => {
+  await tx.query('select 1 from runs_waiting where id = $1 for update', [id])
+  return act()
+})
+
 export const ENDS_A_WAITING_MESSAGE = /update runs_waiting set state = 'stopped', reason = \$3/
 
 export function keepsWaitingLikeAnEarlierServer(db: Db): void {

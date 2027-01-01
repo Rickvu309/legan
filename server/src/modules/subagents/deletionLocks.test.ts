@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import { CHANGES_LINE, HOLDS_WORKSPACE, signInOf } from '../runs/testing/turns.ts'
 import { send } from './testing/asks.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
 import { beside, deadlocksIn, meetAtWrite, settle, type Other } from './testing/sideBySide.ts'
+import { calm } from './testing/work.ts'
 
 type Act = { chat: 'sub' | 'main'; ready?: (c: NowScene) => Promise<unknown>; does: (c: NowScene, by: Other) => Promise<number> }
 
-const writes = async (c: NowScene, message: string, more: object = {}, is = 'handed') => {
-  const res = await c.s.app.request('/api/runs', { method: 'POST', headers: c.s.person.headers, body: JSON.stringify({ sessionId: c.session, requestId: message.replaceAll(' ', '-'), message, waits: true, now: true, ...more }) })
+const writes = async (c: NowScene, message: string, more: object = {}, is: string | null = 'handed', by: Pick<Other, 'app'> = c.s) => {
+  const res = await by.app.request('/api/runs', { method: 'POST', headers: c.s.person.headers, body: JSON.stringify({ sessionId: c.session, requestId: message.replaceAll(' ', '-'), message, waits: true, now: true, ...more }) })
   const { waiting } = await res.json() as { waiting?: { id: string; state: string } }
-  assert.equal(waiting?.state, is)
-  return waiting!.id
+  assert.ok(waiting)
+  if (is) assert.equal(waiting.state, is)
+  return waiting.id
 }
+const shownLine = async (c: NowScene) => ((await c.s.records.get(c.s.me, 'agentSessions', c.session))!.data as unknown as AgentSession).line!
 const ends = (chat: Act['chat'], event: object): Act => ({ chat, does: async (c, by) => (await c.tell(chat === 'sub' ? c.spec : c.main, [{ ...event, ...heard() }], by)).status })
 
 const SILENT_MS = 120_000
@@ -22,7 +26,41 @@ const sweeps = async (_: NowScene, by: Other) => by.runs.sweep().then(() => 200)
 const polls = async (c: NowScene, by: Other) => c.polls([], by).then(() => 200)
 const removes = async (c: NowScene, by: Other) => (await by.app.request(`/api/machines/${c.s.desk.machineId}`, { method: 'DELETE', headers: c.s.person.headers })).status
 
+const says = (state: string): Act => ({
+  chat: 'main',
+  ready: async c => {
+    await writes(c, 'Now this')
+    assert.deepEqual(await c.gets(c.main), ['Now this'])
+  },
+  does: async (c, by) => (await c.tell(c.main, [{ type: 'message', id: (await shownLine(c))[0]!.id, state }], by)).status,
+})
+const queued = async (c: NowScene) => {
+  await c.s.done(c.main)
+  c.alive.delete(c.main.id)
+  await calm(c.s)
+  const { id } = await c.write('And now?')
+  await writes(c, 'Now this', {}, 'waiting')
+  assert.deepEqual((await shownLine(c)).map(({ notNow }) => notNow), ['agent'])
+  return id
+}
+
 const ACTS: Record<string, Act> = {
+  'its computer says that a message was read': says('read'),
+  'its computer says that a message came too late': says('late'),
+  'its computer begins a turn that takes no messages after all': {
+    chat: 'main',
+    ready: async c => {
+      const next = await c.nextTurn()
+      await writes(c, 'Now this')
+      assert.deepEqual(await c.gets(next), ['Now this'])
+    },
+    does: async (c, by) => (await c.tell(await c.works((await c.turns()).at(-1)!.id), [{ type: 'started', sessionId: 'agent-next' }], by)).status,
+  },
+  'its computer gets a turn for the first time': {
+    chat: 'main',
+    ready: queued,
+    does: polls,
+  },
   'the sub-agent is done': ends('sub', { type: 'done', text: 'So.' }),
   'the sub-agent asks': ends('sub', { type: 'question', text: 'Which one?' }),
   'the sub-agent fails': ends('sub', { type: 'failed', error: 'x' }),
@@ -106,4 +144,33 @@ for (const [what, { chat, ready, does }] of Object.entries(ACTS)) for (const fir
   const left = (await c.states()).filter(state => state.startsWith('handed') || state.startsWith('waiting') || state.startsWith('own_waiting'))
   assert.deepEqual([locks, status === 204 ? 200 : status, deleted], [[], 200, 'applied'])
   assert.equal(left.length, chat === 'sub' ? 1 : 0, (await c.states()).join())
+})
+
+type Beside = { does: (c: NowScene, by: Other, run: RunId) => Promise<unknown>; left: Record<'the computer' | 'the person', string[]> }
+
+const both = (...states: string[]) => ({ 'the computer': states, 'the person': states })
+const BESIDE: Record<string, Beside> = {
+  'the person stops it': { does: (c, by, run) => by.runs.stop(c.s.me, run), left: both('own_waiting: stopped') },
+  'the person writes another message': { does: (c, by) => writes(c, 'And this', {}, null, by), left: { 'the computer': ['own_waiting', 'handed'], 'the person': ['own_waiting', 'own_waiting'] } },
+  'the person takes the message back': {
+    does: async (c, by) => assert.equal((await by.app.request(`/api/runs/waiting/${(await shownLine(c))[0]!.id}/remove`, { method: 'POST', headers: c.s.person.headers, body: '{}' })).status, 200),
+    left: both('stopped: taken_back'),
+  },
+}
+
+for (const [what, { does, left }] of Object.entries(BESIDE)) for (const first of ['the computer', 'the person'] as const) test(`a computer gets a turn for the first time while ${what}, and both go through when ${first} comes first`, async t => {
+  const c = await nowScene()
+  const other = await beside(c.s)
+  other.platform.config.messagesNow = true
+  t.after(() => other.platform.close())
+  const id = await queued(c)
+  const locks = deadlocksIn(c.s, other)
+  const given: string[] = []
+  const takes = async () => { for (const command of await c.polls([])) if (command.type === 'run') given.push(command.run.id) }
+  const act = () => does(c, other, id)
+  await (first === 'the computer' ? meetAtWrite(c.s, CHANGES_LINE, takes, act, { changes: true }) : meetAtWrite(other, HOLDS_WORKSPACE, act, takes))
+  await settle(c.s, other)
+  assert.deepEqual(locks, [])
+  if (first === 'the computer') assert.deepEqual(given, [id])
+  assert.deepEqual(await c.states(), left[first])
 })
