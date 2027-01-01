@@ -116,6 +116,21 @@ test('an old message that arrives after the one that replaced it does not wait',
   assert.equal((await s.send('Late', { requestId: 'late' })).run, undefined)
 })
 
+test('an edited message sent while the agent asks starts at once, and the one it replaces never does', async () => {
+  const s = await own()
+  const works = await s.working()
+  await s.waits('One', { requestId: 'one' })
+  await s.waits('Two')
+  await s.report(works, [{ type: 'question', text: 'Which one?' }])
+  await s.drain()
+  assert.ok((await s.send('One, better', { insteadOf: ['one'] })).run)
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One, better'], ['waiting']])
+  await s.ends()
+  await s.ends()
+  assert.deepEqual(await s.messages(), ['Go', 'One, better', 'Two'])
+  assert.equal((await s.send('One', { requestId: 'one' })).waiting?.state, 'removed')
+})
+
 test('what the person writes while the agent asks is the answer, and an older message never is', async () => {
   const s = await own()
   const works = await s.working()
