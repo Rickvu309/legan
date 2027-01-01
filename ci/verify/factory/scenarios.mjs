@@ -1005,14 +1005,19 @@ const OUTSIDE = {
     const { id: machine } = await w.computer('build')
     await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
     await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
-    const pair = [await w.order('limit'), await w.order('limit')]
-    const { started } = await agent.use('start_work', buildWith(pair))
-    assert.equal(started.length, 2)
-    const held = await until(async () => {
-      for (const order of pair) if ((await w.attempt(order))?.hold) return order + ':1'
-    }, 'the second build to be held')
-    await agent.use('go_on', { id: held })
-    await reached(agent, held, 'failed')
+    const batch = [await w.order('limit'), await w.order('good'), await w.order('good')]
+    const { started } = await agent.use('start_work', buildWith(batch))
+    assert.deepEqual(started, batch.map(order => order + ':1'))
+    const third = started[2]
+    let cursor
+    for (;;) {
+      const { status, waits, cursor: next } = await agent.use('wait', { id: third, cursor })
+      assert.equal(status, 'queued', 'The third build must still be in line')
+      if ((waits?.text ?? waits)?.includes('Select Go on to start.')) break
+      cursor = next
+    }
+    await agent.use('go_on', { id: third })
+    await reached(agent, third, 'done')
     const checks = await startedBy(agent, await w.order('good'))
     await reached(agent, checks, 'done')
     await agent.use('run_checks', { id: checks })
