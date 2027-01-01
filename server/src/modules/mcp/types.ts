@@ -53,7 +53,7 @@ export type FactKind = 'id' | 'number' | 'boolean' | readonly string[]
 
 export type JudgedActor = Actor & { still: NonNullable<NonNullable<Parameters<RunsHandle['stop']>[2]>['still']>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
 
-export type WritePart = { actorFor(before: Named): JudgedActor; key: string }
+export type WritePart = { actorFor(before: Named): JudgedActor; key: string; earlier: Outcome['records'] }
 
 export type NamedPart = { about: string; write(part: WritePart): Promise<unknown> }
 
@@ -119,6 +119,7 @@ export type WorkTarget = {
   start(asked: { ids: readonly string[]; agent: string | null; model: string | null; computer: string | null }, call: WriteCall): Promise<unknown>
   answer(asked: { id: string; text: string }, call: WriteCall): Promise<unknown>
   stop(id: string, call: WriteCall): Promise<unknown>
+  tell(did: 'start' | 'answer' | 'stop', outcome: Outcome, call: Call): Promise<Answer | null>
 }
 
 export type Kinds = (parts: Parts) => readonly RecordKind[]

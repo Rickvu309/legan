@@ -2,6 +2,7 @@ layer: server-mcp
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
+  - server/src/platform/agents
   - server/src/modules/identity#runtime
   - server/src/modules/identity#testing
   - server/src/modules/grants#runtime
