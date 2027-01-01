@@ -82,7 +82,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
           ...actor,
           async still(tx: Tx, about?: Parameters<JudgedActor['still']>[1]) {
             await actor.still(tx, about)
-            await requireRead(tx, call, id, marks)
+            if (id === '') await requireRead(tx, call, id, marks)
           },
           async done(tx: Tx, touched: Outcome['records'] | null) {
             const approval = await reads.approval(tx, call.actor, id)
