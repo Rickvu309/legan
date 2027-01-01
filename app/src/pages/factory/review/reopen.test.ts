@@ -55,7 +55,7 @@ test('a decision taken again after a lost answer is a request of its own', async
   function Page() {
     const orders = useStore(s => s.workOrders) ?? []
     const attempts = useStore(s => s.workAttempts) ?? []
-    drawn.push(useReview(orders.at(-1)!, attempts[0]!, attempts, () => {}))
+    drawn.push(useReview(orders.at(-1)!, attempts[0]!, attempts, () => {}, true))
     return null
   }
   const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument: null, addEventListener() {} } as unknown as Element)
@@ -91,7 +91,7 @@ test('closing a read stops the job and an older server cannot silently drop pick
   update(() => ({ workDeliveries: [{ id: 'd1', attempt: first.id, pullRequest: { number: 7, state: 'open' } }] as ReturnType<typeof getState>['workDeliveries'] }))
   let state: ReviewState
   function Page() {
-    state = useReview(getState().workOrders!.at(-1)!, first, [first], () => {})
+    state = useReview(getState().workOrders!.at(-1)!, first, [first], () => {}, true)
     return null
   }
   const root = createRoot({ nodeType: 1, tagName: 'DIV', ownerDocument: null, addEventListener() {} } as unknown as Element)

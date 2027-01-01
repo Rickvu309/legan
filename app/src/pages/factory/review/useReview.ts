@@ -71,7 +71,7 @@ export const useSpecs = (): { requirements: Requirement[]; blueprints: Blueprint
   return useMemo(() => ({ requirements, blueprints }), [requirements, blueprints])
 }
 
-export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void): ReviewState {
+export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void, versionsComplete: boolean): ReviewState {
   const reviews = useReviews(order.id)
   const [draft, set, clear] = useReviewDraft(attempt.id)
   const [sent, setSent] = useState<WorkReview | null>(null)
@@ -99,7 +99,8 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const later = can && overtaken && last ? laterWords(attempt, last) : null
   const judging = can && (!decided || again)
   const verdicts = verdictsOf(attempt.criteria, draft)
-  const [shown, setChangesShown] = useState<boolean | null>(null)
+  const [patchShown, setChangesShown] = useState<boolean | null>(null)
+  const shown = versionsComplete && patchShown
   const changesShown = shown === true
   const gaps = gapsOf(attempt, verdicts, changesShown)
   const unmet = verdicts.filter(item => item.verdict !== 'met').length

@@ -168,6 +168,7 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   },
   opened_late: ({ computer }, _error, pull) => lateWords(computer, pull),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  target_rewritten: () => ({ title: 'The target branch was rewritten', text: 'Resolve again from the current branches. You’ll review the new result before updating the pull request.', act: 'build' }),
   pull_request_moved: (_place, error) => / now targets another branch\./.test(error ?? '') ? { title: 'The pull request targets another branch', text: `Nothing was changed on GitHub. Build again for that branch, or set the branch back on GitHub first. ${REVIEWED_AGAIN}`, act: 'build' } : ({ title: 'The pull request has new commits', text: `Nothing was changed on GitHub. Build again on top of them. ${REVIEWED_AGAIN}`, act: 'build' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),

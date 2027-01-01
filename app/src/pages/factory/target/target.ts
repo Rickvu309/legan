@@ -48,7 +48,7 @@ export type TargetNames = {
 
 export type Choice = { machine: string | null; account: string | null; model: string | null; hubBecause?: HubBecause }
 
-export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; hubs?: readonly HubPlace[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
+export type Facts = { resolving?: boolean; computers: readonly Computer[]; accounts: readonly AgentAccount[]; addresses?: readonly AiSource[]; hubs?: readonly HubPlace[]; answer: WorkTargets & { usual?: Choice | null } | null; failed: boolean }
 
 export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
 
@@ -168,10 +168,14 @@ export const byItself = ({ agent }: Pick<AgentAccount, 'agent'>): boolean => may
 
 const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
 
-export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
+export function computerOptions({ computers, answer, resolving }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
     const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
+    if (resolving && found?.resolveBlock && !found.block) {
+      const blocked = explainBlock(found.resolveBlock, names)
+      return { computer, blocked: { ...blocked, says: `Update Legan on ${computer.name} to resolve conflicts.`, short: 'Update Legan to resolve conflicts.' }, warning: null }
+    }
     return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
   }))
 }

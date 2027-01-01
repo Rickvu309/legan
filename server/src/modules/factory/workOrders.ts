@@ -32,7 +32,7 @@ export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { de
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
-  startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined }): Promise<AttemptInputs>
+  startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined; resolve?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null, ended?: WorkLine['why']): Promise<WorkOrder>
 }
@@ -154,7 +154,8 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
     const own = delivery?.attempt === current ? delivery : null
     const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: own, latest: delivery })
-    const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, own) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
+    const continuesResolution = !!attempt?.onto?.resolve && attempt.reason !== 'no_conflicts' && own?.state !== 'delivered'
+    const patch = Object.fromEntries(Object.entries({ ...change, stage, ...((continuesResolution || order.continuesResolution) && { continuesResolution }), ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, own) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) {
       if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
       return order
@@ -179,9 +180,13 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
   return {
     lock,
 
-    async startAttempt(tx, accountId, id, { moves = false } = {}) {
+    async startAttempt(tx, accountId, id, { moves = false, resolve = false } = {}) {
       const order = await lock(tx, accountId, id)
-      if (!moves || GATE[order.stage] !== 'building') allow(order, START)
+      if (resolve) {
+        const delivery = await read(tx, accountId, 'workDeliveries', order.latestDelivery)
+        const pull = delivery?.pullRequest
+        if (order.stage !== 'delivered' || delivery?.state !== 'delivered' || pull?.state !== 'open' || pull.lost || pull.merge !== 'conflicts') throw new HttpError(409, 'pull_request_changed', 'This pull request changed. Check GitHub before resolving conflicts.')
+      } else if (!moves || GATE[order.stage] !== 'building') allow(order, START)
       if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
@@ -205,6 +210,19 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
+        if (attempt.id === order.latestAttempt && next.onto?.resolve && next.reason === 'no_conflicts') {
+          const delivery = await read(tx, accountId, 'workDeliveries', order.latestDelivery)
+          if (delivery?.pullRequest?.number === next.onto.number) {
+            if (delivery.state === 'delivered') return settle(tx, accountId, order, { acceptedAttempt: delivery.attempt }, next)
+            const earlier = await stores.records.list(accountId, 'workDeliveries', { tx, fields: ['order', 'state', 'pullRequest', 'attempt', 'n'] })
+            let last: { id: string; attempt: string; n: number } | undefined
+            for (const { data, id, deleted } of earlier) {
+              if (deleted || data?.order !== order.id || data.state !== 'delivered' || data.pullRequest?.number !== next.onto.number) continue
+              if (!last || data.n > last.n) last = { id, attempt: data.attempt, n: data.n }
+            }
+            if (last) return settle(tx, accountId, order, { acceptedAttempt: last.attempt, latestDelivery: last.id }, next)
+          }
+        }
         return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null, ...(order.lineEnded && { lineEnded: null }) } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {

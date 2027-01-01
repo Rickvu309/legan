@@ -118,9 +118,10 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}
     const ask = !!pullRequest && pullRequest.state === 'open' && !pullRequest.lost
-    const suggested = ask && changesFirst(pullRequest)
+    const conflicts = ask && pullRequest.merge === 'conflicts'
+    const suggested = ask && !conflicts && changesFirst(pullRequest)
     const changes = ask && <Button kind={suggested ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n, 'changes')}>Request changes</Button>
-    const open = pullRequest && <Button kind={suggested ? 'secondary' : 'primary'} icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>
+    const open = pullRequest && <Button kind={suggested || conflicts ? 'secondary' : 'primary'} icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>
     const quiet = notAdded(order.stage, delivery, attempts, review)
     return {
       primary: pullRequest ? <>{suggested ? changes : open}{suggested ? open : changes}</> : null,

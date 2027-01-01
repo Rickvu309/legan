@@ -184,7 +184,8 @@ export function createMoves(factory: Factory): Lane {
       const computer = await records.get(accountId, 'computers', target.machine, { tx })
       const work = (await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }))?.work
       const answered = work?.action === 'build' && !!work.resumed
-      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered)
+      if (answered && attempt.onto.resolve && !work.code && !work.from && !work.resumed?.waits) throw new HttpError(409, 'unfinished_gone', 'The saved resolution is missing. Resolve the conflicts again from the current branches.')
+      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn || answered, attempt.onto.resolve)
       if (old) throw new HttpError(409, 'runner_outdated', old)
     }
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)

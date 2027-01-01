@@ -155,6 +155,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  continuesResolution?: boolean
   from?: OrderSource | null
   tests?: KnownCases
   line?: WorkLine | null
@@ -227,6 +228,8 @@ export type ChangedFile = {
 export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
 
 export type WorkEvidence = {
+  conflicts?: string[]
+  resolution?: { versions: string; sides: ('pull' | 'target' | 'both')[]; target: string; empty: boolean }
   repository: string
   base: string
   head: string | null
@@ -264,7 +267,7 @@ export type PullChecks =
   | { state: 'unreadable' }
   | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
 
-export type PullStart = { number: number; head: string; target?: string }
+export type PullStart = { number: number; head: string; target?: string; resolve?: true }
 
 export type PullOptions = { draft?: true; target?: string; reviewers?: string[] }
 
@@ -430,6 +433,8 @@ export type WorkFailure =
   | 'timed_out'
   | 'sandbox_unavailable'
   | 'no_changes'
+  | 'no_conflicts'
+  | 'target_rewritten'
   | 'patch_refused'
   | 'change_holds_key'
   | 'push_refused'

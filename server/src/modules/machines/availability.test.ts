@@ -287,3 +287,9 @@ test('a computer whose update needs a command says so wherever its Legan is too 
     }
   }
 })
+
+test('the computer list reports the same resolution cutoff as the runner claim', () => {
+  const computers = ['0.2.268', LATEST_RUNNER_VERSION].map(runnerVersion => computer({ runnerVersion }))
+  const targets = workTargets(computers, [], REPO.key)
+  assert.deepEqual(targets.computers.map(item => [item.block, item.resolveBlock?.reason]), [[null, 'runner_outdated'], [null, undefined]])
+})
