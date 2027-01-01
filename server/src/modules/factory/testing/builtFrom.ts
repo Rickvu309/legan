@@ -37,12 +37,12 @@ export type Built = {
 }
 
 export async function builtFrom(options: Pick<TestPlatformOptions, 'mcp' | 'every' | 'limitHold'>): Promise<Built> {
-  const { id, call, claimed, attemptOf, turn, mayBuild, person, records, blueprint, desk, pick, add, done, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses(options.limitHold ? { limitHold: options.limitHold } : {})
+  const { id: firstOrder, call, claimed, attemptOf, turn, mayBuild, person, records, blueprint, desk, pick, add, done, post, sync, record, orderOf, marks, runs, inTx, platform: first } = await setupPresses(options.limitHold ? { limitHold: options.limitHold } : {})
   const platform = await testPlatform({ ...options, database: first.database, start: first.clock.now() })
   platform.mayBuild(person.accountId)
   return {
     person, records, platform, blueprint, desk, pick, sync, orderOf, marks,
-    id, add, claimed, attemptOf, post, turn, mayBuild,
+    id: firstOrder, add, claimed, attemptOf, post, turn, mayBuild,
     async atOnce(n) {
       const answer = await call(person, 'PUT', `/machines/${desk.machineId}/at-once`, { atOnce: n })
       if (answer.status !== 200) throw new Error('The computer limit could not be set.')
