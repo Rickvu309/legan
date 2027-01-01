@@ -49,6 +49,7 @@ import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile
 import type { IdentityHandle } from '../identity/index.ts'
 import { departure } from './departure.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
+import { isWatched, notedWith, onlyWatched, readAs as readAsIn, type NotedKinds } from './watched.ts'
 import { createOutsideNow, createStartGivesLess, type OutsideNow, type StartGivesLess } from './judged.ts'
 import { createFromChat, type FromChat } from './fromChat.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
@@ -1300,7 +1301,7 @@ export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { readDocument(id: string, rev: number): Promise<void>; runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null; os: string | null; startedBy: AccountId; startedFrom: string | null; web: boolean; tell(text: string): void; expects(what: Lacks, isClosed?: boolean): void }
 type Requested = { accountId: AccountId; runId: RunId; requestId: string }
-export type Material = (tx: Tx, run: Requested) => Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null>
+export type Material = (tx: Tx, run: Requested) => Promise<{ text: string; given: string[]; watched?: readonly string[] } | 'gone' | 'alone' | null>
 export type StartedIn = (tx: Tx, run: Requested) => Promise<string | null>
 export type Agreement = { id: RunId; agreed: boolean }
 export type DeletedMessages = (tx: Tx, accountId: AccountId, runs: readonly RunId[]) => Promise<ReadonlySet<RunId>>
@@ -1447,10 +1448,9 @@ function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<
   return last && last.started_by === input.startedBy && last.issue_id === input.issueId && (last.state === 'waiting_input' || canContinue(last)) ? last : undefined
 }
 
-type SourceKinds = Readonly<Record<string, readonly SourceKind[]>>
 const ANY_SOURCE = ['documents', 'issues'] as const
 
-type WaitingRow = RunRow & { given: string[] | null; kinds: SourceKinds | null; quote: QuoteSource[] | null }
+type WaitingRow = RunRow & { given: string[] | null; kinds: NotedKinds | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; gone?: readonly string[]; without: RunId[]; outside: boolean; web: boolean }
 type About = { rewrite?: Rewrite; messageCarries?: readonly RunId[]; wasBrought?: boolean } & Pick<QueueInput, 'chosen' | 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy' | 'carries' | 'writtenBy'>
 
@@ -2483,7 +2483,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: SourceKinds | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' in ('moved', 'refused'), false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { moved: boolean; last_seq: number; began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: NotedKinds | null; carried: boolean; written: boolean }>(`select id, coalesce(moving->>'state' in ('moved', 'refused'), false) as moved, last_seq, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, coalesce(jsonb_path_exists(quote, '$[*].wrote'), false) as written, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2505,8 +2505,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }
     const stillOpen = (id: string, as: readonly SourceKind[] = ANY_SOURCE) => (access?.open(id, ...as) ? as.filter(kind => access.open(id, kind)) : [])
     const own = rewrite?.row.kinds ?? rows.find(row => row.id === input.previous)?.kinds
-    const earlier = rows.flatMap(row => row.sources.filter(id => id !== input.issueId && id !== input.documentId && visible(id, stillOpen(id, row.kinds?.[id]))))
-    const sources = input.sources.filter(id => visible(id, own?.[id] ? stillOpen(id, own[id]) : ANY_SOURCE.filter(kind => access?.open(id, kind))))
+    const earlier = rows.flatMap(row => row.sources.filter(id => id !== input.issueId && id !== input.documentId && visible(id, stillOpen(id, readAsIn(row.kinds, id)))))
+    const sources = input.sources.filter(id => visible(id, own?.[id] ? stillOpen(id, readAsIn(own, id)) : ANY_SOURCE.filter(kind => access?.open(id, kind))))
     const documentId = input.documentId && access && !access.open(input.documentId, 'documents') ? null : input.documentId
     const last = input.previous ? rows.find(row => row.id === input.previous) : rows.at(-1)
     const factory = input.factory ?? last?.factory ?? null
@@ -2673,7 +2673,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return new Set([...Map.groupBy(rows, run => run.session_id)].flatMap(([id, runs]) => (cleanRuns(runs).size === runs.length && !runs.some(run => run.has_file) ? [id] : [])))
   }
 
-  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs' | 'work' | 'factory'> & { n: string; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: SourceKinds | null; read: string[]; files: string[] }
+  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs' | 'work' | 'factory'> & { n: string; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: NotedKinds | null; read: string[]; files: string[] }
 
   const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => {
     const out: Awaited<ReturnType<(typeof rules.handed)[number]>> = []
@@ -2710,7 +2710,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   function kindsOf(row: Given, id: string): readonly SourceKind[] {
-    const noted = row.kinds?.[id]
+    const noted = readAsIn(row.kinds, id)
     if (!noted && row.sources.includes(id)) return ANY_SOURCE
     const kinds = new Set<SourceKind>(noted)
     if (id === row.issue_id) kinds.add('issues')
@@ -2828,8 +2828,20 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const outsideNow = createOutsideNow(records, stored.origins, async (accountId, runIds, tx) => {
     const rows = await givenIn(accountId, runIds, tx)
-    return new Map(runIds.map(id => [id, upTo(rows, id)]))
+    return new Map(runIds.map(id => [id, upTo(rows, id).map(row => ({ ...row, given: row.given.filter(source => !isWatched(row.kinds, source)) }))]))
   })
+
+  async function watchedIn(accountId: AccountId, runIds: readonly RunId[], tx?: Tx): Promise<ReadonlySet<string>> {
+    if (!runIds.length) return new Set()
+    const rows = await givenIn(accountId, runIds, tx)
+    return onlyWatched(runIds.flatMap(id => upTo(rows, id)))
+  }
+
+  async function withoutWatched(accountId: AccountId, ids: readonly string[], watched: ReadonlySet<string>, tx?: Tx): Promise<ReadonlySet<string>> {
+    if (!ids.some(id => watched.has(id))) return new Set()
+    const had = new Set(await records.withOrigins(accountId, ids.filter(id => !watched.has(id)), tx ? { tx } : {}))
+    return new Set((await records.withOrigins(accountId, ids, tx ? { tx } : {})).filter(id => !had.has(id)))
+  }
 
   async function passedOn(accountId: AccountId, runIds: readonly RunId[], tx?: Tx): Promise<string[]> {
     if (!runIds.length) return []
@@ -2839,7 +2851,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   const startGivesLess = createStartGivesLess(outsideNow)
-  const fromChat = createFromChat({ records, outsideNow, startGivesLess, passedOn })
+  const fromChat = createFromChat({ outsideNow, startGivesLess, passGiven })
 
   const mayRead: MayRead = async (tx, accountId, message, run) => {
     const { rows: [turn] } = await tx.query<{ id: RunId; model: string | null }>('select id, model from runs_runs where account_id = $1 and id = $2', [accountId, run])
@@ -3228,7 +3240,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const passed = await passedOn(accountId, input.carries ?? [])
-    const noted = await records.withOrigins(accountId, [...passed, input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
+    const own = [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string')
+    const noted = await records.withOrigins(accountId, [...passed, ...own])
+    const behind = passed.length ? await watchedIn(accountId, input.carries ?? []) : new Set<string>()
+    const watched = await withoutWatched(accountId, [...passed, ...own], new Set([...behind].filter(source => !own.includes(source))))
     const readAs = new Map<string, Set<SourceKind>>([...gathered.kinds].map(([source, as]) => [source, new Set(as)]))
     const names = (source: string | null | undefined, kind: SourceKind) => {
       if (source) readAs.set(source, (readAs.get(source) ?? new Set()).add(kind))
@@ -3236,10 +3251,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     names(input.issueId, 'issues')
     for (const source of [input.documentId, ...pages.ids, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)]) names(source, 'documents')
     for (const { collection, id: source } of gathered.read) if (collection === 'documents' || collection === 'issues') names(source, collection)
-    const kinds: SourceKinds = {
+    const kinds = notedWith({ given: [], kinds: null }, { ids: [...new Set([...noted, ...input.sources, ...readAs.keys()])], watched, kinds: {
       ...await records.sourceKinds(accountId, [...new Set([...noted, ...input.sources])].filter(source => !readAs.has(source))),
       ...Object.fromEntries([...readAs].map(([source, as]) => [source, [...as]])),
-    }
+    } }) ?? {}
     const instructionsFor = (isKept: boolean) => [added?.instructions, written?.wrote?.chat && rules.brings?.rules(input.sessionId, written.wrote, isKept ? earlier.at(-1) : undefined)].filter(Boolean).join('\n') || null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -4185,13 +4200,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row?.state !== 'running') return false
     const all = [...new Set([...row.chats, ...chats])]
     const { rows: [now] } = await tx.query<Pick<RunRow, 'used_web'>>(
-      `update runs_runs set chats = $2, saw_chats = saw_chats or $6 or exists (select 1 from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $5 and f.id = any($4) and e.saw_chats), read_runs = array(
-           select unnest(read_runs) union select unnest($4::text[]) union select f.repeats from runs_runs f where f.account_id = $5 and f.id = any($4) and f.repeats is not null
-           union select one from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n cross join unnest(e.read_runs) as one where f.account_id = $5 and f.id = any($4)
-         ), given = case when given is not null then array(select distinct unnest(given || $3::text[])) end,
-         used_web = case when exists (select 1 from runs_runs e where e.account_id = $5 and e.used_web and e.session_id in (select session_id from runs_runs where account_id = $5 and id = any($4))) then true else used_web end where id = $1 returning used_web`,
-      [runId, all, given, texts, accountId, shown],
+      `update runs_runs set chats = $2, saw_chats = saw_chats or $5 or exists (select 1 from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $4 and f.id = any($3) and e.saw_chats), read_runs = array(
+           select unnest(read_runs) union select unnest($3::text[]) union select f.repeats from runs_runs f where f.account_id = $4 and f.id = any($3) and f.repeats is not null
+           union select one from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n cross join unnest(e.read_runs) as one where f.account_id = $4 and f.id = any($3)
+         ), used_web = case when exists (select 1 from runs_runs e where e.account_id = $4 and e.used_web and e.session_id in (select session_id from runs_runs where account_id = $4 and id = any($3))) then true else used_web end where id = $1 returning used_web`,
+      [runId, all, texts, accountId, shown],
     )
+    if (given.length) await addGiven(tx, row, given, await withoutWatched(accountId, given, await watchedIn(accountId, texts, tx), tx))
     if (all.length > row.chats.length) await show(tx, Object.assign(row, { ...now, chats: all }), true)
     return true
   }
@@ -4254,8 +4269,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return tools
   }
 
-  type Agreed = { text: string | null; given: string[] }
-  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; retryAt: number; paused?: boolean }
+  type Agreed = { text: string | null; given: string[]; watched?: readonly string[] }
+  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; records: Map<RunId, string[]>; retryAt: number; paused?: boolean }
   type Heard = { knows: boolean; lost: boolean }
   type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { decides?: boolean; anew?: boolean }
 
@@ -4263,9 +4278,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
     if (!first || first.started_by !== row.started_by) return { text: null, given: [], own: false, held: false, alone: false }
     const read = first.request_id ? await ask(tx, { accountId: row.account_id, runId: first.id, requestId: first.request_id }) : null
-    const { text, given } = read === null || typeof read === 'string' ? { text: null, given: [] } : read
+    const { text, given, watched = [] } = read === null || typeof read === 'string' ? { text: null, given: [] } : read
     const own = read === 'gone' || first.agreed === 'own' || row.agreed === 'own'
-    return { text, given, own, held: own || text !== null || first.agreed === 'held' || row.agreed === 'held', alone: read === 'alone' }
+    return { text, given, watched, own, held: own || text !== null || first.agreed === 'held' || row.agreed === 'held', alone: read === 'alone' }
   }
 
   async function agreedFor(tx: Tx, row: RunRow, machineId: MachineId, ask: Material, heard: Heard): Promise<Begins> {
@@ -4286,7 +4301,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const earlier = before && !read && !isLeftOut && before.agreed !== 'asked' ? await agreedIn(tx, before, ask) : null
     if (before && earlier?.text && !row.written_by && !row.repeats && row.mode === 'work' && before.mode === 'work') {
       const stopped = await stoppedAt(tx, before)
-      return { text: agreedBefore({ words: before.message, asked: stopped && { ...stopped, answer: row.message } }, earlier.text), given: earlier.given, agreed: 'held', agreed_from: before.repeats ?? before.id }
+      return { text: agreedBefore({ words: before.message, asked: stopped && { ...stopped, answer: row.message } }, earlier.text), given: earlier.given, watched: earlier.watched, agreed: 'held', agreed_from: before.repeats ?? before.id }
     }
     if (own.held || earlier?.held || (isLeftOut && knewWhat(before)) || (before && heard.lost)) return asked
     return without
@@ -4300,15 +4315,30 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return { knows: false, lost: agreements.some(({ open }) => open) }
   }
 
+  async function addGiven(tx: Tx, row: Pick<RunRow, 'id'>, ids: readonly string[], watched: ReadonlySet<string>, kinds: Record<string, SourceKind[]> = {}): Promise<void> {
+    const { rows: [now] } = await tx.query<{ given: string[] | null; kinds: NotedKinds | null }>('select given, kinds from runs_runs where id = $1 for update', [row.id])
+    if (!now?.given) return
+    const noted = notedWith({ given: now.given, kinds: now.kinds }, { ids, watched, kinds })
+    await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])), kinds = $3 where id = $1', [row.id, ids, noted && JSON.stringify(noted)])
+  }
+
+  async function passGiven(tx: Tx, accountId: AccountId, from: RunId, to: RunId): Promise<void> {
+    const passed = await passedOn(accountId, [from], tx)
+    if (!passed.length) return
+    const noted = await records.withOrigins(accountId, passed, { tx })
+    await addGiven(tx, { id: to }, noted, await withoutWatched(accountId, passed, await watchedIn(accountId, [from], tx), tx), await records.sourceKinds(accountId, noted, { tx }))
+  }
+
   async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null; decides: boolean } | null> {
     if (row.work || row.turn || !rules.material) return { text: null, decides: false }
     await tx.query('savepoint material')
     try {
       const heard = await heardIn(tx, row, machineId)
-      const { text, given, agreed, agreed_from, decides = false, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
+      const { text, given, watched = [], agreed, agreed_from, decides = false, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
       if (!checking && given.length) {
         const noted = await records.withOrigins(row.account_id, given, { tx })
-        await tx.query("update runs_runs set given = array(select distinct unnest(given || $2::text[])), kinds = $3::jsonb || coalesce(kinds, '{}') where id = $1 and given is not null", [row.id, noted, JSON.stringify(await records.sourceKinds(row.account_id, noted, { tx }))])
+        left.records.get(row.id)?.push(...noted)
+        await addGiven(tx, row, noted, await withoutWatched(row.account_id, given, new Set(watched), tx), await records.sourceKinds(row.account_id, noted, { tx }))
       }
       if (!checking && anew) await startAnew(tx, records, row)
       await tx.query(checking || agreed === 'asked' ? 'rollback to savepoint material' : 'release savepoint material')
@@ -4330,6 +4360,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (now - since > UNREAD_GIVE_UP_MS) await endWithoutRunner(tx, row, MATERIAL_NOT_READ)
       return null
     }
+  }
+
+  async function holdsOutside(tx: Tx, row: RunRow, left: Left): Promise<boolean> {
+    const ids = row.mode === 'work' ? left.records.get(row.id) ?? [] : []
+    return ids.length > 0 && await records.anyOutside(tx, row.account_id, ids) && (await outsideNow(row.account_id, [row.id], { tx })).has(row.id)
+  }
+
+  async function changedAtStart(tx: Tx, row: RunRow, left: Left): Promise<boolean> {
+    if (row.mode !== 'work' || !left.records.get(row.id)?.length) return false
+    await records.mutate(row.account_id, ORIGIN, [], { tx })
+    return holdsOutside(tx, row, left)
   }
 
   async function askWhat(asked: RunRow): Promise<void> {
@@ -4390,7 +4431,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         !isBrought(row) && !(seen ? seen.order : await hasOrder()) || mayBegin(row, await atHandOver())
       const now = clock.now()
       const commands: RunnerCommand[] = []
-      const left: Left = { rewrites: [], unsure: [], sessions: [], retryAt: Infinity }
+      const left: Left = { rewrites: [], unsure: [], sessions: [], records: new Map(), retryAt: Infinity }
       let lookAgain = mayClaim && [...holds.held.values()].includes(null)
       const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
       const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null, agents: poll.agents }
@@ -4541,10 +4582,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           lookAgain ||= !failedBefore
           continue
         }
+        const taking = await takes(tx, row, poll)
+        if (taking.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
+        if (await changedAtStart(tx, row, left)) {
+          lookAgain = true
+          continue
+        }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), ...(own && { sign_in: own.used }) })
-        if (row.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...taking, ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         await tellGiven(tx, row, now)
@@ -4688,13 +4734,18 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             const repository = repositoryOf((await records.get(row.account_id, 'projects', row.project_id, { tx }))?.data)
             row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
+          const taking = await takes(tx, row, poll)
+          if (taking.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
+          if (await changedAtStart(tx, row, left)) {
+            lookAgain = true
+            continue
+          }
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...taking, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
-          if (row.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
           await tellGiven(tx, row, now)
@@ -5120,7 +5171,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   const askRuns = createAsks({
-    platform, outsideNow, folderFor, givenTo, notClosed, tail, tailReady, heardOrDone,
+    platform, outsideNow, folderFor, givenTo, watchedIn, notClosed, tail, tailReady, heardOrDone,
     computers: accountId => machines.list(accountId),
     computer: (tx, accountId, machine) => machines.get(accountId, machine, tx),
     facts: async (accountId, computers) => chooserFacts(db, accountId, computers, await settingsOf(accountId)),
@@ -5445,7 +5496,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
     }
     for (const id of await broughtClosed(tx, row)) removed.add(id)
-    const marked = row.mode === 'work' && await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId)))
+    left.records.set(row.id, [...new Set([...refs, ...issues].map(ref => ref.id).concat(active.flatMap(run => [...run.sources, ...(run.quote ?? []).map(place => place.document), run.project_id].filter(id => typeof id === 'string'))))])
+    const marked = row.mode === 'work' && (await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId))) || await holdsOutside(tx, row, left))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
     const isAllowed = async () => row.issue_id ? records.allowedWeb(reader, now.web.get(row.issue_id))

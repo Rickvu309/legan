@@ -3,6 +3,7 @@ import { can, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { Holds } from '../../platform/holders/holders.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Computer, RunSpec } from '../machines/index.ts'
+import { notedWith } from './watched.ts'
 import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
@@ -43,6 +44,7 @@ type Deps = {
   holds(accountId: AccountId): Holds
   notClosed(tx: Tx, who: { accountId: AccountId; person: AccountId }, agent: string | null): Promise<void>
   givenTo(accountId: AccountId, runs: readonly string[], options: { tx: Tx }): Promise<string[]>
+  watchedIn(accountId: AccountId, runs: readonly RunId[], tx: Tx): Promise<ReadonlySet<string>>
   closedRuns(accountId: AccountId, runs: readonly string[], options: { tx: Tx }): Promise<ReadonlySet<string>>
   openRuns(tx: Tx, reader: { workspace: AccountId; person: AccountId }, runs: readonly RunId[]): Promise<ReadonlySet<string>>
   outsideNow: OutsideNow
@@ -92,7 +94,7 @@ const read: Asks['read'] = async (q, accountId, runs) => {
   return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row), wasTaken: row.taken }] as const] : [])))
 }
 
-export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
+export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, watchedIn, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
   const checks: MayArrive[] = []
 
   async function wasHeard(tx: Tx, accountId: AccountId, machine: MachineId, since: Date): Promise<boolean> {
@@ -193,16 +195,18 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       await notClosed(tx, { accountId, person }, plan.agent)
       const { chosen } = plan
       const given = [...new Set([...await givenTo(accountId, [plan.run, plan.by], { tx }), ...documents])]
+      const watched = await watchedIn(accountId, [plan.run, plan.by], tx)
+      const kinds = notedWith({ given: [], kinds: null }, { ids: given, watched: new Set([...watched].filter(source => !documents.includes(source))) })
       const id = newId('run', clock.now().getTime())
       const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession, at: plan.at }
       await tx.query(
         `insert into runs_runs (id, account_id, session_id, request_id, turn, ask, agent, model, message, prompt, inputs, resume_session_id, folder, machine_id, state, created_at, mode, web, kind,
-           source, source_label, source_reason, computer_reason, bound, started_by, given, used_web, saw_chats, read_runs, picked_account)
+           source, source_label, source_reason, computer_reason, bound, started_by, given, used_web, saw_chats, read_runs, picked_account, kinds)
          values ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9, '[]', $10, $11, $12, 'queued', $13, $14, $15, 'chat', $16, $17, $18, $19, $20, $21, $22, $23, true, array(
            select unnest($24::text[]) union select unnest(r.read_runs) from runs_runs r where r.account_id = $2 and r.id = any($24)
-           union select unnest(e.read_runs) from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $2 and f.id = $25), $26)`,
+           union select unnest(e.read_runs) from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $2 and f.id = $25), $26, $27)`,
         [id, accountId, talk, requestId, JSON.stringify(ask), plan.agent, chosen.model, message, prompt, plan.resume, plan.folder || folderFor(id), plan.machine, clock.now(), plan.outside ? 'outside' : 'work', !plan.outside,
-          chosen.source, chosen.label, chosen.reason, chosen.because, JSON.stringify(chosen.bound), person, given, plan.usedWeb || now.usedWeb ? true : null, plan.seen, plan.by, chosen.picked && JSON.stringify(chosen.picked)],
+          chosen.source, chosen.label, chosen.reason, chosen.because, JSON.stringify(chosen.bound), person, given, plan.usedWeb || now.usedWeb ? true : null, plan.seen, plan.by, chosen.picked && JSON.stringify(chosen.picked), kinds && JSON.stringify(kinds)],
       )
       await added(tx, accountId)
       return id
