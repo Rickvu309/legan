@@ -414,3 +414,15 @@ test('a stop ends the work, and one of work that ended says that it has ended', 
   const near = await s.connect(s.owner, { projects: ['later'] })
   for (const one of [id, 'run_nowhere']) assert.deepEqual(await near.use('stop_work', { id: one }), refusal(MISSING))
 })
+
+test('a workspace can choose a supported agent for a thread with outside words', async t => {
+  const s = await studio(t)
+  s.c.platform.config.outsideTextFor = () => () => true
+  const desk = await s.computer()
+  await s.put(s.place, [['issues', 'marked', { title: 'Plan', description: 'Plan it', team: 'crew', status: 'todo', project: 'launch', labels: [], outside: true }]])
+  const { use } = await s.connect(s.owner)
+  const answer = await use('start_work', { ids: ['marked'], agent: 'codex', computer: desk.id })
+  assert.equal(answer.isError, undefined, textOf(answer))
+  const run = await only(desk)
+  assert.deepEqual([run.agent, run.mode, run.web], ['codex', 'outside', false])
+})
