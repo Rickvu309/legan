@@ -1,3 +1,4 @@
+import { desktopPointer } from '../../../design-system/testing/pointer.tsx'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -132,7 +133,7 @@ export const EditText: Story = {
 }
 
 function hoverAsAttribute() {
-  const copies = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule instanceof CSSStyleRule && rule.selectorText.includes(':hover'))
+  const copies = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.cssText.includes(':hover'))
   const style = document.createElement('style')
   style.textContent = copies.map(rule => rule.cssText.replaceAll(':hover', '[data-hovered]')).join('\n')
   document.head.append(style)
@@ -140,6 +141,7 @@ function hoverAsAttribute() {
 }
 
 export const Pointing: Story = {
+  decorators: [desktopPointer],
   ...editPage('edit-pointing'),
   play: async ({ canvasElement }) => {
     const canvas = await openSlide(canvasElement, second)
