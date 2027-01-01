@@ -1,4 +1,4 @@
-import { AGENT_IDS } from '../../../platform/agents/agentList.ts'
+import { AGENT_IDS, AGENTS } from '../../../platform/agents/agentList.ts'
 import { HttpError, newId, parseId, ToolRefused, type MachineId, type RunId, type Tx } from '../../../platform/index.ts'
 import { factLine, lineOf, shownFact } from '../kinds/facts.ts'
 import { namedIn } from '../kinds/matching.ts'
@@ -18,6 +18,7 @@ const OF_SOMEBODY_ELSE = 'Somebody else’s Legan already works on this issue, s
 const CLOSED_THREAD = 'Legan already works on this issue, in a thread that this connection can’t open. Nothing was started.'
 const NOT_WAITING = 'This question doesn’t wait for an answer any more, so this answer was not used. Somebody may have answered it first. Look at the run to see how it goes on.'
 const OF_A_BUILD = 'This run is a build of a work order, so it can’t be stopped here.'
+const ONLY_THE_PERSON = 'The person keeps their chats closed to agents, so only they can read and answer what this thread asks.'
 const LISTED = 10
 
 type Going = { run: RunId; isOwn: boolean }
@@ -68,6 +69,13 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     throw new ToolRefused(`${found.length ? 'More than one computer is' : 'No computer of yours is'} named “${oneLine(asked)}”. ${found.length ? 'Give the id. ' : ''}${listed} Nothing was started.`)
   }
 
+  async function requireModel(tx: Tx, { workspace, person }: Actor, { model, machine, source }: { model: string; machine: MachineId | null; source: string | null }, program: (typeof AGENT_IDS)[number]): Promise<void> {
+    if (AGENTS[program].models === 'any' || parseId('asrc', source?.split('/')[0] ?? '')) return
+    const places = (await machines.list(workspace, tx)).filter(({ id, owner }) => owner === person && (!machine || id === machine))
+    const listed = [...new Set(places.flatMap(({ agents }) => agents.find(({ id }) => id === program)?.models ?? []))]
+    if (listed.length && !listed.includes(model)) throw new ToolRefused(`${AGENTS[program].name} has no model “${oneLine(model)}” there. ${factLine('Models', { own: listed.slice(0, LISTED).map(name => oneLine(name, LONGEST_NAME)).join(', ') })}. Nothing was started.`)
+  }
+
   async function requireNew(tx: Tx, actor: Actor, runId: RunId): Promise<void> {
     const run = await runs.get(actor.workspace, runId, { tx })
     if (run?.state === 'failed') throw new ToolRefused(run.error ?? MISSING)
@@ -106,6 +114,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           if (going) throw new AtWork(going)
           if (run.state === 'queued' && run.queuedCause && run.queuedCause !== FULL) throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
           await requireNew(tx, actor, run.id)
+          if (program && model) await requireModel(tx, actor, { model, machine, source: run.choice?.source ?? null }, program)
         },
       })
     } catch (error) {
@@ -156,7 +165,8 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           const run = await runs.get(workspace, runId, { tx })
           await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
           if (!run || !(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
-          if (!run.work && await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
+          if (run.work) await actor.mayBuild(tx, run.work)
+          else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
         }
         try {
           await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
@@ -199,11 +209,13 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
         const isNew = told.before !== told.after
         const lead = { start: isNew ? 'Started' : 'Legan already works on this issue, so this is the thread that is there', answer: 'Answered', stop: isNew ? 'Stopped' : 'Nothing was stopped' }[did]
         if (!run) return { text: `${lead}: ${id}. It can’t be opened by this connection now.`, data: { kind: 'run', id, missing: true } }
-        const { state, sessionId, issueId, agent, model } = run
+        const { sessionId, issueId, agent, model } = run
+        const state = runs.shownState(run)
+        const closed = did === 'start' && await runs.search.onlyNamed(tx, scope.grant.workspace) ? ONLY_THE_PERSON : null
         const waits = state === 'waiting_input' ? 'Waiting for an answer' : state === 'queued' ? run.queuedReason ?? 'Waiting for a computer' : null
         const said = did !== 'stop' ? null : state === 'stopping' ? 'It is asked to stop and ends in a moment.' : isNew ? null : state === 'waiting_input' ? 'It waits for an answer and does nothing meanwhile.' : `It had already ended: ${state}.`
         return {
-          text: [lineOf(lead, { id }, state, { own: `thread ${sessionId}` }, issueId ? { own: `issue ${issueId}` } : null, { own: [agent, model].filter(Boolean).join(' ') }), waits && factLine('waits', { own: waits }), said, did === 'stop' ? null : `To follow it, wait for ${id}.`].filter(Boolean).join('\n'),
+          text: [lineOf(lead, { id }, state, { own: `thread ${sessionId}` }, issueId ? { own: `issue ${issueId}` } : null, { own: [agent, model].filter(Boolean).join(' ') }), waits && factLine('waits', { own: waits }), said, closed, did === 'stop' ? null : `To follow it, wait for ${id}.`].filter(Boolean).join('\n'),
           data: { kind: 'run', id, status: shownFact(state), thread: sessionId, issue: issueId, agent, model, ...(waits && { waits }), changed: isNew, next: [id] },
         }
       })
