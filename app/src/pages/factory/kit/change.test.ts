@@ -14,9 +14,10 @@ test('a delivered work order is as far as its pull request: open, merged or clos
   }
 })
 
-test('nothing counts as merged while the work order isn’t delivered, or when its delivery isn’t known here', () => {
+test('a pull request counts in every stage but canceled, and not when its delivery isn’t known here', () => {
   const merged = delivery('d1', 1, pull(57, 'merged'))
-  assert.equal(changeOf(order('changes_requested', 'd1'), [merged]).state, 'none')
+  assert.equal(changeOf(order('changes_requested', 'd1'), [merged]).state, 'merged')
+  assert.equal(changeOf(order('canceled', 'd1'), [merged]).state, 'none')
   assert.equal(changeOf(order('delivered', null), [merged]).state, 'none')
   assert.equal(changeOf(order('delivered', 'd2'), [merged]).state, 'none')
 })

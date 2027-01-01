@@ -146,7 +146,7 @@ function Measured({ review, showChecks }: { review: ReviewState; showChecks: () 
 }
 
 export function Decision({ review, leave, showChecks }: { review: ReviewState; leave: () => void; showChecks: () => void }) {
-  const { order, attempt, newer, later, overtaken, decided, judging, draft, primary, problem, press, accept, request } = review
+  const { order, attempt, newer, later, overtaken, decided, judging, draft, primary, problem, press, accept, request, changesOnly } = review
   if (newer) {
     return (
       <div className="fac-rv-decided">
@@ -173,8 +173,8 @@ export function Decision({ review, leave, showChecks }: { review: ReviewState; l
       </div>
       <Problem text={problem} />
       <div className="fac-rv-acts">
-        <Button kind={primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...(primary === 'request' && { kbd: 'Mod Enter' })}>Request changes</Button>
-        <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: 'Mod Enter' })}>Accept</Button>
+        <Button kind={changesOnly || primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...((changesOnly || primary === 'request') && { kbd: 'Mod Enter' })}>Request changes</Button>
+        {!changesOnly && <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: 'Mod Enter' })}>Accept</Button>}
       </div>
     </div>
   )

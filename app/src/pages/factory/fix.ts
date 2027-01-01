@@ -29,7 +29,7 @@ type Built = Pick<WorkOrder, 'id' | 'stage' | 'latestDelivery' | 'pins'>
 export function unmergedFor(requirement: string, orders: readonly Built[], deliveries: readonly Pick<WorkDelivery, 'id' | 'pullRequest'>[]): string[] {
   const open = new Set(deliveries.filter(one => one.pullRequest?.state === 'open').map(one => one.id))
   return orders
-    .filter(one => one.stage === 'delivered' && !!one.latestDelivery && open.has(one.latestDelivery) && !!one.pins?.requirements.some(pin => pin.id === requirement))
+    .filter(one => one.stage !== 'canceled' && one.stage !== 'closed' && !!one.latestDelivery && open.has(one.latestDelivery) && !!one.pins?.requirements.some(pin => pin.id === requirement))
     .map(one => one.id)
 }
 
