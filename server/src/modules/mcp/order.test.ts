@@ -392,10 +392,11 @@ test('each work order write holds the connection and locks the Factory before en
 test('starts hide orders outside the project before checking duplicates, batches or models', async t => {
   const s = await shop(t)
   const hidden = await s.add()
-  const visible = await s.add()
+  const visible = 'wor_visible'
   await s.b.put(s.owner.workspace, [['projects', 'elsewhere', { name: 'Elsewhere', team: null, members: [] }]])
-  const [moved] = await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: newId('mut'), collection: 'workOrders', op: 'patch', id: visible, data: { project: 'elsewhere' } }])
-  assert.equal(moved?.status, 'applied')
+  const data = { ...(await s.orderOf(hidden)).data, id: visible, key: 'WO-99', project: 'elsewhere' }
+  const [made] = await s.records.mutate<string>(s.owner.workspace, 'server:factory', [{ mutationId: 'factory:visible', collection: 'workOrders', op: 'put', id: visible, data }])
+  assert.equal(made?.status, 'applied', JSON.stringify(made))
   const far = await s.b.connect(s.owner, { projects: ['elsewhere'] })
   const start = (ids: string[], more: object = {}) => far.use('start_work', { kind, ids, ...more })
   assert.deepEqual(await start([visible, visible]), refusal('Give each work order once.'))
