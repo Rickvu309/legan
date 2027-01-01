@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { MISSING } from './scope.ts'
+import { deskOf, factOf, issue } from './testing/office.ts'
+
+async function setup(t: TestContext) {
+  const b = await deskOf(t)
+  await b.put(b.place, [['issues', 'ONE', issue('Original', { team: 'crew', project: 'launch', priority: 'low' })]])
+  const agent = await b.connect(b.owner)
+  const undo = (target: string, requestId = 'again') => agent.use('undo', { target, request_id: requestId })
+  const read = async () => (await b.records.get(b.place, 'issues', 'ONE'))?.data
+  const save = async () => factOf(await agent.use('save_issue', { request_id: 'edit', id: 'ONE', expected: 1, title: 'New', description: 'Details', priority: 'high' }))
+  const path = `/connections/${agent.id}`
+  return { ...b, agent, undo, read, save, path }
+}
+
+test('undo keeps later fields, both outside marks and the current web choice, and repeats its answer', async t => {
+  const { save, read, patch, place, undo, records } = await setup(t)
+  await save()
+  const marked = await read()
+  assert.ok(marked?.outside && marked.agentWords)
+  await patch(place, 'issues', 'ONE', { description: 'Later' })
+  const web = { by: place, at: new Date().toISOString() }
+  await records.mutate<string>(place, 'server:test', [{ collection: 'issues', id: 'ONE', op: 'patch', data: { web }, mutationId: 'allow' }])
+  const result = await undo('edit')
+  assert.deepEqual(factOf(result), { changed: 1, skipped: ['description'] })
+  assert.match(result.content[0].text, /later changes to description/)
+  assert.deepEqual(await undo('edit'), result)
+  const now = await read()
+  assert.deepEqual([now?.title, now?.description, now?.priority, now?.outside, now?.agentWords, now?.web], ['Original', 'Later', 'low', true, marked.agentWords, web])
+  assert.match((await undo('again', 'twice')).content[0].text, /new change/)
+})
+
+test('only this connection can undo once, within a day and in its current projects', async t => {
+  const { owner, connect, agent, save, undo, c } = await setup(t)
+  await save()
+  const other = await connect(owner)
+  assert.equal((await other.use('undo', { target: 'edit' })).content[0].text, MISSING)
+  await agent.narrow({ projects: ['hidden'] })
+  assert.equal((await undo('edit')).content[0].text, MISSING)
+  await agent.narrow({ projects: 'all', level: 'read' })
+  assert.equal((await agent.offered()).includes('undo'), false)
+  await agent.narrow({ level: 'act' })
+  await c.db.query("update mcp_actions set done_at = clock_timestamp() - interval '25 hours' where request_id = 'edit'")
+  assert.match((await undo('edit')).content[0].text, /24 hours/)
+  await c.db.query("update mcp_actions set done_at = clock_timestamp() where request_id = 'edit'")
+  const two = await Promise.all([undo('edit'), undo('edit', 'second')])
+  assert.equal(two.filter(one => !one.isError).length, 1)
+  assert.ok(two.some(one => one.content[0].text.includes('Already undone')))
+})
+
+test('a created issue can go back until someone comments or adds work', async t => {
+  const { agent, undo, say, place, records, put } = await setup(t)
+  const make = async (request: string) => String(factOf(await agent.use('save_issue', { title: 'New', team: 'crew', request_id: request }))['id'])
+  const first = await make('first')
+  factOf(await undo('first'))
+  assert.equal(await records.get(place, 'issues', first), null)
+  const second = await make('second')
+  await say(place, 'reply', { who: 'mv', issue: second, text: 'Comment' })
+  assert.match((await undo('second', 'leave')).content[0].text, /new work/)
+  const third = await make('third')
+  await put(place, [['issues', 'child', issue('Child', { parent: third })]])
+  assert.match((await undo('third', 'keep')).content[0].text, /new work/)
+})
+
+test('a project goes back field by field and a document gets another version', async t => {
+  const { agent, undo, place, records } = await setup(t)
+  factOf(await agent.use('save_project', { id: 'launch', expected: 1, name: 'Changed', request_id: 'project' }))
+  factOf(await undo('project'))
+  assert.equal((await records.get(place, 'projects', 'launch'))?.data?.name, 'Launch')
+  const { id, rev } = factOf(await agent.use('save_document', { title: 'First', project: 'launch', text: 'Before' }))
+  factOf(await agent.use('save_document', { id, title: 'Second', text: 'After', revision: rev, request_id: 'doc' }))
+  const versions = () => records.list(place, 'documentVersions')
+  const before = await versions()
+  factOf(await undo('doc', 'back'))
+  assert.equal((await records.get(place, 'documents', String(id)))?.data?.title, 'First')
+  assert.equal((await versions()).length, before.length + 1)
+})
+
+test('Settings keeps the last hundred actions after disconnect and checks the reader and titles again', async t => {
+  const { agent, owner, c, save, path, read, drop, place } = await setup(t)
+  await save()
+  await c.db.query(`insert into mcp_actions (grant_id, request_id, account_id, person_id, tool, given_hash, done_at, outcome)
+    select grant_id, 'older-' || n, account_id, person_id, tool, given_hash, done_at - n * interval '1 minute', outcome from mcp_actions, generate_series(1,101) n where request_id = 'edit'`)
+  await agent.narrow({ level: 'read', projects: ['hidden'] })
+  await agent.end()
+  const list = () => c.page(owner, 'GET', path + '/actions')
+  const { body } = await list()
+  assert.equal(body.length, 100)
+  assert.deepEqual(body[0].link, { path: '/issue/ONE', title: 'New' })
+  assert.equal(body[0].canUndo, true)
+  const stranger = await c.person()
+  assert.equal((await c.page(stranger, 'POST', path + '/undo', { target: 'edit' })).status, 404)
+  assert.equal((await c.page(owner, 'POST', path + '/undo', { target: 'edit' })).status, 200)
+  assert.equal((await read())?.title, 'Original')
+  assert.equal((await list()).body[0].canUndo, false)
+  await drop(place, 'issues', 'ONE')
+  assert.doesNotMatch(JSON.stringify((await list()).body), /Original|New|ONE/)
+})
+
+test('irreversible actions give a next step', async t => {
+  const { c, save, undo } = await setup(t)
+  await save()
+  for (const [tool, next] of [['run', /Stop the run/], ['build', /Stop the build/], ['approve_blueprint', /Revise/], ['review', /new review/], ['deliver', /Close the pull request/], ['undo', /new change/]] as const) {
+    await c.db.query("update mcp_actions set tool = $1 where request_id = 'edit'", [tool])
+    assert.match((await undo('edit')).content[0].text, next)
+  }
+})

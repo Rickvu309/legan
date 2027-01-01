@@ -105,7 +105,7 @@ export type Store = {
   locked<T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>): Promise<T>
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
-  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; agent?: { reader: Reader; signature: AgentSignature }; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
+  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; undoBy?: Reader; agent?: { reader: Reader; signature: AgentSignature }; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
   requireWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<void>
   checkWriter(reader: Reader, id: string): Promise<void>
   writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
@@ -162,9 +162,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
     const web = doc.data['web'] as Doc['web']
-    const endsWeb = !!web && (!records.allowedWeb({ workspace: accountId, person: how.by as AccountId }, web) || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
+    const endsWeb = !how.undoBy && !!web && (!records.allowedWeb({ workspace: accountId, person: how.by as AccountId }, web) || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
     const [ended] = endsWeb ? await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${randomUUID()}`, collection: DOCUMENTS_COLLECTION, id: doc.id, op: 'patch', baseRev: doc.rev, data: { web: null } }], { tx }) : []
-    const [result] = await records.mutate(how.agent?.reader ?? accountId, how.origin, [{
+    const [result] = await records.mutate(how.undoBy ?? how.agent?.reader ?? accountId, how.origin, [{
       mutationId: `documents:${randomUUID()}`,
       collection: DOCUMENTS_COLLECTION,
       id: doc.id,

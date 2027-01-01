@@ -25,6 +25,7 @@ type Place = { project: string | null; issue: string | null; team: string | null
 type Saved = { change: 'created' | 'changed' | 'unchanged'; before: number | null; after: number; version: number | null }
 
 export type AgentDocuments = {
+  undo(tx: Tx, reader: Reader, id: string, change: Record<string, unknown>): Promise<number>
   open(tx: Tx, reader: Reader, id: string, revision: number, keepOpen: (links: readonly { type: 'issue' | 'doc'; ref: string }[]) => Promise<readonly object[]>): Promise<Seen>
   text(reader: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, asked: TextAsked): Promise<TextRead>
   draft(reader: Reader, seen: Seen | null, asked: Asked): Promise<Draft>
@@ -71,6 +72,17 @@ async function textIn({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> 
 
 export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Clock): AgentDocuments {
   return {
+    async undo(tx, reader, id, change) {
+      await store.requireWriter(tx, reader, id, 'write')
+      const doc = await store.read(reader.workspace, id, { tx })
+      if (!doc || !('body' in doc.content)) throw notFound()
+      const content = 'body' in change ? { body: change['body'] as DocumentBody } : doc.content
+      const title = 'title' in change ? String(change['title'] ?? '') : doc.title
+      const done = await store.commit(tx, reader.workspace, doc, content, { seen: doc, origin: 'browser', by: reader.person, undoBy: reader, reason: 'saved', title, kept: true })
+      if (done.status === 'conflict') throw moved(done.rev, doc.rev)
+      return done.rev
+    },
+
     async open(tx, reader, id, revision, keepOpen) {
       const doc = await store.read(reader.workspace, id, { tx })
       if (!doc) throw notFound()

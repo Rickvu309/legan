@@ -8,7 +8,7 @@ import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
 import { files } from '../../files/index.ts'
-import type { Grant } from '../../grants/index.ts'
+import { grants, type Grant } from '../../grants/index.ts'
 import { connections, EVERYWHERE } from '../../grants/testing/connections.ts'
 import { identity, type IdentityHandle } from '../../identity/index.ts'
 import { machines } from '../../machines/index.ts'
@@ -16,6 +16,7 @@ import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type Reader, type WorkspaceHandle } from '../../workspace/index.ts'
 import { createCalls } from '../call.ts'
 import { createActionLog } from '../log.ts'
+import { pages } from '../pages.ts'
 import { MISSING, type Named } from '../scope.ts'
 import type { AgentTool, Outcome, ReadTool, WriteCall, WriteTool } from '../types.ts'
 
@@ -44,7 +45,8 @@ export async function bench(t: TestContext, more?: More) {
     start(platform, use) {
       handles = { identity: use(identity), records: use(workspace), runs: use(runs), factory: use(factory) }
       others = more?.tools(platform, use) ?? []
-      return {}
+      const sources = { ...handles, platform, grants: use(grants), documents: use(documents) }
+      return { routes: app => pages(app, sources) }
     },
   }
   const c = await connections(t, [files, machines, runs, decks, documents, factory, ...(more?.modules ?? []), probe], more?.platform)
