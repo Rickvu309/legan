@@ -35,11 +35,11 @@ export const orderCalls: Calls = {
 
 const makeBook = () => createOrderBook({ read: () => orderCalls.read(), follow: fn => orderCalls.follow(fn), save: (order, from) => orderCalls.save(order, from) })
 
-type Asked = { accounts: readonly OrderAccount[] | null; failed: boolean }
+type Asked = { revision: number; accounts: readonly OrderAccount[] | null; failed: boolean }
 
 function createAccounts() {
   const listeners = new Set<() => void>()
-  let now: Asked = { accounts: null, failed: false }
+  let now: Asked = { revision: 0, accounts: null, failed: false }
   let last: { about: string; at: number } | null = null
   const ask = (about: string, again = false) => {
     if (!again && last?.about === about && Date.now() - last.at < FRESH_MS) return
@@ -49,8 +49,8 @@ function createAccounts() {
       now = next
       for (const fn of listeners) fn()
     }
-    orderCalls.accounts().then(accounts => set({ accounts, failed: false }), () => {
-      set({ accounts: now.accounts, failed: true })
+    orderCalls.accounts().then(accounts => set({ revision: now.revision + 1, accounts, failed: false }), () => {
+      set({ ...now, failed: true })
       if (last === asked) last = null
     })
   }
@@ -118,5 +118,5 @@ export function useFreshAccounts() {
   }, [])
   const list = answer.accounts ?? NONE
   const at = useTimePassed(list.map(({ restsUntil }) => restsUntil))
-  return { accounts: list, at, checking: answer === before && !elapsed, stale: answer === before || answer.failed }
+  return { accounts: list, at, checking: answer === before && !elapsed, stale: answer.revision === before.revision }
 }

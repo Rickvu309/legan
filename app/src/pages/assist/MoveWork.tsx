@@ -74,10 +74,11 @@ export function MoveDialog({ session, run, activities, suggestion, close, onMove
         {limits.checking ? <p role="status">Checking accounts…</p> : choice && place ? <>
           <div className="ses-move-to">
             <Field label="Computer"><Select variant="field" value={place.id} onChange={choose} options={options} /></Field>
-            <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(chooseAccount(place, value, suggestion))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
-            {held && <p role="status">{choice.suggested ? `The agent suggested ${AGENT_NAME[held.agent]} on ${place.name}. ` : ''}{held.notice} Choose an account.</p>}
+            <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(chooseAccount(place, value, { computers, aiSources }, choice, suggestion))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
+            {held && <p role="status">{choice.suggested ? `The agent suggested ${AGENT_NAME[held.agent]} on ${place.name}. ${held.notice}` : held.reason} Choose an account.</p>}
             {account?.notice && <p role="status">{account.notice}</p>}
-            {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false })} options={[{ value: '', label: moveModelLabel(record, account, models, usual?.[account.agent]) }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
+            {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false, missingModel: '' })} options={[{ value: '', label: moveModelLabel(record, account, models, usual?.[account.agent]) }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
+            {choice.missingModel && <p role="status">{choice.missingModel}</p>}
           </div>
           {account && <>
             <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now. If the agent on ${old} is still working, Legan doesn’t use what it does, and stops it when ${old} is back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>

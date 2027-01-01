@@ -472,14 +472,24 @@ function limit(source = 'claude/mark/one', agent: OrderAccount['agent'] = 'claud
   return { source, agent, label: 'Plan', computers: [OFFICE.name], state: 'ready', costs: false, restsUntil: ago(-60) }
 }
 
+export const ReviewSuggestion: Story = {
+  ...suggested('limited'),
+  name: 'The dialog explains why a suggested account needs a choice',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    await waitFor(() => expect(dialog.getByText(/The agent suggested Codex on Office desktop. Its plan is used up until/)).toBeVisible())
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+  },
+}
+
 export const SuggestedAtLimit: Story = {
   ...suggested('limited'),
   name: 'Choosing a suggested account at its limit keeps the suggested model',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
     const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
-    await waitFor(() => expect(dialog.getByText(/The agent suggested Codex on Office desktop. Its plan is used up until/)).toBeVisible())
-    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Choose an account'))
     await userEvent.click(dialog.getByLabelText('Agent and account'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
     await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent(/Luna/))
@@ -510,7 +520,7 @@ export const LateAccounts: Story = {
     await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Claude'), { timeout: 5000 })
     reply([limit()])
     await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Choose an account'))
-    await expect(dialog.getByText(/Its plan is used up until/)).toBeVisible()
+    await expect(dialog.getByText(/The plan for Claude Code.* is used up until/)).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(button).toHaveFocus())
@@ -588,5 +598,32 @@ export const ChargeOnPhone: Story = {
     await expect(charge).toBeVisible()
     await expect(charge.scrollWidth).toBeLessThanOrEqual(charge.clientWidth)
     await expect(charge.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
+  },
+}
+
+export const KnownCharge: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      update(() => ({
+        agentAccounts: ACCOUNTS.filter(one => one.machine !== OFFICE.id),
+        aiSources: [{ id: 'local', machine: OFFICE.id, agent: 'claude', name: 'Local', source: 'asrc_local/1', kind: 'local', host: 'localhost', state: 'ready', model: 'local-model' }],
+      }))
+      return path
+    },
+    beforeEach: [taking(never), () => orderServer({ accounts: [{ ...limit('asrc_local/1'), restsUntil: null }] }).install()],
+  }),
+  name: 'A failed refresh keeps the cost this dialog already knows',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Local')
+    orderCalls.accounts = async () => { throw new Error('Unavailable') }
+    askAccountsAgain()
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await screen.findByRole('menuitemradio', { name: /Local/ })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menuitemradio')).toBeNull())
+    await expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Local')
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
   },
 }

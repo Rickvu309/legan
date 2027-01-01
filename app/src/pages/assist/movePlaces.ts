@@ -8,7 +8,7 @@ import type { AppState } from '../../lib/store.ts'
 
 type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'>
 type Known = { computers?: readonly Computer[] | undefined; agentAccounts?: AppState['agentAccounts']; aiSources?: readonly AiSource[] | undefined }
-type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; notice?: string; limited?: boolean }
+type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; notice?: string; reason?: string; limited?: boolean }
 export type MovePlace = { id: string; name: string; accounts: MoveAccount[] }
 export type Limits = { stale?: boolean; accounts: readonly OrderAccount[]; at: Date }
 
@@ -46,13 +46,14 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
       const reset = until && untilText(until, limits.at)
       const name = [label, charge, reset && `limit until ${reset}`].filter(Boolean).join(' · ')
       const notice = [charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
-      return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, notice }]
+      const reason = reset ? `The plan for ${label} is used up until ${reset}.` : charge ? `${label} may cost money per use.` : `${label} is available again.`
+      return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, notice, reason }]
     })
     return there.length ? [{ id: one.id, name: names.get(one.id) ?? one.name, accounts: there }] : []
   })
 }
 
-type Destination = { computerChosen?: boolean; held?: string; machine: string; source: string | null; agent: Account['agent'] | null; model: string; preferred: string | null; suggested: boolean; explicit?: boolean }
+type Destination = { missingModel?: string; computerChosen?: boolean; held?: string; machine: string; source: string | null; agent: Account['agent'] | null; model: string; preferred: string | null; suggested: boolean; explicit?: boolean }
 
 function available(accounts: MoveAccount[]) {
   const allowed = accounts.filter(one => !one.needsChoice)
@@ -83,10 +84,17 @@ export function checkDestination(places: MovePlace[], choice: Destination | null
   return available(options).includes(account) ? choice : { ...choice, held: choice.source, source: null }
 }
 
-export function chooseAccount(place: MovePlace, value: string, suggestion?: MoveSuggestion) {
+export function chooseAccount(place: MovePlace, value: string, known: Known, previous: Destination, suggestion?: MoveSuggestion): Destination | null {
   const chosen = atComputer(place, value, true)
-  if (chosen && suggestion && suggestion.machine === place.id && suggestion.source === value && suggestion.agent === chosen.agent) return { ...chosen, model: suggestion.model ?? '' }
-  return chosen
+  if (!chosen) return null
+  const returning = previous.held === value && previous.agent === chosen.agent && previous.machine === place.id
+  const suggested = suggestion?.machine === place.id && suggestion.source === value && suggestion.agent === chosen.agent
+  const model = returning ? previous.model : suggested ? suggestion.model : null
+  if (!model) return chosen
+  const offered = destinationOf([place], chosen, known)?.models.some(one => one.value === model)
+  if (offered) return { ...chosen, model }
+  const missingModel = returning && !previous.suggested ? 'The model you chose isn’t available here any more.' : 'The suggested model isn’t available here any more.'
+  return { ...chosen, missingModel }
 }
 
 export function destinationOf(places: MovePlace[], choice: Destination | null, { computers, aiSources }: Known) {

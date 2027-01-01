@@ -208,8 +208,41 @@ for (const news of [{ limited: true }, { needsChoice: true }]) {
     assert.equal(checkDestination(places, held)?.source, null)
     assert.equal(destinationOf(changed, initial, inventory(['luna'])), null)
     assert.equal(firstDestination(changed, other.value, offer)?.held, plan.value)
-    const picked = chooseAccount(changed[0]!, plan.value, offer)
+    const picked = chooseAccount(changed[0]!, plan.value, inventory(['luna']), held, offer)
     assert.deepEqual(destinationOf(changed, checkDestination(changed, picked), inventory(['luna']))?.pick, { machine: 'office', source: plan.value, model: 'luna' })
     assert.equal(destinationOf(changed, picked, inventory([])), null)
   })
 }
+
+test('a suggested account can be chosen after its model disappears, even at the plan limit', () => {
+  for (const limited of [false, true]) {
+    const office = { ...places[0]!, accounts: [other, { ...plan, limited }] }
+    const before = limited ? firstDestination([office], other.value, offer)! : atComputer(office, other.value, true)!
+    const known = inventory(['sol'])
+    const chosen = chooseAccount(office, plan.value, known, before, offer)
+    assert.match(chosen!.missingModel!, /suggested model/)
+    assert.equal(chosen?.model, '')
+    assert.deepEqual(destinationOf([office], chosen, known)?.pick, { machine: office.id, source: plan.value })
+  }
+})
+
+test('a person can keep their own model when they choose the same account after a new limit', () => {
+  const office = { ...places[0]!, accounts: [other, { ...plan, limited: true }] }
+  const initial = firstDestination(places, plan.value, offer)!
+  for (const model of ['sol', '']) {
+    const held = checkDestination([office], { ...initial, model, suggested: false })!
+    assert.equal(held.source, null)
+    const picked = chooseAccount(office, plan.value, inventory(['luna', 'sol']), held, offer)
+    assert.equal(picked?.model, model)
+  }
+})
+
+test('after a person chooses a computer only its own accounts count as alternatives', () => {
+  const office = { ...places[0]!, accounts: [{ ...plan, limited: true }] }
+  const options = [office, places[1]!]
+  const initial = atComputer(office, plan.value)!
+  assert.equal(checkDestination(options, initial)?.source, null)
+  const chosen = { ...initial, computerChosen: true }
+  assert.equal(checkDestination(options, chosen)?.source, plan.value)
+  assert.equal(destinationOf(options, chosen, inventory([]))?.pick.machine, office.id)
+})
