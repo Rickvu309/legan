@@ -7,9 +7,10 @@ import { whyFor } from './talkWords.ts'
 import type { WorkItem } from './work.ts'
 
 export type RowEnd = { state: 'waits' | 'waits_for_chat' | 'works' | 'done' | 'failed' | 'stopped'; why: string | null }
-export type Asking = { goesOn: boolean; isSameRequest: boolean }
+export type Asking = { goesOn: boolean; isSameRequest: boolean; saidNo?: boolean }
 export type Shown = Pick<SubagentsTalk, 'kind' | 'state' | 'round' | 'mostRounds' | 'openPoints' | 'messages' | 'needsYou' | 'mayStop' | 'why'>
 
+const SAID_NO = 'You said no, so the review ended.'
 const ON_ITS_WAY: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 const GOES: ReadonlySet<RowEnd['state']> = new Set(['waits', 'waits_for_chat', 'works'])
 const STOPS: ReadonlySet<RowEnd['state']> = new Set(['waits', 'waits_for_chat'])
@@ -33,7 +34,7 @@ function reviewState(newest: TalkRow, end: RowEnd, standing: Standing, isStopped
   if (GOES.has(end.state)) return 'waits'
   if (end.state === 'failed' || end.state === 'stopped') return end.state
   if (standing.is === 'agreed' || standing.is === 'undecided') return standing.is
-  return asking.goesOn ? 'open' : 'left'
+  return asking.saidNo ? 'stopped' : asking.goesOn ? 'open' : 'left'
 }
 
 const stateOfRow = ({ kind, stoppedBy }: TalkRow, { state }: RowEnd): SubagentsTalkState => (kind === 'work' ? state : stoppedBy === 'person' ? 'stopped' : state === 'done' ? 'answered' : state)
@@ -50,6 +51,6 @@ export function shownOf({ latest, review, messages }: Talk, ends: ReadonlyMap<st
   return {
     kind: isReview ? 'review' : row.kind === 'work' ? 'work' : 'question', state, round: isReview ? standing.round + Number(isUnanswered) : 0, mostRounds: MOST_ROUNDS,
     openPoints: isReview && (state === 'open' || state === 'undecided' || state === 'left') ? standing.open?.points.length ?? 0 : 0, messages,
-    needsYou: state === 'undecided' && asking.isSameRequest, mayStop: state === 'open' || latest.some(one => STOPS.has(ends.get(one.run)!.state)), why: state === 'failed' ? end.why : null,
+    needsYou: state === 'undecided' && asking.isSameRequest, mayStop: state === 'open' || latest.some(one => STOPS.has(ends.get(one.run)!.state)), why: state === 'failed' ? end.why : isReview && state === 'stopped' && asking.saidNo && !isStopped && end.state === 'done' ? SAID_NO : null,
   }
 }

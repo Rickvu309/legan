@@ -29,11 +29,13 @@ export const subagentCalls = {
   stop: (id: string): Promise<{ stopped: number }> => api().request<{ stopped: number }>('POST', `${path(id)}/stop`),
   stopAll: (id: string): Promise<{ stopped: number }> => api().request<{ stopped: number }>('POST', `${path(id)}/stop-all`),
   dismissMove: (id: string, suggestion: string) => api().request('POST', `${path(id)}/move-suggestions/${encodeURIComponent(suggestion)}/dismiss`),
-  answer: (id: string, wish: string, which: 'yes' | 'no'): Promise<SubagentsWishAnswer> => api().request<SubagentsWishAnswer>('POST', `${path(id)}/wishes/${encodeURIComponent(wish)}/${which}`),
+  answer: (id: string, wish: string, which: 'yes' | 'no', shows?: string): Promise<SubagentsWishAnswer> => api().request<SubagentsWishAnswer>('POST', `${path(id)}/wishes/${encodeURIComponent(wish)}/${which}`, shows ? { json: { shows } } : {}),
   earlier: (id: string, before: string | null): Promise<SubagentsEarlierTalks> => api().request<SubagentsEarlierTalks>('GET', `${path(id)}/talks${before === null ? '' : `?before=${encodeURIComponent(before)}`}`),
   talk: (talk: string, before: string | null): Promise<SubagentsTalkText> => api().request<SubagentsTalkText>('GET', `/subagents/talks/${encodeURIComponent(talk)}${before === null ? '' : `?before=${encodeURIComponent(before)}`}`),
   stopTalk: (id: string, talk: string): Promise<{ stopped: number }> => api().request<{ stopped: number }>('POST', `${path(id)}/talks/${encodeURIComponent(talk)}/stop`),
 }
+
+export const readAgain = async (id: string): Promise<void> => keep(id, await subagentCalls.read(id))
 
 export const useSubagentsRead = (id: string): SubagentsChat | null => useSyncExternalStore(listen, () => reads.get(id) ?? null)
 
