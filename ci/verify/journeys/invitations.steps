@@ -167,8 +167,8 @@ see-no This link doesn’t lead to a workspace you can open
 server-refuses {link}
 tab B
 click button Invite
-fill textbox Your name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
+find-no textbox Your name
 click button Invite
 find button Copy link
 click button Close
