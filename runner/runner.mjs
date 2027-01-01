@@ -80,6 +80,7 @@ const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
+const CUT_OFF = new Set(['fail', 'stop', 'closed', 'leaseLost', 'revoked', 'restarted'])
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
@@ -211,6 +212,7 @@ export function createRunner({
     if (!next) return false
     if (input.type !== 'acked') log(`run ${run.id}: ${run.state} → ${next.state}`)
     if (run.state === 'running') sendRest(run)
+    if (CUT_OFF.has(input.type) || input.event?.type === 'failed') accounts.lookAnew(run.agent)
     run.state = next.state
     if (run.early && run.state !== 'uploading') run.work.abort()
     for (const effect of next.effects) {

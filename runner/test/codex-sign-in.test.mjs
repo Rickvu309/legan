@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { markSignedIn, watchAccounts } from '../accounts.mjs'
-import { usesSignInFile } from '../codex-sign-in.mjs'
+import { keepCodexSignIn, usesSignInFile } from '../codex-sign-in.mjs'
 import { legan } from '../home.mjs'
 import { UNIX } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -41,7 +41,7 @@ async function started(t, { config = { config: {} } } = {}) {
   mkdirSync(folder)
   withEnv(t, { CODEX_HOME: folder })
   const auth = join(folder, 'auth.json')
-  const time = { now: 10 * MINUTE, ticks: 0, version: '0.177.3' }
+  const time = { now: Date.now() + 10 * MINUTE, ticks: 0, version: '0.177.3' }
   const command = fakeAgent(dir, 'codex-program', PROGRAM(dir, folder))
   const home = legan(join(dir, 'home'))
   const logged = []
@@ -113,6 +113,46 @@ test('a sign-in file that was replaced with the same size and the same time is s
   writeFileSync(auth, signIn('lan@example.org'))
   utimesSync(auth, time, time)
   assert.deepEqual(await check(), FRESH, 'written again in its place')
+})
+
+test('a sign-in file that was just written is not remembered by its times, because it can be written again in the same moment', async t => {
+  const { check, auth, folder, time } = await started(t)
+  const write = (path, text) => { writeFileSync(path, text); return Date.now() }
+  for (const [path, text] of [[auth, signIn('lan@example.org')], [join(folder, 'config.toml'), 'model = "a"\n']]) {
+    for (const later of [0, 2000, -10 * MINUTE]) {
+      time.now = write(path, text) + later
+      for (let i = 0; i < 2; i++) assert.deepEqual(await check(), FRESH, `${path} ${later}`)
+    }
+    time.now = Date.now() + 4000
+    assert.deepEqual(await check(), FRESH)
+    assert.deepEqual(await check(), KEPT)
+  }
+  time.now = write(auth, signIn('lan@example.org'))
+  await check()
+  write(auth, signIn('mai@example.org'))
+  assert.deepEqual(await check(), ['account_changed', 1], 'written again with the same size')
+})
+
+test('a check counts from three seconds after the last change of a file', () => {
+  const seen = { state: 'in', inFile: true, account: { method: 'chatgpt', fingerprint: 'made-up' } }
+  for (const [age, isKept] of [[-1, false], [0, false], [2999, false], [3000, true]]) {
+    const kept = keepCodexSignIn({ clock: () => 10_000, ticks: () => 0 })
+    const now = { mark: 'same', changedAt: 10_000 - age }
+    kept.keep(seen, kept.begin(), now, now)
+    assert.equal(kept.known(now), isKept ? seen : null, String(age))
+  }
+})
+
+test('Legan never opens the sign-in file: with one that only Codex can read, what Codex says counts', UNIX, async t => {
+  const { check, auth, dir } = await started(t)
+  const store = join(dir, 'key-store.json')
+  writeFileSync(store, signIn('lan@example.org'))
+  chmodSync(auth, 0o000)
+  assert.deepEqual(await check(), FRESH)
+  assert.deepEqual(await check(), KEPT, 'known by its place, size and times alone')
+  chmodSync(auth, 0o200)
+  writeFileSync(store, signIn('mai@example.org'))
+  assert.deepEqual(await check(), ['account_changed', 1])
 })
 
 test('a sign-in file behind a link is followed to where it points', UNIX, async t => {
@@ -247,4 +287,47 @@ require(${JSON.stringify(real)})`)
   rmSync(join(gate, 'hold'))
   await ctx.backend.settled(run.id)
   assert.equal(ctx.backend.events(run.id).at(-1).type, 'done')
+})
+
+test('after a turn of Codex that failed or was stopped, the next one checks the sign-in in full', UNIX, async t => {
+  const ctx = await setup(t)
+  const own = join(ctx.dir, 'own-codex')
+  mkdirSync(own)
+  writeFileSync(join(own, 'auth.json'), '{}')
+  withEnv(t, { CODEX_HOME: own })
+  const [asked, stays] = ['asked', 'stays'].map(name => join(ctx.dir, name))
+  const real = ctx.commands.codex
+  ctx.commands.codex = fakeAgent(ctx.dir, 'counted-codex', `const fs = require('node:fs')
+if (process.argv[2] === 'login') fs.appendFileSync(${JSON.stringify(asked)}, 'x')
+if (process.argv[2] === 'exec' && fs.existsSync(${JSON.stringify(stays)})) {
+  fs.appendFileSync(${JSON.stringify(stays)}, 'x')
+  setInterval(() => {}, 1000)
+} else require(${JSON.stringify(real)})`)
+  writeFileSync(join(ctx.dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email: 'lan@example.org', planType: 'plus' } }))
+  ctx.start({ clock: () => Date.now() + 10 * MINUTE })
+  const machine = ctx.backend.machines.get(ctx.config.machineId)
+  const account = () => machine.accounts?.find(({ agent }) => agent === 'codex')
+  await eventually(account, 'the account')
+  const { method, fingerprint } = account()
+  const count = () => readFileSync(asked, 'utf8').length
+  const turn = async (prompt, during = () => {}) => {
+    const before = count()
+    const run = ctx.backend.queueRun({ agent: 'codex', prompt, signIn: { method, fingerprint } })
+    await during(run)
+    await ctx.backend.settled(run.id)
+    return [ctx.backend.events(run.id).at(-1).type, count() - before]
+  }
+  assert.deepEqual(await turn('Write a note.'), ['done', 1])
+  assert.deepEqual(await turn('Write a note.'), ['done', 0])
+  assert.deepEqual(await turn('[ends]{"words":"made-up trouble","inside":true}\n'), ['failed', 0])
+  assert.deepEqual(await turn('Write a note.'), ['done', 1])
+  writeFileSync(stays, '')
+  const stopped = await turn('Write a note.', async run => {
+    await eventually(() => readFileSync(stays, 'utf8'), 'the turn to work')
+    ctx.backend.askStop(run.id)
+  })
+  assert.deepEqual(stopped, ['stopped', 0])
+  rmSync(stays)
+  assert.deepEqual(await turn('Write a note.'), ['done', 1])
+  assert.deepEqual(await turn('Write a note.'), ['done', 0])
 })

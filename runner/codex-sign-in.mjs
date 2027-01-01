@@ -1,64 +1,48 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { settingsFiles } from './codex-address.mjs'
 import { programFile } from './reach.mjs'
 
 const KEPT_MS = 5 * 60_000
-const MOST_BYTES = 1024 * 1024
+const SETTLED_MS = 3000
 const FROM_ELSEWHERE = ['CODEX_API_KEY', 'CODEX_ACCESS_TOKEN']
 const secret = randomBytes(32)
 
 const seal = value => createHmac('sha256', secret).update(value).digest('hex')
-const text = value => typeof value === 'string' && value !== ''
-const placeOf = (path, { dev, ino, size, mtimeNs, ctimeNs }) => [path, ...[dev, ino, size, mtimeNs, ctimeNs].map(String)]
 
 function fileNow(path) {
   const at = realpathSync(path)
-  const open = openSync(at, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
-  try {
-    const stat = fstatSync(open, { bigint: true })
-    if (!stat.isFile() || stat.size > MOST_BYTES) throw Object.assign(new Error('Not a plain file.'), { code: 'NOT_PLAIN' })
-    const content = readFileSync(open)
-    return { content, mark: [...placeOf(at, stat), seal(content)] }
-  } finally {
-    closeSync(open)
-  }
+  const stat = statSync(at, { bigint: true })
+  if (!stat.isFile()) throw Object.assign(new Error('Not a plain file.'), { code: 'NOT_PLAIN' })
+  return { mark: [at, ...[stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String)], changedAt: Math.max(Number(stat.mtimeNs / 1_000_000n), Number(stat.ctimeNs / 1_000_000n)) }
 }
 
 function settingNow(path) {
   try {
-    return fileNow(path).mark
+    return fileNow(path)
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return { mark: null, changedAt: -Infinity }
     throw error
   }
-}
-
-function methodIn(content) {
-  const { tokens, OPENAI_API_KEY: key } = JSON.parse(content)
-  return text(tokens?.access_token) ? 'chatgpt' : text(key) ? 'api_key' : null
-}
-
-function programNow(command) {
-  const file = programFile(command)
-  return file ? placeOf(file, statSync(file, { bigint: true })) : null
 }
 
 export function codexSignInNow({ command, version, about = [], env = process.env }) {
   if (!version || FROM_ELSEWHERE.some(name => env[name])) return null
   try {
     const folder = resolve(env.CODEX_HOME || join(homedir(), '.codex'))
-    const { content, mark } = fileNow(join(folder, 'auth.json'))
-    const method = methodIn(content)
-    const program = programNow(command)
-    if (!method || !program) return null
-    return { method, mark: seal(JSON.stringify([mark, settingsFiles({ own: folder }).map(settingNow), program, version, Object.entries(env).toSorted(([a], [b]) => (a < b ? -1 : 1)), about])) }
+    const program = programFile(command)
+    if (!program) return null
+    const files = [fileNow(join(folder, 'auth.json')), ...settingsFiles({ own: folder }).map(settingNow)]
+    const marks = [...files, fileNow(program)].map(({ mark }) => mark)
+    return { mark: seal(JSON.stringify([marks, version, Object.entries(env).toSorted(([a], [b]) => (a < b ? -1 : 1)), about])), changedAt: Math.max(...files.map(({ changedAt }) => changedAt)) }
   } catch {
     return null
   }
 }
+
+const METHODS = new Set(['chatgpt', 'api_key'])
 
 const USUAL = {
   cli_auth_credentials_store: ['file'], model_provider: ['openai'], chatgpt_base_url: ['https://chatgpt.com/backend-api/', 'https://chatgpt.com/backend-api'],
@@ -79,7 +63,7 @@ export function keepCodexSignIn({ clock = Date.now, ticks = () => performance.no
     begin: () => ({ round, at: clock(), tick: ticks() }),
     keep(seen, { round: began, ...times }, before, after) {
       if (began !== round) return
-      const isSure = before && after?.mark === before.mark && seen.state === 'in' && seen.inFile && seen.account.method === before.method && (before.method === 'api_key' || seen.account.fingerprint !== null)
+      const isSure = before && after?.mark === before.mark && times.at - before.changedAt >= SETTLED_MS && seen.state === 'in' && seen.inFile && METHODS.has(seen.account.method) && (seen.account.method === 'api_key' || seen.account.fingerprint !== null)
       kept = isSure ? { ...times, mark: before.mark, seen } : null
     },
     forget() {
