@@ -257,7 +257,7 @@ for (const how of ['comment first, one by one', 'comment first, both waiting', '
     }
     assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
     assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'])
-    const prompts = [(await (how.startsWith('comment') ? c.answeredNextLook() : c.answered())).prompt]
+    const prompts = [(await (how === 'forward first, both waiting' ? c.answered() : c.answeredNextLook(how !== 'one server each'))).prompt]
     for (const more of await c.computer.claim()) prompts.push(more.prompt)
     assert.match(prompts.join('\n'), /Summarise this/)
     assert.match(prompts.join('\n'), /The letter from Binh/)
