@@ -14,7 +14,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   for (const who of [member, colleague, admin]) Object.assign(who.headers, named(who))
   const screen = async (who: typeof owner) => (await who.ok<{ computers: { id: string }[] }>('GET', '/machines')).computers
   const snapshot = async (who: typeof owner) => await who.ok<{ records: { collection: string; id: string; data: object }[] }>('GET', '/sync/snapshot')
-  const mine = await standInComputer(place, owner, 'Workbench', { proxy: { address: '100.64.0.9:47810', name: null } })
+  const mine = await standInComputer(place, owner, 'Workbench', { proxy: { address: '100.64.0.9:47810', name: null } }, 'api_key')
   const holder = await standInComputer(place, owner, 'Code storage', { proxy: { address: '100.64.0.10:47810', name: null } })
   const id = mine.machineId
   const machine = parseId('mach', id)

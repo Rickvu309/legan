@@ -405,7 +405,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     },
 
     async tidy() {
-      const { rowCount } = await db.query("update runs_waiting set message = '', sent = null, said = null where from_session is null and sent is not null and state = 'stopped' and ended_at < $1", [new Date(clock.now().getTime() - KEPT_MS)])
+      const { rowCount } = await db.query("update runs_waiting set message = '', sent = null, said = null where id in (select id from runs_waiting where from_session is null and sent is not null and state = 'stopped' and ended_at < $1 for update skip locked)", [new Date(clock.now().getTime() - KEPT_MS)])
       let erased = rowCount ?? 0
       const { rows: writers } = await db.query<{ accountId: AccountId; person: AccountId; session: string }>(
         `select account_id as "accountId", person_id as person, min(session_id) as session from runs_waiting where from_session is null and sent is not null group by account_id, person_id`)
