@@ -128,6 +128,25 @@ export const NotAgreed: Story = {
   },
 }
 
+const WENT = [
+  message('m1', 'asks', 2, 'Please check this contract.', { files: [{ id: 'f1', name: 'contract.md', outside: false }, { id: 'f2', name: 'mail-from-the-client.md', outside: true }] }),
+  message('m2', 'answers', 3, 'The notice period is missing.', { end: { state: 'open', points: POINTS.slice(0, 1), why: null } }),
+  message('m3', 'asks', 5, 'I added it.', { round: 2, files: [{ closed: true }] }),
+]
+
+export const FilesWentAlong: Story = {
+  ...open([talk('waits')], { title: 'Plan the business trip to Đà Nẵng', read: async () => text(talk('waits'), { messages: WENT, open: null }) }),
+  name: 'Each message of a talk shows the files that went along with it',
+  play: async ({ canvasElement }) => {
+    const c = await section(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: show }))
+    const first = within(await c.findByRole('list', { name: '2 files went along:' }))
+    await expect(first.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['contract.md', 'mail-from-the-client.mdText from someone else'])
+    await expect(within(c.getByRole('list', { name: '1 file went along:' })).getByText('A file that is no longer here')).toBeVisible()
+    await expect(first.getByRole('button', { name: 'contract.md' })).toBeVisible()
+  },
+}
+
 export const NotAgreedStill: Story = {
   ...open([UNDECIDED]),
   name: 'Two chats did not agree, open: the page stays where it was, and the open points are in sight',

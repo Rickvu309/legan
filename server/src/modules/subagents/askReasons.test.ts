@@ -56,13 +56,13 @@ const failsOnce = (s: Bench, error: Error) => {
 }
 
 test('when the account of that chat is at its limit, the chat that asked hears when it is back, and the person the limit', async () => {
-  const { s, main, row } = await refusedLater(s => failsOnce(s, new NotStarted({ ok: false, reason: 'plan_limit', until: UNTIL, text: 'At its limit.' })))
+  const { s, main, row } = await refusedLater(at => failsOnce(at, new NotStarted({ ok: false, reason: 'plan_limit', until: UNTIL, text: 'At its limit.' })))
   assert.equal(row.reason, 'plan_limit')
   assert.equal((await pageOf(s).talk(main.sessionId)).why, 'Its AI account has reached its limit.')
   assert.match((await news(s, main)).at(-1)!, /its AI reached its plan limit\. It can go on at 2027-03-05 14:30 UTC/)
 })
 
 test('when the chat that asked may no longer use that chat, the person reads that', async () => {
-  const { s, main } = await refusedLater(s => failsOnce(s, closed()))
+  const { s, main } = await refusedLater(at => failsOnce(at, closed()))
   assert.equal((await pageOf(s).talk(main.sessionId)).why, 'The chat that asked may no longer use that chat.')
 })

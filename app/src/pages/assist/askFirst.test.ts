@@ -5,6 +5,7 @@ import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/i
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
 const { alsoLine, askedAloud, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
+const { goesLine, mayBeSent, wentLine } = await import('./filesAlong.ts')
 const { moveSign } = await import('./seesSubagents.ts')
 const { workList } = await import('./workList.ts')
 
@@ -57,6 +58,16 @@ test('each kind has its own words', () => {
   assert.match(alsoLine(wish('a', { kind: 'work' })), /read that chat, write to it and give it more work/)
   assert.match(alsoLine(wish('a', { text: null })), /can’t be sent/)
   assert.match(alsoLine(wish('a', { kind: 'read', text: '' })), /^Allow lets it read/)
+})
+
+test('a message with files says what Send allows for them, and one with a deleted file can’t be sent', () => {
+  const file = (name: string) => ({ id: name, name, outside: false })
+  assert.equal(alsoLine(wish('a', { files: [file('a.md')] })), 'Send also lets it read that chat, write to it again and send newer versions of this file there until this request is done.')
+  assert.match(alsoLine(wish('a', { review: true, files: [file('a.md'), file('b.md')] })), /^The two chats go on[^]* newer versions of these files there/)
+  const gone = wish('a', { files: [file('a.md'), { closed: true }] })
+  assert.equal(alsoLine(gone), 'A file of this message was deleted or is private now. So it can’t be sent.')
+  assert.deepEqual([wish('a'), wish('a', { files: [file('a.md')] }), gone, wish('a', { text: null })].map(mayBeSent), [true, true, false, false])
+  assert.deepEqual([goesLine([file('a')]), goesLine(Array.from({ length: 10 }, () => file('a'))), wentLine([file('a')]), wentLine([file('a'), { closed: true }])], ['1 file goes along:', '10 files go along:', '1 file went along:', '2 files went along:'])
 })
 
 test('a long text is cut at letters or lines, and never inside a letter', () => {

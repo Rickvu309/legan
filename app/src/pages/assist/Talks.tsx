@@ -6,6 +6,8 @@ import { hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { seesSubagents } from './seesSubagents.ts'
 import { startOf } from './askFirst.ts'
+import { OUTSIDE, wentLine } from './filesAlong.ts'
+import { FilesAlong } from './FilesAlong.tsx'
 import { FoldedText, VisibleText } from './FoldedText.tsx'
 import { usePendingReplies } from './replies.ts'
 import { StopButton } from './SubagentsBlock.tsx'
@@ -17,16 +19,16 @@ import './talks.css'
 
 type Loaded = Pick<SubagentsTalkText, 'messages' | 'before' | 'open'>
 
-const OUTSIDE = 'Text from someone else'
-
 const Facts = ({ facts }: { facts: readonly (string | false | null)[] }) => <span className="ses-sub-facts">{facts.map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
 
 const Points = ({ points }: { points: readonly SubagentsPoint[] }) => (
   <ol className="ses-talk-points">{points.map(({ number, text }) => <li key={number} value={number} dir="auto"><VisibleText text={text} /></li>)}</ol>
 )
 
-const Said = ({ message: { text, missing } }: { message: SubagentsTalkMessage }) =>
-  text === null ? <p className="ses-why">{GONE[missing ?? 'closed']}</p> : text ? <FoldedText text={text} start={startOf(text)} /> : null
+const Said = ({ message: { text, missing, files } }: { message: SubagentsTalkMessage }) => text === null ? <p className="ses-why">{GONE[missing ?? 'closed']}</p> : <>
+  {text && <FoldedText text={text} start={startOf(text)} />}
+  <FilesAlong files={files} line={wentLine} />
+</>
 
 function Ended({ end }: { end: NonNullable<SubagentsTalkMessage['end']> }) {
   if (end.state === 'open') return end.points.length ? <><p className="ses-why">Points still open:</p><Points points={end.points} /></> : <p className="ses-why">Not agreed yet</p>

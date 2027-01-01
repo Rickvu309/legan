@@ -145,7 +145,7 @@ For one request, agents can send 20 messages to other chats. Then the chat says 
 
 ### See and stop a talk
 
-Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message.
+Both chats list these talks under **Talks with other chats**. Select **Show talk** to read every message. Under a message you see the files that went along with it.
 
 <Screenshot story="pages-talks--agreed-still" alt="Talks with other chats: one review waits for its answer in round 2 of 5, and another ended with Agreed after 2 rounds" />
 
@@ -167,6 +167,8 @@ With **Ask me first**, the chat shows **Needs input** when an agent wants to use
 <Screenshot story="pages-ask-first--review-still" alt="Claude Code wants a review from another chat. The card shows the name of that chat, the whole message, and the buttons Send and Don't send" />
 
 - **A yes counts until your next message.** Until then the agent can use that chat again without a question. If you agreed to a message, it can also read that chat. If you agreed to work, it can also write to it.
+- **Files that go along are listed by name.** Select a name to see the file before you send it. **Text from someone else** marks a file that didn't come from you. Your yes counts for these names, also when the agent writes a newer version of the file. For another name, Legan asks you again.
+- **If a file changes its mark before you answer,** Legan sends nothing and shows you the message again. If a file was deleted, the message can't be sent.
 - **A no counts until your next message too.** The agent goes on without that chat.
 - **A chat you name with `@` needs no question**, from then on in that chat.
 - **A sub-agent can't ask you.** Its main agent asks instead.
