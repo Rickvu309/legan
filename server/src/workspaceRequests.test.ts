@@ -204,6 +204,7 @@ const requireReader = [
   'POST /api/runs/chats/:id/web',
   'GET /api/runs/waiting/:id',
   'POST /api/runs/waiting/:id/send',
+  'POST /api/runs/waiting/:id/now',
   'POST /api/runs/waiting/:id/remove',
   'POST /api/runs/:id/stop',
   'POST /api/runs/:id/answer',

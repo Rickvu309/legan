@@ -45,6 +45,7 @@ const SERVED = [
   ['POST', '/api/runner/grants/open', 400],
   ['POST', '/api/runner/grants/redeem', 400],
   ['POST', '/api/runner/grants/beat', 400],
+  ['POST', '/api/runner/grants/handover', 400],
   ['POST', '/api/runner/grants/finish', 400],
   ['POST', `/api/runner/runs/${RUN}/events`, 400],
   ['POST', `/api/runner/runs/${RUN}/names`, 400],

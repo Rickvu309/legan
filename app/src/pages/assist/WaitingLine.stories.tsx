@@ -224,6 +224,17 @@ export const AfterStop: Story = {
   },
 }
 
+export const AfterAWhileAway: Story = {
+  ...open('done', LINE.map(one => ({ ...one, state: 'paused' as const, reason: 'away' }))),
+  name: 'After Legan was away for a while the messages wait for the person, and Send starts one',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await expect(c.getAllByText('Waits, because Legan was away for a while. Send it if you still want it.')).toHaveLength(2)
+    await userEvent.click(await button(c, 'Send', TRAIN))
+    await waitFor(() => expect(asked).toEqual([['send', 'wait-0']]))
+  },
+}
+
 export const AfterAFailure: Story = {
   ...open('failed', LINE),
   name: 'After failed work one Send lets the whole line go on, from its first message',

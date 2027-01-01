@@ -12,6 +12,7 @@ test('stored html keeps only b, i, u, s, code and safe links, in one nesting ord
   assert.equal(sanitizeHtml('<strong>Bold <em>both</em></strong> <span style="font-style:italic">it</span>'), '<b>Bold <i>both</i></b> <i>it</i>')
   assert.equal(sanitizeHtml('<a href="javascript:alert(1)">x</a><script>bad()</script> <a href="https://linear.app" onclick="x">ok</a>'), 'x <a href="https://linear.app">ok</a>')
   assert.equal(sanitizeHtml('<b style="font-weight:normal"><span>Docs paste</span></b>'), 'Docs paste')
+  assert.equal(sanitizeHtml('&constructor; &amp;'), '&amp;constructor; &amp;')
   assert.equal(sanitizeHtml('a &lt;b&gt; &amp; c'), 'a &lt;b&gt; &amp; c')
   assert.equal(toHtml(parseInline('<code><b>x</b></code>')), '<code><b>x</b></code>')
 })

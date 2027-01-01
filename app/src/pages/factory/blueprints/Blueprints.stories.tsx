@@ -65,12 +65,38 @@ export const BlueprintNothingLinked: Story = {
   },
 }
 
+const reminder = (empty: boolean) => `<!doctype html><html data-design><head><title>Payment reminders / ${empty ? 'Empty' : 'Scheduled'}</title>
+<style>
+body{margin:0;padding:24px;background:#f5f6fa;font:14px system-ui;color:#20283b}
+main{max-width:680px;margin:auto;border:1px solid #e0e5ef;border-radius:14px;background:white;padding:24px}
+h2{margin:0 0 6px;font-size:19px}p{margin:0 0 22px;color:#606b81}
+section{border-top:1px solid #edf0f5;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
+small{display:block;color:#606b81;margin-top:4px}span{background:#e1f6ef;color:#09634e;border-radius:16px;padding:4px 10px;font-size:12px}
+</style></head><body><main><h2>Payment reminders</h2><p>Three days before each invoice is due</p>
+${empty ? '<section>No reminders scheduled</section>' : '<section><div>Northwind Studio<small>INV-1042, Jan 12</small></div><span>Scheduled</span></section><section><div>Maple Press<small>INV-1043, Jan 14</small></div><span>Scheduled</span></section>'}
+</main></body></html>`
+
 export const BlueprintDraft: Story = {
-  ...page('/blueprint/BP-1', { now, setup: draft() }),
+  ...page('/blueprint/BP-1', { now, setup: draft({ body: [
+    { id: 'intro', type: 'p', text: 'Show finance which reminders the hourly job will send next.' },
+    { id: 'scheduled', type: 'code', text: reminder(false) },
+    { id: 'empty', type: 'code', text: reminder(true) },
+  ] }) }),
   name: 'Blueprint, draft',
   play: async ({ canvasElement }) => {
     await expect(await primary(canvasElement, 'Approve')).toBeEnabled()
-    await expect(within(canvasElement).getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
+    await expect(canvas.getByRole('img', { name: /Northwind Studio INV-1042, Jan 12 Scheduled/ })).toBeVisible()
+    const frame = canvas.getByTitle('Payment reminders / Scheduled') as HTMLIFrameElement
+    await waitFor(() => expect(frame.contentDocument?.body.textContent).toContain('Northwind Studio'))
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Open full size' })[0]!)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Payment reminders / Scheduled' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Code' })[0]!)
+    await expect(canvas.getByRole('textbox', { name: 'Code' })).toHaveTextContent('INV-1042')
+    await userEvent.click(canvas.getByRole('button', { name: 'Preview' }))
   },
 }
 const FILES = 'Change src/reminders/job.ts and app/(portal)/clients/[id]/page.tsx, add src/reminders/quiet-hours.ts (new), read src/reminders/holidays.ts and keep docs/reminders.md.'

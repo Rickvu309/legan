@@ -15,11 +15,11 @@ export class ToolRefused extends Error {
 
 export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; listed: { name: string }; use(given: unknown): Promise<string> }
 
-export const tool = <S extends z.ZodType>(name: string, about: string, { reads, always = false, repeats = false, input, use }: { reads: boolean; always?: boolean; repeats?: boolean; input: S; use(given: z.output<S>): Promise<string> }): Tool =>
+export const tool = <S extends z.ZodType>(name: string, about: string, { reads, always = false, repeats = false, files, input, use }: { reads: boolean; always?: boolean; repeats?: boolean; files?: string; input: S; use(given: z.output<S>): Promise<string> }): Tool =>
   ({
     name, about, reads, input,
     get listed() {
-      return { name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false }, ...((always || repeats) && { _meta: { ...(always && { 'anthropic/alwaysLoad': true }), ...(repeats && { 'legan/repeats': 'same-id' }) } }) }
+      return { name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false }, ...((always || repeats || files) && { _meta: { ...(always && { 'anthropic/alwaysLoad': true }), ...(repeats && { 'legan/repeats': 'same-id' }), ...(files && { 'legan/files': files }) } }) }
     },
     use: async given => use(input.parse(given)),
   })

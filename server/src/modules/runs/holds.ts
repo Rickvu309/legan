@@ -2,8 +2,8 @@ import type { WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { Waiting } from './store.ts'
 
-export type WaitingBuild = { run: RunId; order: string; attempt: number; account: string }
-export type LimitedBuild = WaitingBuild & { endedAt: Date; resetsAt: string | null }
+export type WaitingBuild = { run: RunId; order: string; attempt: number; account: string; model: string | null }
+export type LimitedBuild = WaitingBuild & { endedAt: Date; resetsAt: string | null; window: string | null }
 export type BuildHold = (q: Queryable, accountId: AccountId, builds: { waiting: readonly WaitingBuild[]; limited: readonly LimitedBuild[] }) => Promise<ReadonlyMap<RunId, string>>
 
 export type HeldFor = { ask: BuildHold; accounts: ReadonlySet<AccountId> }
@@ -21,11 +21,11 @@ const ANSWER_MS = 2000
 const SAID_EVERY_MS = 60_000
 const REST_MS = 10_000
 
-type Build = { id: RunId; work: Extract<WorkSpec, { action: 'build' }> }
+type Build = { id: RunId; model: string | null; work: Extract<WorkSpec, { action: 'build' }> }
 
-const WAITING = `select id, work from runs_runs where account_id = $1 and state = 'queued' and claimed_at is null and work->>'action' = 'build' order by n`
+const WAITING = `select id, work, model from runs_runs where account_id = $1 and state = 'queued' and claimed_at is null and work->>'action' = 'build' order by n`
 
-export const LIMITED = `select id, work, ended_at, plan_limit->>'resetsAt' as resets_at from runs_runs
+export const LIMITED = `select id, work, model, ended_at, plan_limit->>'resetsAt' as resets_at, plan_limit->>'window' as window_name from runs_runs
   where account_id = $1 and ended_at > $2 and state = 'failed' and reason = 'plan_limit' and work->>'action' = 'build' order by ended_at`
 
 async function inTime<T>(tx: Tx, ask: (q: Queryable) => Promise<T>): Promise<T> {
@@ -59,7 +59,7 @@ async function inTime<T>(tx: Tx, ask: (q: Queryable) => Promise<T>): Promise<T> 
   }
 }
 
-const buildOf = ({ id, work }: Build): WaitingBuild => ({ run: id, order: work.order, attempt: work.attempt, account: work.account })
+const buildOf = ({ id, work, model }: Build): WaitingBuild => ({ run: id, order: work.order, attempt: work.attempt, account: work.account, model })
 
 export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, rules: { buildHold: HeldFor | null }) {
   const saidAt = new Map<AccountId, number>()
@@ -91,8 +91,8 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const said = await db.tx(async tx => {
         await tx.query('set transaction read only')
         return inTime(tx, async q => {
-          const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
-          return hold.ask(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+          const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null; window_name: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
+          return hold.ask(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at, window: row.window_name })) })
         })
       })
       return { held: new Map(waiting.flatMap(({ run }) => {

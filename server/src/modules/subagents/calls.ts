@@ -3,6 +3,7 @@ import type { Queryable, Tx } from '../../platform/index.ts'
 import type { Holding } from './keys.ts'
 
 export const CALL = 'legan-call-id'
+export const FILES = 'legan-files'
 type Call = Pick<Holding, 'runId' | 'call'>
 
 export const callIn = (header: string | undefined): string | undefined => (header && /^[0-9a-f]{32}$/.test(header) ? header : undefined)

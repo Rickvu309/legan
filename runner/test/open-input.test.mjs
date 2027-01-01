@@ -396,7 +396,7 @@ test('a server that refuses the news of a message gets the rest of the work, wit
   const { events, last } = await over(run)
   assert.deepEqual([last.type, messages(run)], ['done', []], JSON.stringify(last))
   assert.deepEqual(events.map(({ seq }) => seq), events.map((_, i) => i + 1))
-  assert.deepEqual(last.messages.read, ['msg_1'])
+  assert.deepEqual(last.messages, { read: ['msg_1'], unread: ['msg_2'], unclear: [] })
   assert.ok(!heard().includes('Not any more'))
   await eventually(() => !runner.busy().length, 'the end of the work')
 })

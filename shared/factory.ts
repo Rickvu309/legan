@@ -304,7 +304,7 @@ export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
 export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; unfinished?: true; prompt?: string }
 
-export type WorkUnfinished = { commit: string; files?: number; left?: number; finished?: true; until: string } | { why: string; left?: number }
+export type WorkUnfinished = { commit: string; files?: number; left?: number; finished?: true; until: string } | { why: string; left?: number; there?: true }
 
 export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 

@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
@@ -301,11 +301,14 @@ async function main() {
       return { server: address, machineId, pids: runners.filter(alive).map(child => child.pid) }
     },
     'POST /agent/finish': async () => {
-      const working = () => agentCalls(calls).filter(call => call.marker === 'until-told' && !agentCalls(calls).some(other => other.ended && other.pid === call.pid))
+      const working = () => [calls, bench.computers.account.calls].flatMap(file => {
+        const all = agentCalls(file)
+        return all.filter(call => call.marker === 'until-told' && !all.some(other => other.ended && other.pid === call.pid)).map(() => dirname(file))
+      })
       for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
       const waiting = working()
       if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
-      writeFileSync(join(work, 'agent-finish'), '')
+      for (const folder of new Set(waiting)) writeFileSync(join(folder, 'agent-finish'), '')
       return { told: waiting.length }
     },
     'POST /server/restart': async ({ downMs = 3000 }) => {
