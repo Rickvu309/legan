@@ -128,9 +128,11 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const windows = isWindows(computer)
   const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows && can(id, 'builds'), ready: windows ? () => '' : says?.ready })
   const fault = problem || notHereYet(computer, id) ? problemState(computer, id, problem ?? 'missing') : null
+  const version = computer.agents.find(agent => agent.id === id)?.version
+  const note = isShared(computer) ? [version && `Version ${version}.`, can(id, 'builds') ? 'Builds here.' : 'Doesn’t run on a shared computer.'].filter(Boolean).join(' ') : installed.note
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={fault ? readiness(computer, id, through).text : <>{installed.note}<SlowEnd computer={computer} id={id} /></>}>
+      description={fault ? readiness(computer, id, through).text : <>{note}<SlowEnd computer={computer} id={id} /></>}>
       {problem === 'signed_out' && through && !notHereYet(computer, id) ? <State tone="review">Ready</State> : fault
         ? <State tone={fault.tone}>{fault.state}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
@@ -403,7 +405,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computer = computers.find(c => c.id === id)
   const name = computer && (namesApart(computers).get(id) ?? computer.name)
   const { list, one, sub, ready, jobs, leaves, router } = use(ComputersPlace)
-  const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
+  const crumbs = { to: list, label: !jobs ? 'Computers' : computer && isShared(computer) ? 'Shared computers' : 'My computers' }
   const own = computer?.name
   const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
   const leaving = useRef(false)
