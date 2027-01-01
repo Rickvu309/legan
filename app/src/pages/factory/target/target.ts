@@ -178,7 +178,7 @@ export function sharedLine(computer: Computer, answer: WorkTargets | null | unde
     ...(computer.shareSources ?? []).filter(source => source.ready).map(source => source.kind),
   ]
   const words = (['key', 'local'] as const).filter(kind => kinds.includes(kind)).map(kind => AI_KIND[kind])
-  return words.length ? `Shared · ${words.join(', ')}` : 'Shared'
+  return words.length ? `Shared. ${words.join(', ')}.` : 'Shared.'
 }
 
 export function computerOptions({ computers, answer, resolving }: Facts, repository: string | null): ComputerOption[] {

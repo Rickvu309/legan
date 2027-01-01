@@ -4,7 +4,7 @@ note a Member asks to share a computer, the Owner allows it, a teammate builds t
 tab Binh in another browser
 sign-in binh@verify-legan.test
 tab Owner in another browser
-sign-in
+sign-in builder
 url /workspace
 feature factory on
 go /members

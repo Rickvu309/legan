@@ -497,7 +497,7 @@ test('a shared computer stands beside your own ones and names the AI it builds w
   const mineShared = computer('box', 'Build box', { audience: { kind: 'workspace', teamName: null }, shareSources: [{ agent: 'codex', kind: 'local', ready: true }, { agent: 'claude', kind: 'key', ready: false }] })
   const source = (machine: string, kind: 'key' | 'local', state: AiSource['state'] = 'ready'): AiSource => ({ id: `${machine}-${kind}`, machine, agent: 'claude', name: kind === 'key' ? 'API key' : 'Local model', kind, host: '', model: null, source: `own:${machine}-${kind}`, state })
   const found = facts({ computers: [{ id: 'studio', ...FINE, accounts: {} }, { id: 'team', ...FINE, accounts: {} }, { id: 'box', ...FINE, accounts: {} }], sharedSources: [source('team', 'key'), source('team', 'local'), source('team', 'key', 'off')] }, { computers: [studio, shared, mineShared] })
-  assert.deepEqual(computerOptions(found, REPO).map(o => [o.computer.id, o.shared]), [['studio', null], ['team', 'Shared · API key, Local model'], ['box', 'Shared · Local model']])
+  assert.deepEqual(computerOptions(found, REPO).map(o => [o.computer.id, o.shared]), [['studio', null], ['team', 'Shared. API key, Local model.'], ['box', 'Shared. Local model.']])
 })
 
 test('when no computer can build, a list with a shared one never calls them all yours', () => {
