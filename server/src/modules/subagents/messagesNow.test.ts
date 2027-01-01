@@ -337,6 +337,7 @@ test('on two servers: a turn beside a lost one never gets what the first compute
   assert.equal((await s.tell(spec, [{ type: 'done', text: 'Late.', messages: { read: [one], unread: [two], unclear: [] } }], other)).status, 200)
   assert.deepEqual(await s.rows(), ['One read', 'Two own_waiting', 'Three own_waiting'])
   assert.deepEqual((await s.line()).map(({ id, state }) => [id, state]), [[two, 'paused'], [three, 'waiting']])
+  assert.equal((await s.line())[0]?.reason, 'late_report')
   await s.tell(next, [{ type: 'done', text: 'So' }], other)
   await Promise.all([s.drain(), other.platform.outbox.drain()])
   assert.deepEqual(await s.messages(), ['Go', 'Go on', 'Three'])

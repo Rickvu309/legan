@@ -88,7 +88,7 @@ const COSTS_NOW = { code: 'costs_now', message: 'The AI for this message costs m
 const stateOf = ({ state, paused, reason }: Pick<Row, 'state' | 'paused' | 'reason'>): WaitingAnswer['state'] =>
   state === 'stopped' ? 'removed' : state === 'waiting' && paused ? 'paused' : state === 'refused' && reason === 'chat_deleted' ? 'removed' : state
 
-const answerOf = (row: Row): WaitingAnswer => ({ id: sendId(row.id, row.sent), requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }), ...((row.state === 'handed' || row.state === 'unclear') && row.leaving && { leaving: true as const }), ...(row.state === 'refused' && { reason: row.reason ?? 'refused', says: row.said ?? '' }), ...(row.paused && stateOf(row) === 'paused' && { pausedAt: row.paused.toISOString(), ...(row.reason && { reason: row.reason }) }) })
+const answerOf = (row: Row): WaitingAnswer => ({ id: sendId(row.id, row.sent), requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }), ...((row.state === 'handed' || row.state === 'unclear') && row.leaving && { leaving: true as const }), ...((row.state === 'refused' || (row.state === 'unclear' && row.said)) && { reason: row.reason ?? 'refused', says: row.said ?? '' }), ...(row.paused && stateOf(row) === 'paused' && { pausedAt: row.paused.toISOString(), ...(row.reason && { reason: row.reason }) }) })
 
 const LISTED = `from_session is null and reason is distinct from 'chat_deleted' and (state in ('own_waiting', 'refused') or ${IN_TURN})`
 
@@ -190,11 +190,17 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
     const { id, session } = waiting
     const { code, message } = await targetClosed(tx, accountId, waiting) ? TARGET_CLOSED : await says(tx, accountId, waiting, error)
     const now = clock.now()
+    const release = code === 'costs_now' ? nextRelease(now) : null
+    const fields = `reason = $3, said = $4, sent = case when $5::text is null then sent else jsonb_set(sent, '{release}', to_jsonb($5::text)) end`
+    const values = [accountId, id, code, message, release]
     const { rowCount } = await tx.query(
-      `update runs_waiting set state = 'refused', reason = $3, said = $4, ended_at = $5, starts_after = null, paused_at = null, run_id = null, leaves_at = null,
-         sent = case when $3 = 'costs_now' then jsonb_set(sent, '{release}', to_jsonb($6::text)) else sent end where account_id = $1 and id = $2 and state in ('own_waiting', 'refused', 'unclear')`,
-      [accountId, id, code, message, now, nextRelease(now)])
-    if (!rowCount) return
+      `update runs_waiting set ${fields}, state = 'refused', ended_at = $6, starts_after = null, paused_at = null, run_id = null, leaves_at = null
+       where account_id = $1 and id = $2 and state = 'own_waiting'`, [...values, now])
+    if (!rowCount) {
+      const updated = await tx.query(`update runs_waiting set ${fields} where account_id = $1 and id = $2 and state in ('refused', 'unclear') and reason is distinct from 'chat_deleted'`, values)
+      if (updated.rowCount) await show(tx, accountId, session)
+      return
+    }
     await tx.query(
       `update runs_waiting set paused_at = $3, reason = 'earlier_refused', starts_after = null
        where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null

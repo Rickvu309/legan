@@ -17,13 +17,14 @@ export const nextRelease = (now: Date) => newId('send', now.getTime())
 
 export const TARGET_CLOSED = { code: 'target_closed', message: 'You can no longer open the issue, document or project you chose. Choose another one and send the message again.' }
 
-export function targetClosed(records: Pick<WorkspaceHandle, 'openRunSources'>) {
+export function targetClosed(records: Pick<WorkspaceHandle, 'openRunSources' | 'known'>) {
   return async (tx: Tx, workspace: AccountId, { person, sent }: { person: AccountId; sent: Sent | null }) => {
     const { issueId, documentId, projectId } = sent ?? {}
     const ids = [issueId, documentId, projectId].filter((id): id is string => !!id)
     if (!ids.length) return false
     const open = await records.openRunSources(tx, { workspace, person }, ids)
-    return !!((issueId && !open(issueId, 'issues')) || (documentId && !open(documentId, 'documents')) || (projectId && !open(projectId, 'projects')))
+    if (issueId && !open(issueId, 'issues') && (await records.known(workspace, [issueId], { tx })).length) return true
+    return !!((documentId && !open(documentId, 'documents')) || (projectId && !open(projectId, 'projects')))
   }
 }
 
