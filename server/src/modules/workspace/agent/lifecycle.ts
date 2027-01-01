@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { DeletedDocument, Favorite, Review } from '../../../../../shared/index.ts'
 import type { AccountId, Tx } from '../../../platform/index.ts'
 import type { Mutation, Reader, WorkspaceRecord } from '../index.ts'
@@ -6,6 +7,7 @@ import { lockAccount } from '../mutate.ts'
 import { isMarked, isOwn, isOwnKind, ownId, plainId } from '../own.ts'
 import { readList, readOne } from '../read.ts'
 import { storedPerson } from '../reading.ts'
+import { changedAfter } from './changedSince.ts'
 import type { AgentParts } from './index.ts'
 import type { Agent } from './signing.ts'
 
@@ -21,7 +23,7 @@ export type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: 
 export type Touched = { collection: string; id: string; before: number | null; after: number }
 
 export type LifecycleWrites = {
-  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; restored(): Promise<Touched[]> } | null>
+  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; skipped: boolean; restored(): Promise<Touched[]> } | null>
   leaving(tx: Tx, reader: Reader, collection: Place, id: string): Promise<Leaving | null>
   remove(tx: Tx, reader: Reader, agent: Agent, key: string, leaving: Leaving): Promise<Touched[]>
 }
@@ -136,23 +138,45 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
     async returning(tx, { workspace, person }, changes, key) {
       await lockAccount(tx, workspace)
       const ids = changes.map(row => person !== workspace && isOwnKind(row) ? ownId(row.id, person) : row.id)
-      const { rows } = await tx.query<{ collection: string; id: string; rev: string; deleted: boolean; data: Data | null }>(
-        `select r.collection, r.id, r.rev, r.deleted, case when r.deleted then b.data - 'web' else b.data end as data
+      type Historical = { collection: string; id: string; rev: string; deleted: boolean; data: Data | null; written: Data | null; later: string[]; root: boolean; team: string | null }
+      const { rows } = await tx.query<Historical>(
+        `select r.collection, r.id, r.rev, r.deleted, wanted.n = 1 as root, r.data ->> 'team' as team,
+                b.data - 'web' as data, a.data as written, ${changedAfter("jsonb_object_keys(coalesce(a.data, '{}') || coalesce(b.data, '{}'))")} later
          from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[]) with ordinality wanted(collection, id, was, now, n)
-         join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id and r.rev = wanted.now
+         join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id
+         join workspace_changes a on a.account_id = $1 and a.collection = r.collection and a.id = r.id and a.rev = wanted.now
          left join workspace_changes b on b.account_id = $1 and b.collection = r.collection and b.id = r.id and b.rev = wanted.was
-         where b.data is not null or r.collection = 'deletedDocuments' order by wanted.n`,
+         where (b.data is not null or r.collection = 'deletedDocuments')
+           and (r.rev = wanted.now or (wanted.n > 1 and not r.deleted and a.data is not null and b.data is not null
+             and not exists (select 1 from workspace_changes d where d.account_id = $1 and d.collection = r.collection and d.id = r.id and d.rev > a.rev and d.op = 'delete')))
+         order by wanted.n`,
         [workspace, changes.map(row => row.collection), ids, changes.map(row => row.before), changes.map(row => row.after)],
       )
-      if (rows.length !== changes.length || !rows[0]?.deleted) return null
-      const batch = rows.map((row, at): Mutation => {
-        const base = { mutationId: `${key}:${at}`, collection: row.collection, id: plainId(row).id, baseRev: Number(row.rev) }
-        return row.data ? { ...base, op: 'put', data: row.data } : { ...base, op: 'delete' }
-      })
+      const root = rows[0]
+      if (!root?.root || !root.deleted || !root.data) return null
+      let skipped = rows.length !== changes.length
+      const applied: Historical[] = []
+      const batch: Mutation[] = []
+      for (const row of rows) {
+        const base = { mutationId: `${key}:${batch.length}`, collection: row.collection, id: plainId(row).id, baseRev: Number(row.rev) }
+        if (!row.data) batch.push({ ...base, op: 'delete' })
+        else if (row.deleted) batch.push({ ...base, op: 'put', data: row.data })
+        else {
+          const data: Record<string, unknown> = {}
+          for (const field of ['parent', 'project', 'projects', 'resources', 'value', 'team', 'visibility', 'pinnedToTeam']) {
+            if (isDeepStrictEqual(row.data[field], row.written?.[field])) continue
+            if (row.later.includes(field) || (field === 'project' && row.collection === 'issues' && row.team && row.team !== root.data['team'])) skipped = true
+            else data[field] = row.data[field]
+          }
+          if (!Object.keys(data).length) continue
+          batch.push({ ...base, op: 'patch', data })
+        }
+        applied.push(row)
+      }
       return {
-        batch,
+        batch, skipped,
         async restored() {
-          const after = await readRevisions(tx, workspace, rows)
+          const after = await readRevisions(tx, workspace, applied)
           return [...after.values()].flatMap(({ collection, id, rev }) => rev === null ? [] : [{ collection, id: plainId({ collection, id }).id, before: rev - 1, after: rev }])
         },
       }
