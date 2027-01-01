@@ -1,3 +1,4 @@
+import { time } from './choiceRules.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
@@ -71,7 +72,7 @@ for (const { on, ran, full, goes } of CASES) {
     const sent = send(s, main)
     if (!goes) {
       const text = await refusal(sent)
-      return assert.ok(text.includes(`at its plan limit until ${until}`), text)
+      return assert.ok(text.includes(`at its plan limit until ${time(until)}`), text)
     }
     const copy = await askRun(s)
     await s.done(copy, { text: 'It says 700.' })

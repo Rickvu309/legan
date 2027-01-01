@@ -98,16 +98,21 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
 export const shownTokens = (stored: StoredTokens | null): JobTokens[] | null =>
   stored?.own ? Object.entries(stored.own).map(([model, one]) => ({ model, ...one })) : null
 
-export async function usedBy(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<{ all: number; cached: number; notCounted: number }> {
-  const { rows: [sum] } = await q.query<{ all: number; cached: number; notCounted: number }>(
-    `select coalesce(sum(t.fresh + t.cached + t.written + t.output), 0) as all, coalesce(sum(t.cached), 0) as cached, (count(*) filter (where t.cached is null))::int as "notCounted"
+export const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false))"
+
+export async function usedBy(q: Queryable, accountId: AccountId, runIds: readonly RunId[], others: readonly RunId[] = []): Promise<{ all: number; cached: number; notCounted: number; others?: number }> {
+  const { rows: [sum] } = await q.query<{ all: number; cached: number; notCounted: number; others: number }>(
+    `select (select count(*)::int from runs_runs where account_id = $1 and id in (
+       select unnest($3::text[]) union all select run_id from runs_waiting where account_id = $1 and id = any($3) and state = 'started'
+     ) and ${BEGAN}) as others, coalesce(sum(t.fresh + t.cached + t.written + t.output), 0) as all, coalesce(sum(t.cached), 0) as cached, (count(*) filter (where t.cached is null))::int as "notCounted"
      from runs_runs r left join lateral (
        select sum((o.counts->>'fresh')::float8) as fresh, sum((o.counts->>'cached')::float8) as cached, sum((o.counts->>'written')::float8) as written, sum((o.counts->>'output')::float8) as output
        from jsonb_each(${OWN}) as o(model, counts)) t on true
      where r.account_id = $1 and r.id = any($2) and r.ended_at is not null and r.claimed_at is not null and (r.agent_session_id is not null or r.tokens is not null)`,
-    [accountId, runIds],
+    [accountId, runIds, others],
   )
-  return sum ?? { all: 0, cached: 0, notCounted: 0 }
+  const { all, cached, notCounted, others: began } = sum!
+  return { all, cached, notCounted, ...(began && { others: began }) }
 }
 
 const ZONE = /^[A-Za-z][\w+/-]{0,63}$/

@@ -58,10 +58,13 @@ export function createConsent({ db, runs, wishes, asking, giving }: Deps) {
       if (wanting !== 'work' && await asking.wasAsked(held, asked, message, wanting, files)) return toldBefore(db, held)
       const going = wanting === 'work' ? [] : await goingWith(held, asked, wanting, files)
       if ((await agreedChats(db, chats, { accountId, main, run, kind, files: going })).has(asked)) return toldBefore(db, held)
-      await (wanting === 'work' ? giving.check(held, asked, message) : asking.check(held, asked, message, wanting, files))
+      if (wanting !== 'work') await asking.check(held, asked, message, wanting, files)
       return db.tx(async tx => {
         await asking.allowed(tx, held)
-        return once(tx, held, () => wanted(tx, held, asked, kind, message, wanting === 'review', going))
+        return once(tx, held, async () => {
+          const repeated = wanting === 'work' ? await giving.check(tx, held, asked, message) : null
+          return repeated ?? wanted(tx, held, asked, kind, message, wanting === 'review', going)
+        })
       })
     },
 

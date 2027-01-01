@@ -88,7 +88,8 @@
       "{workspaceRoot}/site/worker/index.js",
       "{workspaceRoot}/site/worker/addresses.js",
       "{workspaceRoot}/docs-site/content/**/*",
-      "{workspaceRoot}/server/src/modules/runs/lineEnds.json"
+      "{workspaceRoot}/server/src/modules/runs/lineEnds.json",
+      "{workspaceRoot}/server/src/modules/runs/testing/leavingCases.json"
     ]
   },
   "targetDefaults": {

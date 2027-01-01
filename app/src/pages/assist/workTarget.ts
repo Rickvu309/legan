@@ -177,7 +177,7 @@ export function useWorkTarget(ask: RunsAsk, original?: Original) {
   const missing = !!(pick?.machine && listed && !listed.some(c => c.id === pick.machine))
   const input = original ? { ...ask, pick, issueId: original.issueId, documentId: original.documentId, projectId: original.projectId } : ask
   const { answer: resolution, known, retry } = useWillRun(input, editing, missing, original?.agent)
-  const { chosen, waiting, refused, next } = resolution
+  const { chosen, waiting, refused, next, noneWith } = resolution
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const machine = (editing && chosen?.machine) || input.pick?.machine || null
   const agent = (editing && chosen?.agent) || input.pick?.agent || null
@@ -194,7 +194,7 @@ export function useWorkTarget(ask: RunsAsk, original?: Original) {
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, edit, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, edit, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, noneWith: known ? noneWith ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

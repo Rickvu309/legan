@@ -1,6 +1,7 @@
 import type { AgentId, SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { withUsual } from './chosenModel.ts'
 import { closedTo, type Door } from './closedAgent.ts'
 import type { Holds } from '../../platform/holders/holders.ts'
 import { defaultAgent, settingFor } from './setting.ts'
@@ -62,5 +63,5 @@ export async function pickedSince(q: Queryable, { accountId, person, settings }:
   if (person !== accountId) return null
   const { agent, source, model } = settingFor(run.kind, settings, run.outside)
   if (!listed(agent)?.byChoice || defaultAgent(settings).agent !== agent || !(await free(q, accountId, run))) return null
-  return source === null ? { agent, model } : { agent, source, model }
+  return { agent, ...(source !== null && { source }), model, ...withUsual(model, false) }
 }

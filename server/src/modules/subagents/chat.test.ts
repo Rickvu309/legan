@@ -4,9 +4,10 @@ import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../s
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
-import { askRun, FORKS, leaves, oldChat, question } from './testing/asks.ts'
+import { askRun, asker, office, send, FORKS, leaves, oldChat, question } from './testing/asks.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
+import { calm, give, PRICES, TO, turnsOf, working } from './testing/work.ts'
 
 const read = (s: Bench, chat: string, headers = s.person.headers) => s.app.request(`/api/subagents/chats/${chat}`, { headers })
 const mainOf = async (s: Bench, chat: string): Promise<SubagentsOfChat> => {
@@ -71,7 +72,7 @@ test('a question to another chat is no sub-agent for the page: alone it shows on
   assert.deepEqual(open.subagents, [{ session: subs[0]!.session, state: 'ended' }])
   assert.deepEqual([open.ready, open.goesOn], [1, 'when_done'])
   await s.done(copy, { text: 'It costs 900.', ...spent(5, 0) })
-  assert.deepEqual((await mainOf(s, session)).used, { all: 140, cached: 0, notCounted: 0 })
+  assert.deepEqual((await mainOf(s, session)).used, { all: 140, cached: 0, notCounted: 0, others: 1 })
 })
 
 test('the tokens are those of one request: its turn, its sub-agents and the turn that goes on, and it says how many turns are not counted', async () => {
@@ -208,4 +209,71 @@ test('a wake-up that Legan took back is nowhere in the chat, so nobody reads tha
   const now = await shown()
   assert.deepEqual(now.runs.map(run => run.id), [main.id, second!.id])
   assert.equal(now.activities.some(one => one.runId === gone!.id), false)
+})
+
+test('the token count covers the main chat and its sub-agents when another chat takes part', async () => {
+  const s = await office()
+  await oldChat(s, TO)
+  const main = await asker(s)
+  const sub = await s.started(main.id)
+  const spec = await s.works((await turnsOf(s, sub.session)).at(-1)!.id)
+  await s.done(spec, spent(10, 0))
+  const told = send(s, main, 'message_chat', { messages: [{ chat: PRICES, message: 'How much?', kind: 'ask' }] }).told()
+  await s.done(await askRun(s), { text: '700', ...spent(5000, 0) })
+  await told
+  assert.equal((await mainOf(s, main.sessionId)).used.others, 1)
+  await give(s, main)
+  await s.done(await working(s), { text: 'Offer', ...spent(90000, 0) })
+  await s.done(main, spent(1, 0))
+  assert.deepEqual((await mainOf(s, main.sessionId)).used, { all: 31, cached: 0, notCounted: 0, others: 2 })
+})
+
+test('tokens while the first turn still works', async () => {
+  const s = await office()
+  await oldChat(s, TO)
+  const main = await asker(s)
+  await s.started(main.id)
+  const before = (await mainOf(s, main.sessionId)).used
+  await give(s, main)
+  const now = (await mainOf(s, main.sessionId)).used
+  assert.deepEqual(now, before)
+  assert.deepEqual(now, { all: 0, cached: 0, notCounted: 0 })
+})
+
+test('tokens of work that never ran', async () => {
+  const s = await office()
+  await oldChat(s, TO)
+  const busy = await s.main({ sessionId: TO, message: 'Busy' })
+  const main = await asker(s)
+  const sub = await s.started(main.id)
+  await s.done(await s.works((await turnsOf(s, sub.session)).at(-1)!.id), spent(10, 0))
+  await give(s, main)
+  await send(s, main, 'stop_subagent', { chat: PRICES }).told()
+  await s.done(main, spent(1, 0))
+  await s.done(busy)
+  await calm(s)
+  const { used } = await mainOf(s, main.sessionId)
+  assert.deepEqual(used, { all: 31, cached: 0, notCounted: 0 })
+})
+
+test('tokens of a chat that works for another chat', async () => {
+  const s = await office()
+  await s.done(await s.main({ sessionId: TO, message: 'Earlier' }), spent(1, 0))
+  await oldChat(s, 'ses-third000')
+  const a = await asker(s)
+  const own = await s.started(a.id)
+  await s.done(await s.works(own.run), spent(2, 0))
+  await give(s, a)
+  const b = await working(s)
+  const sub = await s.started(b.id)
+  await s.done(await s.works((await turnsOf(s, sub.session)).at(-1)!.id), spent(10, 0))
+  await give(s, b, 'Third, do it', 'chat-third000')
+  await s.done(await working(s, 'Third, do it', 'ses-third000'), spent(90000, 0))
+  const finished = await s.call(`/api/runner/runs/${b.id}/events`, s.desk.token, { leaseToken: b.leaseToken, events: [{ seq: 1, type: 'started', sessionId: b.resumeSessionId }, { seq: 2, type: 'done', text: 'Ready', ...spent(12, 0) }] })
+  assert.equal(finished.status, 200)
+  const { used } = await mainOf(s, TO)
+  await s.done(a, spent(5, 0))
+  const { used: first } = await mainOf(s, a.sessionId)
+  assert.deepEqual(used, { all: 31, cached: 0, notCounted: 0, others: 1 })
+  assert.deepEqual(first, { all: 27, cached: 0, notCounted: 0, others: 1 })
 })

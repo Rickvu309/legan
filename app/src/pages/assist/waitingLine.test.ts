@@ -433,7 +433,7 @@ for (const change of ['model', 'computer']) test('Edit takes a new ' + change + 
   await settled()
   const model = change === 'model' ? 'haiku' : 'opus'
   const machine = change === 'computer' ? 'laptop' : 'desk'
-  assert.deepEqual(sent[0], { ...sent[0], ...opus, model, machineId: machine, pick: { ...opus.pick, model, machine } })
+  assert.deepEqual(sent[0], { ...sent[0], ...opus, model, machineId: machine, pick: { ...opus.pick, model, ...(change === 'model' && { usualModel: false }), machine } })
   assert.equal(chat().model, before)
   answers[0]!.give()
   await settled()
@@ -810,7 +810,7 @@ test('a new model joins the choices that the edit shows', t => {
   putInBox(ID, { text: 'Plan', sent: opus, insteadOf: ['one'] })
   const pick = { ...opus.pick, source: 'claude/third' }
   setSessionModel(ID, 'haiku', { original: { ...opus, pick }, problem: null })
-  assert.deepEqual(extrasOf(replyDraftKey(ID)).original, { ...opus, model: 'haiku', pick: { ...pick, model: 'haiku' } })
+  assert.deepEqual(extrasOf(replyDraftKey(ID)).original, { ...opus, model: 'haiku', pick: { ...pick, model: 'haiku', usualModel: false } })
 })
 
 test('a new model belongs to the chat again once the edit is cleared, also when a source stays', t => {

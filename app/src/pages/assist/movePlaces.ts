@@ -2,13 +2,13 @@ import type { AgentRun, AiSource, Computer, MoveSuggestion, OrderAccount, RunMov
 import { choicesFor, isAddress, namesApart, type Account } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { accountFor, restOf } from '../../lib/order/order.ts'
-import { AGENTS, isWindows, modelsOf, recordAgents } from '../../lib/agent/computer.ts'
+import { agentOf, AGENTS, isWindows, modelName, modelsOf, recordAgents } from '../../lib/agent/computer.ts'
 import { untilText } from '../../lib/when.ts'
 import type { AppState } from '../../lib/store.ts'
 
-type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'>
+type Moves = Pick<AgentRun, 'state' | 'machine' | 'work' | 'choice'> & Partial<Pick<AgentRun, 'agent' | 'requestedModel'>>
 type Known = { computers?: readonly Computer[] | undefined; agentAccounts?: AppState['agentAccounts']; aiSources?: readonly AiSource[] | undefined }
-type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; notice?: string; reason?: string; limited?: boolean }
+type MoveAccount = { value: string; label: string; agent: Account['agent']; needsChoice?: boolean; needsModel?: boolean; notice?: string; reason?: string; limited?: boolean }
 export type MovePlace = { id: string; name: string; accounts: MoveAccount[] }
 export type Limits = { stale?: boolean; accounts: readonly OrderAccount[]; at: Date }
 
@@ -17,12 +17,22 @@ export const suggestedName = (offer: MoveSuggestion, computers: readonly Compute
 export function moveModelLabel(run: Pick<AgentRun, 'agent' | 'choice' | 'requestedModel' | 'model'>, account: Pick<MoveAccount, 'agent' | 'value'>, models: readonly { value: string; label: string }[], usual: string | null | undefined): string {
   if (isAddress(account.value)) return 'Use the model set for this address'
   const from = run.choice?.source
-  const keep = account.agent === run.agent && !isAddress(from) && !isHubSource(from)
+  const isNamed = !!run.choice?.modelChosen && models.some(one => one.value === run.requestedModel)
+  const keep = account.agent === run.agent && (isNamed || (!isAddress(from) && !isHubSource(from)))
   const model = keep ? run.requestedModel : usual
   const offered = models.find(one => one.value === model)
   if (!model || model === 'default' || (AGENTS[account.agent].reports && !offered)) return 'Use the account’s default model'
   if (keep && run.model === 'default') return `Use ${offered?.label ?? model}`
-  return keep ? 'Keep the current model' : 'Your usual model'
+  return keep ? 'Keep the current model' : `Your usual model, ${offered?.label ?? modelName(model, account.agent) ?? model}`
+}
+
+const lacksModel = (run: Moves, agent: Account['agent'], computer: Computer, address: AiSource | undefined): boolean => {
+  const from = run.choice?.source
+  const model = run.choice?.modelChosen && run.agent === agent && !isAddress(from) && !isHubSource(from) ? run.requestedModel : null
+  if (!model) return false
+  if (address) return !!address.model && address.model !== model
+  const listed = agentOf({ agents: recordAgents(computer) }, agent).models
+  return AGENTS[agent].reports && !!listed?.length && !listed.includes(model)
 }
 
 export function movePlaces(run: Moves | undefined, accounts: readonly Account[], { computers = [], agentAccounts = [], aiSources = [] }: Known, limits?: Limits): MovePlace[] {
@@ -46,13 +56,17 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
       const reset = until && untilText(until, limits.at)
       const details = [charge === 'Charged per use' ? 'charged per use' : charge, reset && `limit until ${reset}`].filter(Boolean).join(', ')
       const name = details ? `${label} (${details})` : label
-      const notice = [charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
+      const lacks = lacksModel(run, account.agent, one, aiSources.find(address => address.machine === one.id && address.source === value))
+      const wanted = lacks && run.requestedModel ? modelName(run.requestedModel, account.agent) ?? run.requestedModel : null
+      const notice = [wanted && `This account doesn’t have ${wanted}.`, charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
       const reason = reset ? `The plan for ${label} is used up until ${reset}.` : charge ? `${label} may cost money per use.` : `${label} is available again.`
-      return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, notice, reason }]
+      return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, ...(lacks && { needsModel: true }), notice, reason }]
     })
     return there.length ? [{ id: one.id, name: names.get(one.id) ?? one.name, accounts: there }] : []
   })
 }
+
+export const ACCOUNT_DEFAULT = 'default'
 
 type Destination = { missingModel?: string; computerChosen?: boolean; held?: string; machine: string; source: string | null; agent: Account['agent'] | null; model: string; preferred: string | null; suggested: boolean; explicit?: boolean }
 
@@ -65,14 +79,15 @@ function available(accounts: MoveAccount[]) {
 export function atComputer(place: MovePlace | undefined, preferred?: string | null, explicit = false): Destination | null {
   if (!place) return null
   const choices = explicit ? place.accounts : available(place.accounts)
-  const account = choices.find(one => one.value === preferred) ?? (explicit ? null : choices[0])
+  const account = choices.find(one => one.value === preferred) ?? (explicit ? null : choices.find(one => !one.needsModel) ?? choices[0])
   return { machine: place.id, source: account?.value ?? null, agent: account?.agent ?? null, preferred: preferred ?? account?.value ?? null, model: '', suggested: false, explicit }
 }
 
 export function firstDestination(places: MovePlace[], source: string | null | undefined, suggestion?: MoveSuggestion): Destination | null {
   if (suggestion) return checkDestination(places, { ...suggestion, preferred: suggestion.source, model: suggestion.model ?? '', suggested: true })
   const choices = available(places.flatMap(place => place.accounts))
-  const first = places.find(place => place.accounts.some(one => choices.includes(one)))
+  const holds = (fits: (one: MoveAccount) => boolean) => places.find(place => place.accounts.some(one => choices.includes(one) && fits(one)))
+  const first = holds(one => !one.needsModel) ?? holds(() => true)
   return atComputer(first ?? places[0], source)
 }
 
@@ -108,8 +123,9 @@ export function destinationOf(places: MovePlace[], choice: Destination | null, {
   const models = address
     ? address.model ? [{ value: address.model, label: address.model }] : []
     : modelsOf({ agents: recordAgents(computers?.find(one => one.id === machine)) }, agent).filter(one => one.value !== 'default')
-  if (model && !models.some(one => one.value === model)) return null
-  return { place, account, models, pick: { machine, source, ...(model && { model }) } }
+  if (model && model !== ACCOUNT_DEFAULT && !models.some(one => one.value === model)) return null
+  const waits = !!account.needsModel && !model
+  return { place, account, models, ...(waits && { waits }), pick: { machine, source, ...(model && { model: model === ACCOUNT_DEFAULT ? null : model }) } }
 }
 
 export function whyNoPlace(run: Pick<AgentRun, 'state' | 'moving'> | undefined): string {

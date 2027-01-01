@@ -3,7 +3,7 @@ import { AGENTS, knowsAgent, modelName, modelOf, modelShortName, modelsOf } from
 import { agentThere, chosenModel, sentModel } from './runModel.ts'
 import type { useWorkTarget } from './workTarget.ts'
 
-export type ModelPick = { agent?: AgentId | undefined; model?: string | null | undefined; chosen?: true } | null | undefined
+export type ModelPick = { agent?: AgentId | undefined; model?: string | null | undefined; usualModel?: boolean; chosen?: true } | null | undefined
 
 export function choiceOn({ synced, chosen, target, agentIds }: Pick<ReturnType<typeof useWorkTarget>, 'synced' | 'chosen' | 'target' | 'agentIds'>, pick: ModelPick) {
   const runsWith = pick?.agent ?? (target.agent && (agentIds.includes(target.agent) || !knowsAgent(target.agent)) ? target.agent : agentThere(agentIds, target.agent))

@@ -56,7 +56,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
-        {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
+        {failure && (latest ? <LatestFailed order={order} failure={failure} noneWith={attempt.reason === 'plan_limit' ? run?.choice?.noneWith : undefined} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
         {attempt.moving?.state === 'refused' && latest && <Callout tone="error" size="sm" title={`This didn’t move to ${attempt.moving.computer}, and the build has stopped`}><p>{attempt.moving.text}</p></Callout>}
         {(from || stopped || kept) && <p className="fac-at-quiet">{[from, stopped, kept].filter(Boolean).join(' ')}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
@@ -101,13 +101,14 @@ function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }
   return changedSince(order, attempt, found.state === 'ready' ? found.content : null) && <p className="fac-at-caption">Built from an earlier text.</p>
 }
 
-function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
+function LatestFailed({ order, failure, noneWith }: { order: WorkOrder; failure: Failure; noneWith: string | undefined }) {
   const { act, state: { blocked } } = useTarget(order)
   const { title, text, command, log, action, about, blocks } = failure
   if (blocks && blocked?.reason === blocks) return <Callout tone="error" size="sm" title={title} />
   return (
     <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
+      {noneWith && <p>No other account has {noneWith}, so this build stayed at its own. To go on now, choose another model, then build again.</p>}
       {(command || action) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
