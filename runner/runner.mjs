@@ -53,10 +53,11 @@ import { filesFirst } from './files-first.mjs'
 import { toolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
+import { LEGAN, WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
 import { createLeftovers } from './leftovers.mjs'
 import { DAY_MS, tidyUnfinished } from './unfinished.mjs'
 import { ANYWHERE } from './command.mjs'
+import { clearSharedHomes, sharedCode, sharedComputerNames, sharedProblem, sharedStarter } from './shared.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const BATCH = 100
@@ -144,6 +145,8 @@ export function createRunner({
   let lookedAt = null
   let repos
   let { blocked } = state
+  let computerMode = state.sharedComputer ? 'shared' : 'personal'
+  let computerNames
   const secrets = home.secrets()
   const shownWords = words => shownError(words, { secrets, home: home.home })
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
@@ -169,7 +172,7 @@ export function createRunner({
 
   function snapshot() {
     const made = talkCopies.saved()
-    const next = { began: silence.began, folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
+    const next = { began: silence.began, folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }), ...(state.sharedComputer && { sharedComputer: true }) }
     const text = JSON.stringify(next)
     if (text === snapshotted) return
     home.writeState(next)
@@ -327,6 +330,7 @@ export function createRunner({
   function queue(run, event) {
     run.seq += 1
     const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent), ...(ENDINGS.has(event.type) && run.messages?.size && { messages: byWhatWasRead(run.messages) }) }
+    if (typeof sent.error === 'string' && sharedStarter(run.job)) sent.error = redact(sent.error, computerNames ??= sharedComputerNames())
     run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
   }
 
@@ -509,6 +513,8 @@ export function createRunner({
     log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
+    const shared = sharedRefusal(run)
+    if (shared) return dispatch(run, { type: 'fail', ...shared })
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
     const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
@@ -534,6 +540,11 @@ export function createRunner({
   }
 
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
+
+  function sharedRefusal(run, unavailable = false) {
+    const source = computerMode === 'shared' && run.source ? home.readSources()[run.source] : null
+    return sharedProblem(run, { mode: computerMode, blocked: unavailable, source, version: agents?.find(one => one.id === run.agent)?.version })
+  }
 
   function jobProblem(run) {
     if (run.job.action === 'deliver' || run.job.action === 'issues' || run.job.action === 'feedback') return invalidJob(run.job)
@@ -612,9 +623,23 @@ export function createRunner({
     run.working = working.then(event => jobEnded(run, event), error => jobFailed(run, error)).finally(() => jobs.delete(run))
   }
 
-  const factoryAccess = run => run.checkFactoryAccess ? () => retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal)) : undefined
+  function factoryAccess(run) {
+    const shared = sharedStarter(run.job)
+    if (!run.checkFactoryAccess && !shared) return undefined
+    return async () => {
+      const allowed = await retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal))
+      if (shared && allowed?.allowed !== true) throw new WorkError('factory_access_lost', 'Legan can’t confirm access to this work on the shared computer.')
+      return allowed
+    }
+  }
 
   async function deliverJob(run) {
+    const starter = sharedStarter(run.job)
+    if (starter) {
+      const { pullRequest, onto, head, acceptedHead } = run.job
+      sharedCode(home, starter, run.job.repository).require(pullRequest && !onto ? acceptedHead ?? head : head)
+      await factoryAccess(run)()
+    }
     dispatch(run, { type: 'spawned' })
     let steps = 0
     let open = null
@@ -668,6 +693,7 @@ export function createRunner({
   }
 
   async function signInProblem(run) {
+    if (sharedStarter(run.job)) return null
     const { agent, signIn, source, hub, work } = run
     await undoubted(run)
     return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source && !hub ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
@@ -675,7 +701,8 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
+    const starter = sharedStarter(job)
+    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run), ...(starter && { shared: { home, starter } }) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -694,6 +721,11 @@ export function createRunner({
   }
 
   async function work(run) {
+    if (computerMode === 'shared') {
+      const problem = sharedRefusal(run, await sandbox.problem())
+      if (problem) throw new WorkError(problem.reason, problem.error)
+      await factoryAccess(run)()
+    }
     if (run.job.action === 'deliver' || run.job.action === 'feedback' || run.job.action === 'issues') return deliverJob(run)
     if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
@@ -710,7 +742,7 @@ export function createRunner({
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
-        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address, ...(job.shared && { shared: job.shared }) })
         dispatch(run, { type: 'spawned' })
       },
       onEnded(over) {
@@ -734,9 +766,11 @@ export function createRunner({
 
   function buildContext(run) {
     const repos = home.readRepos()
+    const starter = sharedStarter(run.job)
     return {
-      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
+      ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository), sharedProgram: commands[run.agent] }),
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),
@@ -747,11 +781,21 @@ export function createRunner({
   async function finishBuilt(run, left = 0) {
     run.spent = spentAt({ ...run.built, type: 'done' })
     blocked = await sandbox.problem()
+    if (state.sharedComputer || sharedStarter(run.job)) {
+      const starter = sharedStarter(run.job)
+      if (computerMode !== 'shared' || !starter || blocked) throw new WorkError('shared_sandbox', 'Legan can’t safely restart the checks on this shared computer.')
+      await factoryAccess(run)()
+    }
     return checkAgain(run.built, { ...buildContext(run), left })
   }
 
-  async function leftContext({ repository }) {
+  async function leftContext({ repository, shared }) {
     const repo = home.readRepos().find(({ key }) => key === repository)
+    if (shared) {
+      const starter = sharedStarter({ shared })
+      if (!starter || computerMode !== 'shared' || await sandbox.problem()) return { repo: null }
+      return { repo, contain: (command, options) => contained(command, { ...options, shared: true }), secrets, identity: LEGAN, code: sharedCode(home, starter, repository) }
+    }
     return { repo, contain: await sandbox.problem() ? uncontained : sandbox.contained, secrets, identity: repo && await identity(repo) }
   }
 
@@ -1772,6 +1816,17 @@ export function createRunner({
     }
   }
 
+  async function setComputerMode(mode) {
+    if ((mode !== 'shared' && mode !== 'personal') || computerMode === mode) return
+    computerMode = mode
+    const active = [...new Set([...runs.values(), ...jobs, ...saving])]
+    for (const run of active) if (UNSETTLED.has(run.state)) heardStop(run)
+    await Promise.allSettled(active.flatMap(run => [run.working, run.over, run.starting]))
+    if (mode === 'personal') await clearSharedHomes(home)
+    state.sharedComputer = mode === 'shared'
+    snapshot()
+  }
+
   async function loop() {
     let attempt = 0
     while (!lifetime.signal.aborted) {
@@ -1793,7 +1848,7 @@ export function createRunner({
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, sharedLinux: process.platform === 'linux', ...(state.sharedComputer && { sharedComputer: true }), ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
@@ -1817,6 +1872,7 @@ export function createRunner({
       wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
+      await setComputerMode(answer?.computerMode)
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         try {
           obey(command, told)

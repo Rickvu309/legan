@@ -1,4 +1,6 @@
 export const REPORT = {
+  sharedComputer: true,
+  sharedLinux: true,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet', problem: 'signed_out', settings: 'too_wide', models: ['big-model', 'small'], forks: true, takesMessages: true, messagesStay: true }],
   agentsHeld: ['grok'],
   accounts: [{ agent: 'claude', method: 'claude.ai', plan: 'max', label: 'a•••@b•••.org', fingerprint: 'a'.repeat(64), mark: 'b'.repeat(64), address: { host: 'ai.example.net:8443', custom: true }, expiresAt: '2027-01-02T03:04:05.678Z', refused: false, whose: 'team' }],

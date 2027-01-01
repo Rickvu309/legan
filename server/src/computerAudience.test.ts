@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { randomUUID } from 'node:crypto'
 import { parseId } from './platform/index.ts'
 import { waitFor } from './platform/testing/index.ts'
 import type { WorkTargets } from '../../shared/index.ts'
 import { workspaceRecordPeople } from './modules/workspace/testing/queries.ts'
 import { invitedWorkspace } from './testing/invited.ts'
-import { REPO, standInComputer } from './testing/standInComputer.ts'
+import { REPO, SHARED_REPORT, standInComputer } from './testing/standInComputer.ts'
 
 test('a computer follows its team into lists, snapshots and work targets', async () => {
   const place = await invitedWorkspace()
@@ -14,15 +13,22 @@ test('a computer follows its team into lists, snapshots and work targets', async
   for (const who of [member, colleague, admin]) Object.assign(who.headers, named(who))
   const screen = async (who: typeof owner) => (await who.ok<{ computers: { id: string }[] }>('GET', '/machines')).computers
   const snapshot = async (who: typeof owner) => await who.ok<{ records: { collection: string; id: string; data: object }[] }>('GET', '/sync/snapshot')
-  const mine = await standInComputer(place, owner, 'Workbench', { proxy: { address: '100.64.0.9:47810', name: null } }, 'api_key')
-  const holder = await standInComputer(place, owner, 'Code storage', { proxy: { address: '100.64.0.10:47810', name: null } })
+  const mine = await standInComputer(place, owner, 'Workbench', SHARED_REPORT, 'api_key')
+  const holder = await standInComputer(place, owner, 'Code storage', SHARED_REPORT)
   const id = mine.machineId
   const machine = parseId('mach', id)
   assert.ok(machine)
-  const account = await mine.connect()
-  const source = (await owner.all('agentAccounts')).find(one => one.id === account)?.data['source']
-  assert.equal(typeof source, 'string')
+  const address = (await owner.all('aiSources')).find(one => one.data['machine'] === id)
+  assert.ok(address)
+  const account = address.id
+  const source = String(address.data['source'])
   const workspace = owner.accountId
+  platform.config.factoryMembersFor = new Set([workspace])
+  await owner.put('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
+  for (const who of [member, colleague]) await owner.ok('PATCH', '/members/' + who.accountId, { factory: true })
+  const open = 'team-studio'
+  await owner.put('teams', open, { access: 'open', members: ['mv'], name: 'Studio' })
+  await owner.put('projects', 'portal', { name: 'Portal', team: open })
   assert.equal((await screen(member)).some(one => one.id === id), false)
   const team = 'team-workbench'
   await owner.put('teams', team, { access: 'invite', members: ['mv', member.accountId], name: 'Workbench' })
@@ -33,8 +39,13 @@ test('a computer follows its team into lists, snapshots and work targets', async
       assert.equal(await computers.setAudience(workspace, computerId, kind, target), true)
     }
   }
-  const pick = { agent: 'claude', machine } as const
-  const canPick = async (who: typeof owner) => (await runs.resolve(workspace, { kind: 'chat', pick }, { person: who.accountId })).chosen?.machine === machine
+  const pick = { source, machine } as const
+  const canPick = async (who: typeof owner) => {
+    try { return (await runs.resolve(workspace, { kind: 'build', pick, projectId: 'portal' }, { person: who.accountId })).chosen?.machine === machine } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'not_found') return false
+      throw error
+    }
+  }
   const expectResync = async (who: typeof owner, change: () => Promise<unknown>) => {
     const { seq } = await who.ok<{ seq: string }>('GET', '/sync/snapshot')
     const control = new AbortController()
@@ -77,59 +88,67 @@ test('a computer follows its team into lists, snapshots and work targets', async
   const managerCopy = (await snapshot(owner)).records.find(one => one.collection === 'computers' && one.id === id)?.data
   assert.ok(managerCopy && 'lastSeenAt' in managerCopy && !('sharedComputer' in managerCopy))
   assert.ok(!JSON.stringify(memberSnapshot).includes('100.64.0.9'))
-  assert.ok(!memberSnapshot.records.some(one => one.collection === 'agentAccounts' && one.id === account))
+  assert.ok(!memberSnapshot.records.some(one => one.collection === 'agentAccounts'))
   assert.deepEqual(await member.ok('GET', '/runs/order/accounts'), { accounts: [] })
   assert.equal((await member.ask('PUT', { path: `/machines/${machine}/paused`, body: { paused: true } })).status, 404)
   const privateFolder = '/home/owner/private-project'
   const blocked = await standInComputer(place, owner, 'Build desk', {
-    repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [], problem: `Cannot use ${privateFolder}` }],
+    ...SHARED_REPORT, repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [], problem: `Cannot use ${privateFolder}` }],
   })
   const blockedId = parseId('mach', blocked.machineId)
   assert.ok(blockedId)
   await computers.setAudience(workspace, blockedId, 'team', team)
   const target = async (who: typeof owner) => (await who.ok<WorkTargets>('GET', '/machines/targets?repository=' + REPO)).computers.find(one => one.id === blockedId)
   assert.match((await target(owner))?.block?.detail ?? '', new RegExp(privateFolder))
-  assert.deepEqual(await target(member), { id: blockedId, accounts: {}, block: { reason: 'repo_missing', about: 'computer', text: 'This computer can’t build this repository.' }, warning: null })
+  assert.deepEqual((await target(member))?.block, { reason: 'repo_missing', about: 'computer', text: 'This computer can’t build this repository.' })
+  assert.ok(!JSON.stringify(await target(member)).includes(privateFolder))
   await owner.ok('PUT', `/machines/${blockedId}/paused`, { paused: true })
   assert.deepEqual((await target(member))?.block, { reason: 'machine_paused', about: 'computer', text: 'This computer is not ready for work.' })
-  const commit = 'a'.repeat(40)
-  const build = async (who: typeof owner) => runs.start(workspace, {
+  const build = async (who: typeof owner, attempt = 1) => runs.start(workspace, {
     startedBy: who.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(),
     machineId: machine, message: 'Add the release note', prompt: 'Add the release note', pick: { source: String(source), machine },
     work: {
-      action: 'build', order: 'order', key: 'WO-1', attempt: 1, title: 'Release note', repository: REPO, account, proxy: null,
-      code: { attempt: 1, commit, branch: 'legan/earlier', machine: holder.machineId, computer: 'Code storage', other: true },
+      action: 'build', order: 'order', key: 'WO-1', attempt, title: 'Release note', repository: REPO, account, proxy: null,
     },
   })
-  platform.config.factoryMembersFor = new Set([workspace])
-  await owner.put('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
-  for (const who of [member, colleague]) await owner.ok('PATCH', '/members/' + who.accountId, { factory: true })
-  const open = 'team-studio'
-  await owner.put('teams', open, { access: 'open', members: ['mv'], name: 'Studio' })
-  await owner.put('projects', 'portal', { name: 'Portal', team: open })
-  const runsOn = async (who: typeof owner) => {
-    const run = await build(who)
+  const base = 'a'.repeat(40)
+  const head = 'b'.repeat(40)
+  const branch = 'legan/wo-1-attempt-2'
+  const runsOn = async (who: typeof owner, attempt = 1, evidence?: object) => {
+    const run = await build(who, attempt)
     const spec = await mine.next(asked => asked.id === run.id)
     assert.equal(spec.work?.action, 'build')
-    const grant = spec.work?.action === 'build' && spec.work.proxy?.grant
-    assert.ok(grant)
-    await mine.tell('/runner/grants/open', { grant, address: null })
-    const permission = await mine.tell<{ grant: string }>(`/runner/runs/${spec.id}/code`, { leaseToken: spec.leaseToken })
-    assert.ok(permission.grant)
-    const address = '100.64.0.9'
-    await mine.tell('/runner/code/open', { grant: permission.grant, address, repository: REPO, commit })
-    const code = await holder.tell<{ commit: string }>('/runner/code/redeem', { grant: permission.grant, address, session: randomUUID() })
-    assert.equal(code.commit, commit)
-    await mine.tell('/runner/grants/redeem', { grant, address: null, session: randomUUID(), signedIn: [mine.signIn] })
-    await mine.report(spec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
+    assert.match(spec.work?.shared?.starter ?? '', /^[a-f0-9]{64}$/)
+    assert.equal(spec.work?.action === 'build' && spec.work.proxy, null)
+    await mine.report(spec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.', ...(evidence && { evidence }) })
+    return spec.work?.shared?.starter
   }
-  await runsOn(owner)
-  await runsOn(member)
-  const messageRun = await runs.start(workspace, {
-    startedBy: member.accountId, sessionId: fresh(), requestId: fresh(), message: 'Draft a short update', pick,
+  const ownerScope = await runsOn(owner)
+  const memberScope = await runsOn(member, 2, { repository: REPO, base, head, branch, files: [], patch: null, patchTruncated: false, redacted: false, checks: [] })
+  assert.notEqual(ownerScope, memberScope)
+  assert.equal(await runsOn(member), memberScope)
+  const deliver = (who: typeof owner) => runs.start(workspace, {
+    startedBy: who.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(), machineId: machine, message: 'Open the pull request.',
+    work: { action: 'deliver', order: 'order', key: 'WO-1', attempt: 2, repository: REPO, branch, base, head, title: 'Release note', body: 'Ready.', pullRequest: null },
   })
-  const messageSpec = await mine.next(asked => asked.id === messageRun.id)
-  await mine.report(messageSpec, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
+  await assert.rejects(deliver(owner), { code: 'shared_code' })
+  const delivery = await deliver(member)
+  const opened = await mine.next(asked => asked.id === delivery.id)
+  assert.equal(opened.work?.shared?.starter, memberScope)
+  assert.equal(opened.work?.requestedBy, 'member')
+  await mine.report(opened, { type: 'done', text: 'Opened.' })
+  for (const [from, path] of [
+    ['build.yml', '.github/workflows/build.yml'],
+    ['.github/workflows/build.yml', 'build.yml'],
+    [undefined, '.github'],
+    [undefined, '.github/tool'],
+  ]) {
+    await runsOn(member, 2, { repository: REPO, base, head, branch, files: [{ path, ...(from && { from }), change: from ? 'renamed' : 'added', added: null, removed: null }], patch: null, patchTruncated: false, redacted: false, checks: [] })
+    await assert.rejects(deliver(member), { code: 'shared_workflows', message: 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.' })
+  }
+  await assert.rejects(runs.start(workspace, {
+    startedBy: member.accountId, sessionId: fresh(), requestId: fresh(), message: 'Draft a short update', pick,
+  }), { code: 'shared_work' })
   await expectResync(member, () => owner.patch('teams', team, { archived: true }))
   assert.equal(await canPick(member), false)
   assert.equal((await snapshot(member)).records.some(one => one.collection === 'computers' && one.id === id), false)
@@ -138,20 +157,14 @@ test('a computer follows its team into lists, snapshots and work targets', async
   for (const who of [colleague, admin]) await assert.rejects(build(who), { code: 'machine_revoked' })
   const running = await build(member)
   const inHand = await mine.next(asked => asked.id === running.id)
-  const accountGrant = inHand.work?.action === 'build' && inHand.work.proxy?.grant
-  assert.ok(accountGrant)
-  const codeGrant = await mine.tell<{ grant: string }>(`/runner/runs/${inHand.id}/code`, { leaseToken: inHand.leaseToken })
   const waiting = await build(member)
   await expectResync(member, () => owner.patch('teams', team, { members: ['mv'] }))
   assert.equal((await snapshot(member)).records.some(one => one.collection === 'computers' && one.id === id), false)
   assert.ok(!(await mine.claim()).some(spec => spec.id === waiting.id))
   assert.equal((await runs.get(workspace, waiting.id))?.reason, 'machine_revoked')
-  const grants = await Promise.all([
-    place.send('POST', { path: '/runner/grants/open', headers: mine.headers, body: { grant: accountGrant, address: null } }),
-    place.send('POST', { path: '/runner/code/open', headers: mine.headers, body: { grant: codeGrant.grant, address: '100.64.0.9', repository: REPO, commit } }),
-  ])
-  assert.deepEqual(grants.map(result => result.status), [403, 403])
-  await mine.report(inHand, { type: 'started', sessionId: fresh() }, { type: 'done', text: 'Ready.' })
+  const access = await place.send('POST', { path: `/runner/runs/${inHand.id}/factory-access`, headers: mine.headers, body: { leaseToken: inHand.leaseToken } })
+  assert.equal(access.status, 403)
+  assert.equal((await runs.get(workspace, running.id))?.reason, 'factory_access_lost')
 
   await audience('workspace', null)
   await runsOn(colleague)

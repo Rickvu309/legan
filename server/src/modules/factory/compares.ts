@@ -1,4 +1,4 @@
-import { mayUseComputer } from '../machines/index.ts'
+import { mayUseComputer, sharedRuns } from '../machines/index.ts'
 import { createHash } from 'node:crypto'
 import { HttpError, newId, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import type { ComparedPair, ComparedResult, FitsWait, OtherFits, WorkSpec } from '../../../../shared/index.ts'
@@ -14,7 +14,7 @@ const LONGEST_MS = 6 * 60 * 60_000
 const MOST_MISSES = 8
 const MOST_RESULTS = 20
 
-type Row = { account_id: AccountId; repository: string; machine: string; due_at: Date | null; merges: number; asked: number; run: RunId | null; misses: number }
+type Row = { account_id: AccountId; repository: string; machine: string; due_at: Date | null; merges: number; asked: number; run: RunId | null; misses: number; shared_wait: boolean }
 type Place = Pick<Row, 'repository' | 'machine'>
 type Placed = OpenResult & { starter: AccountId }
 type ResultsOn = (machine: string) => Promise<Placed[]>
@@ -55,9 +55,9 @@ function pairIn(answers: Answers, one: OpenResult, other: OpenResult): OtherFits
 const rowOf = async (tx: Tx, accountId: AccountId, { repository, machine }: Place): Promise<Row | null> =>
   (await tx.query<Row>('select * from factory_compares where account_id = $1 and repository = $2 and machine = $3 for update', [accountId, repository, machine])).rows[0] ?? null
 
-const keep = (tx: Tx, row: Row, change: Partial<Pick<Row, 'due_at' | 'asked' | 'run' | 'misses'>>) => {
-  const { due_at: due, asked, run, misses } = { ...row, ...change }
-  return tx.query('update factory_compares set due_at = $4, asked = $5, run = $6, misses = $7 where account_id = $1 and repository = $2 and machine = $3', [row.account_id, row.repository, row.machine, due, asked, run, misses])
+const keep = (tx: Tx, row: Row, change: Partial<Pick<Row, 'due_at' | 'asked' | 'run' | 'misses' | 'shared_wait'>>) => {
+  const { due_at: due, asked, run, misses, shared_wait: shared } = { ...row, ...change }
+  return tx.query('update factory_compares set due_at = $4, asked = $5, run = $6, misses = $7, shared_wait = $8 where account_id = $1 and repository = $2 and machine = $3', [row.account_id, row.repository, row.machine, due, asked, run, misses, shared])
 }
 
 export function createCompares(factory: Factory): Lane {
@@ -65,6 +65,24 @@ export function createCompares(factory: Factory): Lane {
   const { db, clock, config, log } = platform
   const off = createSwitch(records)
   const later = (ms: number): Date => new Date(clock.now().getTime() + ms)
+  const AUDIENCE_TOPIC = 'factory.compare_personal_computer'
+  type PersonComputer = { accountId: AccountId; machine: MachineId }
+  machines.onAudienceChange(async (tx, accountId, machine, audience) => {
+    if (audience === 'person') await platform.outbox.add(tx, AUDIENCE_TOPIC, newId('req'), { accountId, machine } satisfies PersonComputer)
+  })
+  platform.outbox.on<PersonComputer>(AUDIENCE_TOPIC, ({ payload: { accountId, machine } }) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const computer = await machines.get(accountId, machine, tx)
+    if (computer && !sharedRuns.sharedComputer(computer)) await tx.query(
+      'update factory_compares set due_at = $3, misses = 0, shared_wait = false where account_id = $1 and machine = $2 and shared_wait',
+      [accountId, machine, clock.now()],
+    )
+  }))
+
+  const waitForPersonal = async (tx: Tx, row: Row, results: readonly OpenResult[]): Promise<void> => {
+    await sayWait({ store }, tx, row.account_id, results, 'shared_compare')
+    await keep(tx, row, { run: null, due_at: null, shared_wait: true })
+  }
 
   const resultsIn = async (tx: Tx, accountId: AccountId, repository: string): Promise<ResultsOn> => {
     const found = await openResults({ records }, tx, accountId, repository)
@@ -164,7 +182,9 @@ export function createCompares(factory: Factory): Lane {
       await keep(tx, row, { due_at: null })
       return
     }
-    if (computer.status !== 'online' || computer.pausedAt) return
+    const unavailable = computer.status !== 'online' || computer.pausedAt
+    const shared = sharedRuns.sharedComputer(computer)
+    if (unavailable && !shared) return
     const groups = [...Map.groupBy(open.filter(one => !one.moved), one => one.starter).values()]
     const ready = groups.map(known => {
       const asked = known.slice(0, MOST_RESULTS)
@@ -183,6 +203,15 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const { asked, work } = next
+    if (shared) {
+      const current = await machines.get(accountId, computer.id, tx)
+      if (current && sharedRuns.sharedWorkBlock(current, { kind: 'delivery', addresses: machines.addresses.inUse(accountId), ...sharedRuns.sharedJob(work) })) {
+        await sayLeftOut()
+        await waitForPersonal(tx, row, ready.flatMap(one => one.asked))
+        return
+      }
+    }
+    if (unavailable) return
     if (machines.tooOldFor(computer, work, [], [])) {
       await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
@@ -190,9 +219,13 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { startedBy: starter, sessionId: starter === computer.owner ? id : `${id}:${starter}`, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true })
+    const run = await runs.start(accountId, { startedBy: starter, sessionId: starter === computer.owner ? id : `${id}:${starter}`, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true }).catch(async (error: unknown) => {
+      if (!(error instanceof HttpError && error.code === 'shared_work')) throw error
+      await waitForPersonal(tx, row, ready.flatMap(one => one.asked))
+      return null
+    })
     await sayLeftOut()
-    await keep(tx, row, { run: run.id, asked: row.merges, due_at: ready.length > 1 ? clock.now() : null })
+    if (run) await keep(tx, row, { run: run.id, asked: row.merges, due_at: ready.length > 1 ? clock.now() : null, shared_wait: false })
   }
 
   const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {
@@ -212,6 +245,12 @@ export function createCompares(factory: Factory): Lane {
     await handOn(tx, accountId, place.repository, on)
     const row = await rowOf(tx, accountId, place) ?? place
     const open = await on(row.machine)
+    if (run?.reason === 'shared_work') {
+      const computer = await machines.get(accountId, row.machine as MachineId, tx)
+      if (computer && !sharedRuns.sharedComputer(computer)) await keep(tx, row, { run: null, shared_wait: false, due_at: open.length ? clock.now() : null })
+      else await waitForPersonal(tx, row, open.filter(one => !one.moved))
+      return
+    }
     if (run?.reason === FACTORY_ACCESS_LOST.reason) {
       await keep(tx, row, { run: null, due_at: open.length ? clock.now() : null })
       return

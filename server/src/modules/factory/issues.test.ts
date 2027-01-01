@@ -5,6 +5,7 @@ import { issueQuery } from './issues.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
 import { keptRuns } from '../runs/testing/kept.ts'
+import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 const number = 42
@@ -280,13 +281,12 @@ for (const step of ['answer', 'move', 'retry']) test(`a queued ${step} cannot ca
   assert.equal((await jobsOf(s, 'build')).at(-1)?.reason, 'factory_access_lost')
 })
 
-for (const stage of ['queued', 'redelivery', 'before gh', 'result']) test(`a shared computer cannot read GitHub for another person after ownership changes at ${stage}`, async () => {
+for (const stage of ['queued', 'redelivery', 'before gh', 'result']) test(`a computer cannot read GitHub for another person after its owner changes at ${stage}`, async () => {
   const s = await setupBuilds()
   const other = await s.someone('member@example.com', 'their-project')
   const person = await factoryMember(s, other.accountId)
   const workspace = s.person.accountId
   const member = { ...other, headers: { ...other.headers, 'x-legan-workspace': workspace } }
-  assert.equal(await s.machines.setAudience(workspace, s.desk.machineId, 'workspace', null), true)
   const ask = (who: typeof s.person) => s.call<{ id: string }>(who, 'POST', '/factory/github-issues', { repository: REPO, query: url })
   assert.equal((await ask(member)).status, 422)
   const started = await ask(s.person)
@@ -307,6 +307,21 @@ for (const stage of ['queued', 'redelivery', 'before gh', 'result']) test(`a sha
     await s.desk.report(job!, [{ seq: 1, type: 'done', text: 'Read.', issueRead: { issue } }])
     assert.ok(!(await keptRuns(s.platform.db)).some(({ row }) => row.includes(issue.text)))
   }
+})
+
+test('a shared computer reads no GitHub issues, for its owner either, and a request that waits says why', async () => {
+  const s = await setupBuilds()
+  const ask = () => s.call<{ id?: string; error?: { code: string; message: string } }>(s.person, 'POST', '/factory/github-issues', { repository: REPO, query: url })
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.desk.claim([], SHARED_REPORT)
+  const waiting = await ask()
+  assert.equal(waiting.status, 200)
+  assert.equal(await s.machines.setAudience(s.person.accountId, s.desk.machineId, 'workspace', null), true)
+  assert.deepEqual(await s.desk.claim([], SHARED_REPORT), [])
+  assert.equal((await jobsOf(s, 'issues')).find(one => one.id === waiting.body.id)?.reason, 'shared_work')
+  const refused = await ask()
+  assert.deepEqual([refused.status, refused.body.error?.code], [422, 'shared_work'])
+  assert.match(refused.body.error?.message ?? '', /A shared computer runs builds/)
 })
 
 for (const target of ['project', 'order']) test(`deleting the ${target} stops the build and erases its quoted issue`, async () => {

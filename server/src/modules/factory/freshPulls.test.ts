@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId, RunId } from '../../platform/index.ts'
+import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { DUE } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
@@ -71,6 +72,41 @@ test('a merged pull request shows on the work order without its record being ope
   const shown = (await t.records.snapshot(t.accountId)).records
   assert.equal(shown.some(one => one.collection === 'agentRuns' && one.id === run?.id), false)
   assert.equal(shown.some(one => one.collection === 'agentSessions' && one.id.startsWith('pull-')), false)
+})
+
+test('a shared computer quietly checks a starter’s pull request at the published commit', async () => {
+  const s = await setupPresses()
+  const workspace = s.person.accountId
+  const machine = s.desk.machineId
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  const beat = () => s.desk.claim([], SHARED_REPORT)
+  assert.deepEqual(await beat(), [])
+  assert.equal(await s.machines.setAudience(workspace, machine, 'workspace', null), true)
+  const address = (await s.records.snapshot(workspace)).records.find(row => row.collection === 'aiSources')
+  assert.ok(address)
+  const id = await s.add()
+  const started = await s.post(`/factory/work-orders/${id}/attempts`, { pick: { machine, source: address.data?.['source'] } })
+  assert.equal(started.status, 200, JSON.stringify(started.body))
+  const [build] = await beat()
+  assert.ok(build?.work?.action === 'build' && build.work.shared)
+  assert.equal(await s.done(build), 200)
+  assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  assert.equal((await s.post(`/factory/attempts/${id}:1/deliver`)).status, 200)
+  const [delivery] = await beat()
+  assert.ok(delivery?.work?.action === 'deliver' && delivery.work.shared)
+  const published = '9'.repeat(40)
+  const pull = pullRequest({ branch: delivery.work.branch, head: published, pushed: published, seenAt: s.platform.clock.now().toISOString() })
+  assert.equal(await s.desk.report(delivery, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pull }]), 200)
+  s.platform.clock.advance(30 * MINUTE)
+  assert.deepEqual(await beat(), [])
+  await s.askGitHub()
+  const [check] = await beat()
+  assert.ok(check?.work?.action === 'deliver' && check.work.quiet)
+  assert.equal(check.work.pullRequest, pull.number)
+  assert.equal(check.work.head, published)
+  assert.equal(check.work.acceptedHead, delivery.work.head)
+  assert.deepEqual(check.work.shared, build.work.shared)
+  assert.equal(await s.desk.report(check, [{ seq: 1, type: 'done', text: 'Merged.', pullRequest: { ...pull, state: 'merged', seenAt: s.platform.clock.now().toISOString() } }]), 200)
 })
 
 test('a pull request closed without a merge shows as closed, and is not asked again', async () => {

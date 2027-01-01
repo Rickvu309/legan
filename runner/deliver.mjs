@@ -15,6 +15,7 @@ const KILL_AGAIN_MS = 100
 const GIVE_UP_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
+const SHARED_WORKFLOWS = 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.'
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft'
 const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isDraft mergeable reviewDecision statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
 const NAME_MAX = 200
@@ -269,6 +270,21 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       if (signal?.aborted) throw new Stopped()
       if (!built) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
     },
+    async checkSharedWorkflows(base, head) {
+      if (!COMMIT.test(base) || !COMMIT.test(head)) throw new Failed('commit_missing', 'Legan couldn’t verify which files this delivery changes.')
+      const checked = await runGit(['--no-replace-objects', 'diff-tree', '--quiet', '-r', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', base, head, '--', '.github'])
+      if (checked.code === 1) throw new Failed('shared_workflows', SHARED_WORKFLOWS)
+      if (checked.code !== 0) throw new Failed('commit_missing', 'Legan couldn’t verify which files this delivery changes.')
+    },
+    async checkSharedTarget(target, head) {
+      const tip = await this.remoteHead(target)
+      if (!COMMIT.test(tip ?? '')) throw new Failed('pull_request_refused', 'Legan couldn’t confirm the target branch for this shared delivery.')
+      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${target}`])
+      if (fetched.code !== 0) throw gitFailure(fetched, 'to read the target branch')
+      const base = await runGit(['--no-replace-objects', 'merge-base', tip, head])
+      if (base.code !== 0) throw new Failed('commit_missing', 'Legan couldn’t verify which files this delivery changes.')
+      await this.checkSharedWorkflows(base.stdout.trim(), head)
+    },
     async defaultBranch() {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
       if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
@@ -414,6 +430,10 @@ const grewOn = number => new Failed('pull_request_moved', `Pull request #${numbe
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
 
+const displayOf = name => firstPart(name.replace(/\s+/g, ' ').trim(), NAME_MAX).replace(/[`<>]/g, '')
+
+const forShared = work => `${work.body}\n\nLegan opened this pull request from this computer’s GitHub account. Requested by \`${displayOf(work.requestedBy)}\`.`
+
 async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, timeoutMs, log, secrets }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
@@ -461,8 +481,10 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
   onStep('Checking the repository')
   await github.checkRemote()
   await github.checkCommit(work.head)
+  if (work.shared) await github.checkSharedWorkflows(work.base, work.head)
   base = await github.defaultBranch()
   if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
+  if (work.shared && !work.onto) await github.checkSharedTarget(options?.target ?? base, work.head)
 
   async function followOnto() {
     const { number, head: seen } = work.onto
@@ -486,6 +508,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
     if (await github.ancestor(follow, live)) return finish(live)
     if (live !== seen) throw grew
     if (work.onto.resolve) await github.verifyTarget(work.onto.target ?? base, work.base)
+    if (work.shared) await github.checkSharedWorkflows(seen, follow)
     onStep(`Pushing ${pull.branch}`)
     await checkAccess?.()
     await github.push(follow, pull.branch, grew)
@@ -542,7 +565,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
     }
   }
   await checkAccess?.()
-  const refused = await github.open({ ...work, base: target ?? base }).then(() => null, error => error)
+  const refused = await github.open({ ...work, ...(work.shared && { body: forShared(work) }), base: target ?? base }).then(() => null, error => error)
   if (refused instanceof Stopped) throw refused
   const after = await look().catch(error => { throw refused ?? error })
   if (after.step === 'link') return linked(after.pullRequest, !refused)
