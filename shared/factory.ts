@@ -158,6 +158,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   from?: OrderSource | null
   tests?: KnownCases
   line?: WorkLine | null
+  lineEnded?: LineReason | null
   fits?: OrderFits | null
 }
 

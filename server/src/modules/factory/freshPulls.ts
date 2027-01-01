@@ -81,15 +81,18 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   const ACCESS_TOPIC = 'factory.pull_access_lost'
   type Revoked = { accountId: AccountId; pulls: { order: string; delivery: string }[] }
   records.onFactoryAccessLost(async (tx, accountId, losses) => {
-    const { rows } = await tx.query<{ order: string; delivery: string; project: string; attempt: string }>(
-      `select p.order_id as "order", p.delivery, o.data->>'project' as project, d.data->>'attempt' as attempt
-       from factory_pulls p join workspace_records o on o.account_id = p.account_id and o.collection = 'workOrders' and o.id = p.order_id and not o.deleted
-       join workspace_records d on d.account_id = p.account_id and d.collection = 'workDeliveries' and d.id = p.delivery and not d.deleted
-       where p.account_id = $1 and (p.next_at is not null or p.run is not null)`, [accountId],
+    const { rows } = await tx.query<{ order: string; delivery: string }>(
+      `select order_id as "order", delivery from factory_pulls where account_id = $1 and (next_at is not null or run is not null)`, [accountId],
     )
-    const starters = await runs.buildStarters(tx, accountId, rows.map(row => row.attempt))
-    const pulls = rows.filter(row => losses.some(loss => starters.get(row.attempt) === loss.person && (!loss.projects || loss.projects.includes(row.project))))
-      .map(({ order, delivery }) => ({ order, delivery }))
+    if (!rows.length) return
+    const projects = new Map((await records.list(accountId, 'workOrders', { tx, ids: rows.map(row => row.order), fields: ['project'] })).map(row => [row.id, row.data?.project]))
+    const attempts = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: rows.map(row => row.delivery), fields: ['attempt'] })).flatMap(row => row.data ? [[row.id, row.data.attempt]] : []))
+    const starters = await runs.buildStarters(tx, accountId, [...attempts.values()])
+    const pulls = rows.filter(row => {
+      const attempt = attempts.get(row.delivery)
+      const project = projects.get(row.order)
+      return !!attempt && !!project && losses.some(loss => starters.get(attempt) === loss.person && (!loss.projects || loss.projects.includes(project)))
+    })
     if (pulls.length) {
       await records.factoryWorkEnded.mark(tx, accountId, pulls.map(one => one.delivery))
       await platform.outbox.add(tx, ACCESS_TOPIC, newId('req'), { accountId, pulls } satisfies Revoked)
@@ -244,8 +247,9 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
 
     async seen(tx, accountId, before, known, run, answer) {
       const seen = withKnownFacts(answer, known.pullRequest)
-      const { unseen: _unseen, ...delivery } = known
-      const found = { ...delivery, pullRequest: seen }
+      const { unseen, ...delivery } = known
+      const stopped = unseen?.reason === FACTORY_ACCESS_LOST.reason && run.work?.action === 'deliver' && run.work.quiet
+      const found = { ...delivery, ...(stopped && { unseen }), pullRequest: seen }
       const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)
       if (same) await keepSeen(tx, accountId, before.id, seen.seenAt)
       const order = same ? before : await orders.record(tx, accountId, { delivery: found })
@@ -255,7 +259,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
         await finish(tx, accountId, before.id)
         return out
       }
-      if (run.machineId) {
+      if (!stopped && run.machineId) {
         const next = await follow(tx, accountId, clock.now(), found, run.machineId)
         if (!await workStillOpen(records, tx, accountId, await starterOf(tx, accountId, found), order.project, found.id, true)) await endForAccess(tx, accountId, next, found)
         else await planNext(tx, accountId, next, { run: out, misses: 0 })

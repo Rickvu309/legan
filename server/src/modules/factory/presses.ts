@@ -184,7 +184,9 @@ export function createOrderPresses(factory: Factory) {
   const end = async (tx: Tx, accountId: AccountId, { id, waiting }: OpenPress, why: LineReason): Promise<void> => {
     for (const { order } of waiting) {
       const own = await inLineOf(tx, accountId, id, order)
-      if (own) await say(tx, accountId, own, why)
+      if (!own) continue
+      if (why === ACCESS) await orders.line(tx, accountId, own.id, null, why)
+      else await say(tx, accountId, own, why)
     }
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   }

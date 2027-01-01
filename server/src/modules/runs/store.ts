@@ -5862,7 +5862,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     holdStarter,
     departure: departure<RunRow>(machines.departure, lockPlaces, lockSessions, COLUMNS, endLeaving, async (tx, workspace, person) => {
       await records.mutate(workspace, ORIGIN, [], { tx })
-      await forgetPerson(tx, platform, lineIn(records, platform), workspace, person)
+      await forgetPerson(tx, platform, lineIn(records, platform), workspace, person, factoryTracked(workspace, person))
       await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, departureKey(workspace, person)])
     }),
     queue,

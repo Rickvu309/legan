@@ -58,7 +58,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const moves = order.stage === 'running' && moveWords(latest)
     const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }), ...(moves && { words: moves, short: latest?.moving?.waits ? 'Waiting to move' : 'Moving' }) }
     const stopped = order.line?.why.kind === 'merge' ? order.line.why.orders.map(stoppedFor).find(one => one) : undefined
-    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : moves ? latest?.moving?.waits?.text ?? null : latest?.reason === 'factory_access_lost' ? FACTORY_ACCESS_WORDS : saidOf(run) || null
+    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : order.lineEnded ? lineWords(order.lineEnded, known) : hold ? time(heldWords(hold, true)) : moves ? latest?.moving?.waits?.text ?? null : latest?.reason === 'factory_access_lost' ? FACTORY_ACCESS_WORDS : saidOf(run) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []

@@ -14,18 +14,19 @@ type Merged = Pick<WorkDelivery, 'pullRequest'> | null | undefined
 
 const isMerged = (delivery: Merged): boolean => delivery?.pullRequest?.state === 'merged'
 
+function fitsIn(project: string, given: OrderFits, projects: ReadonlyMap<string, string | undefined>): OrderFits {
+  const { old, others, ...fits } = given
+  const sameProject = (order: string) => !!project && projects.get(order) === project
+  const peers = others?.filter(one => sameProject(one.order))
+  return { ...fits, ...(old && sameProject(old.merged) && { old }), ...(peers?.length && { others: peers }) }
+}
+
 export const visibleFits = (records: WorkspaceHandle): NonNullable<Parameters<WorkspaceHandle['policy']>[1]['whenRead']> => async (tx, reader, rows) => {
   const orders = rows.flatMap(row => row.data ? [{ row, data: row.data as WorkOrder }] : [])
   const refs = [...new Set(orders.flatMap(({ data }) => [...data.fits?.others?.map(one => one.order) ?? [], ...data.fits?.old?.merged ? [data.fits.old.merged] : []]))]
   if (!refs.length) return new Map(orders.map(({ row, data }) => [row, data]))
   const projects = new Map((await records.list(reader.workspace, 'workOrders', { tx, ids: refs, fields: ['project'] })).map(({ id, data }) => [id, data?.project]))
-  return new Map(orders.map(({ row, data }) => {
-    if (!data.fits) return [row, data]
-    const { old, others, ...fits } = data.fits
-    const sameProject = (order: string) => !!data.project && projects.get(order) === data.project
-    const peers = others?.filter(one => sameProject(one.order))
-    return [row, { ...data, fits: { ...fits, ...(old && sameProject(old.merged) && { old }), ...(peers?.length && { others: peers }) } }]
-  }))
+  return new Map(orders.map(({ row, data }) => [row, data.fits ? { ...data, fits: fitsIn(data.project, data.fits, projects) } : data]))
 }
 
 export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => {
@@ -42,6 +43,7 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
     return data && !data.archivedAt && OPEN.has(data.stage) && current ? [{ ...data, id, current }] : []
   })
   if (!orders.length) return []
+  const projects = new Map(orders.map(one => [one.id, one.project]))
   const deliveries = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: orders.flatMap(one => one.latestDelivery ?? []), fields: ['attempt', 'head', 'branch', 'pullRequest'] })).map(({ id, data }) => [id, data]))
   const deliveryOf = ({ latestDelivery, current }: (typeof orders)[number]) => {
     const found = latestDelivery ? deliveries.get(latestDelivery) : null
@@ -55,7 +57,7 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
     if (!attempt || attempt.state !== 'done' || attempt.repository !== repository || !head || head === attempt.evidence?.base) return []
     const delivery = deliveryOf(one)
     const moved = !!delivery?.pullRequest && delivery.branch !== undefined && delivery.pullRequest.head !== landedHead(delivery.pullRequest, delivery)
-    return [{ order: one.id, project: one.project, key: one.key, attempt: one.current, n: attempt.n, head, machine: attempt.target.machine, endedAt: attempt.endedAt ?? attempt.startedAt, moved, fits: one.fits ?? null }]
+    return [{ order: one.id, project: one.project, key: one.key, attempt: one.current, n: attempt.n, head, machine: attempt.target.machine, endedAt: attempt.endedAt ?? attempt.startedAt, moved, fits: one.fits ? fitsIn(one.project, one.fits, projects) : null }]
   }).toSorted((a, b) => (a.endedAt === b.endedAt ? 0 : a.endedAt < b.endedAt ? 1 : -1))
 }
 

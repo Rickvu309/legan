@@ -4,6 +4,8 @@ import type { Blueprint, Requirement, TestCase, TestRun, WorkAttempt, WorkDelive
 import type { RunId } from './platform/index.ts'
 import { membersFor } from './modules/identity/testing/members.ts'
 import type { RunSpec } from './modules/machines/index.ts'
+import { keptJobs } from './modules/runs/testing/kept.ts'
+import { insideOf } from './modules/runs/testing/turns.ts'
 import { twoAccounts, type Person } from './testing/addresses.ts'
 import { REPO, standInComputer } from './testing/standInComputer.ts'
 import { textMark } from './testing/textMark.ts'
@@ -92,14 +94,6 @@ test('Factory ends each kind of open work for the person whose access ends', { t
         after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, note: 'Ready.', criteria: [{ id: 'c1', verdict: 'met' }],
       })
 
-      const chatInput = { sessionId: named + '-chat', projectId: project, factory: { record: requirement.id }, agent: 'claude', model: 'haiku', machineId: other.machineId, pick: other.pick }
-      const { run: chat } = await person.ok<{ run: { id: string } }>('POST', '/runs', { ...chatInput, requestId: fresh(), message: 'Look at the calendar.' })
-      const chatJob = (await other.claim()).find(({ id }) => id === chat.id)
-      assert.ok(chatJob, JSON.stringify(await storedRun(chat.id)))
-      await other.report(chatJob, { type: 'started' })
-      const { waiting } = await person.ok<{ waiting: { id: string } }>('POST', '/runs', { ...chatInput, requestId: fresh(), waits: true, message: 'Wait for a reply.' })
-      assert.ok(waiting?.id)
-
       const delivered = await built()
       await accept(delivered)
       const { delivery } = await call<{ delivery: WorkDelivery }>(`attempts/${delivered.attempt.id}/deliver`)
@@ -113,6 +107,14 @@ test('Factory ends each kind of open work for the person whose access ends', { t
       await desk.claim()
       await other.claim()
       await ownerDesk.claim()
+      const chatInput = { sessionId: named + '-chat', projectId: project, factory: { record: requirement.id }, agent: 'claude', model: 'haiku', machineId: other.machineId, pick: other.pick }
+      const { run: chat } = await person.ok<{ run: { id: string } }>('POST', '/runs', { ...chatInput, requestId: fresh(), message: 'Look at the calendar.' })
+      const chatJob = (await other.claim()).find(({ id }) => id === chat.id)
+      assert.ok(chatJob, JSON.stringify(await storedRun(chat.id)))
+      await other.report(chatJob, { type: 'started' })
+      const { waiting } = await person.ok<{ waiting: { id: string } }>('POST', '/runs', { ...chatInput, requestId: fresh(), waits: true, message: 'Wait for a reply.' })
+      assert.ok(waiting?.id)
+
       const forDelivery = await built()
       await accept(forDelivery)
       const forCheck = await built()
@@ -156,10 +158,10 @@ test('Factory ends each kind of open work for the person whose access ends', { t
       const untouched = await start(await ready(), ownerDesk, owner)
 
       await tick(60_000)
-      const { rows: [compare] } = await platform.db.query<{ run: string }>("select run from factory_compares where account_id = $1 and machine = $2 and run is not null", [workspace, desk.machineId])
-      assert.ok(compare?.run)
-      const { rows: [pull] } = await platform.db.query<{ run: string }>('select run from factory_pulls where account_id = $1 and delivery = $2', [workspace, delivery.id])
-      assert.ok(pull?.run)
+      const compare = (await keptJobs(platform.db, workspace, 'compare')).find(job => job.person === person.accountId)
+      const pull = (await keptJobs(platform.db, workspace, 'deliver')).find(job => job.person === person.accountId && job.state === 'queued')
+      assert.ok(compare)
+      assert.ok(pull)
       assert.equal((await storedRun(queued.run))?.state, 'queued')
 
       if (loss === 'Factory grant') await patchMember({ factory: false })
@@ -177,7 +179,7 @@ test('Factory ends each kind of open work for the person whose access ends', { t
       await platform.outbox.drain()
       await tick(10_000)
 
-      const unfinished = { queued: queued.run, active: running.run, question: question.attempt.run, hold: heldAttempt.data['run'], move: moving.run, test: testJob.run, checks: checked.attempt.press.run, delivery: publishing.delivery.run, compare: compare.run, pull: pull.run, chat: chat.id }
+      const unfinished = { queued: queued.run, active: running.run, question: question.attempt.run, hold: heldAttempt.data['run'], move: moving.run, test: testJob.run, checks: checked.attempt.press.run, delivery: publishing.delivery.run, compare: compare.id, pull: pull.id, chat: chat.id }
       if (loss === 'workspace switch') {
         assert.equal((await storedRun(queued.run))?.reason, 'factory_off')
         assert.equal((await storedRun(running.run))?.state, 'running')
@@ -192,22 +194,28 @@ test('Factory ends each kind of open work for the person whose access ends', { t
         assert.equal(state?.['reason'], CLOSED)
         assert.match(String(state?.['error']), /can’t use Factory in this project any more/)
         assert.doesNotMatch(String(state?.['error']), /Calendar/)
-        const { rows: [message] } = await platform.db.query<{ state: string; reason: string }>('select state, reason from runs_waiting where id = $1', [waiting.id])
-        assert.deepEqual(message, { state: 'stopped', reason: CLOSED })
+        const message = (await insideOf(platform.db)).at(-1)
+        assert.deepEqual([message?.state, message?.reason, message?.message], ['stopped', CLOSED, ''])
         const pulls = (await owner.all('workDeliveries')).find(({ id }) => id === delivery.id)?.data as WorkDelivery | undefined
         assert.equal(pulls?.unseen?.reason, CLOSED)
         assert.equal(pulls?.pullRequest?.seenAt, seenAt)
         assert.equal((await storedRun(untouched.run))?.state, 'queued')
       }
       const orders = await owner.all('workOrders')
-      const why = (id: string) => (orders.find(row => row.id === id)?.data as WorkOrder | undefined)?.line?.why
-      assert.equal((why(line) as { reason?: string })?.reason, loss === 'workspace switch' ? 'factory_off' : CLOSED)
-      if (loss !== 'workspace switch') assert.equal(why(ownerLine)?.kind, 'merge')
+      const orderOf = (id: string) => orders.find(row => row.id === id)?.data as WorkOrder | undefined
+      const endedLine = orderOf(line)
+      if (loss === 'workspace switch') {
+        assert.equal((endedLine?.line?.why as { reason?: string })?.reason, 'factory_off')
+      } else {
+        assert.equal(endedLine?.line, null)
+        assert.equal((endedLine?.lineEnded as { reason?: string })?.reason, CLOSED)
+        assert.equal(orderOf(ownerLine)?.line?.why.kind, 'merge')
+      }
       assert.equal((await storedRun(delivered.attempt.run))?.state, 'done')
 
       if (loss === 'Admin role') await patchMember({ factory: true })
       if (loss === 'project team') await owner.patch('projects', project, { team })
-      if (loss === 'team membership') await owner.patch('teams', team, { members: [workspace, person.accountId] })
+      if (loss === 'team membership') await owner.patch('teams', team, { access: 'open' })
       if (loss === 'workspace membership') {
         await members.join(person.accountId, 'Member')
         await patchMember({ factory: true })

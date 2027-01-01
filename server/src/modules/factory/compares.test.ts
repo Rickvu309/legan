@@ -384,12 +384,12 @@ test('comparisons only use and show results from the same project', async () => 
   await s.sync(s.person, { mutationId: 'other-project', collection: 'projects', id: 'another', op: 'put', data: { id: 'another', name: 'Another project' } })
   for (const id of [two, three]) {
     const [moved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
-      mutationId: 'move-to-project:' + id, collection: 'workOrders', id, op: 'patch', data: { project: 'another' },
+      mutationId: 'factory:move-to-project:' + id, collection: 'workOrders', id, op: 'patch', data: { project: 'another' },
     }])
     assert.equal(moved?.status, 'applied')
   }
   const [saved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
-    mutationId: 'earlier-comparison', collection: 'workOrders', id: one, op: 'patch',
+    mutationId: 'factory:earlier-comparison', collection: 'workOrders', id: one, op: 'patch',
     data: { fits: { attempt: one + ':1', head: HEAD, main: null, others: [{ order: two, attempt: two + ':1', head: HEAD, answer: 'no', files: ['private.ts'], at: s.clock.now().toISOString() }] } },
   }])
   assert.equal(saved?.status, 'applied')

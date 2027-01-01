@@ -34,7 +34,7 @@ export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
   startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
-  line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
+  line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null, ended?: WorkLine['why']): Promise<WorkOrder>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -205,7 +205,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null, ...(order.lineEnded && { lineEnded: null }) } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -227,9 +227,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
       return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
     },
 
-    async line(tx, accountId, id, line) {
+    async line(tx, accountId, id, line, ended) {
       const order = await lock(tx, accountId, id)
-      return order.line || line ? settle(tx, accountId, order, { line }) : order
+      return order.line || line || ended ? settle(tx, accountId, order, { line, ...((ended || order.lineEnded) && { lineEnded: ended ?? null }) }) : order
     },
   }
 }
