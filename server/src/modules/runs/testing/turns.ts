@@ -142,3 +142,14 @@ export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Pr
   await tx.query('select id from runs_runs where id = $1 for update', [run])
   return act()
 })
+
+export const ENDS_A_WAITING_MESSAGE = /update runs_waiting set state = 'stopped', reason = \$3/
+
+export function keepsWaitingLikeAnEarlierServer(db: Db): void {
+  const { tx } = db
+  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => (/update runs_waiting set state = 'stopped', reason = \$4/.test(sql) ? { rows: [], rowCount: 0 } : query(sql, values))) as typeof held.query
+    return work(held)
+  }, ...more)
+}

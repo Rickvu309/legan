@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
-import { turnsIn } from '../runs/testing/turns.ts'
+import { ENDS_A_WAITING_MESSAGE, keepsWaitingLikeAnEarlierServer, turnsIn } from '../runs/testing/turns.ts'
 import { LOST_MS } from './decide.ts'
 import { office, send } from './testing/asks.ts'
 import { beside, deadlocksIn, meetAtWrite, settle } from './testing/sideBySide.ts'
 import { isWake } from './testing/turns.ts'
-import { answered, asOlder, lose, scene } from './testing/waiting.ts'
+import { answered, lose, scene } from './testing/waiting.ts'
 import { calm } from './testing/work.ts'
 
 const BROKE = [{ type: 'failed', error: 'It broke' }]
@@ -29,7 +29,7 @@ test('a turn that an older server ended as failed still keeps the message from s
   t.after(() => other.platform.close())
   await says('Next')
   await s.done(main)
-  asOlder(s)
+  keepsWaitingLikeAnEarlierServer(s.platform.db)
   s.platform.clock.advance(1)
   await s.report(spec, BROKE)
   assert.deepEqual(await line(), ['waiting'])
@@ -40,6 +40,18 @@ test('a turn that an older server ended as failed still keeps the message from s
   assert.deepEqual((await own()).map(({ message }) => message), ['Read it', 'My question'])
   assert.match((await line())[0]!, /^(stopped|refused): turn_failed$/)
   assert.equal((await wakes()).filter(({ prompt }) => /didn’t read the message that you sent while it worked, because its turn before that failed/.test(prompt)).length, 1)
+})
+
+test('the main chat hears of a message that an older server left behind, while the person’s turn still works there', async () => {
+  const { s, main, sub, spec, says, line, wakes } = await scene()
+  await says('Next')
+  await s.done(main)
+  keepsWaitingLikeAnEarlierServer(s.platform.db)
+  s.platform.clock.advance(1)
+  await s.report(spec, BROKE)
+  await s.works((await s.runs.start(s.me, { sessionId: sub.session, requestId: 'mine', message: 'My question', startedBy: s.me })).id)
+  await calm(s)
+  assert.deepEqual([await line(), (await wakes()).map(({ prompt }) => /didn’t read/.test(prompt))], [['stopped: turn_failed'], [true]])
 })
 
 test('“send it again” is said only when the message can no longer start', async () => {
@@ -132,7 +144,7 @@ test('ending the messages of two lost sub-agents and a message of the person to 
   const locks = deadlocksIn(s, other)
   const last = specs.map(({ sessionId }) => sessionId).toSorted().at(-1)!
   const mine = async () => other.app.request('/api/runs', { method: 'POST', headers: s.person.headers, body: JSON.stringify({ sessionId: last, requestId: 'mine', message: 'My turn', waits: true }) })
-  const [, sent] = await meetAtWrite(s, /update runs_waiting set state = 'stopped', reason = \$3/, () => calm(s), mine)
+  const [, sent] = await meetAtWrite(s, ENDS_A_WAITING_MESSAGE, () => calm(s), mine)
   await settle(s, other)
   assert.deepEqual([locks, sent.ok, await line()], [[], true, ['stopped: turn_lost', 'stopped: turn_lost']])
 })

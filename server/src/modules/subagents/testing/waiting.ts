@@ -39,12 +39,3 @@ export async function sayAs(s: Pick<Other, 'app'>, { tools }: RunSpec, id: strin
 }
 
 export const messageAs = (s: Pick<Other, 'app'>, main: RunSpec, id: string, message: string): Promise<string> => sayAs(s, main, id, 'message_chat', { messages: [{ chat: 'A1', message }] })
-
-export function asOlder({ platform: { db } }: Pick<Other, 'platform'>): void {
-  const { tx } = db
-  db.tx = <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(held => {
-    const query = held.query.bind(held)
-    held.query = (async (sql: string, values?: unknown[]) => (/update runs_waiting set state = 'stopped', reason = \$4/.test(sql) ? { rows: [], rowCount: 0 } : query(sql, values))) as typeof held.query
-    return work(held)
-  }, ...more)
-}

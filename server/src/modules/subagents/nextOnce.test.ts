@@ -46,6 +46,33 @@ test('a call that was told “it has this message already” is told the same la
   assert.deepEqual(messages(await own()), ['Read it', 'First'])
 })
 
+test('a slow server gives the answer “it has this message already” that the other one gave, and starts nothing', async t => {
+  const { s, main, sub, spec, own } = await scene()
+  await s.report(main, [])
+  const other = await beside(s)
+  t.after(() => other.platform.close())
+  await messageAs(s, main, 'a', 'First')
+  await answered(s, spec, 'ONE')
+  await calm(s)
+  const { db } = s.platform
+  const { query } = db
+  const between: string[] = []
+  db.query = (async (sql: string, values?: unknown[]) => {
+    const result = await query(sql, values)
+    if (!between.length && sql.includes('select calls ->>')) {
+      between.push(await messageAs(other, main, 'b', 'First'))
+      await s.done((await s.poll(s.desk, { running: [main.id] })).find(({ sessionId }) => sessionId === sub.session)!)
+      await calm(s)
+    }
+    return result
+  }) as typeof db.query
+  const late = await messageAs(s, main, 'b', 'First')
+  db.query = query
+  assert.match(late, /has this message already/)
+  assert.equal(late, between[0])
+  assert.deepEqual(messages(await own()), ['Read it', 'First'])
+})
+
 test('a call that was told “it waits already” is told the same after the message was read', async () => {
   const { s, main, sub, spec, own } = await scene()
   await s.report(main, [])
@@ -83,14 +110,14 @@ test('the same stop sent twice gets the same answer, with the message that wasn�
   assert.equal(await stop(), told)
 })
 
-test('a message that starts while the messages are counted still counts, so the limit holds', async t => {
+for (const [left, holds] of [[1, 'and the limit holds'], [2, 'and never twice']] as const) test(`a message that starts while the messages are counted counts once, ${holds}`, async t => {
   const { s, main, spec, says, line } = await scene()
   const other = await beside(s)
   t.after(() => other.platform.close())
   await s.platform.db.query(
     `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at, number)
-     select $1, 'earlier', 'k' || n, $1, $2, $2, 'sub-' || n, 'r' || n, 'Part', true, now(), n from generate_series(1, $3::int) n`, [s.me, main.id, MESSAGES_PER_REQUEST - 1])
-  assert.equal((await says('The last one')).isError, false)
+     select $1, 'earlier', 'k' || n, $1, $2, $2, 'sub-' || n, 'r' || n, 'Part', true, now(), n from generate_series(1, $3::int) n`, [s.me, main.id, MESSAGES_PER_REQUEST - left])
+  assert.equal((await says('One of the last')).isError, false)
   await answered(s, spec, 'ONE')
   const { db } = s.platform
   const { tx } = db
@@ -104,8 +131,8 @@ test('a message that starts while the messages are counted still counts, so the 
     }) as typeof held.query
     return work(held)
   }, ...more)
-  const { text, isError } = await says('One too many')
+  const { text, isError } = await says('One more')
   db.tx = tx
-  assert.deepEqual([counted > 0, isError, await line()], [true, true, ['started']])
-  assert.match(text, /already sent 20 next messages/)
+  assert.deepEqual([counted > 0, isError, await line()], [true, left === 1, left === 1 ? ['started'] : ['started', 'waiting']])
+  assert.match(text, left === 1 ? /already sent 20 next messages/ : /your message waits for it/)
 })
