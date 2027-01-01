@@ -18,7 +18,7 @@ const refused = (answer: Sent, words: RegExp) => {
 async function desk(t: TestContext, fields: Partial<WorkEvidence> = {}) {
   const d = await factoryDesk(t)
   const { order } = await d.plan('launch')
-  const patch = await d.upload('+one\n'.repeat(9000))
+  const patch = await d.upload('+one'.repeat(11000))
   const shown = evidence({ patch, ...fields })
   const id = await d.build('launch', order, { shown })
   await d.save('patch', 'workAttempts', id, { checks: [], pins: order.pins })
@@ -147,11 +147,14 @@ test('a delivery returns before the computer runs, wait reports failure and a fr
   }
   const build = await claim()
   assert.equal(await s.built(build), 200)
-  const patch = ((await s.record('workAttempts', id))?.data?.['evidence'] as WorkEvidence).patch
+  const attempt = await d.records.get(s.person.accountId, 'workAttempts', id)
+  const patch = attempt?.data?.evidence?.patch
+  assert.ok(patch)
   await d.readOne(id)
   await d.readOne(id, `patch.1.${patch}`)
   const review = factOf(await d.full.use('review_work', { ...accept, id, criteria: verdicts.slice(0, 1) }))['id']
   const deliver = (request_id: string) => d.full.use('deliver_work', { id, review, request_id })
+  refused(await deliver('unread'), /results/)
   await d.readOne(id)
   const first = await deliver('first')
   const delivery = factOf(first)['id']
