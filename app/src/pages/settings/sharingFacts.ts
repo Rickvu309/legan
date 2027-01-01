@@ -56,3 +56,6 @@ export const buildsOnlyNews = (audience: Audience | undefined): boolean => audie
 
 export const aiWords = (sources: ComputerSharing['shareSources']): string[] =>
   [...new Set((sources ?? []).filter(source => source.ready).map(source => source.kind === 'local' ? 'Local model' : 'API key'))]
+
+export const allowRisk = (request: Request, workspace: string): string =>
+  `${request.kind === 'workspace' ? `Everyone in ${workspace}` : `People on ${teamWords(request.teamName)}`} can then: run builds here with this computer’s AI key, and send their work to GitHub with this computer’s GitHub account. GitHub’s own checks may then run their code.`

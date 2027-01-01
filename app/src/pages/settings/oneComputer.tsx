@@ -25,7 +25,7 @@ import { Readable } from './readable.tsx'
 import { InRouter } from './computers.tsx'
 import { failureOf } from './remoteChannels.ts'
 import { WhoItsFor } from './sharing.tsx'
-import { aiWords, detailsMine, listLine } from './sharingFacts.ts'
+import { aiWords, detailsMine, isShared, listLine } from './sharingFacts.ts'
 
 const NONE: Computer[] = []
 const SHOWN_REPOS = 10
@@ -421,7 +421,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
       <EmptyState title="Computer not found" />
     </Page>
   )
-  if (!detailsMine(computer)) return <SharedComputer computer={computer} crumbs={crumbs} list={list} />
+  if (!detailsMine(computer)) return <SharedComputer computer={computer} crumbs={{ to: list, label: isShared(computer) ? 'Shared computers' : jobs ? 'Router' : 'Computers' }} list={list} />
   if (router) return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       {computer.lastSeenAt && ready?.(computer.id)}

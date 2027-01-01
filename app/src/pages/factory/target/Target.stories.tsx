@@ -487,3 +487,17 @@ export const ChosenAddressRemoved: Story = {
     await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
   },
 }
+
+const TEAM_DESK = { id: 'team-desk', name: 'Team desk', status: 'online', agents: [{ id: 'claude', name: 'Claude Code', models: null }], commands: true, audience: { kind: 'team', teamName: 'Advisory' } } as unknown as Computer
+
+export const SharedComputer: Story = {
+  name: 'A shared computer beside your own, with the AI it has',
+  args: { scene: { computers: [STUDIO, TEAM_DESK], accounts: [HERE], sharedAddress: { ...GATEWAY, id: 'asrc_desk', machine: 'team-desk', name: 'API key', host: '', source: 'asrc_desk/1' }, order: order(null), width: 360 } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Choose computer' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Shared · API key')).toBeVisible())
+    await expect(menu.getByText('Studio Mac')).toBeVisible()
+  },
+}

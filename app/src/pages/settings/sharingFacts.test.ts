@@ -83,3 +83,10 @@ test('what a shared computer runs is named by its AI', () => {
   assert.deepEqual(facts.aiWords([{ agent: 'claude', kind: 'key', ready: true }, { agent: 'codex', kind: 'local', ready: true }, { agent: 'codex', kind: 'key', ready: false }]), ['API key', 'Local model'])
   assert.deepEqual(facts.aiWords(undefined), [])
 })
+
+test('the Owner or an Admin reads the same risk before allowing a request', () => {
+  const request = { kind: 'team' as const, team: 'mkt', teamName: 'Advisory', requestedAt: '2027-01-01T00:00:00.000Z' }
+  assert.equal(facts.allowRisk(request, 'Kestrel Co'), 'People on the Advisory team can then: run builds here with this computer’s AI key, and send their work to GitHub with this computer’s GitHub account. GitHub’s own checks may then run their code.')
+  assert.match(facts.allowRisk({ ...request, kind: 'workspace', team: null, teamName: null }, 'Kestrel Co'), /^Everyone in Kestrel Co can then: run builds here/)
+  assert.match(facts.allowRisk({ ...request, team: null, teamName: null }, 'Kestrel Co'), /^People on a team you’re not on can then:/)
+})

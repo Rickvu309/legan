@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import type { Computer, ComputerAudienceKind, SharingText } from '../../../../shared/index.ts'
+import { useEffect, useState } from 'react'
+import type { Computer, ComputerAudienceKind, ComputerSharing, SharingText } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { api } from '../../lib/remote/index.ts'
-import { Button, Callout, CodeBlock, Dialog, Input, Select, SettingsCard, SettingsRow, SettingsSection, confirmDialog, openDialog, toast } from '../../design-system/index.ts'
+import { api, remote } from '../../lib/remote/index.ts'
+import { Button, Callout, CodeBlock, Dialog, Icon, Select, SettingsCard, SettingsRow, SettingsSection, confirmDialog, openDialog, toast } from '../../design-system/index.ts'
 import { failureOf } from './remoteChannels.ts'
-import { BUILDS_ONLY, TRUST, askedLine, buildsOnlyNews, choicesFor, commandIn, detailsMine, openLabel, requestLine, sendLabel, showsWhoFor, teamChoices, whoFor } from './sharingFacts.ts'
+import { BUILDS_ONLY, TRUST, allowRisk, askedLine, buildsOnlyNews, choicesFor, commandIn, detailsMine, openLabel, requestLine, sendLabel, showsWhoFor, teamChoices, whoFor } from './sharingFacts.ts'
 import './sharing.css'
 
 const CHANGED = 'sharing_request_changed'
@@ -39,6 +39,7 @@ function endsOthers(computer: Computer) {
   })
 }
 
+const ICONS: Record<ComputerAudienceKind, string> = { person: 'shield', team: 'people', workspace: 'members' }
 const label = (kind: ComputerAudienceKind, workspace: string) => kind === 'person' ? 'Only you' : kind === 'team' ? 'A team' : `Everyone in ${workspace}`
 
 function ShareDialog({ computer, close }: { computer: Computer; close: () => void }) {
@@ -75,15 +76,17 @@ function ShareDialog({ computer, close }: { computer: Computer; close: () => voi
     <Dialog title={`Who is “${computer.name}” for?`} onClose={close} width={560}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind={kind === 'person' && now !== 'person' ? 'danger' : 'primary'} loading={busy} disabledReason={reason} onClick={() => { void send() }}>{submit}</Button></>}>
       <div className="dialog-body share-dialog">
-        <fieldset className="share-choices">
-          <legend className="sr-only">Who can use it</legend>
-          {choices.map(one => (
-            <label key={one}><Input bare type="radio" name="share-kind" checked={kind === one} onChange={() => setKind(one)} /><span>{label(one, workspace)}</span></label>
-          ))}
-        </fieldset>
-        {kind === 'team' && (teams.length
-          ? <Select variant="field" value={team} search={teams.length > 8} width={320} ariaLabel="Team" placeholder="Choose a team" options={teams.map(one => ({ value: one.id, label: one.name }))} onChange={setTeam} />
-          : <p className="share-note">{role === 'Member' ? 'You’re not on a team yet. Ask to share it with everyone, or join a team first.' : 'There are no teams yet.'}</p>)}
+        <div className="share-choices" role="radiogroup" aria-label="Who can use it">
+          {choices.map(one => <div key={one}>
+            <Button kind="ghost" role="radio" aria-checked={kind === one} className="share-choice" onClick={() => setKind(one)}>
+              <Icon name={ICONS[one]} /><span>{label(one, workspace)}</span>
+              {kind === one && <Icon name="checkSel" className="share-check" />}
+            </Button>
+            {one === 'team' && kind === 'team' && <div className="share-team">{teams.length
+              ? <Select variant="field" value={team} search={teams.length > 8} width={320} ariaLabel="Team" placeholder="Choose a team" options={teams.map(item => ({ value: item.id, label: item.name }))} onChange={setTeam} />
+              : <p className="share-note">{role === 'Member' ? 'You’re not on a team yet. Ask to share it with everyone, or join a team first.' : 'There are no teams yet.'}</p>}</div>}
+          </div>)}
+        </div>
         {sharing ? <>
           <p>{TRUST}</p>
           {buildsOnlyNews(computer.audience) && <p>{BUILDS_ONLY}</p>}
@@ -110,18 +113,33 @@ async function act(run: () => Promise<void>, done: string) {
 
 export const takeBack = (computer: Computer) => act(() => api().machines.setAudience(computer.id, { kind: 'person' }), 'You took the request back')
 
-export const answer = (computer: Computer, yes: boolean) => {
+function allow(computer: Computer, workspace: string) {
   const request = computer.shareRequest
-  if (!request) return Promise.resolve()
-  return act(() => api().machines.answerAudience(computer.id, yes, request.requestedAt), yes ? `“${computer.name}” is shared` : 'It stays with the person who connected it')
+  if (!request) return
+  return confirmDialog({
+    title: `Share “${computer.name}”?`, confirm: 'Allow', body: allowRisk(request, workspace),
+    onConfirm: async () => {
+      try {
+        await api().machines.answerAudience(computer.id, true, request.requestedAt)
+      } catch (error) {
+        throw new Error(refused(error), { cause: error })
+      }
+      toast(`“${computer.name}” is shared`)
+    },
+  })
+}
+
+const notNow = (computer: Computer) => {
+  const request = computer.shareRequest
+  return request ? act(() => api().machines.answerAudience(computer.id, false, request.requestedAt), 'It stays with the person who connected it') : Promise.resolve()
 }
 
 export function AnswerButtons({ computer, name }: { computer: Computer; name: string }) {
+  const workspace = useWorkspaceName()
   const [busy, setBusy] = useState(false)
-  const press = (yes: boolean) => { setBusy(true); void answer(computer, yes).finally(() => setBusy(false)) }
   return <>
-    <Button size="sm" kind="ghost" disabled={busy} aria-label={`Not now: ${name}`} onClick={() => press(false)}>Not now</Button>
-    <Button size="sm" kind="primary" disabled={busy} disabledReason={computer.shareBlock ? 'Fix this first.' : undefined} aria-label={`Allow: ${name}`} onClick={() => press(true)}>Allow</Button>
+    <Button size="sm" kind="ghost" disabled={busy} aria-label={`Not now: ${name}`} onClick={() => { setBusy(true); void notNow(computer).finally(() => setBusy(false)) }}>Not now</Button>
+    <Button size="sm" kind="primary" disabled={busy} disabledReason={computer.shareBlock ? 'Fix this first.' : undefined} aria-label={`Allow: ${name}`} onClick={() => { void allow(computer, workspace) }}>Allow</Button>
   </>
 }
 
@@ -131,7 +149,26 @@ function MainButton({ computer }: { computer: Computer }) {
   return null
 }
 
-export function WhoItsFor({ computer }: { computer: Computer }) {
+const SHARING = ['audience', 'connectedBy', 'may', 'shareMode', 'mayMakePersonal', 'shareRequest', 'shareBlock', 'shareSources', 'keepsSharing'] as const
+const sharingOf = (found: Record<string, unknown>): ComputerSharing => Object.fromEntries(SHARING.flatMap(key => key in found ? [[key, found[key]]] : []))
+
+function useWithSharing(computer: Computer): Computer {
+  const together = useStore(s => !!s.workspace.isShared || s.people.length > 1)
+  const [read, setRead] = useState<{ of: Computer; sharing: ComputerSharing } | null>(null)
+  useEffect(() => {
+    if (computer.may || !together || !remote()) return
+    let here = true
+    api().machines.list().then(list => {
+      const found = list.find(one => one['id'] === computer.id)
+      if (here && found) setRead({ of: computer, sharing: sharingOf(found) })
+    }, () => undefined)
+    return () => { here = false }
+  }, [computer, together])
+  return computer.may || read?.of !== computer ? computer : { ...computer, ...read.sharing }
+}
+
+export function WhoItsFor({ computer: synced }: { computer: Computer }) {
+  const computer = useWithSharing(synced)
   const workspace = useWorkspaceName()
   const mine = detailsMine(computer)
   const other = usePersonName(mine ? null : computer.connectedBy) ?? (mine ? null : 'the person who connected it')
@@ -144,7 +181,7 @@ export function WhoItsFor({ computer }: { computer: Computer }) {
       <SettingsCard flush>
         <SettingsRow data-part="who" label={whoFor(audience, workspace, audience.kind === 'person' ? other : null)}
           description={audience.kind === 'person' ? undefined : 'They can run builds here.'}>
-          {!computer.keepsSharing && <MainButton computer={computer} />}
+          {!computer.keepsSharing && !(request && mine) && <MainButton computer={computer} />}
         </SettingsRow>
         {computer.keepsSharing && <SettingsRow data-part="keeps-sharing" label={computer.keepsSharing.text} />}
         {request && mine && (

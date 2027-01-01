@@ -87,6 +87,10 @@ export const OwnerShares: Story = {
     await expect(d.getByText(TRUST)).toBeVisible()
     await expect(d.getByText(BUILDS_ONLY)).toBeVisible()
     await expect(d.getByRole('radio', { name: 'A team' })).toBeChecked()
+    await expect(d.getByRole('button', { name: /^Team: / })).toBeVisible()
+    await userEvent.click(d.getByRole('radio', { name: /^Everyone in/ }))
+    await expect(d.queryByRole('button', { name: /^Team: / })).toBeNull()
+    await userEvent.click(d.getByRole('radio', { name: 'A team' }))
     await userEvent.click(d.getByRole('button', { name: 'Share' }))
     await waitFor(() => expect(sent).toEqual([{ kind: 'team', team: 'mkt' }]))
   },
@@ -123,6 +127,7 @@ export const MemberAsked: Story = {
     const who = await section(canvasElement)
     await expect(who.getByText('You asked to share this with the Advisory team. The Owner or an Admin has to say yes.')).toBeVisible()
     await expect(who.getByRole('button', { name: 'Take back' })).toBeVisible()
+    await expect(who.queryByRole('button', { name: 'Share' })).toBeNull()
   },
 }
 
@@ -135,6 +140,7 @@ export const AdminAnswers: Story = {
     await expect(who.getByText('Lan Nguyễn wants to share this computer with the Advisory team.')).toBeVisible()
     await expect(who.getByRole('button', { name: 'Allow: Lan’s workstation' })).toBeEnabled()
     await expect(within(canvasElement).queryByRole('region', { name: 'Repositories' })).toBeNull()
+    await expect(canvasElement.querySelector('.s-backlink')).toHaveTextContent('Router')
   },
 }
 
@@ -155,6 +161,9 @@ export const RequestChanged: Story = {
   name: 'A request that changed before the answer',
   play: async ({ canvasElement }) => {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Allow: Lan’s workstation' }))
+    const d = await dialog()
+    await expect(d.getByText(/^People on the Advisory team can then: run builds here with this computer’s AI key/)).toBeVisible()
+    await userEvent.click(d.getByRole('button', { name: 'Allow' }))
     await expect(await screen.findByText('The sharing request changed. Read it again before answering.')).toBeVisible()
   },
 }
@@ -165,6 +174,7 @@ export const SharedForAdmin: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('For the Advisory team. Online.')).toBeVisible()
+    await expect(canvasElement.querySelector('.s-backlink')).toHaveTextContent('Shared computers')
     await expect(c.getByRole('switch', { name: 'Take new work' })).toBeVisible()
     await expect(c.getByRole('button', { name: /^Jobs at once: / })).toBeVisible()
     await expect((await section(canvasElement)).getByRole('button', { name: 'Change' })).toBeVisible()

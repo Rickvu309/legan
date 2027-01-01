@@ -56,6 +56,10 @@ drawn
 see-later Lan Pham wants to share Verify computer with everyone in
 shot owner-request
 click button Allow: Verify computer
+find dialog ~Share
+see Everyone in
+in dialog ~Share: click button Allow
+find-no dialog ~Share
 find region Shared computers
 see-later For everyone.
 click link ~Verify computer
