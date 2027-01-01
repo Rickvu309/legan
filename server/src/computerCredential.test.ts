@@ -97,7 +97,7 @@ test('a code permit follows the sign-in on the computer running the build', asyn
   const id = parseId('run', run.id)
   assert.ok(id)
   const commit = 'a'.repeat(40)
-  const issue = (run = id) => platform.db.tx(tx => computers.code.issue(tx, { run, owner: workspace, person: owner.accountId, caller, holder, repository: REPO, commit }))
+  const issue = (asked = id) => platform.db.tx(tx => computers.code.issue(tx, { run: asked, owner: workspace, person: owner.accountId, caller, holder, repository: REPO, commit }))
   const given = await issue()
   assert.ok('code' in given, JSON.stringify(given))
   const { grant } = given.code

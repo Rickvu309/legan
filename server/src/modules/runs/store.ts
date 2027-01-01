@@ -3499,9 +3499,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
-      const direct = !chosen && input.machineId && computers.find(one => one.id === input.machineId)
+      const direct = !chosen && input.machineId && computers.find(computer => computer.id === input.machineId)
       if (direct && direct.owner !== input.startedBy) {
-        const signIn = signIns.find(one => one.machine === direct.id && one.agent === agent)
+        const signIn = signIns.find(reported => reported.machine === direct.id && reported.agent === agent)
         if (!mayUseComputerCredential(direct, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, PERSONAL_PLAN.reason, PERSONAL_PLAN.error)
       }
       mustKnow(input.knows, agent)
@@ -3636,7 +3636,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     if (hasAgent(input.work) && held.owner !== input.startedBy && !hub && !isAddress(input.work.account)) {
       const { account } = input.work
-      const signIn = (await looks.signIns()).find(one => one.id === account && one.machine === input.machineId)
+      const signIn = (await looks.signIns()).find(reported => reported.id === account && reported.machine === input.machineId)
       if (!mayUseComputerCredential(held, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, PERSONAL_PLAN.reason, PERSONAL_PLAN.error)
     }
     const pick = input.pick ? await looks.pick(input.pick, input.startedBy) : (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
