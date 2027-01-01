@@ -2,7 +2,7 @@ import { runTools } from './chat.mjs'
 
 const TEAM = /\[stand-in:team:([a-z]+)\\?\]/
 export const PART = /\[stand-in:part:([a-z]+)(,stays)?\\?\]/
-const WOKEN = 'About your sub-agents. Legan wrote these lines'
+export const WOKEN = 'About your sub-agents. Legan wrote these lines'
 const LINE = /^(A\d+) [^\n]+$(?:\n<<<TEXT_FROM_OUTSIDE id="([^"]+)">>>\n([\s\S]*?)\n<<<END_TEXT_FROM_OUTSIDE id="\2">>>)?/gm
 
 export const COMPUTERS = ['Verify computer', 'Second computer']

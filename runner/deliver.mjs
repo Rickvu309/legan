@@ -61,12 +61,12 @@ export function detailOf(stderr, secrets) {
 
 const withDetail = (message, stderr, secrets) => [message, detailOf(stderr, secrets)].filter(Boolean).join(' ')
 
-function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets }) {
+function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets, env: extra = {} }) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(new Stopped())
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ missing: true, code: null, stdout: '', stderr: '' })
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY }
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY, ...extra }
     const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
     const out = { stdout: '', stderr: '' }
     let timedOut = false
@@ -222,8 +222,8 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
   const remote = repo?.remote ?? 'origin'
   const helper = `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`
 
-  async function runGit(args) {
-    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs, log, secrets })
+  async function runGit(args, extra = {}) {
+    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs, log, secrets, ...extra })
     if (result.missing) throw new Failed('repo_missing', `Legan couldn't use git in the folder for ${name} on this computer. Check that git is installed and the folder is still there, then try again.`)
     return result
   }
@@ -283,6 +283,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const list = await askGh(['pr', 'list', '-R', `github.com/${name}`, '--head', branch, '--state', 'all', '--json', FIELDS])
       return list.filter(pr => pr.headRefName === branch && !pr.isCrossRepository).map(pr => pullRequestOf(pr, name))
     },
+    viewPull: number => askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]),
     pullRequest: async number => pullRequestOf(await askGh(['pr', 'view', String(number), '-R', `github.com/${name}`, '--json', FIELDS]), name),
     async contains(pullRequest, head) {
       const fetched = await fetchPull(pullRequest)
@@ -295,10 +296,44 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       if ((await fetchPull(pullRequest)).code !== 0 || (await isAncestor(head, pullRequest.head)).code !== 1) return false
       return (await runGit(['rev-parse', '--is-shallow-repository'])).stdout.trim() === 'false'
     },
-    async push(head, branch) {
+    async tipOf(number) {
+      const seen = `refs/legan-pull/${number}`
+      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `+refs/pull/${number}/head:${seen}`])
+      if (fetched.code !== 0) throw gitFailure(fetched, 'to read the pull request')
+      try {
+        const read = await runGit(['rev-parse', '--verify', '--quiet', `${seen}^{commit}`])
+        if (read.code !== 0 || !COMMIT.test(read.stdout.trim())) throw grewOn(number)
+        return read.stdout.trim().toLowerCase()
+      } finally {
+        await runGit(['update-ref', '-d', seen])
+      }
+    },
+    async treeOf(commit) {
+      const read = await runGit(['rev-parse', '--verify', '--quiet', `${commit}^{tree}`])
+      return read.code === 0 ? read.stdout.trim() : null
+    },
+    async replay(head, parent) {
+      const shown = await runGit(['cat-file', 'commit', head])
+      if (shown.code !== 0) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+      const cut = shown.stdout.indexOf('\n\n')
+      const headers = cut < 0 ? [] : shown.stdout.slice(0, cut).split('\n')
+      const message = cut < 0 ? '' : shown.stdout.slice(cut + 2)
+      const tree = headers.find(line => line.startsWith('tree '))?.slice(5)
+      const env = {}
+      for (const line of headers) Object.assign(env, personEnv(line))
+      if (!COMMIT.test(tree ?? '') || !env.GIT_AUTHOR_NAME || !env.GIT_COMMITTER_NAME) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+      const made = await runGit(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, env })
+      const id = made.stdout.trim().toLowerCase()
+      if (made.code !== 0 || !COMMIT.test(id)) throw new Failed('commit_missing', withDetail(`Git couldn't copy the accepted commit ${head.slice(0, 7)} onto the pull request. Build the work order again to deliver it.`, made.stderr, secrets))
+      return id
+    },
+    async ancestor(commit, of) {
+      return (await isAncestor(commit, of)).code === 0
+    },
+    async push(head, branch, refuse = moved(branch)) {
       const result = await runGit(['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', remote, `${head}:refs/heads/${branch}`])
       if (result.code === 0) return
-      if (/\[rejected\]/.test(result.stdout + result.stderr)) throw moved(branch)
+      if (/\[rejected\]/.test(result.stdout + result.stderr)) throw refuse
       const refusal = result.stdout.split('\n').slice(0, -1).find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
       throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
     },
@@ -307,6 +342,16 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
 }
 
 const moved = branch => new Failed('branch_moved', `The branch ${branch} on GitHub has commits that were not accepted here, so Legan left it alone. Remove that branch on GitHub, then try again.`)
+
+function personEnv(line) {
+  const kind = line.startsWith('author ') ? 'AUTHOR' : line.startsWith('committer ') ? 'COMMITTER' : null
+  if (!kind) return null
+  const match = /^(?:author|committer) (.*) <([^>\n]*)> (\d+) ([+-]\d{4})$/.exec(line)
+  if (!match) return null
+  return { [`GIT_${kind}_NAME`]: match[1], [`GIT_${kind}_EMAIL`]: match[2], [`GIT_${kind}_DATE`]: `${match[3]} ${match[4]}` }
+}
+
+const grewOn = number => new Failed('pull_request_moved', `Pull request #${number} got new commits, so build again on top of them.`)
 
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
@@ -335,7 +380,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     }
   }
 
-  if (work.pullRequest) {
+  if (work.pullRequest && !work.onto) {
     onStep('Reading the pull request')
     const pullRequest = await github.pullRequest(work.pullRequest)
     const lost = await github.hasLost(pullRequest, work.head).catch(error => {
@@ -353,6 +398,36 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   await github.checkCommit(work.head)
   const base = await github.defaultBranch()
   if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
+
+  async function followOnto() {
+    const { number, head: seen } = work.onto
+    const grew = grewOn(number)
+    onStep('Reading the pull request')
+    const raw = await github.viewPull(number)
+    if (raw?.isCrossRepository === true) throw new Failed('pull_request_refused', `Pull request #${number} is from a fork, so Legan left it alone.`)
+    const pull = pullRequestOf(raw, name)
+    if (pull.state !== 'open') throw new Failed('pull_request_closed', `Pull request #${number} is ${pull.state}, so Legan left it alone.`)
+    if (!isBuildBranch(pull.branch) || pull.branch === base) throw new Failed('push_refused', pull.branch === base ? `${pull.branch} is the default branch of ${name}. Legan never pushes to it.` : `Pull request #${number} is on ${pull.branch}, which is not a Legan branch, so nothing was pushed.`)
+    const live = await github.tipOf(number)
+    const ours = await github.treeOf(work.head)
+    const there = await github.treeOf(seen)
+    if (!ours) throw new Failed('commit_missing', `The accepted commit ${work.head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+    if (!there) throw grew
+    if (ours === there) throw new Failed('no_changes', 'The accepted attempt changes nothing compared with this pull request, so there is nothing to push.')
+    const follow = await github.replay(work.head, seen)
+    const finish = async tip => {
+      const now = await github.pullRequest(number)
+      return done(await withFacts({ ...now, head: now.head === seen ? tip : now.head, pushed: follow }))
+    }
+    if (await github.ancestor(follow, live)) return finish(live)
+    if (live !== seen) throw grew
+    onStep(`Pushing ${pull.branch}`)
+    await github.push(follow, pull.branch, grew)
+    onStep('Reading the pull request')
+    return finish(follow)
+  }
+
+  if (work.onto) return followOnto()
 
   async function look() {
     const pullRequests = []

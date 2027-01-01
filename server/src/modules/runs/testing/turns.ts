@@ -82,6 +82,8 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
 }
 
 export const CHANGES_TURN = /update runs_runs set/
+export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
+export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
 export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
@@ -90,6 +92,18 @@ export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.string
 
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
+}
+
+export async function givenToAnother(db: Db, session: string, person: string): Promise<void> {
+  await db.query('update runs_runs set started_by = $2 where session_id = $1', [session, person])
+}
+
+export async function repeatAsk(db: Db, count: number, messageOf: (i: number) => string): Promise<string[]> {
+  const messages = Array.from({ length: count }, (_, i) => messageOf(i + 1))
+  const { rows } = await db.query<{ id: string }>(
+    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', r.id || '-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
+     from runs_runs r, unnest($1::text[]) with ordinality again(message, i) where r.ask is not null order by i returning id`, [messages])
+  return rows.map(({ id }) => id)
 }
 
 export const seenByEarlierServer = async (q: Queryable, session: string): Promise<string[]> =>
