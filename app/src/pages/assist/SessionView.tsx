@@ -557,6 +557,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
+  const noneWith = onAgain && (a?.reason ?? run.reason) === 'plan_limit' && !next ? places.noneWith : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   const stopped = useStoppedLine(session, run, stops)
   return (
@@ -573,6 +574,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
+      {noneWith && <p className="ses-note">No other account has {noneWith}. To go on now, choose another model for your next message.</p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           <GoOn session={session} next={next} onSent={keepFocus} />
