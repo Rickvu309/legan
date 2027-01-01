@@ -21,6 +21,7 @@ on:
       - runner/copies.mjs
       - runner/fixtures/skill-names.json
       - runner/source.mjs
+      - runner/shared*.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
@@ -28,6 +29,7 @@ on:
       - runner/install/let-sandbox-start.mjs
       - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
+      - runner/install/shared-program-check.mjs
       - runner/install/skills-check.mjs
       - runner/install/words-check.mjs
       - runner/test/grok-cases.test.mjs
@@ -120,6 +122,8 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
           echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/codex-check.mjs
+      - if: runner.os == 'Linux' && matrix.version == 'latest'
+        run: node runner/install/shared-program-check.mjs
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/copy-check.mjs
 
