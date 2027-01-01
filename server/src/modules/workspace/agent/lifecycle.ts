@@ -23,7 +23,7 @@ export type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: 
 export type Touched = { collection: string; id: string; before: number | null; after: number }
 
 export type LifecycleWrites = {
-  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; skipped: boolean; restored(): Promise<Touched[]> } | null>
+  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; skipped: Set<string>; unavailable: Set<string>; restored(): Promise<Touched[]> } | null>
   leaving(tx: Tx, reader: Reader, collection: Place, id: string): Promise<Leaving | null>
   remove(tx: Tx, reader: Reader, agent: Agent, key: string, leaving: Leaving): Promise<Touched[]>
 }
@@ -154,7 +154,22 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
       )
       const root = rows[0]
       if (!root?.root || !root.deleted || !root.data) return null
-      let skipped = rows.length !== changes.length
+      const skipped = new Set<string>()
+      const unavailable = new Set<string>()
+      const category = ({ collection, id }: Pick<Row, 'collection' | 'id'>, field?: string) => {
+        if (collection === VALUES) return id === 'favorites' || id === 'pins' ? id : 'reviews'
+        if (collection === INITIATIVES) return 'initiatives'
+        if (field) return field
+        if (collection === 'issues' || collection === 'documents') return root.collection === 'projects' ? 'project' : 'parent'
+        if (collection === 'projects') return 'resources'
+        return collection
+      }
+      if (rows.length !== changes.length) {
+        const found = new Set(rows.map(row => `${row.collection}\0${row.id}`))
+        changes.forEach((change, i) => {
+          if (!found.has(`${change.collection}\0${ids[i]}`)) skipped.add(category(change))
+        })
+      }
       const applied: Historical[] = []
       const batch: Mutation[] = []
       for (const row of rows) {
@@ -165,7 +180,8 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
           const data: Record<string, unknown> = {}
           for (const field of ['parent', 'project', 'projects', 'resources', 'value', 'team', 'visibility', 'pinnedToTeam']) {
             if (isDeepStrictEqual(row.data[field], row.written?.[field])) continue
-            if (row.later.includes(field) || (field === 'project' && row.collection === 'issues' && row.team && row.team !== root.data['team'])) skipped = true
+            if (row.later.includes(field)) skipped.add(category(plainId(row), field))
+            else if (field === 'project' && row.collection === 'issues' && row.team && row.team !== root.data['team']) unavailable.add(field)
             else data[field] = row.data[field]
           }
           if (!Object.keys(data).length) continue
@@ -174,7 +190,7 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
         applied.push(row)
       }
       return {
-        batch, skipped,
+        batch, skipped, unavailable,
         async restored() {
           const after = await readRevisions(tx, workspace, applied)
           return [...after.values()].flatMap(({ collection, id, rev }) => rev === null ? [] : [{ collection, id: plainId({ collection, id }).id, before: rev - 1, after: rev }])
