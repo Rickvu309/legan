@@ -2898,7 +2898,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const document = found.find(record => record.collection === 'documents' && record.id === input.documentId)?.data
     const isAnswered = [issue, document, talk?.data].some(data => data?.['web'])
     return {
-      carried, hadOutside: hadOutside || byConnection, barred, isOnIssue: !!issue && !barred && (records.isOutside(issue) || !(byConnection || earlier.some(run => run.said))), web, isAnswered, written, wroteOutside: isOutside, denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
+      carried, hadOutside, barred, isOnIssue: !!issue && !barred && (records.isOutside(issue) || !(byConnection || earlier.some(run => run.said))), web, isAnswered, written, wroteOutside: isOutside, denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
       given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: reached.filter(id => open.has(id)),
       issue: issue && typeof issue['document'] === 'string' && !open.has(issue['document']) ? { ...issue, document: null } : issue,
     }
@@ -4030,7 +4030,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       runnerVersion: poll.version,
       os,
       startedBy: row.started_by,
-      startedFrom: row.started_from ?? (row.repeats && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]))?.started_from) ?? (row.written_by?.by === 'connection' ? 'connection' : null),
+      startedFrom: row.started_from ?? (row.repeats && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]))?.started_from) ?? null,
       web: row.web && !row.read,
       tell(text) {
         row.prompt += `\n\n${text}`

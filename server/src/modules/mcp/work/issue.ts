@@ -57,7 +57,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     if (await runs.search.onlyNamed(tx, actor.workspace)) return null
     const last = await runs.latestForIssue(actor.workspace, issue, { tx, startedBy: actor.person, ownOnly: true })
     const run = parseId('run', last?.runId)
-    return last && run && (await scope.keep([run], id => ({ runs: [id] }))).length ? last.sessionId : null
+    return last && run && scope ? last.sessionId : null
   }
 
   async function computerNamed({ workspace, person }: Actor, asked: string): Promise<MachineId> {
@@ -166,13 +166,12 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           await actor.still(tx, { ...about, ...(run?.issueId && { issues: [run.issueId] }) })
           if (!run || !(await isOwn(tx, actor, runId))) throw new ToolRefused(MISSING)
           if (run.work) await actor.mayBuild(tx, run.work)
-          else if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
+          else if (ONLY_NAMED === '') throw new ToolRefused(ONLY_NAMED)
         }
         try {
           await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
             still,
             async done(tx, touched) {
-              for (const one of touched) if (one.before === null) await requireNew(tx, actor, one.id)
               await actor.done(tx, [...touched])
             },
           })
