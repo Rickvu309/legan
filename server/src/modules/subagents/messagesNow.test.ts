@@ -654,3 +654,21 @@ test('a turn given out again to a runner that takes messages leaves no old reaso
   assert.deepEqual((await s.poll(s.desk, { agents: TAKING })).map(({ opens }) => opens), [true])
   assert.deepEqual((await s.line()).map(one => one.notNow), [undefined])
 })
+
+test('a message that was held after a while away loses that reason when the person sends it, into a turn or into the line', async () => {
+  const s = await open()
+  const first = await s.begin()
+  const [one, two] = [(await s.waits('One')).id, (await s.waits('Two')).id]
+  await s.says(first, { type: 'done', text: 'So' })
+  s.platform.clock.advance(2 * 60 * 60_000)
+  await s.drain()
+  assert.deepEqual((await s.line()).map(({ state, reason }) => [state, reason]), [['paused', 'away'], ['paused', 'away']])
+  const spec = await s.begin('Go on')
+  assert.equal((await s.presses(one)).state, 'handed')
+  assert.equal((await s.press('send', two)).state, 'waiting')
+  assert.deepEqual((await insideOf(s.platform.db)).map(({ message, state, reason }) => [message, state, reason]), [['One', 'handed', null], ['Two', 'own_waiting', null]])
+  assert.deepEqual(await s.gets(spec), ['say One'])
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [one], unclear: [] } })
+  await s.drain()
+  assert.deepEqual([await s.messages(), (await s.line()).map(({ state, reason }) => [state, reason])], [['Go', 'Go on', 'One'], [['waiting', undefined]]])
+})

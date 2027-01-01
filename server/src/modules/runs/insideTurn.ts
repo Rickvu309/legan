@@ -51,7 +51,7 @@ export async function whyNotNow(tx: Tx, isOn: boolean, accountId: AccountId, run
 
 export async function handTo(tx: Tx, { clock }: Clock, accountId: AccountId, id: string, run: RunId): Promise<void> {
   await tx.query(
-    `update runs_waiting set state = 'handed', run_id = $3, handed_at = $4, let_go_at = $4, told_at = null, taken_at = null, leaves_at = null, not_now = null, starts_after = null, paused_at = null
+    `update runs_waiting set state = 'handed', run_id = $3, handed_at = $4, let_go_at = $4, told_at = null, taken_at = null, leaves_at = null, not_now = null, reason = null, starts_after = null, paused_at = null
      where account_id = $1 and id = $2 and state = 'own_waiting' and from_session is null`, [accountId, id, run, clock.now()])
 }
 
