@@ -17,10 +17,10 @@ export const TAILSCALE_COMPUTERS = 'https://login.tailscale.com/admin/machines'
 const TOPICS: Record<StaysOnId, string> = { sleep: 'Sleep', restart: 'After a restart', power: 'Power', signIn: 'Tailscale sign-in' }
 
 const FINE: Record<StaysOnId, Words> = {
-  sleep: { label: 'Never sleeps', says: name => `${name} is set to stay awake when nobody uses it.` },
-  restart: { label: 'Starts after a restart', says: () => 'Also when nobody is logged in' },
-  power: { label: 'On mains power', says: name => `${name} doesn’t run on a battery now.` },
-  signIn: { label: TOPICS.signIn, says: () => 'Doesn’t end' },
+  sleep: { label: 'Never sleeps', says: name => `${name} stays awake when nobody uses it.` },
+  restart: { label: 'Back after a restart', says: () => 'Even when nobody is signed in' },
+  power: { label: 'On mains power', says: name => `${name} isn’t running on a battery.` },
+  signIn: { label: TOPICS.signIn, says: () => 'Doesn’t expire' },
 }
 
 const COMMANDS: Partial<Record<StaysOnFix, { command: string; says: string }>> = {
@@ -32,7 +32,7 @@ const COMMANDS: Partial<Record<StaysOnFix, { command: string; says: string }>> =
 
 export const STAYS_ON_ACTIONS: Record<StaysOnAction, { button: string; mark: string; failed: string; says: string }> = {
   keep_awake: { button: 'Keep awake', mark: 'Changing…', failed: 'Legan couldn’t change the sleep setting. Try again.', says: '“Keep awake” changes the setting of your own desktop, so it counts while you’re signed in there. Legan doesn’t change it back when you turn off the hub.' },
-  start_after_restart: { button: 'Start by itself', mark: 'Changing…', failed: 'Legan couldn’t change how the hub starts. Try again.', says: '“Start by itself” lets the hub start there without a sign-in, and also what else you run in the background. Legan doesn’t change it back when you turn off the hub.' },
+  start_after_restart: { button: 'Start automatically', mark: 'Changing…', failed: 'Legan couldn’t change how the hub starts. Try again.', says: '“Start automatically” lets the hub start there without a sign-in, along with anything else you run in the background. Legan doesn’t change it back when you turn off the hub.' },
 }
 
 const NOTHING_ASKED: Asked = { requests: [], pressed: null, refused: null }
@@ -56,25 +56,25 @@ function wordsOf(why: StaysOnWhy | null, { signInEndsAt, at }: StaysOnNow, compu
       : { label: 'Asked to stay awake', says: () => `While the hub is on, ${ASKS_THE_MAC}` }
     case 'own_desktop': return { label: 'Stays awake while you’re signed in', says: () => `The setting of your own desktop keeps ${name} awake while you’re signed in there. After a restart, the setting of its sign-in screen counts.` }
     case 'without_hub': return { label: 'Sleeps when idle', says: () => `Turn on the hub. While it’s on, ${ASKS_THE_MAC}` }
-    case 'idle': return { label: 'Sleeps when idle', says: () => 'It goes to sleep when nobody uses it, and then no computer can use the hub.' }
-    case 'on_battery': return { label: 'On battery', says: () => 'Connect it to mains power. On a battery it can go to sleep or run out.' }
+    case 'idle': return { label: 'Sleeps when idle', says: () => 'It falls asleep when nobody uses it. Then no computer can use the hub.' }
+    case 'on_battery': return { label: 'On battery', says: () => 'Plug it in. On a battery it can fall asleep or run out.' }
     case 'login_screen': return { label: TOPICS.sleep, says: () => `You aren’t signed in to the desktop of ${name}. The settings of its sign-in screen count then, or those of the person who is signed in, and Legan can’t read them.` }
     case 'other_desktop': return { label: TOPICS.sleep, says: () => `Legan can’t read the sleep setting of the desktop on ${name}.` }
     case 'at_sign_in': return isMac(os)
       ? { label: 'Waits for you after a restart', says: () => 'After a restart, sign in to this Mac once. Tailscale and the hub start then.' }
       : { label: 'Waits for you after a restart', says: () => 'The hub starts when you sign in there, and stops when you sign out.' }
-    case 'hub_off': return { label: 'Doesn’t start after a restart', says: () => 'The hub is off, so it stays off. Turn it on to see if it comes back by itself.' }
+    case 'hub_off': return { label: 'Doesn’t start after a restart', says: () => 'The hub is off, so it stays off. Turn it on to see if it comes back on its own.' }
     case 'encrypted': return { label: TOPICS.restart, says: ENCRYPTED }
     case 'filevault': return { label: 'Waits for you after a restart', says: () => 'After a restart, sign in to this Mac once. FileVault keeps it locked until then.' }
-    case 'automatic_login': return { label: TOPICS.restart, says: () => 'This Mac is set to sign in by itself, and the hub should start then. Legan can’t check that.' }
-    case 'by_hand': return { label: 'Waits for you after a restart', says: () => 'The hub doesn’t start by itself there. After a restart, turn it on again.' }
+    case 'automatic_login': return { label: TOPICS.restart, says: () => 'This Mac is set to sign in on its own, and the hub should start then. Legan can’t check that.' }
+    case 'by_hand': return { label: 'Waits for you after a restart', says: () => 'The hub doesn’t start on its own there. After a restart, turn it on again.' }
     case 'offline': return { label: '', says: () => `${name} is offline.` }
     case 'sign_in_ends': return { label: TOPICS.signIn, says: () => `Ends ${signInEndsAt ? dayOf(signInEndsAt, now) : 'some day'}`, more: `Then no computer can reach the hub until you sign in again. On Tailscale’s page, open the menu of ${name} and turn off its key expiry.` }
     case 'sign_in_ended': return { label: TOPICS.signIn, says: () => `Ended. Sign in to Tailscale on ${name} again.` }
     case 'signed_out': return { label: TOPICS.signIn, says: () => `Signed out. Sign in to Tailscale on ${name}.` }
     case 'tailscale_off': return { label: TOPICS.signIn, says: () => `Tailscale doesn’t run on ${name} now.` }
-    case 'not_reported': return { label: '', says: () => `${name} hasn’t said yet. This shows here when it does.` }
-    case 'too_old': return { label: '', says: () => `Legan on ${name} is too old to say. ${howItUpdates('ask_again', computer)}` }
+    case 'not_reported': return { label: '', says: () => `${name} hasn’t said yet. It shows here when it does.` }
+    case 'too_old': return { label: '', says: () => `Legan on ${name} needs an update to tell. ${howItUpdates('ask_again', computer)}` }
     default: return { label: '', says: () => `Legan can’t read this on ${name}.` }
   }
 }
@@ -84,7 +84,7 @@ const LID = (os: string): string => isMac(os) ? 'Keep the lid open: a MacBook sl
 const NOT_ASKED: ReadonlySet<StaysOnWhy | null> = new Set(['idle', 'on_battery'])
 
 const earlierMac = ({ sleep, changes }: StaysOn, computer: Known): string | null =>
-  isMac(computer.os) && !changes && NOT_ASKED.has(sleep.why) ? `Legan there is too old to ask the Mac to stay awake. ${howItUpdates('asks_the_mac', computer)}` : null
+  isMac(computer.os) && !changes && NOT_ASKED.has(sleep.why) ? `Legan there needs an update to keep the Mac awake. ${howItUpdates('asks_the_mac', computer)}` : null
 
 const isAction = (fix: StaysOnFix | null): fix is StaysOnAction => fix !== null && fix in STAYS_ON_ACTIONS
 
@@ -92,7 +92,7 @@ function sleepWords({ sleep: { why }, sleptAt }: StaysOn, words: Words, now: Dat
   if (!sleptAt) return words
   const label = `Slept ${dayOf(sleptAt, now)}`
   if (why !== null && !SETTLED.has(why)) return { ...words, label }
-  return { label, says: name => `${words.says(name)} This line is OK after seven days without sleep.` }
+  return { label, says: name => `${words.says(name)} This turns OK after seven days without sleep.` }
 }
 
 function rowOf(id: StaysOnId, facts: StaysOnNow, computer: Known, now: Date, { requests, pressed, refused }: Asked): StaysOnRow {
@@ -112,7 +112,7 @@ function rowOf(id: StaysOnId, facts: StaysOnNow, computer: Known, now: Date, { r
     id === 'sleep' && facts.battery && facts.at !== 'offline' ? LID(computer.os) : null,
     action && STAYS_ON_ACTIONS[action].says,
     run ? `${why === 'own_desktop' ? 'To keep it awake then too' : 'To change this'}, run this in Terminal on ${computer.name}. ${run.says}` : null,
-    isAction(fix) && !action ? `Legan there is too old to change it from here. ${howItUpdates('hub_buttons', computer)}` : null,
+    isAction(fix) && !action ? `Legan there needs an update to change it from here. ${howItUpdates('hub_buttons', computer)}` : null,
   ]
   return { id, state, label: own || TOPICS[id], says: `${state === 'unknown' ? 'Can’t tell. ' : ''}${says(computer.name)}`, lines: lines.filter(line => line !== null), fix, action, going, problem, command: run?.command ?? null }
 }
@@ -161,7 +161,7 @@ export const withSleep = (facts: StaysOnNow, sleptAt: string | null): StaysOnNow
 
 function waitAfterRestart(why: StaysOnWhy | null, name: string, os: string): string | null {
   if (why === 'at_sign_in' || why === 'filevault') return 'After a restart it waits until you sign in there.'
-  if (isMac(os)) return why === 'automatic_login' ? null : 'After a restart a Mac waits until you sign in there, unless it signs in by itself.'
+  if (isMac(os)) return why === 'automatic_login' ? null : 'After a restart a Mac waits until you sign in there, unless it signs in on its own.'
   return why === 'encrypted' ? ENCRYPTED(name) : null
 }
 
@@ -177,11 +177,11 @@ export function beforeTheHub(facts: StaysOn | null, computer: Known, { isOnline,
   const waits = waitAfterRestart(restart, name, os)
   const says = [
     !isTold && known?.sleptAt && `${name} slept ${dayOf(known.sleptAt, now)}.`,
-    sleep.why === 'idle' && `It goes to sleep when nobody uses it.${sleep.fix ? ' On the hub’s page you can change that.' : ''}`,
+    sleep.why === 'idle' && `It falls asleep when nobody uses it.${sleep.fix ? ' On the hub’s page you can change that.' : ''}`,
     known && earlierMac(known, computer),
     isAsked && `While the hub is on, ${ASKS_THE_MAC}`,
-    !isTold && sleep.state === 'yes' && !isAsked && (sleep.why === 'own_desktop' ? 'It’s set to stay awake while you’re signed in there.' : 'It’s set to stay awake when nobody uses it.'),
-    power.state === 'no' && 'It runs on a battery now, so connect it to mains power.',
+    !isTold && sleep.state === 'yes' && !isAsked && (sleep.why === 'own_desktop' ? 'It’s set to stay awake while you’re signed in there.' : 'It stays awake when nobody uses it.'),
+    power.state === 'no' && 'It’s running on a battery, so plug it in.',
     doubts.length > 0 && `Legan can’t tell if ${doubts.join(', or if ')}.`,
     isOnline && known?.battery && LID(os),
     waits,

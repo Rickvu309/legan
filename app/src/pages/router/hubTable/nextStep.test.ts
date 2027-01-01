@@ -56,7 +56,7 @@ const CASES: [string, Case, Next | null][] = [
   ['an offline computer that needs an approval waits', { plan: { laptop: 'approval', studio: 'approval' }, away: ['laptop'] }, uses('studio')],
   ['offline computers that need an approval leave the account', { plan: { laptop: 'approval', studio: 'tailscale' }, away: ['laptop', 'studio'] }, ACCOUNT],
   ['a refused computer that is offline can’t be tried again', { plan: { laptop: 'blocked', studio: 'stopped' }, away: ['laptop'] }, uses('studio')],
-  ['nothing but the account while the others join by themselves', { plan: { laptop: 'joining', studio: 'joining', mini: 'joining' }, away: ['mini'] }, ACCOUNT],
+  ['nothing but the account while the others join automatically', { plan: { laptop: 'joining', studio: 'joining', mini: 'joining' }, away: ['mini'] }, ACCOUNT],
   ['nothing at all when that is there too', { plan: { laptop: 'joining', studio: 'joining' }, account: true }, null],
   ['left out during the setup', { plan: { laptop: 'removed', studio: 'joining' }, account: true }, null],
   ['not named in the setup', { plan: { studio: 'joining' }, account: true }, null],

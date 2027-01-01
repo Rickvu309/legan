@@ -209,11 +209,11 @@ export function Running({ hub, room, row, query, notice = null }: { hub: Hub; ro
             <News alert={top.alert} text={top.text}>
               {top.does === 'see' && <Button kind={main ? 'primary' : 'secondary'} onClick={() => see(id)}>{SEE}</Button>}
               {top.does === 'again' && <Button kind={top.main && !top.goOn && !goesAway ? 'primary' : 'secondary'} disabledReason={wait} onClick={() => on ? show({ ...kept, show: questionOf(unturned!) }) : turnOn()}>Try again</Button>}
-              {top.goOn && <Button kind="primary" disabledReason={resuming.busy ? 'One moment…' : undefined} onClick={() => { void resuming.ask(() => askAgain(plan!.id, id), 'Legan couldn’t go on with the setup. Try again.') }}>Continue setup</Button>}
+              {top.goOn && <Button kind="primary" disabledReason={resuming.busy ? 'One moment…' : undefined} onClick={() => { void resuming.ask(() => askAgain(plan!.id, id), 'Legan couldn’t continue the setup. Try again.') }}>Continue setup</Button>}
               {top.goOn && resuming.failed && <span className="hubt-failed" role="alert">{resuming.failed}</span>}
               {top.does === 'turn_on' && <Button kind={turning || goesAway ? 'secondary' : 'primary'} disabledReason={turning ? HUB_ACTIONS[turning].mark : wait} onClick={turnOn}>Turn the hub on</Button>}
               {isPaused && <Button kind={inPane ? 'secondary' : 'primary'} onClick={() => navigate(computerPath(id))}>Open {shortName(name)}</Button>}
-              {mayMove && <Button onClick={() => navigate(hubPath(id, { show: 'move' }))}>Use another computer</Button>}
+              {mayMove && <Button onClick={() => navigate(hubPath(id, { show: 'move' }))}>Move the hub</Button>}
             </News>
           )}
           {awayTo && <News text={goesAway!.from.stays ? `You ${isOver ? 'went' : 'are going'} back to ${awayTo}.` : `You ${isOver ? 'moved' : 'are moving'} to ${awayTo}.`}><Button kind="primary" to={hubPath(goesAway!.hub.machine)}>See the move</Button></News>}
@@ -320,7 +320,7 @@ export function HubScreen({ id, query }: { id: string | undefined; query: HubQue
   return (
     <div ref={setRow} className="hubt-row"><div ref={ref} className="hubt" aria-busy={waits || undefined}>
       {joined ? <EmptyState title="A hub belongs to your own workspace" text="Switch to your own workspace to open or set up a hub." action={<Button to={ROUTER}>Back to Router</Button>} />
-        : shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
+        : shut ? <EmptyState title="Hubs aren’t available in this workspace yet" text="Some workspaces get them first." action={<Button to={ROUTER}>Back to Router</Button>} />
         : !hubs.length && !plan && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
         : room && row && !waits && <Phase ask={ask} room={room} row={row} query={query} choose={choose} />}
     </div></div>
@@ -340,9 +340,9 @@ function itemsFor({ machine: id, guests, on }: Hub, moves: boolean): MenuItem[] 
       { separator: true },
     ] : []),
     ...(guests ? [show('Invite a teammate', 'invite'), to('Teammates', { open: 'hub', part: 'teammates' }), { separator: true }] : []),
-    show('All counts', 'counts'),
-    to('About this hub', { open: 'hub' }),
-    ...(moves ? [] : [to('Use another computer', { show: 'move' })]),
+    show('Usage', 'counts'),
+    to('Hub details', { open: 'hub' }),
+    ...(moves ? [] : [to('Move the hub', { show: 'move' })]),
     { separator: true },
     ...(on ? [show('Restart the hub', 'restart'), show('Turn off the hub', 'off')] : [show('Turn on the hub', 'on')]),
   ]

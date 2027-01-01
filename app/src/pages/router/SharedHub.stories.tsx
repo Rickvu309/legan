@@ -189,8 +189,8 @@ const askUnname = async (canvasElement: HTMLElement, name: string) => {
   return within(await screen.findByRole('alertdialog', { name: `Remove the name ${name}?` }))
 }
 const byComputer = async (canvasElement: HTMLElement) => {
-  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'All counts' }))
-  const tokens = within(await within(await screen.findByRole('dialog', { name: 'All counts on Desktop' })).findByRole('region', { name: 'Tokens' }))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'All usage' }))
+  const tokens = within(await within(await screen.findByRole('dialog', { name: 'Usage on Desktop' })).findByRole('region', { name: 'Tokens' }))
   await userEvent.click(await tokens.findByRole('button', { name: /^Group tokens/ }))
   await userEvent.click(await screen.findByRole('menuitemradio', { name: 'By computer' }))
   return tokens
@@ -550,7 +550,7 @@ export const UsedOnRouter: Story = {
   }),
   name: 'The hub of another person on Router and in What goes where',
   play: async ({ canvasElement }) => {
-    await waitFor(async () => expect(await rows(canvasElement, 'Hub')).toEqual(['Mira’s hubLaptop uses it. 42 requests this week.Online']))
+    await waitFor(async () => expect(await rows(canvasElement, 'Hubs')).toEqual(['Mira’s hubLaptop uses it. 42 requests this week.Online']))
     await heading(canvasElement, 'Sign in on Laptop')
     const work = within(await within(canvasElement).findByRole('region', { name: 'What goes where' }))
     await expect(work.getByText('When Mira’s hub uses an API key, its owner pays for your use.')).toBeVisible()
@@ -588,7 +588,7 @@ export const OnlyAHub: Story = {
   name: 'A person whose only AI is the hub of another person',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Sign in on Laptop')
-    await expect(within(canvasElement).getByText('Sign in to Claude Code or Codex to start work. Work can also go through Mira’s hub once you choose it in What goes where.')).toBeVisible()
+    await expect(within(canvasElement).getByText('Sign in to Claude Code or Codex there, and Legan can start. Or send work through Mira’s hub: choose it in What goes where.')).toBeVisible()
     await expect((await mine(canvasElement)).getByText('Choose a program')).toBeVisible()
     await expect(within(canvasElement).getByRole('button', { name: 'Issues, chats and tools: Default (Claude Code)' })).toBeVisible()
   },
@@ -694,7 +694,7 @@ export const LimitLongNamesOnAPhone: Story = phone('pages-router-shared-hub--lim
 export const UsedLimitedOnAPhone: Story = phone('pages-router-shared-hub--used-limited', 'A reached limit on the hub of another person, on a phone', /higher limit/)
 export const UsedOnAPhone: Story = phone('pages-router-shared-hub--used', 'The hub of another person on a phone', /What it offers/)
 export const UsedLongNameOnAPhone: Story = phone('pages-router-shared-hub--used-long-name', 'The hub of a person with a long name on a phone', /to check the hub/)
-export const OnlyAHubOnAPhone: Story = phone('pages-router-shared-hub--only-a-hub', 'A person whose only AI is the hub of another person, on a phone', /through Mira’s hub once you choose it/)
+export const OnlyAHubOnAPhone: Story = phone('pages-router-shared-hub--only-a-hub', 'A person whose only AI is the hub of another person, on a phone', /Or send work through Mira’s hub/)
 export const FirstPickLongNameOnAPhone: Story = {
   ...inFrame('pages-router-shared-hub--first-pick-long-name', 320, 'Worst case, the question on a phone'),
   play: async ({ canvasElement }) => {

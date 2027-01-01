@@ -125,12 +125,12 @@ export const ChoosePhone: Story = inFrame('pages-router-hub-setup--choose-dark',
 
 export const SignIn: Story = {
   ...shows(FOUR, TURNING),
-  name: 'Turning the hub on, and the page goes on by itself',
+  name: 'Turning the hub on, and this page continues on its own',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Turn on the hub on Desktop')
     const c = within(canvasElement)
     await expect(c.getByText('Turning on the hub')).toBeVisible()
-    await expect(c.getByText('Laptop, Studio and Mini join by themselves.')).toBeVisible()
+    await expect(c.getByText('Laptop, Studio and Mini join automatically.')).toBeVisible()
     await expect(c.getByText(/can read every prompt sent through it/)).toBeVisible()
     update({ hubs: [hubOn()] })
     planMoves({ hub: { machine: 'desktop', state: 'on', reason: null } })
@@ -162,7 +162,7 @@ export const FirstDay: Story = {
     put(() => ({ accounts: ONE_KEY }))
     await expect(await c.findByText('Laptop and Studio can use DeepSeek now.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Open the hub' }))
-    await expect(await c.findByRole('heading', { name: 'Going through the hub' })).toBeVisible()
+    await expect(await c.findByRole('heading', { name: 'Running now' })).toBeVisible()
   },
 }
 export const KeepsFocus: Story = {
@@ -180,7 +180,7 @@ export const KeepsFocus: Story = {
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(document.activeElement).toBe(c.getByRole('button', { name: 'Approve Mini' })))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(words(document.activeElement!)).toMatch(/^Bring in your other computers/))
+    await waitFor(() => expect(words(document.activeElement!)).toMatch(/^Connect your other computers/))
   },
 }
 export const FirstDayView: Story = { ...table(FOUR, hubOn()), name: 'A new hub' }
@@ -214,7 +214,7 @@ export const TurnedAway: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Approve: Studio' }))
-    await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopOther Tailscale networkTry again', 'StudioLegan is too old', 'TravelRuns Windows']))
+    await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopOther Tailscale networkTry again', 'StudioLegan needs an update', 'TravelRuns Windows']))
     await linesWhole(document)
   },
 }
@@ -225,7 +225,7 @@ export const ManyPhone: Story = inFrame('pages-router-hub-setup--many', 390, 'Ni
 export const NotOpen: Story = {
   ...shows(FOUR, { calls: { open: async () => false } }),
   name: 'A workspace without hubs is told so',
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t available in this workspace yet')).toBeVisible() },
 }
 const YES = { state: 'yes', why: null, fix: null } as const
 const MAC_STAYS: StaysOn = { sleep: { state: 'no', why: 'without_hub', fix: null }, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
@@ -287,7 +287,7 @@ export const ChooseWithWeeks: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('radio', { name: /Desktop\s*On all week/ })).toBeChecked()
-    await expect(c.getByText('Desktop was on for the whole week. It’s set to stay awake when nobody uses it.')).toBeVisible()
+    await expect(c.getByText('Desktop was on for the whole week. It stays awake when nobody uses it.')).toBeVisible()
     await userEvent.click(c.getByRole('radio', { name: /^Laptop/ }))
     await expect(await c.findByText(/While the hub is on, Legan asks the Mac to stay awake on mains power\. Keep the lid open/)).toBeVisible()
     await userEvent.click(c.getByRole('radio', { name: /^Studio/ }))

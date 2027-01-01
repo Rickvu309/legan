@@ -21,7 +21,7 @@ export type Teammate = { id: string; name: string | null }
 const MOST_NAMED = 3
 const NOBODY: ReadonlySet<string> = new Set()
 
-export const NOTHING_TO_DO = 'You don’t have to do anything.'
+export const NOTHING_TO_DO = 'There’s nothing for you to do.'
 export const COSTS = 'What can cost money'
 export const LEAVE_OUT = 'Leave it out'
 export const KEYS_STAY = (to: string): string => `Your keys and sign-ins don’t move, and Legan never sees them. You add them again on ${shortName(to)}.`
@@ -122,7 +122,7 @@ export function costsOf(missing: readonly HubPlanMissing[], to: string, spare: R
       const several = names.length > 1
       return [{
         ...about, says: `${AGENTS[agent].label} can use ${and(names)} on ${here}`,
-        under: `${several ? 'They cost' : `${and(names)} costs`} money for each use. ${deciding.byItself ? 'This is for work that Legan sends to the hub by itself, also when you choose only the program or the computer for it.' : 'This is for work that names no account, also when Legan sends it to the hub by itself.'} ${sayingNo(agent, names, here, deciding)}`,
+        under: `${several ? 'They cost' : `${and(names)} costs`} money for each use. ${deciding.byItself ? 'This is about work that Legan sends to the hub on its own, including when you pick only the program or the computer.' : 'This is about work that names no account, including when Legan sends it to the hub on its own.'} ${sayingNo(agent, names, here, deciding)}`,
         acts: pair === null ? [] : [{ does: 'pay', pair, to: other.account, ...(one.also?.length && { also: one.also.map(more => more.account) }), label: several ? 'Use them' : `Use ${shortName(other.label)}` }, ...(deciding.others.size ? [{ does: 'choose' as const, label: 'Choose another account' }] : [])],
       }]
     }
@@ -164,7 +164,7 @@ export function hadOf({ old, own, oldKeys, ownKeys, from: { accounts, missing },
     if (oldKeys.has(id)) {
       const pair = Object.hasOwn(accounts, id) ? own.find(one => one.id === accounts[id]!.to) : undefined
       const needs = needText(missing.filter(one => isAbsent(one) && one.account === id))
-      if (pair && missing.some(one => isCost(one) && one.account === id)) return { ...about, state: 'missing', says: `“${pair.name}” on ${here} costs money for each use. It waits for your yes` }
+      if (pair && missing.some(one => isCost(one) && one.account === id)) return { ...about, state: 'missing', says: `“${pair.name}” on ${here} costs money for each use. It waits for your OK` }
       if (pair && pair.state !== 'off' && !needs) return { ...about, state: 'here', says: `Uses “${pair.name}” on ${here}` }
       if (account.state === 'off' && !needs) return { ...about, state: 'off', says: `Turned off on ${there}` }
       const way = kind === 'local' ? 'local' as const : 'key' as const
@@ -233,9 +233,9 @@ export function pressOf({ plan, onOld, computers, had, usable, old, to }: PressA
   const lines = needed.length
     ? [`Work needs ${and(labels)}, and ${labels.length === 1 ? 'it isn’t' : 'they aren’t'} on ${here}. ${stays} add ${labels.length === 1 ? 'it' : 'them'}.`]
     : costs.length ? [] : [[
-      goes.length ? `${some(goes, 'computers')} ${goes.length === 1 ? 'changes' : 'change'} to ${here}.` : stuck.length ? '' : `${here} becomes your hub.`,
-      stuck.length ? `${old.runs ? some(stuck, 'computers') : list(stuck)} can’t change yet${old.runs ? `, and ${stuck.length === 1 ? 'uses' : 'use'} ${old.name} until then` : ` and ${stuck.length === 1 ? 'has' : 'have'} no hub until then`}.` : '',
-      old.runs ? `${stuck.length ? 'After that' : 'Then'} the hub on ${old.name} turns off.` : old.away ? `When ${old.name} is back, it turns off its hub by itself.` : '',
+      goes.length ? `${some(goes, 'computers')} ${goes.length === 1 ? 'switches' : 'switch'} to ${here}.` : stuck.length ? '' : `${here} becomes your hub.`,
+      stuck.length ? `${old.runs ? some(stuck, 'computers') : list(stuck)} can’t switch yet${old.runs ? `, and ${stuck.length === 1 ? 'uses' : 'use'} ${old.name} until then` : ` and ${stuck.length === 1 ? 'has' : 'have'} no hub until then`}.` : '',
+      old.runs ? `${stuck.length ? 'After that' : 'Then'} the hub on ${old.name} turns off.` : old.away ? `When ${old.name} is back, it turns off its hub.` : '',
     ].filter(Boolean).join(' ')]
   if (out.length) lines.push(`${list(out)} ${out.length === 1 ? 'has' : 'have'} no hub after the move.`)
   if (costs.length) lines.push(`Work can use ${and(costs)} on ${here}, and ${costs.length === 1 ? 'that costs' : 'they cost'} money for each use. ${stays} decide.`)
@@ -270,13 +270,13 @@ function computerKeeps(entry: HubPlanComputer, computer: Place, { to, old, help,
   const name = shortName(computer.name)
   const isOwn = machine === plan.hub.machine
   const leaves: KeepsAct[] = isOwn || plan.from.stays ? [] : [{ does: 'leave_out', machine, label: LEAVE_OUT }]
-  const target = plan.from.stays ? 'goes back' : 'changes over'
+  const target = plan.from.stays ? 'switches back' : 'switches'
   const without = leaves.length ? ` ${LEAVE_OUT}: then it has no hub.` : ''
-  const about = { id: `computer:${machine}`, says: `${name} hasn’t ${plan.from.stays ? 'gone back' : 'changed over'}` }
-  if (computer.status !== 'online') return { ...about, under: `${plan.from.stays ? 'It goes back once it’s online.' : 'It changes over when it’s back.'}${without}`, asks: false, acts: leaves }
-  if (state === 'joining') return { ...about, under: plan.hub.state === 'on' ? plan.from.missing.some(isCost) ? `It waits until you decide about the cost.${without}` : plan.from.missing.some(isAbsent) && !plan.from.stays ? `It waits for the account that is missing on ${shortName(to)}.${without}` : `It ${target} by itself.${without}` : `It ${target} when the hub on ${shortName(to)} is on.${without}`, asks: false, acts: leaves }
+  const about = { id: `computer:${machine}`, says: `${name} hasn’t ${plan.from.stays ? 'switched back' : 'switched yet'}` }
+  if (computer.status !== 'online') return { ...about, under: `${plan.from.stays ? 'It switches back once it’s online.' : 'It switches when it’s back.'}${without}`, asks: false, acts: leaves }
+  if (state === 'joining') return { ...about, under: plan.hub.state === 'on' ? plan.from.missing.some(isCost) ? `It waits until you decide about the cost.${without}` : plan.from.missing.some(isAbsent) && !plan.from.stays ? `It waits for the account that is missing on ${shortName(to)}.${without}` : `It ${target} on its own.${without}` : `It ${target} when the hub on ${shortName(to)} is on.${without}`, asks: false, acts: leaves }
   const { why, act } = help(entry, computer)
-  return { ...about, says: `${name} can’t ${plan.from.stays ? 'go back' : 'change over'}`, under: `${why}${old.runs ? ` Until then it uses ${old.name}.` : ''}${without}`, asks: true, acts: [...(entry.reason === 'paused' ? [{ does: 'open' as const, machine, label: `Open ${name}` }] : act ? [{ does: 'help' as const, machine, label: act }] : []), ...leaves] }
+  return { ...about, says: `${name} can’t ${plan.from.stays ? 'switch back' : 'switch'}`, under: `${why}${old.runs ? ` Until then it uses ${old.name}.` : ''}${without}`, asks: true, acts: [...(entry.reason === 'paused' ? [{ does: 'open' as const, machine, label: `Open ${name}` }] : act ? [{ does: 'help' as const, machine, label: act }] : []), ...leaves] }
 }
 
 export const modelsOf = (hub: Pick<Hub, 'accounts'> | undefined): ReadonlySet<string> => new Set(hub?.accounts.flatMap(({ id, kind }) => kind === 'local' ? [id] : []))
@@ -360,9 +360,9 @@ export function keepsOf(ask: KeepsAsk): Keeps[] {
   }
   if (from.jobs.length) {
     const titles = titlesOf(from.jobs, runs, sessions)
-    keeps.push({ id: 'jobs', asks: false, says: `${quoted(titles)} still ${titles.length === 1 ? 'runs' : 'run'} through ${old.name}`, under: titles.length === 1 ? 'It ends there first.' : 'They end there first.', acts: [] })
+    keeps.push({ id: 'jobs', asks: false, says: `${quoted(titles)} still ${titles.length === 1 ? 'runs' : 'run'} through ${old.name}`, under: titles.length === 1 ? 'It finishes there first.' : 'They finish there first.', acts: [] })
   }
-  if (from.teammates > 0) keeps.push({ id: 'teammates', asks: false, says: from.teammates === 1 ? `A job of a teammate still runs through ${old.name}` : `${from.teammates} jobs of teammates still run through ${old.name}`, under: from.teammates === 1 ? 'It ends there first.' : 'They end there first.', acts: [] })
+  if (from.teammates > 0) keeps.push({ id: 'teammates', asks: false, says: from.teammates === 1 ? `A job of a teammate still runs through ${old.name}` : `${from.teammates} jobs of teammates still run through ${old.name}`, under: from.teammates === 1 ? 'It finishes there first.' : 'They finish there first.', acts: [] })
   const sent = old.away ? runs.filter(({ state, machine, requestedMachine, queuedCause }) => state === 'queued' && queuedCause === 'chosen_offline' && (machine ?? requestedMachine) === from.machine).length : 0
   if (sent) keeps.push({ id: 'sent', asks: false, says: `${sent === 1 ? '1 job waits' : `${sent} jobs wait`} for ${old.name} itself`, under: `Send ${sent === 1 ? 'it' : 'them'} to another computer, or wait until ${old.name} is back.`, acts: [] })
   if (from.state === 'blocked') keeps.push({
@@ -372,7 +372,7 @@ export function keepsOf(ask: KeepsAsk): Keeps[] {
   return keeps
 }
 
-export const keepsTitle = (step: MoveStep, old: Old, to: string): string => step === 'back' ? `What still has to go back to ${shortName(to)}` : old.runs ? `What still keeps ${old.name} on` : 'What is still open'
+export const keepsTitle = (step: MoveStep, old: Old, to: string): string => step === 'back' ? `Still to switch back to ${shortName(to)}` : old.runs ? `What keeps ${old.name} on` : 'Still to do'
 
 export function nothingToDo(plan: MovePlan, keeps: readonly Keeps[], someoneNeedsKey: boolean, hubAsks: boolean): boolean {
   return !hubAsks && !someoneNeedsKey && moveStepOf(plan) !== 'accounts' && !keeps.some(({ asks }) => asks) && (plan.hub.state === 'on' || plan.hub.state === 'turning_on')
@@ -390,7 +390,7 @@ export type Question = { title: string; lines: string[]; button: string }
 
 type AskOf = Omit<KeepsAsk, 'help' | 'models'>
 
-const waitsForYes = (costs: readonly string[]): string => `Work that can use ${and(costs)} waits until you say yes to the cost.`
+const waitsForYes = (costs: readonly string[]): string => `Work that can use ${and(costs)} waits until you agree to the cost.`
 
 export function nowQuestion({ plan, onOld, computers, runs, sessions, old, to, uses: { teammates, devices } = usesOf(undefined) }: AskOf): Question {
   const { hub, computers: entries, from } = plan
@@ -402,11 +402,11 @@ export function nowQuestion({ plan, onOld, computers, runs, sessions, old, to, u
   const titles = titlesOf(from.jobs, runs, sessions)
   const [labels, costs] = [labelsOf(from.missing.filter(isAbsent)), namesOf(from.missing.filter(isCost))]
   const lines = [
-    coming.length && `${some(coming, 'computers')} ${coming.length === 1 ? 'changes' : 'change'} over first.`,
+    coming.length && `${some(coming, 'computers')} ${coming.length === 1 ? 'switches' : 'switch'} first.`,
     titles.length && `${titles.length === 1 ? 'This job ends' : 'These jobs end'}: ${quoted(titles)}.`,
     from.teammates && (from.teammates === 1 ? 'A job of a teammate ends.' : `${from.teammates} jobs of teammates end.`),
-    away.length && `${list(away)} ${away.length === 1 ? 'has no hub until it’s back. Then it changes' : 'have no hub until they’re back. Then they change'} to ${here} by ${away.length === 1 ? 'itself' : 'themselves'}.`,
-    stuck.length && `${list(stuck)} ${stuck.length === 1 ? 'has no hub until it' : 'have no hub until they'} can change to ${here}.`,
+    away.length && `${list(away)} ${away.length === 1 ? 'has no hub until it’s back. Then it switches' : 'have no hub until they’re back. Then they switch'} to ${here}.`,
+    stuck.length && `${list(stuck)} ${stuck.length === 1 ? 'has no hub until it' : 'have no hub until they'} can switch to ${here}.`,
     left.length && `${list(left)} still ${left.length === 1 ? 'uses' : 'use'} ${old.name} and will have no hub.`,
     teammates?.length && `${sentence(whoOf(teammates))} ${teammates.length === 1 ? 'uses' : 'use'} ${old.name} and will have no hub until they have a new code for ${here}.`,
     !teammates && teammatesUnknown(old.name),
@@ -434,7 +434,7 @@ export function stayQuestion({ plan: { hub, computers: entries }, computers, old
   return {
     title: `${label}?`, button: label,
     lines: [
-      back.length ? `${some(back, 'computers')} ${back.length === 1 ? 'goes' : 'go'} back to ${old.name}. Jobs that began on ${here} end there first.` : 'No computer has changed over yet.',
+      back.length ? `${some(back, 'computers')} ${back.length === 1 ? 'switches' : 'switch'} back to ${old.name}. Jobs that started on ${here} finish there first.` : 'No computer has switched yet.',
       ...(hub.state === 'on' ? [`${here} stays on as a hub of its own. You can turn it off on its page.`] : []),
     ],
   }
@@ -451,9 +451,9 @@ export function endOf({ plan, onOld, computers, old, to, uses: { teammates, devi
   const use = users.length ? ` ${some(users, 'computers')} ${users.length === 1 ? 'uses' : 'use'} it.` : ''
   const gone = !computers.some(({ id }) => id === from.machine)
   const offline = !gone && computers.find(({ id }) => id === from.machine)!.status !== 'online'
-  const says = gone ? '' : from.reason === 'turned_on_since' ? ` The hub on ${old.name} was turned on again there, or somebody let in a teammate or a device there. So it stays on.`
+  const says = gone ? '' : from.reason === 'turned_on_since' ? ` The hub on ${old.name} was turned on again there, or someone let in a teammate or a device. So it stays on.`
     : from.state === 'off' ? ` The hub on ${old.name} is off.`
-      : offline || from.state === 'waits' ? ` ${old.name} turns off its hub by itself when it’s back.`
+      : offline || from.state === 'waits' ? ` ${old.name} turns off its hub as soon as it’s back.`
         : from.state === 'turning_off' ? ` ${old.name} turns off its hub now.` : ` The hub on ${old.name} is still on.`
   const isStillOn = !gone && !offline && (from.state === 'blocked' || (from.state === 'on' && from.reason !== 'turned_on_since'))
   const keys = oldAccounts.filter(({ kind }) => kind === 'key')
@@ -463,7 +463,7 @@ export function endOf({ plan, onOld, computers, old, to, uses: { teammates, devi
   const others = !left.length ? '' : isOn ? ` ${list(left)} still ${left.length === 1 ? 'uses' : 'use'} ${old.name}.` : ` ${list(left)} ${left.length === 1 ? 'has' : 'have'} no hub.`
   return {
     title: `${here} is your hub now.${use}${says}${others}`,
-    still: isStillOn ? [from.state === 'blocked' && notOffText(from, old.name), from.reason !== 'too_old' && `To turn it off, open its page and choose Turn off the hub in the menu.`].filter(Boolean).join(' ') : null,
+    still: isStillOn ? [from.state === 'blocked' && notOffText(from, old.name), from.reason !== 'too_old' && `To turn it off, open its page and choose “Turn off the hub” in the menu.`].filter(Boolean).join(' ') : null,
     codes: codesText(teammates ?? [], to, null),
     unknown: gone ? null : unknownText(teammates, old.name, to),
     devices: gone ? null : devicesText(devices, old.name, to),

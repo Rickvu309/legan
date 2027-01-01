@@ -64,7 +64,7 @@ function Mine({ room, headline: { title, text, calm }, week }: { room: Room; hea
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined}>
-        <Intro title={title} width={layout.intro} wide>
+        <Intro title={title} width={layout.intro} still wide>
           {calm ? <p className="hubt-status"><span role="status"><Dot tone="review">{text}</Dot></span></p> : <div className="hubt-news" role="status"><p>{text}</p></div>}
         </Intro>
         <HomeStage table={table} room={room} news={!calm} goesOn={goesOn} does={{ computers: () => toSection(MY_COMPUTERS), accounts: () => toSection(MY_AI) }} />
@@ -83,7 +83,7 @@ function Nobody({ room, headline: { title, text } }: { room: Room; headline: Hea
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined}>
-        <Intro title={title} width={layout.intro} wide>
+        <Intro title={title} width={layout.intro} still wide>
           <div className="hubt-news"><p>{text} <a className="s-learn" href={docsUrl('connectComputer')} target="_blank" rel="noreferrer">Learn more</a></p><Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button></div>
         </Intro>
         <EmptyStage room={room} layout={layout} />
