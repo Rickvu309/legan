@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { test, type TestContext } from 'node:test'
+import { assemble } from '../../../../../app/src/lib/remote/records.ts'
+import { newestFirst } from '../../../../../app/src/lib/newest/newest.ts'
+import type { ActivityNote, Milestone, Update } from '../../../../../shared/index.ts'
+import type { Sent } from '../answers.ts'
+import { MISSING } from '../scope.ts'
+import { deskOf, factOf, partsOf, readsOf } from '../testing/office.ts'
+
+type Data = Record<string, unknown>
+
+const said = (sent: Sent) => {
+  assert.equal(sent.isError, true, JSON.stringify(sent.structuredContent))
+  return sent.content[0].text
+}
+const textOf = (sent: Sent) => sent.content[0].text
+const idOf = (sent: Sent): string => String(factOf(sent)['id'])
+const revOf = (sent: Sent): number => Number(factOf(sent)['rev'])
+const STEP = { status: 'todo', labels: [] }
+const DRAFT: Milestone = { id: 'm-1', name: 'Draft', date: 'Dec 20', done: false, count: 2, total: 5 }
+const REVIEW: Milestone = { id: 'm-2', name: 'Review', date: '', done: false, count: 0, total: 0 }
+const OPENED: ActivityNote = { id: 'act-1', who: 'mv', text: 'Ann created the project', time: '2026-12-01T10:00:00.000Z' }
+
+async function studio(t: TestContext) {
+  const during: { converting?: () => Promise<unknown> } = {}
+  const asPerson = AsyncLocalStorage.snapshot()
+  const desk = await deskOf(t, { converting: () => asPerson(async () => during.converting?.()) })
+  const { c, owner, place, put, records } = desk
+  await put(place, [
+    ['teams', 'crew', { name: 'Crew', access: 'open', members: ['mv'], joined: true }],
+    ['teams', 'shop', { name: 'Shop', access: 'open', members: [], joined: false }],
+    ['teams', 'old', { name: 'Old', access: 'open', members: ['mv'], joined: true, archived: true }],
+    ['people', 'mv', { name: 'Ann Vale', first: 'Ann', role: 'Owner' }],
+    ['people', 'gone', { name: 'Bo Marsh', first: 'Bo', role: 'Former' }],
+    ['labels', 'email', { name: 'Email', color: '#000000' }],
+    ['labels', 'report', { name: 'Report', color: '#000000' }],
+    ['projects', 'fair', { name: 'Fair', team: 'shop', status: 'active', members: [] }],
+    ['projects', 'visit', { name: 'Visit', team: 'crew', health: 'On track', priority: 'none', status: 'planned', lead: 'mv', members: ['mv'], labels: ['email'], start: 'Jan 4', target: 'Jan 15', summary: '', description: '', milestones: [DRAFT, REVIEW], activity: [OPENED] }],
+    ['issues', 'ISS-1', { ...STEP, title: 'Step', team: 'crew', project: 'visit' }],
+    ['issues', 'ISS-2', { ...STEP, title: 'Shut step', team: 'quiet', project: 'hidden' }],
+  ])
+  const member = async () => {
+    const joined = await c.join(owner, await c.person('Workshop'))
+    await put(place, [['people', joined.person, { name: 'Linh Trần', first: 'Linh', role: 'Member' }]])
+    return joined
+  }
+  const row = async (id: string) => {
+    const found = await records.get(place, 'projects', id)
+    assert.ok(found?.data, id)
+    return { ...found, data: found.data }
+  }
+  const stored = async (id: string) => (await row(id)).data
+  const all = async () => (await records.list<string>(place, 'projects')).map(({ id, rev }) => `${id} ${rev}`)
+  const updates = async () => (await records.list(place, 'updates')).map(({ data }) => data)
+  return { ...desk, during, member, row, stored, all, updates }
+}
+
+
+const show = (name: string, value: unknown) => process.stdout.write(`PROBE ${name}: ${JSON.stringify(value)}\n`)
+const words = (sent: Sent) => `${sent.isError ? 'REFUSED ' : 'OK '}${sent.content[0].text}`.slice(0, 330)
+
+test('P11 a record over the limit, and a project without a team', async t => {
+  const { c, owner, place, put, connect, member, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  show('P11 too large, new', words(await use('save_project', { name: 'Big', description: '*a*\n\n'.repeat(19_990) })))
+  show('P11 too large, change', words(await use('save_project', { id: 'visit', description: '*a*\n\n'.repeat(19_990) })))
+  await put(place, [['projects', 'empty', { name: 'Loose', team: '', status: 'active', members: ['mv'], lead: 'mv' }], ['projects', 'none', { name: 'Loose', team: null, status: 'active', members: ['mv'], lead: 'mv' }]])
+  await member()
+  for (const id of ['empty', 'none', 'visit']) {
+    const { body } = await c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `own-${id}`, op: 'patch', collection: 'projects', id, data: { status: 'completed' } }] })
+    show(`P11 ${id}, the page`, (body as { results: { status: string; reason?: string }[] }).results.map(one => [one.status, one.reason]))
+    show(`P11 ${id}, the agent`, [words(await use('save_project', { id, status: 'planned' })), (await stored(id)).status])
+  }
+})
+
+
+const ROUND: readonly (readonly [string, Data[]])[] = [
+  ['every kind', [
+    { id: 'a1', type: 'h', level: 1, text: 'Head' }, { id: 'a2', type: 'h', level: 3, text: 'Sub' }, { id: 'a3', type: 'p', text: 'One two', html: '<b>One</b> two' }, { id: 'a4', type: 'li', text: 'Point' }, { id: 'a5', type: 'li', text: 'Point b' },
+    { id: 'a6', type: 'ol', start: 3, text: 'Third' }, { id: 'a7', type: 'ol', text: 'Next' }, { id: 'a8', type: 'check', done: true, text: 'Did' }, { id: 'a9', type: 'quote', text: 'Said' }, { id: 'b1', type: 'callout', text: 'Note' }, { id: 'b2', type: 'code', text: 'a = 1\n\nb = 2' },
+    { id: 'b3', type: 'table', rows: [['Item', 'Cost'], ['Hall', '9|0']] }, { id: 'b4', type: 'issue', ref: 'ISS-1' }, { id: 'b5', type: 'p', text: '' }, { id: 'b6', type: 'p', text: 'End' },
+  ]],
+  ['colour', [{ id: 'a1', type: 'p', text: 'Red', html: '<span style="color:red">Red</span>' }, { id: 'a2', type: 'p', text: 'Plain' }]],
+  ['only empty lines', [{ id: 'a1', type: 'p', text: '' }, { id: 'a2', type: 'p', text: ' ' }]],
+  ['empty head', [{ id: 'a1', type: 'h', level: 2, text: '' }]],
+  ['empty line between', [{ id: 'a1', type: 'p', text: 'A' }, { id: 'a2', type: 'p', text: '' }, { id: 'a3', type: 'p', text: '  B  ' }]],
+]
+const PLAIN = ['A\n\n\nB', '  A  \n\tB', 'A\r\nB\r\n', '# A\n- b\n1. c\n> d\n```\ne\n```', '| a | b |\n|---|---|\n| 1 | 2 |', '[x](legan:issue/ISS-2) and [y](https://example.com)', '<b>x</b> &amp; \\* _y_ **z**', '---', '- [ ] todo', 'line 1  \nline 2\\', '\u200b', '![a](b.png)', 'a'.repeat(3000), 'https://example.com/a_b_c?d=*e*']
+
+test('P12 what was read is saved again without a revision: nothing changes', async t => {
+  const { owner, place, patch, connect, row } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const again = async (name: string, change: Data) => {
+    await patch(place, 'projects', 'visit', { name: 'Visit', descriptionBody: [], description: '', ...change })
+    const before = await row('visit')
+    const text = partsOf(await use('read', { ids: ['visit'] }), 'description').map(one => one.text).join('')
+    const sent = await use('save_project', { id: 'visit', description: text })
+    const after = await row('visit')
+    show(`P12 ${name}`, [sent.isError ? words(sent) : factOf(sent)['change'], JSON.stringify(before.data) === JSON.stringify(after.data) ? 'kept' : [after.data.description, after.data.descriptionBody], text.slice(0, 260)])
+    if (name.startsWith('plain')) {
+      const more = await use('save_project', { id: 'visit', expected: after.rev, description: `${text}\n\nMore` })
+      const now = await row('visit')
+      show(`P12 more ${name}`, [more.isError ? words(more) : 'ok', JSON.stringify(now.data.description).slice(0, 200), (now.data.descriptionBody as { type: string }[] | undefined)?.map(({ type }) => type).join()])
+    }
+  }
+  for (const [name, descriptionBody] of ROUND) await again(name, { descriptionBody, description: 'x' })
+  for (const [n, description] of PLAIN.entries()) await again(`plain ${n}`, { description })
+})
+
+const plainOf = (sent: Sent) => JSON.stringify([sent.isError ?? false, sent.content, sent.structuredContent]).replace(/[0-9a-f]{16}/g, '#').replace(/"rev":\d+|revision \d+|expected \d+/g, 'N')
+test('P13 a link that can’t be opened gives the same answers as none', async t => {
+  const { owner, place, put, patch, connect, member, row, stored } = await studio(t)
+  const linh = await member()
+  const { use } = await connect(linh, { level: 'act' })
+  const hidden = { id: 'h-1', type: 'issue', ref: 'ISS-2' }
+  const gone = { id: 'h-2', type: 'doc', ref: 'nowhere' }
+  const para = { id: 'a1', type: 'p', text: 'Seen' }
+  const cases: [string, Data[], Data[], string][] = [
+    ['hidden alone', [hidden], [], ''], ['hidden and missing', [hidden, gone], [], ''], ['missing alone', [gone], [], ''], ['hidden and empty line', [{ ...para, text: '' }, hidden], [{ ...para, text: '' }], ''], ['hidden and text', [hidden, para], [para], 'Seen'],
+  ]
+  const givens: Data[] = [{ description: '' }, { description: 'Seen' }, { description: 'New' }, { expected: 1, description: 'New' }, { description: '![](x)' }, { description: '', status: 'active' }, { description: '[ISS-2](legan:issue/ISS-2)' }, { description: '[x](legan:doc/nowhere)' }]
+  const bad: unknown[] = []
+  let n = 0
+  for (const [name, withLink, without, description] of cases) for (const given of givens) {
+    const sents: string[][] = []
+    for (const body of [withLink, without]) {
+      await patch(place, 'projects', 'visit', { name: 'Visit', status: 'planned', descriptionBody: body, description })
+      const answers = [await use('read', { ids: ['visit'] }), await use('save_project', { id: 'visit', ...given }), await use('read', { ids: ['visit'] }), await use('save_project', { id: 'visit', expected: (await row('visit')).rev, description: 'Later' }), await use('read', { ids: ['visit'] })]
+      sents.push(answers.map(plainOf))
+      if (body === withLink) {
+        const refs = ((await stored('visit')).descriptionBody as { ref?: string }[]).flatMap(({ ref }) => ref ?? [])
+        if (refs.join() !== withLink.flatMap(one => one['ref'] ?? []).join()) bad.push(['link lost', name, given, refs])
+      }
+    }
+    n += 5
+    sents[0]?.forEach((answer, at) => { if (answer !== sents[1]?.[at]) bad.push([name, given, at, answer.slice(0, 420), sents[1]?.[at]?.slice(0, 420)]) })
+    if (/ISS-2|nowhere/.test(sents[0]?.filter((_, at) => at !== 1).join() ?? '')) bad.push(['named', name, given])
+  }
+  show(`P13 ${n} pairs, different ${bad.length}`, bad.slice(0, 4))
+  await patch(place, 'projects', 'visit', { descriptionBody: [hidden], description: '' })
+  show('P13 words', [words(await use('read', { ids: ['visit'] })), words(await use('save_project', { id: 'visit', description: 'New' })), (await stored('visit')).descriptionBody])
+  const { rev } = await row('visit')
+  await patch(place, 'projects', 'visit', { descriptionBody: [], description: 'New' })
+  show('P13 stale', words(await use('save_project', { id: 'visit', expected: rev, description: 'X' })))
+  await patch(place, 'projects', 'visit', { descriptionBody: [hidden], description: '' })
+  show('P13 owner, who can open it', words(await (await connect(owner, { level: 'act' })).use('save_project', { id: 'visit', description: 'New' })))
+  void put
+})
+
+test('P14 refusals of the store: in words, nothing written, no receipt of success', async t => {
+  const { owner, place, put, connect, member, row, all, updates } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const big = { id: 'visit', request_id: 'big', description: '*a*\n\n'.repeat(19_990), update: { lines: ['Go'] } }
+  const before = [await all(), await updates()]
+  show('P14 too large with an update, twice', [words(await use('save_project', big)), words(await use('save_project', big))])
+  show('P14 nothing written', JSON.stringify(before) === JSON.stringify([await all(), await updates()]))
+  show('P14 same request, smaller', words(await use('save_project', { ...big, description: 'Small' })))
+  await put(place, [['projects', 'loose', { name: 'Loose', team: '', status: 'active', members: ['mv'], lead: 'mv' }]])
+  const linh = await member()
+  const theirs = await connect(linh, { level: 'act' })
+  show('P14 no team, a member', words(await theirs.use('save_project', { id: 'loose', status: 'planned' })))
+  show('P14 no team, given one', words(await theirs.use('save_project', { id: 'loose', team: 'shop' })))
+  show('P14 closed team', words(await theirs.use('save_project', { id: 'hidden', status: 'planned' })))
+  show('P14 kept', (await row('loose')).data.status)
+})
+
+test('P15 milestones and the revision', async t => {
+  const { owner, place, patch, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const at = async (given: Data[], more: Data = {}) => {
+    await patch(place, 'projects', 'visit', { milestones: [DRAFT, REVIEW] })
+    return [words(await use('save_project', { id: 'visit', ...more, milestones: given })).slice(0, 90), (await stored('visit')).milestones?.map(({ id, name, done, count }) => [id.slice(0, 4), name, done, count])]
+  }
+  show('P15 same name', await at([{ id: 'm-1', name: 'Draft' }]))
+  show('P15 day', await at([{ id: 'm-1', date: '2027-03-04' }]))
+  show('P15 add', await at([{ name: 'Third' }]))
+  show('P15 remove', await at([{ id: 'm-1', remove: true }]))
+  show('P15 remove by name', await at([{ id: 'Review', remove: true }]))
+  show('P15 remove and name', await at([{ id: 'm-1', remove: true, name: 'X' }]))
+  show('P15 add and remove', await at([{ name: 'Third' }, { id: 'm-2', remove: true }]))
+})
+
+test('P16 the order of updates', () => {
+  const at = (id: string, date: string, time?: string) => ({ id, date, ...(time && { time }) })
+  const order = (...all: { id: string; date: string; time?: string }[]) => newestFirst(all).map(({ id }) => id).join()
+  show('P16 old without a year', order(at('dec', 'Dec 30'), at('jan', 'Jan 2'), at('feb', 'Feb 1')))
+  show('P16 old and new', order(at('old', 'Feb 1', '9:00 AM'), at('new', '2026-12-30T10:00:00.000Z')))
+  show('P16 equal', order(at('a', '2026-12-30T10:00:00.000Z'), at('b', '2026-12-30T10:00:00.000Z'), at('c', '2026-12-30T10:00:00.000Z')))
+  show('P16 no date', order(at('none', ''), at('bad', 'soon'), at('new', '2026-12-30T10:00:00.000Z')))
+  show('P16 new with a time', order(at('timed', '2026-12-31T10:00:00.000Z', '9:00 AM'), at('new', '2026-12-30T10:00:00.000Z')))
+  show('P16 offset', order(at('early', '2026-12-31T01:00:00.000+07:00'), at('late', '2026-12-30T20:00:00.000Z')))
+})
+
+test('red on purpose, so that the lines above are printed', () => assert.fail('done'))
