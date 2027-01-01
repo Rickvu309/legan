@@ -5,7 +5,7 @@ import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { PromptBubble } from './kit/bubbles.tsx'
-import { LEFT_OUT, beginEdit, forgetEdit, leaveEdit, putInBox } from './lateEdit.ts'
+import { LEFT_OUT, beginEdit, editWaiting, forgetEdit, leaveEdit, putInBox } from './lateEdit.ts'
 import { letGo } from './letGo.ts'
 import { insideTurn, takesNow, type Inside, type SendWay } from './messagesNow.ts'
 import { focusReply, usePendingReplies } from './replies.ts'
@@ -64,17 +64,26 @@ async function remove(session: string, item: Shown, box: Box): Promise<void> {
 }
 
 async function edit(session: string, item: Shown, box: Box): Promise<void> {
+  if (item.state !== 'handed') {
+    const waiting = hostedRuns()?.waiting
+    if (waiting) await editWaiting(session, item, waiting.read, waiting.remove, () => {
+      if (box) box.current?.focus()
+      else focusReply(session)
+    })
+    return
+  }
   const back = await takeBack(session, item, true)
   if (!back) return
   intoBox(session, back, box)
   if (back.withoutQuotes) toast(LEFT_OUT)
 }
 
-async function send({ id, state, says }: Shown, way?: SendWay): Promise<void> {
-  const answer = await hostedRuns()?.waiting?.[way === 'now' ? 'now' : 'send'](id).catch(() => null) ?? null
+async function send(item: Shown, way?: SendWay): Promise<void> {
+  const waiting = hostedRuns()?.waiting
+  const answer = await waiting?.[way === 'now' ? 'now' : 'send'](item.id, item).catch(() => null)
   if (!answer) toast(FAILED, { tone: 'error', replaceKey: 'waiting-failed' })
   else if (answer.state === 'question') toast('Answer the question first. This message comes after it.')
-  else if (state === 'refused' && answer.state === 'refused' && answer.says && answer.says === says) toast(answer.says)
+  else if (answer.says && ((!item.revision && answer.reason === 'costs_now') || (item.state === 'refused' && answer.state === 'refused' && answer.says === item.says))) toast(answer.says)
 }
 
 function useText(session: string, item: Shown) {

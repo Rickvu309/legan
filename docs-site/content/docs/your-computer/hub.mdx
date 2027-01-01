@@ -23,8 +23,8 @@ With one computer, or with Claude Code and Codex signed in on each, you don't ne
 ## Before you start
 
 - **The hub** is a Mac or a Linux computer that stays on, with [the runner](/your-computer/install) on it. [A rented machine](/your-computer/rented-machine) works too. A Windows computer can't be one, and can use one only [by hand](#allow-a-computer-by-hand).
-- **Tailscale** has to run on the hub and on each computer that uses it, with the same Tailscale account. Router helps you set it up. Its free plan is for non-commercial use, so for work you need a paid one.
-- **Who can read your prompts.** Whoever controls the hub's computer holds these accounts and can read every prompt sent through it.
+- **Tailscale** has to run on the hub and on each computer that uses it, with the same Tailscale account. Router helps you set it up. Its free plan is for non-commercial use, so work needs a paid plan.
+- **Who can read your prompts.** Anyone who controls the hub's computer can use these accounts and read every prompt sent through it.
 - **When the hub is off or asleep**, no computer that uses it has a model.
 
 You do almost everything in Router. You need a terminal for this:
@@ -39,11 +39,11 @@ For a few rarer steps, this guide or the page shows the command to run.
 In these examples the hub is a computer called Desktop.
 
 <Steps>
-<Step title="Choose the computer that stays on">
+<Step title="Choose the computer that is always on">
 Open **Router** and press **Set up a hub**. The page says what it knows about each computer, and which of your other computers will use the hub. To leave one out, press **Choose computers**. Then press **Make Desktop the hub**.
 </Step>
 <Step title="Approve what waits for you">
-If Tailscale isn't ready on the hub's computer, the page shows [the one thing to do for it](#connect-a-computer-to-tailscale). Then the hub turns on by itself. After that, press **Approve** beside each of your other computers that asks for it. The others join by themselves.
+If Tailscale isn't ready on the hub's computer, the page shows [the one thing to do for it](#connect-a-computer-to-tailscale). Then the hub turns on. After that, press **Approve** beside each of your other computers that asks for it. The others join automatically.
 </Step>
 <Step title="Add an account">
 Press **Add AI account** and [choose a kind](#add-ai-accounts).
@@ -87,7 +87,7 @@ If Tailscale isn't ready on a computer, the hub's page shows one thing to do:
 - **It's off:** press **Start Tailscale**.
 - **It isn't signed in:** press the button with the computer's name, such as **Approve Studio**. Then press **Open Tailscale**, and approve the computer on Tailscale's own page. That works for 10 minutes. After that, press **Approve Studio** again.
 
-Whoever approves decides whose network the computer joins, so only you can open that page from Legan. If you signed in to Legan more than an hour ago, Legan first sends a code to your email address.
+Whoever approves adds the computer to their own network, so only you can open that page from Legan. If you signed in to Legan more than an hour ago, Legan first sends a code to your email address.
 
 On Linux, the page may first show a command to run once on that computer. From then on, your user there can control Tailscale without the computer's password. To take that back, run `sudo tailscale set --operator=` there.
 
@@ -139,7 +139,7 @@ Work that Legan starts without a model of its own uses the first model you named
 - **When you choose it:** open **What goes where** in Router. The choice is there when you have more than one account, and the hub counts as one.
 - **When you set another account there:** Legan keeps to it. The exception is work for which you choose its agent and a computer that can only use your hub.
 
-**This can cost money.** If the hub's account is an API key, your provider charges for the work, and Legan doesn't ask first, except when you [move the hub](#what-a-move-can-cost), for some work. With an order of accounts, Legan uses such a key by itself only if it's in the order and you said yes to its cost. Otherwise the work goes to another account in your order, or waits.
+**This can cost money.** If the hub's account is an API key, your provider charges for the work, and Legan doesn't ask first, except when you [move the hub](#what-a-move-can-cost), for some work. With an order of accounts, Legan uses such a key on its own only if it's in the order and you said yes to its cost. Otherwise the work goes to another account in your order, or waits.
 
 What each agent needs:
 
@@ -160,8 +160,8 @@ The hub's page shows under **Stays on 24/7** what keeps the hub from staying on.
 | **Sleeps when idle**, or **Slept** with a day, on a Mac | With the current version of Legan, turn on the hub. While it's on, the Mac is asked to stay awake on mains power. An earlier version doesn't do this yet, and the page says how it updates |
 | The same on Linux | Press **Keep awake**. This counts while you're signed in there. For the time after a restart, run the command on the page |
 | **Waits for you after a restart**, on a Mac | Nothing to set. Sign in once after each restart. This line never gets a check mark on a Mac |
-| The same on Linux | Press **Start by itself**. If the computer asks for its password, run the command on the page once |
-| **Doesn't start after a restart** | The hub is off. Turn it on, and the page shows if it comes back by itself |
+| The same on Linux | Press **Start automatically**. If the computer asks for its password, run the command on the page once |
+| **Doesn't start after a restart** | The hub is off. Turn it on, and the page shows if it comes back on its own |
 | **On battery** | Connect the computer to mains power |
 | **Tailscale sign-in** | Press **Keep signed in**, and turn off the key expiry of that computer on Tailscale's page |
 
@@ -169,10 +169,10 @@ After a computer slept, the check mark comes back after seven days without sleep
 
 ### After a restart
 
-- **On a Mac**, sign in once. Tailscale and the hub start then. With FileVault on, a Mac can't sign in by itself.
-- **On Linux**, the hub starts without you once **Start by itself** is set. Before that, it starts when you log in and stops when you log out. If the disk is encrypted and asks for a passphrase, the hub waits until someone types it.
+- **On a Mac**, sign in once. Tailscale and the hub start then. With FileVault on, a Mac can't sign in on its own.
+- **On Linux**, the hub starts without you once **Start automatically** is set. Before that, it starts when you log in and stops when you log out. If the disk is encrypted and asks for a passphrase, the hub waits until someone types it.
 
-If Legan says that the hub doesn't start by itself on that computer, turn it on again after each restart. A hub that you turned off stays off.
+If Legan says that the hub doesn't start on its own on that computer, turn it on again after each restart. A hub that you turned off stays off.
 
 When a hub has just started, or its computer slept, it first waits to hear from Legan. That usually takes a few seconds. If it can't reach Legan within 2 minutes, it answers your own computers without it.
 
@@ -197,7 +197,7 @@ sudo pmset -c sleep 10
 Open the menu with the three dots at the top of the hub's page. It works from any of your computers or your phone.
 
 - **Turn off the hub** asks first. It names the computers and teammates that lose the accounts, and the jobs that use the hub now. Codes that nobody has used yet stop working.
-- **Restart the hub** asks first too. Open answers get up to 30 seconds to finish.
+- **Restart the hub** asks first too. Answers in progress get up to 30 seconds to finish.
 - **Turn on the hub** is there when it's off.
 
 Only the owner of the computer sees this menu. If Legan on that computer is too old for the buttons, the page shows the command to run there instead.
@@ -212,7 +212,7 @@ Only the owner of the computer sees this menu. If Legan on that computer is too 
 | The approval in Tailscale | 10 minutes, then press the button with the computer's name again |
 | [Move to another computer](#move-the-hub-to-another-computer) | No limit, until it's done or you go back |
 
-If you turn the hub off during a setup, nothing goes on by itself until you turn it on again.
+If you turn the hub off during a setup, the setup stops until you turn it on again.
 
 ### When Legan writes that your hub is off
 
@@ -228,9 +228,9 @@ Legan writes at most once a day about a hub, and doesn't write when:
 - most hubs in Legan went off at the same moment, or Legan's server has just started. Then the fault may be Legan's
 - it is in your quiet hours, or your notices are paused. If the hub is still off afterwards, the message comes then
 
-If the hub goes off at the same time three days in a row, for example because its computer sleeps at night, the third message says so. One outage of several days doesn't count as that. After that, Legan stops writing about it until a day without it. No message says that the hub is back: the jobs that waited begin by themselves.
+If the hub goes off at the same time three days in a row, for example because its computer sleeps at night, the third message says so. One outage of several days doesn't count as that. After that, Legan stops writing about it until a day without it. No message says that the hub is back: the jobs that waited begin on their own.
 
-To stop these messages, open the menu of the hub's page, choose **About this hub** and turn off **Message me when my hub goes off**.<When open="mailNotices"> Each email also has a link that turns them off.</When>
+To stop these messages, open the menu of the hub's page, choose **Hub details** and turn off **Message me when my hub goes off**.<When open="mailNotices"> Each email also has a link that turns them off.</When>
 
 ## Move the hub to another computer
 
@@ -240,27 +240,27 @@ In this example the hub moves from Desktop to Studio. Your computers keep using 
 
 <Steps>
 <Step title="Choose the new hub">
-Open the menu of the hub on Desktop and press **Use another computer**. Choose Studio and press **Set up Studio**. Nothing changes over yet.
+Open the menu of the hub on Desktop and press **Move the hub**. Choose Studio and press **Set up Studio**. Nothing switches yet.
 </Step>
 <Step title="Add your accounts there">
 The page lists what Desktop had. Keys and sign-ins don't move, and Legan never sees them, so you add them again on Studio. If Studio already has a fitting account, press **Use one that's there**. If Studio has an API key, the page asks you about [some of the work that can use it](#what-a-move-can-cost).
 </Step>
 <Step title="Move">
-Press **Move to Studio**. Your computers change over by themselves. When nothing uses Desktop any more, its hub turns off by itself.
+Press **Move to Studio**. Your computers switch on their own. When nothing uses Desktop any more, its hub turns off on its own.
 </Step>
 <Step title="Finish">
 The page says when it's done, what is still open, and the command that removes the old keys from Desktop. If you want them gone, run it first. The command goes away when you press **Done**.
 </Step>
 </Steps>
 
-- **Jobs that run** through Desktop end there first. To end them at once, press **Turn off now**. The page names them before.
-- **A computer that is off** changes over when it's back, and Desktop stays on until then. If you don't want to wait, press **Leave it out**. Then it has no hub.
+- **Jobs that run** through Desktop finish there first. To end them at once, press **Turn off now**. The page names them before.
+- **A computer that is off** switches when it's back, and Desktop stays on until then. If you don't want to wait, press **Leave it out**. Then it has no hub.
 - **A computer that uses Desktop again**, because you chose that, keeps the move open. Press **Use Studio** or **Leave it out**.
 - **A key or a local model that is missing** on Studio, while work needs it, keeps your computers on Desktop until you add it. If Desktop is off, they have no hub until you add it or press **Move without it**.
 - **A sign-in that is missing** doesn't keep your computers on Desktop. Work set to it goes on on Desktop, and waits while Desktop is off.
 - **Your settings** under **What goes where** change to Studio too, for each account that Studio has as well. The counts so far stay with Desktop.
 - **To go back**, press **Stay on Desktop**. The button is there while Desktop is online and its hub is on, until that hub begins to turn off. If Desktop is offline or its hub is off, turn it on again first. Before **Move to Studio**, the page then shows **Choose another computer** instead. After the move, move the other way in the same way.
-- **If Desktop is off or broken**, you can move too. When it comes back after the move, it turns off its hub by itself. If somebody turns it on again there, or lets in a teammate or a device there, it stays on.
+- **If Desktop is off or broken**, you can move too. When it comes back after the move, it turns off its hub. If somebody turns it on again there, or lets in a teammate or a device there, it stays on.
 - **The keys on Desktop** stay on that computer. The command that removes them works while the hub is off.
 
 ### What a move can cost
@@ -270,7 +270,7 @@ If Studio has an API key, each use of it costs money. The question about it is o
 - **Legan asks** before work uses an API key there in place of an old account, also if that was a key. For work that names no account, it asks once for each agent, and names every account there that costs money. A yes counts for that work and those accounts only. If you add another API key to Studio after a yes, it asks again until you press **Done**, and not after that.
 - **It doesn't ask** about work that names no account if the agent could use only API keys on Desktop.
 - **It can ask later.** If every kind of work names an account, or your computers have accounts of their own, the move asks nothing about new work. If work without an account goes to the hub later, it waits, and the page of the hub on Studio asks then.
-- **Until you decide**, none of your computers changes over. If Desktop is off, they have no hub until you decide or press **Move without it**. After the move, new work that Legan sends to the hub by itself waits on the computers that changed over, also if you choose only the agent or the computer for it. The question is on the page while such work needs the key, also after **Done**. Work that is set to Desktop's hub, or to an account of it, waits for Desktop. While that hub is off, the end of the move names the kinds of work that are set to it, with **Choose another account** beside them. Until you press **Done**, a yes to the question also counts for work that is set to Desktop's hub. After that, choose another account for it under **What goes where**. New work then goes there. A job that already waits has to be sent again, with **Send to another account** if it's there.
+- **Until you decide**, none of your computers switches. If Desktop is off, they have no hub until you decide or press **Move without it**. After the move, new work that Legan sends to the hub on its own waits on the computers that switched, also if you choose only the agent or the computer for it. The question is on the page while such work needs the key, also after **Done**. Work that is set to Desktop's hub, or to an account of it, waits for Desktop. While that hub is off, the end of the move names the kinds of work that are set to it, with **Choose another account** beside them. Until you press **Done**, a yes to the question also counts for work that is set to Desktop's hub. After that, choose another account for it under **What goes where**. New work then goes there. A job that already waits has to be sent again, with **Send to another account** if it's there.
 - **If you don't want the cost**, press **Choose another account** and choose one for each kind of work that the question names. Then send again any job that already waits. If you have no other account, remove the key from the hub on Studio. The question then goes away, and comes back only when work needs an API key there again. Only a yes ends it for good.
 
 ## Let a teammate use it
@@ -280,7 +280,7 @@ A teammate has their own Legan account and their own computer. You give them a c
 Before you invite somebody:
 
 - They can use every API key and local model of the hub that is on, until you remove them. You can't choose accounts for one person, but you can [limit what they use](#limit-what-a-teammate-uses). They can't use your subscriptions.
-- You can read what they send through the hub and what comes back. Tell them so.
+- You can read what they send through the hub and what comes back. Let them know.
 - You pay for what they use.
 - When a provider answers with an error, such as a reached limit, its text reaches them as the provider wrote it. It can name your organization. When a provider refuses the key itself, they read only that an account was refused.
 
@@ -302,7 +302,7 @@ Send it only to them. It works once, for 24 hours. Whoever uses it first joins t
 </Step>
 </Steps>
 
-Then they show under **Teammates** in the menu of the hub's page, with their computer and when they last used the hub. **All counts** in the same menu shows what each person used.
+Then they show under **Teammates** in the menu of the hub's page, with their computer and when they last used the hub. **Usage** in the same menu shows what each person used.
 
 ### End their access
 
@@ -351,11 +351,11 @@ The owner chooses the accounts and pays for them. If your computer uses a hub of
 
 Legan asks whether you want to join, then for the code. It doesn't show the code while you paste it. Don't type the code after the command, because it would stay in the history of your terminal.
 
-The hub then shows in **Router**, under **Hub**, with its owner's name. Its page says whether it answers, what it offers and how many tokens you used. You see no account names and no other person.
+The hub then shows in **Router**, under **Hubs**, with its owner's name. Its page says whether it answers, what it offers and how many tokens you used. You see no account names and no other person.
 
 ### Send work through it
 
-Legan never sends work through a teammate's hub by itself, also when your own sign-in has ended. It does so only for the work you choose that hub for:
+Legan never sends work through a teammate's hub on its own, also when your own sign-in has ended. It does so only for the work you choose that hub for:
 
 - For a kind of work: under **What goes where** in Router.
 - For one job that waits or stopped: press **Send to another account**.
@@ -476,7 +476,7 @@ This counts for that one start only. Don't write it into the program's own setti
 
 - **A new version of Legan** doesn't cut an answer. The hub waits up to six hours until none is open, then starts the new version, which can take a few seconds.
 - **A request while the hub waits to hear from Legan** waits with it, for up to 15 seconds. After that, your own tools get a message that says so, and they can try again.
-- **A hub that hasn't heard from Legan for 60 minutes** answers no teammate until it has, and then goes on by itself. Your own computers aren't affected. If you use a teammate's hub and this takes long, ask its owner to check that its computer is online and Legan runs there.
+- **A hub that hasn't heard from Legan for 60 minutes** answers no teammate until it has, and then continues on its own. Your own computers aren't affected. If you use a teammate's hub and this takes long, ask its owner to check that its computer is online and Legan runs there.
 - **An older version of Legan on the hub** has no such limit of 60 minutes until it's updated.
 - **Two teammates who share one Tailscale login** count as one person when you remove them, so removing one can end the other's access too.
 - **You removed the hub's computer in Legan.** The hub keeps serving teammates for up to 60 minutes. With an older version of Legan it has no such limit, and it doesn't update itself while its computer is removed. To end their access at once, run `~/.legan/bin/legan hub forget` with their name, or turn off the hub. If you connect that computer to the same Legan account again, the hub answers them again. Then look at the list under **Teammates**, and remove anyone who should no longer use the hub.
@@ -495,11 +495,11 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 - Whether its computer can stay on all day: see [What runs where](/your-computer/what-runs-where#what-legans-server-receives).
 - The hub's Tailscale address and port, its version of Legan, and when it last turned on or off.
-- When you turn the hub on or off, or restart it, or press **Keep awake** or **Start by itself**, in Router: what you asked for, when, whether it worked and, if not, one of a fixed list of reasons.
+- When you turn the hub on or off, or restart it, or press **Keep awake** or **Start automatically**, in Router: what you asked for, when, whether it worked and, if not, one of a fixed list of reasons.
 - Whether the hub is turned on. The computer also says this while the hub isn't running, so that Legan can tell a hub that you turned off from one that stopped. It also says how many times you turned the hub on, made a code for a teammate or allowed a device, with a command on that computer. If you do one of these after a move to another hub, a request to turn this hub off that is still waiting no longer counts.
 - When you choose a hub and the computers that should join it: your choice, how far each computer is and, if it can't join, one of a fixed list of reasons. It goes when no computer is still to join, when you cancel it, or 30 days after your last press.
 - When you move the hub to another computer: also which account or model of the new hub you chose for one of the old hub, when you said yes to its cost, and your settings and order as they were, so that you can go back. A move that is still open has no time limit. When it has ended, all this stays until you press **Done**, for 30 days at most. If work that names no account can cost money on the new hub, Legan keeps a little more until you say yes, also while the page asks nothing: which agent, which hub and which kinds of work it's about, since when, and which connections of your computers to that hub are older than the move. Without a yes, that stays until your account is deleted, also if you remove the hub's computer. Earlier versions of the hub's entry keep the question, with the names of the accounts in it, until your account is deleted.
-- That you took a computer out of a hub, or left it out when you chose the others, so that it isn't added again by itself.
+- That you took a computer out of a hub, or left it out when you chose the others, so that it isn't added again on its own.
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
@@ -516,7 +516,7 @@ The keys are in files on the hub that only your user account can read. The hub's
 
 If an older version of Legan removed the hub, the next hub starts without its teammates. Their old list stays on this computer in a file that gives nobody access, `.legan/hub/guests.ended.json`, and their limits in `limits.ended.json` beside it, until newer ones replace them or you remove Legan.
 
-The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. For a teammate with a limit of tokens it estimates an answer that came without a count from the length of the texts, and never keeps the texts. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code or Codex may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
+The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. For a teammate with a limit of tokens it estimates an answer that came without a count from the length of the texts, and never keeps the texts. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code or Codex may send the same request again on its own, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
 
 ## See also
 

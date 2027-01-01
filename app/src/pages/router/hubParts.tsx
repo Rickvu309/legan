@@ -6,7 +6,7 @@ import { useStore } from '../../lib/store.ts'
 import { kindsUsing, type Ending, type Mark } from './hubFacts.ts'
 import { ROUTER } from './moved.ts'
 
-export const State = ({ tone, label, live = false }: Mark & { live?: boolean }) => <span className="pc-state" role={live ? 'status' : undefined}><Badge dot tone={tone} />{label}</span>
+export const State = ({ tone, label, live = false }: Mark & { live?: boolean }) => <span className="pc-state" data-tone={tone} role={live ? 'status' : undefined}><Badge dot tone={tone} /><span>{label}</span></span>
 
 export const Command = ({ name, args }: { name: string; args: string }) => <div className="pc-terminal"><CodeBlock filename={name} code={leganCommand(`hub ${args}`)} showCopy /></div>
 

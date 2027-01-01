@@ -330,7 +330,7 @@ function Freshness({ computer }: { computer: Computer }) {
   return (
     <>
       {computer.os}. Offline, last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}. {computer.detailsOld && 'These details may have changed since then. '}
-      Wake it, or start Legan on it again.
+      Wake it up, or start Legan there.
     </>
   )
 }
