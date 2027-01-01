@@ -54,7 +54,7 @@ import { isPicked, withCosts, type Mark, type PickedAccount } from './accountOrd
 import { createHubMoving, renameEnded } from './hubMove.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
-import { filesBehind, type ClosedFor } from './reader.ts'
+import { filesBehind, type ClosedFor, type OpenChats } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { skillsFor } from './skills.ts'
@@ -294,7 +294,7 @@ export type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'wishes', 'line'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'wishes', 'line', 'talks'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -1469,6 +1469,7 @@ export type Store = {
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   outsideNow: OutsideNow
   closedFor: ClosedFor
+  openChats: OpenChats
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
@@ -2546,9 +2547,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
+  const turnsOf = new WeakMap<readonly Given[], { runs: ReadonlyMap<string, Given>; chats: ReadonlyMap<string, readonly Given[]> }>()
   const upTo = (rows: readonly Given[], runId: string): Given[] => {
-    const asked = rows.find(({ id }) => id === runId)
-    return asked ? rows.filter(row => row.session_id === asked.session_id && Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
+    const { runs, chats } = turnsOf.get(rows) ?? { runs: new Map(rows.map(row => [row.id, row])), chats: Map.groupBy(rows, row => row.session_id) }
+    turnsOf.set(rows, { runs, chats })
+    const asked = runs.get(runId)
+    return asked ? chats.get(asked.session_id)!.filter(row => Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
   }
 
   function kindsOf(row: Given, id: string): readonly SourceKind[] {
@@ -2694,7 +2698,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const isOfPage = (row: Given, id: string): boolean => id === asked || (row.document_id === asked && onPage.has(id) && !row.named.includes(id))
     const refs = rows.flatMap(row => row.given.filter(id => !isOfPage(row, id)).map(id => ({ run: row.id, id, at: row.created_at })))
     const closed = new Set([...(await records.closedRefs(accountId, refs, { ...(tx && { tx }) })).map(({ run }) => run), ...await readDeleted(accountId, rows, tx)])
-    return new Set(runIds.filter(id => !rows.some(row => row.id === id) || upTo(rows, id).some(run => closed.has(run.id))))
+    const known = new Set<string>(rows.map(({ id }) => id))
+    return new Set(runIds.filter(id => !known.has(id) || upTo(rows, id).some(run => closed.has(run.id))))
   }
 
   async function refusedFor(accountId: AccountId, about: readonly { id: string | null; at: Date }[], tx?: Tx): Promise<typeof NOT_SHARED | null> {
@@ -4844,9 +4849,22 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { tx } = options
     const closed = new Set<RunId>()
     if (!ids.length || !(await accounts.isShared(tx, workspace))) return closed
-    const { rows } = await tx.query<Parameters<typeof sourceClosed>[1]>(`select id, account_id, ${STARTER}, document_id, turn, work, factory from runs_runs where account_id = $1 and id = any($2)`, [workspace, ids])
-    for (const row of rows) if (await sourceClosed(tx, { ...row, started_by: person })) closed.add(row.id)
+    const { rows } = await tx.query<{ id: RunId; document_id: string | null }>('select id, document_id from runs_runs where account_id = $1 and id = any($2) and turn is null and work is null and factory is null', [workspace, ids])
+    for (const [documentId, asked] of Map.groupBy(rows, row => row.document_id)) {
+      const { allowed } = await readableRuns(tx, { workspace, person }, new Set(asked.map(({ id }) => id)), [], documentId)
+      for (const { id } of asked) if (!allowed.has(id)) closed.add(id)
+    }
     return closed
+  }
+
+  const openChats: OpenChats = async ({ workspace, person }, sessions, options = {}) => {
+    if (!options.tx) return db.tx(tx => openChats({ workspace, person }, sessions, { tx }))
+    const { tx } = options
+    const member = await accounts.membershipIn(tx, { workspace, person })
+    if (!member || member.role === 'Guest') return new Set()
+    const own = [...(await chatStore.newest(tx, workspace, sessions)).values()].filter(newest => newest.person === person)
+    const closed = await closedFor({ workspace, person }, own.map(({ runId }) => runId), { tx })
+    return new Set(own.flatMap(({ sessionId, runId }) => (closed.has(runId) ? [] : [sessionId])))
   }
 
   async function broughtClosed(tx: Tx, row: WaitingRow): Promise<string[]> {
@@ -5488,6 +5506,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     closedRuns,
     outsideNow,
     closedFor,
+    openChats,
     holdRunning,
     unfinished,
     moveWork,

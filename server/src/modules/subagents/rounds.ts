@@ -52,6 +52,14 @@ export function verdictIn(text: string): Verdict {
   return { isAgreed: false, points: pointsIn([HEADING.exec(lines[heading]!.text)![1]!, ...lines.slice(heading + 1).map(line => line.text)]) }
 }
 
+export function wordsBefore(text: string): string {
+  const { isAgreed, points } = verdictIn(text)
+  if (!isAgreed && !points.length) return text.trim()
+  const lines = linesOf(text)
+  const end = isAgreed ? lines.findLastIndex(line => line.text.trim()) : headingIn(lines)
+  return text.slice(0, lines[end]!.at).trim()
+}
+
 export function standingOf(rounds: readonly Round[]): Standing {
   const answered = rounds.flatMap(({ run, verdict }) => (verdict ? [{ run, verdict }] : []))
   const last = answered.at(-1)

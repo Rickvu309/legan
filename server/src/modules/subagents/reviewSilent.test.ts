@@ -6,6 +6,7 @@ import { askRowOf } from '../runs/testing/turns.ts'
 import { asker, asksOf, leaves, office, oldChat, refusal } from './testing/asks.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
 import { copyOf, points, review, reviewsOf, round, TEXT } from './testing/reviews.ts'
+import { pageOf } from './testing/talks.ts'
 import { calm, newsTurn, TO } from './testing/work.ts'
 
 const SILENT = 5000
@@ -85,4 +86,13 @@ for (const when of ['before', 'after'] as const) test(`a Stop in the chat that r
   await silent(s)
   assert.deepEqual([await stateOf(s, copy), await copiesAt(s, laptop), (await asksOf(s, main)).map(({ tries }) => tries)], ['stopped', [], [1, 1]])
   assert.match((await newsTurn(s, main)).prompt, /was stopped by the person/)
+})
+
+test('a Stop on the talk ends a round that a silent computer holds at once, without a later look', async () => {
+  const { s, main, copy } = await given(false)
+  const page = pageOf(s)
+  const { id } = await page.talk(main.sessionId)
+  s.platform.clock.advance(SILENT + 1)
+  assert.equal(await page.stop(main.sessionId, id), 1)
+  assert.equal(await stateOf(s, copy), 'stopped')
 })
