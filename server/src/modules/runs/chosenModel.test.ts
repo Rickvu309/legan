@@ -49,8 +49,7 @@ for (const agent of AGENT_IDS) {
     }
   })
   test(`${AGENTS[agent].name}: after a limit the next account that is offered has the chosen model`, () => {
-    const offered = (over: Partial<SourcePlace>) => nextAfter(agent, { source: 'first' }, facts(over), 'asked')?.source ?? null
-    assert.deepEqual(NEXT.map(({ place: over }) => offered(over)), NEXT.map(({ runs }) => (runs(AGENTS[agent].models === 'reported') ? 'next' : null)))
+    assert.deepEqual(NEXT.map(({ place: over }) => nextAfter(agent, { source: 'first' }, facts(over), 'asked')?.source ?? null), NEXT.map(({ runs }) => (runs(AGENTS[agent].models === 'reported') ? 'next' : null)))
   })
   test(`${AGENTS[agent].name}: a place at a hub keeps the chosen model, whatever its computer lists`, () => {
     const all = { places: [], named: [place('first'), place('next', { hub: 'hub', account: 'one', models: ['other'] } as Partial<SourcePlace>)], starter: 'me', order: { [agent]: [{ source: 'next', account: 'one' }] } }
@@ -63,7 +62,7 @@ test('the own default of a program is not a chosen model', () => {
 })
 
 test('a model of Codex is called what the page calls it, and every other by its own name', () => {
-  assert.deepEqual([modelLabel('codex', LUNA), modelLabel('codex', 'gpt-5-2025-08-07'), modelLabel('codex', 'mine'), modelLabel('claude', 'opus'), modelLabel('grok', 'grok-4')], ['GPT-6 Luna', 'GPT-5', 'mine', 'opus', 'grok-4'])
+  assert.deepEqual([modelLabel(LUNA), modelLabel('gpt-5-2025-08-07'), modelLabel('mine'), modelLabel('opus'), modelLabel('grok-4')], ['GPT-6 Luna', 'GPT-5', 'mine', 'opus', 'grok-4'])
 })
 
 test('a message waits at its limit when no other account has its model, and says so with the time', async () => {

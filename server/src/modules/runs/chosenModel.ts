@@ -1,4 +1,4 @@
-import type { AgentId, SourcePick, SourcePlace } from '../../../../shared/index.ts'
+import type { SourcePick, SourcePlace } from '../../../../shared/index.ts'
 import { listed } from '../../platform/agents/agentList.ts'
 
 export const hasModel = (place: SourcePlace, model: string): boolean => {
@@ -19,7 +19,7 @@ export const withUsual = (model: string | null | undefined, isChosen: boolean): 
 
 const RECORDED_ON = /-\d{4}-\d{2}(?:-\d{2})?$/
 
-export function modelLabel(agent: AgentId, model: string): string {
-  if (agent !== 'codex' || !/^(?:gpt|codex|o\d)\b/.test(model)) return model
+export function modelLabel(model: string): string {
+  if (!/^(?:gpt|codex|o\d)\b/.test(model)) return model
   return model.replace(RECORDED_ON, '').split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ').replace(/^Gpt /, 'GPT-')
 }

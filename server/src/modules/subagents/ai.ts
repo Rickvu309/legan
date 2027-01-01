@@ -2,7 +2,7 @@ import type { AgentId, SourceAnswer, SourceComputer, SourcePick, SourcePlace } f
 import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Platform, Queryable, RunId } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
-import { modelLabel, type RunsHandle, type StartInput } from '../runs/index.ts'
+import type { RunsHandle, StartInput } from '../runs/index.ts'
 import { time } from './choiceRules.ts'
 import { quoted } from './names.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
@@ -168,7 +168,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (meant.length && meant.every(isOff)) throw turnedOff(name)
     if (no) throw new NotStarted({ ok: false, reason: no.reason, text: no.text })
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
-    if (waiting?.cause === 'chosen_not_ready' && pick?.model && !pick.usualModel && meant.some(({ state }) => state === 'ready')) throw new NotStarted({ ok: false, reason: 'not_ready', text: `The person named ${modelLabel(chosen?.agent ?? meant[0]!.agent, pick.model)}, and ${name} doesn’t have that model now. Ask the person which other model to use.` })
+    if (waiting?.cause === 'chosen_not_ready' && pick?.model && !pick.usualModel && meant.some(({ state }) => state === 'ready')) throw new NotStarted({ ok: false, reason: 'not_ready', text: `The person named the model “${pick.model}”, and ${name} doesn’t have that model now. Ask the person which other model to use.` })
     if (!chosen?.agent || !chosen.source || waiting) throw new NotStarted({ ok: false, reason: 'not_ready', text: `${chosen?.agent ? nameOf(chosen.agent) : name} isn’t ready on ${machine ? 'that computer' : 'any computer of the person'} now. Choose another AI. The person can see why in Router.` })
     if (!pick && !about.session && about.carries.length) {
       const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent

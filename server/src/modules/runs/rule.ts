@@ -149,7 +149,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const able = inReach.filter(place => takesModel(place, bound.model))
   const ranked = first(able.length ? able : inReach, [bound.prefer, facts.home, bound.code ?? null])
   const ready = ranked.find(place => place.state === 'ready')
-  if (ready && !able.length) return { source: known, label, machine: bound.only, lender: null, because: null, waits: { state: 'no_model', computer: ready.machineName, model: modelLabel(bound.agent, bound.model ?? '') }, ...why }
+  if (ready && !able.length) return { source: known, label, machine: bound.only, lender: null, because: null, waits: { state: 'no_model', computer: ready.machineName, model: modelLabel(bound.model ?? '') }, ...why }
   const chosen = ready
   if (!chosen) {
     const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
@@ -197,7 +197,7 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
   return {
     bound: {
       ...rest, source: place.source, prefer: set || was.set ? null : prefer, free: true, ...(isBrought && { brought: true as const }), ...(place.account !== undefined && { account: place.account }),
-      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without && before.model !== undefined && { without: modelLabel(before.agent, before.model) }) } }),
+      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without && before.model !== undefined && { without: modelLabel(before.model) }) } }),
     },
     model: place.custom ? place.custom.model : was.model,
   }
@@ -314,7 +314,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
   const other = ask.byHand && bound.model !== undefined ? facts.places.find(p => p.custom?.model && holds(p, bound.source ?? '') && !hasModel(p, bound.model ?? '')) : undefined
-  if (other) return { refused: 'cannot_start', waits: { state: 'no_model', computer: other.machineName, name: other.label, model: modelLabel(bound.agent, bound.model ?? '') }, source: other.source }
+  if (other) return { refused: 'cannot_start', waits: { state: 'no_model', computer: other.machineName, name: other.label, model: modelLabel(bound.model ?? '') }, source: other.source }
   const placed = placeInOrder({ bound, picked }, facts)
   if (ask.byHand && placed.waits?.state === 'no_model') return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }

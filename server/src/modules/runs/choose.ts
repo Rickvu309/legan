@@ -224,7 +224,7 @@ export function nextFor(kind: WorkKind, starter: string, { agent, source, accoun
   const asked = modelChosen ? model ?? undefined : undefined
   const next = nextAfter(agent, { source, account }, facts, asked)
   if (next) return { next }
-  return asked !== undefined && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(agent, asked) } : {}
+  return asked !== undefined && nextAfter(agent, { source, account }, facts) ? { noneWith: modelLabel(asked) } : {}
 }
 
 export function answerFor(asked: Asked, given: Known): SourceAnswer {

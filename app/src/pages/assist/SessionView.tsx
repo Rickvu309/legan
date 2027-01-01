@@ -56,7 +56,7 @@ import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
 import type { WaitsAt } from '../../lib/order/order.ts'
-import { costLine, goesOnLine, noneWithLine, staysLine, waitsLine } from '../../lib/order/orderWords.ts'
+import { costLine, goesOnLine, staysLine, waitsLine } from '../../lib/order/orderWords.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
@@ -570,7 +570,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
-      {noneWith && <p className="ses-note">{noneWithLine(noneWith)} To go on now, choose another model for your next message.</p>}
+      {noneWith && <p className="ses-note">No other account has {noneWith}. To go on now, choose another model for your next message.</p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
           <GoOn session={session} next={next} onSent={keepFocus} />

@@ -110,7 +110,6 @@ import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import type { AddsInside } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
-export { modelLabel } from './chosenModel.ts'
 export { cleaned } from './outsideText.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
