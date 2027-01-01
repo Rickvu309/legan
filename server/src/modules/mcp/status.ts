@@ -29,7 +29,7 @@ export function status({ platform: { config, db }, records, identity, machines, 
   const tool: ReadTool = {
     name: 'status',
     title: 'Show this connection',
-    words: `Says who and which workspace this connection works for, what it may do and in which projects and repositories, whether the Factory is on and may build, and which computers are online. Call it first. ${OUTSIDE}`,
+    words: `Call it first: who you work for, what you may do and where, whether the Factory may build, and which computers are online. ${OUTSIDE}`,
     app: 'office',
     level: 'read',
     writes: false,
