@@ -139,3 +139,43 @@ test('a stop of the main chat after the restart starts nothing', async () => {
   assert.deepEqual([(await own()).length, (await turnsIn(s.platform.db, s.me, session)).length], [1, 1])
   assert.match((await line())[0]!, /with_main|turn_failed/)
 })
+
+for (const withMessage of [true, false]) test(`when its computer restarts and is then away, ${withMessage ? 'the message that waits' : 'the sub-agent'} stays with that computer, its account and its model, and never starts on another one`, async () => {
+  const { s, main, sub, spec, says } = await scene()
+  const lab = await s.pair('Lab')
+  await s.poll(lab)
+  await s.roomy(lab)
+  await s.poll(lab)
+  if (withMessage) await says('Next')
+  await s.done(main)
+  s.platform.clock.advance(1)
+  await s.report(spec, RESTARTED)
+  await calm(s)
+  const next = (await turnsIn(s.platform.db, s.me, sub.session)).at(-1)!
+  const [first, view] = [await s.run(spec.id), await s.run(next.id)]
+  assert.deepEqual([next.message, view.requestedMachineId, view.choice?.source, view.choice?.label, view.requestedModel], [withMessage ? 'Next' : AFTER_A_RESTART, first.machineId, first.choice?.source, first.choice?.label, first.requestedModel])
+  for (let i = 0; i < 12; i++) {
+    s.platform.clock.advance(30_000)
+    await s.runs.sweep()
+    assert.deepEqual((await s.poll(lab)).filter(({ id }) => id === next.id), [])
+  }
+  const back = (await s.poll(s.desk)).find(({ id }) => id === next.id)!
+  assert.deepEqual([back.resumeSessionId, back.prompt.includes(AFTER_A_RESTART)], [`agent-${spec.id.replace('_', '-')}`, true])
+})
+
+test('a message whose conversation is no longer there after the restart isn’t told that it is kept', async () => {
+  const { s, main, spec, says, own, wakes } = await scene()
+  await says('Next')
+  await s.done(main)
+  s.platform.clock.advance(1)
+  await s.report(spec, RESTARTED)
+  await calm(s)
+  const { id } = (await own()).at(-1)!
+  const first = await s.works(id)
+  assert.ok(first.prompt.includes(AFTER_A_RESTART))
+  const gone = await s.call(`/api/runner/runs/${id}/events`, s.desk.token, { leaseToken: first.leaseToken, events: [{ seq: 1, type: 'failed', error: 'Gone', reason: 'conversation_gone' }] })
+  assert.equal(gone.status, 200)
+  const again = (await s.poll(s.desk)).find(one => one.id === id)!
+  assert.deepEqual([again.resumeSessionId ?? null, again.prompt.includes('This conversation is kept'), again.prompt.includes('Next')], [null, false, true])
+  assert.deepEqual(await wakes(), [])
+})

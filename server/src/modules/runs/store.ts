@@ -3056,7 +3056,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...await records.sourceKinds(accountId, [...new Set([...noted, ...input.sources])].filter(source => !readAs.has(source))),
       ...Object.fromEntries([...readAs].map(([source, as]) => [source, [...as]])),
     }
-    const instructions = [added?.instructions, written?.wrote?.chat && rules.brings?.rules(input.sessionId, written.wrote, earlier.at(-1))].filter(Boolean).join('\n') || null
+    const instructionsFor = (isKept: boolean) => [added?.instructions, written?.wrote?.chat && rules.brings?.rules(input.sessionId, written.wrote, isKept ? earlier.at(-1) : undefined)].filter(Boolean).join('\n') || null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     const prompts = async (tx: Tx, resume: string | null) => {
@@ -3113,7 +3113,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         ...(held.mode === 'outside' && { outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
-        instructions,
+        instructions: instructionsFor(session !== null),
         context: [added?.context, input.begun !== undefined && saysMoved(without.some(run => run === input.previous) ? null : input.begun)].filter(Boolean).join('\n\n') || null,
         brought: [!session && saysBefore((input.brought?.before ?? []).filter(({ words }) => !words || held.mode === 'outside')), saysBrought(input.brought?.parts ?? [])].filter(Boolean).join('\n\n') || null,
         ...(factory && { limit: FACTORY_CHARS }),

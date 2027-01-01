@@ -18,11 +18,14 @@ export type StartNext = { order: 'none'; owner: AccountId; session: string; afte
 export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; since: Date; at: Date; resetsAt: string | null; isOwn: boolean }
 export type MayStart = (tx: Tx, accountId: AccountId, message: WaitingMessage, run: RunView) => Promise<void>
 
+export type StartsAt = (accountId: AccountId, message: WaitingMessage, after: RunId) => Promise<Pick<StartInput, 'pick' | 'mark'> | null>
+
 export type Line = {
   put(tx: Tx, accountId: AccountId, message: NewWaiting, options?: { besideLost?: boolean }): Promise<{ message: WaitingMessage; isNew: boolean }>
   held(q: Queryable, accountId: AccountId, sessions: readonly string[]): Promise<ReadonlyMap<string, HeldBy>>
   ownWaits(q: Queryable, accountId: AccountId, session: string): Promise<'goes' | 'held' | null>
   mayStart(check: MayStart): void
+  startsAt(place: StartsAt): void
   of(q: Queryable, accountId: AccountId, from: string): Promise<WaitingMessage[]>
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
   notStarted(q: Queryable, accountId: AccountId, countsFor: string): Promise<WaitingMessage[]>
@@ -137,6 +140,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
   const { db, clock, log } = platform
 
   const checks: MayStart[] = []
+  const places: StartsAt[] = []
 
   async function became(tx: Tx, accountId: AccountId, { id, session }: WaitingMessage, run: RunId, after: RunId | null): Promise<void> {
     const first = await head(tx, accountId, session)
@@ -210,6 +214,10 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
       checks.push(check)
     },
 
+    startsAt(place) {
+      places.push(place)
+    },
+
     async of(q, accountId, from) {
       return (await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and from_session = $2 order by n`, [accountId, from])).rows
     },
@@ -259,10 +267,11 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
       })
       if (!mayBegin(last, after) || isLate(one, last, clock.now())) return lookAgain()
       const chosen = last?.chosen.length && one.writtenBy?.by === 'agent' ? await bothMayChange(accountId, one.writtenBy.run, last.chosen) : []
+      const at = one.from === null || after === null ? [] : await Promise.all(places.map(place => place(accountId, one, after)))
       try {
         await start(accountId, one.sent ? { ...await input(accountId, one.sent, one.insteadOf), sessionId: session, requestId: one.key, message: one.message, startedBy: one.person } : {
           sessionId: session, requestId: one.key, message: one.message, startedBy: one.person, carries: one.carries, ...(one.writtenBy && { writtenBy: one.writtenBy }),
-          ...(last && { kind: last.kind === 'document' ? 'document' : 'chat', issueId: last.issue_id, documentId: last.document_id, projectId: last.project_id }), ...(chosen.length > 0 && { sources: chosen, chosen }),
+          ...(last && { kind: last.kind === 'document' ? 'document' : 'chat', issueId: last.issue_id, documentId: last.document_id, projectId: last.project_id }), ...(chosen.length > 0 && { sources: chosen, chosen }), ...at.find(Boolean),
         }, {
           async still(tx) {
             if (!mayBegin(await newest(tx, accountId, session), after)) throw new NotNow()

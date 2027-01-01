@@ -5,7 +5,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
 import { CANT_START_MS, LOST_MS } from './decide.ts'
 import type { Brings, HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
-import { endedByItsComputer } from './goesOn.ts'
+import { endedByItsComputer, samePlace } from './goesOn.ts'
 import { whyNot } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { requestAt } from './request.ts'
@@ -124,6 +124,13 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
     const now = clock.now()
     await store.add(tx, accountId, { session, run: run.id, title: its.title, mainRun: writtenBy.run, startedBy: person, mainSession: main, key, requestRun: countsFor ?? writtenBy.run, isNext: true, asked: [], each: its.each, at: now })
     await lookLater(tx, accountId, main, new Date(now.getTime() + CANT_START_MS))
+  })
+
+  line.startsAt(async (accountId, message, after) => {
+    if (!toSubagent(message)) return null
+    const ended = (await chats.progress(db, accountId, [message.session])).find(({ runId }) => runId === after)
+    const place = ended && endedByItsComputer(ended) ? await samePlace(runs, db, accountId, after) : null
+    return place && { pick: place.pick, mark: place.mark }
   })
 
   const end = async (tx: Tx, accountId: AccountId, over: readonly Over[]): Promise<void> => {

@@ -48,20 +48,27 @@ export function goOnNow({ main, turns, subs, at, asked, next }: Family, now: Dat
 
 const changed = () => refused('changed', 'This sub-agent doesn’t go on by itself now.')
 
+export async function samePlace(runs: Pick<RunsHandle, 'get' | 'chats'>, q: Queryable, accountId: AccountId, run: RunId) {
+  const its = await runs.chats.asker(q, accountId, run)
+  const view = await runs.get(accountId, run)
+  if (!its?.source || !view?.machineId) return null
+  const { source, account, mark } = its
+  return { pick: { source, ...(account && { account }), ...(view.requestedModel && { model: view.requestedModel }), machine: view.machineId }, mark, chosen: its.chosen }
+}
+
 export function createGoesOn({ platform: { db, log }, store, records, runs, ai, read }: Deps) {
   async function start(chat: Chat, { at, asked }: Family, run: RunId, now: () => Date): Promise<void> {
     const { accountId, main } = chat
     const ended = at.get(run)!
     const { mainRun } = asked.get(run)!
-    const [its, view, asker, request] = await Promise.all([runs.chats.asker(db, accountId, run), runs.get(accountId, run), runs.chats.asker(db, accountId, mainRun), requestAt(db, runs.chats, accountId, mainRun)])
-    if (!its?.source || !view?.machineId || !asker) throw changed()
-    const { source, account, mark, chosen } = its
-    const model = view.requestedModel
+    const [place, asker, request] = await Promise.all([samePlace(runs, db, accountId, run), runs.chats.asker(db, accountId, mainRun), requestAt(db, runs.chats, accountId, mainRun)])
+    if (!place || !asker) throw changed()
+    const { pick, mark, chosen } = place
     const message = (await runs.chats.ownWords(db, accountId, ended.person, { run: request })).join('\n')
     await runs.start(accountId, {
       sessionId: ended.sessionId, requestId: againId(run), message: AFTER_A_RESTART, startedBy: ended.person, writtenBy: { by: 'legan', run: mainRun },
       kind: 'chat', projectId: ended.projectId, sources: chosen, chosen,
-      pick: { source, ...(account && { account }), ...(model && { model }), machine: view.machineId }, mark,
+      pick, mark,
     }, {
       still: async tx => {
         await store.hold(tx, accountId, main)
@@ -70,7 +77,7 @@ export function createGoesOn({ platform: { db, log }, store, records, runs, ai, 
         if (!family || !usual || !goOnNow(family, now()).includes(run) || !(await records.get(accountId, 'agentSessions', ended.sessionId, { tx }))?.data || (await runs.line.held(tx, accountId, [ended.sessionId])).size) throw changed()
         const [itsNow, askerNow] = [await runs.chats.asker(tx, accountId, run), await runs.chats.asker(tx, accountId, mainRun)]
         if (!itsNow || !askerNow || chosen.some(id => !itsNow.chosen.includes(id) || !askerNow.chosen.includes(id))) throw changed()
-        await ai.check(tx, accountId, { source, ...(account && { account }), model: ended.model }, { main: askerNow, usual, message })
+        await ai.check(tx, accountId, { source: pick.source, ...(pick.account && { account: pick.account }), model: ended.model }, { main: askerNow, usual, message })
       },
     })
   }
