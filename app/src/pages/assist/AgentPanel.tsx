@@ -8,6 +8,7 @@ import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { goesOnByItself } from './waitingReplies.ts'
+import { takesNow } from './messagesNow.ts'
 import { takesLine } from './waitingLine.ts'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
@@ -589,6 +590,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
   const lines = useStore(s => takesLine(session, s))
+  const takes = useStore(s => takesNow(session, s))
   const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
@@ -704,10 +706,10 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const asking = session && latestRun(session)
   const answersBuild = asking?.state === 'waiting_input' && !!agentRuns?.find(r => r.id === asking.id)?.work
   const mentioned = (q: string) => (answersBuild ? [] : factory?.mentioned(q, getState()) ?? [])
-  const startSession = (q: string): void | ReturnType<typeof toast> => {
+  const startSession = (q: string, later?: true): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()
-      if (followUp(session.id, q, { quote, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (quote) setQuote(null) }
+      if (followUp(session.id, q, { later, quote, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (quote) setQuote(null) }
       return
     }
     if (!canStartWork()) return
@@ -727,12 +729,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     field.focus({ preventScroll: true })
     field.setSelectionRange(prompt.length, prompt.length)
   }
-  const send = () => {
+  const send = (later?: true) => {
     const q = text.trim()
     if (!q || runChoice.unable.length) return
     if (runChoice.unready?.blocked) return
     if (!session && holder) return setToldHeld(true)
-    if (remote || session || place) return startSession(q)
+    if (remote || session || place) return startSession(q, later)
     if (conv.busy) return
     setText('')
     if (quote) setQuote(null)
@@ -796,7 +798,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
         </p>
       )}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
-      <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
+      <ReplyPill inputRef={input} value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined}
         onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
         mentions={findMentions}

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { CreatedIssue, HubPlan, Issue, ProjectHistory, Synced } from '../../../shared/index.ts'
+import type { CreatedIssue, HubPlan, Issue, ProjectHistory, Synced, WaitingItem } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
@@ -134,7 +134,7 @@ type LaterState = {
   workspaceInvites?: boolean
   subagentsHere?: boolean
   linesUp?: boolean
-  waitingTexts?: Record<string, { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string }>
+  waitingTexts?: Record<string, { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string; inside?: Pick<WaitingItem, 'state' | 'run' | 'notNow'> }>
   takenBack?: string[]
   hubPlanNews?: { plan: HubPlan | null; ended: readonly string[]; elsewhere: boolean }
 }

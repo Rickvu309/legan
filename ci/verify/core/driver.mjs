@@ -522,6 +522,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { picked: `process ${now.pids}, server ${now.server}` }
       }
       case 'agent-finish': return ask('/agent/finish', {})
+      case 'agent-reads': return ask('/agent/reads', {})
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
       case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
@@ -665,6 +666,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'silence-over': return ask('/silence-over', {})
       case 'subagents-on': return ask('/subagents')
       case 'grok-on': return ask('/grok', {})
+      case 'messages-now-on': return ask('/messages-now')
       case 'every-pair-talks': {
         const pairs = await askEveryPair(client(site, await page.session(site), { 'x-legan-agents': everyAgent().join(',') }))
         return { picked: `${pairs.length} pairs: ${pairs.join(', ')}` }

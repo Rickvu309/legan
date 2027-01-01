@@ -83,7 +83,7 @@ function endOfColleague({ runs, activities }: Pick<AgentSession, 'runs' | 'activ
 
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
   const run = latestRun(session)
-  const last = session.activities.findLast(a => !a.about)
+  const last = session.activities.findLast(a => !a.about && !a.inside)
   if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
   const ended = endOfColleague(session)
@@ -106,7 +106,7 @@ export function sessionMark(session: Pick<AgentSession, 'runs' | 'activities'>):
 }
 
 export function isUnread(session: Pick<AgentSession, 'runs' | 'activities' | 'seenAt'>): boolean {
-  const last = session.activities.at(-1)
+  const last = session.activities.findLast(a => !a.inside)
   if (!last || last.type === 'prompt' || isLive(latestRun(session))) return false
   return !session.seenAt || last.at > session.seenAt
 }
@@ -305,6 +305,16 @@ export function sourcesBrief({ documents = [], issues = [] }: { documents?: read
     ...issues.map(i => [`- ${i.id}: ${i.title}`, i.description?.trim() && '  ' + i.description.trim().replace(/\n/g, '\n  ')].filter(Boolean).join('\n')),
   ].filter(Boolean).join('\n')
 }
+
+const writtenAt = ({ type, at, inside, wroteAt }: SessionActivity): string | undefined => (type !== 'prompt' ? undefined : inside ? wroteAt : at)
+
+export const askedAt = ({ activities }: Pick<AgentSession, 'activities'>): string | undefined =>
+  activities.reduce<string | undefined>((last, activity) => {
+    const at = writtenAt(activity)
+    return at && (!last || at > last) ? at : last
+  }, undefined)
+
+export const opensTurn = ({ type, inside }: { type: string; inside?: true }): boolean => type === 'prompt' && !inside
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {
   const remaining = new Set(session.runs)
