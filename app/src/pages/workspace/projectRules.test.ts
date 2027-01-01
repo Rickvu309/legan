@@ -2,17 +2,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
-import type { HealthLabel, Issue, Milestone, Person, PriorityId, Project, ProjectStatus, Team } from '../../../../shared/index.ts'
+import type { HealthLabel, Issue, Milestone, Person, PriorityId, Project, ProjectStatus, Team, Update } from '../../../../shared/index.ts'
 
 const hooks = registerHooks({
   load: (url, context, next) => (url.endsWith('/lib/mode.ts') ? { format: 'module', shortCircuit: true, source: 'export const remoteMode = () => true, shownHost = () => ""' } : next(url, context)),
 })
 const { getState, insert, startStore, update } = await import('../../lib/store.ts')
+const { assemble } = await import('../../lib/remote/testing/records.ts')
+const { newestFirst } = await import('../../lib/newest/newest.ts')
 const { openUpdate, updateDetails } = await import('./activityDrafts.ts')
 const { shortDate } = await import('./kit/dates.ts')
 const { slug } = await import('./kit/lists.ts')
 const { pctOf, projectsWithProgress } = await import('./projectProgress.ts')
-const { describedBy, membersWith, newMilestone, projectChange, projectOf, setProject, tellUpdate, toggledMilestone, updateOf } = await import('./projectRules.ts')
+const { describedBy, membersWith, milestonesAfter, projectChange, projectOf, setProject, tellUpdate, updateOf } = await import('./projectRules.ts')
 hooks.deregister()
 
 type Data = Record<string, unknown>
@@ -55,29 +57,30 @@ const without = ({ id: _id, activity: _activity, ...record }: Project) => ({ ...
 const linesOf = ({ activity = [] }: Project) => activity.map(({ id: _id, ...line }) => line)
 const lineOf = (text: string) => ({ who: ME, text, time: table.now })
 
+const milestonesAsked = (stored: Milestone[], asked: AskedMilestone[]): Milestone[] => asked.reduce((all, { id, name = '', date, done, remove }) => {
+  if (!id) return milestonesAfter.adding(all, name, dayIn(date))
+  if (remove) return milestonesAfter.removing(all, id)
+  const marked = done === undefined || done === theOne(all, id).done ? all : milestonesAfter.toggling(all, id)
+  return date === undefined ? marked : milestonesAfter.dating(marked, id, dayIn(date))
+}, stored)
+
 for (const { name, asked, record } of table.created) {
   test(`the page makes the project of the shared table: ${name}`, t => {
     openPage(t)
     const { status = 'backlog', priority = 'none', lead = null, members = [], labels = [], milestones = [] } = asked
     insert('projects', projectOf({
       name: asked.name, team: asked.team, status, priority, lead, members, labels, start: dayIn(asked.start), target: dayIn(asked.target), initiative: null, color: null, resources: [],
-      summary: asked.summary ?? '', description: describedBy(asked.body ?? []).description, milestones: milestones.map(one => newMilestone(one.name ?? '', dayIn(one.date))),
+      summary: asked.summary ?? '', description: describedBy(asked.body ?? []).description, milestones: milestonesAsked([], milestones),
     }, { id: 'plan', me: ME, first: WHO }))
     assert.deepEqual(without(project()), { ...table.usual, ...record })
     assert.deepEqual(linesOf(project()), [lineOf(table.createdLine)])
   })
 }
 
-const milestonesAfter = (stored: Milestone[], asked: AskedMilestone[]): Milestone[] => asked.reduce((all, { id, name = '', date, done, remove }) => {
-  if (!id) return [...all, newMilestone(name, dayIn(date))]
-  if (remove) return all.filter(one => one.id !== id)
-  return all.map(one => (one.id !== id ? one : { ...(done === undefined || done === one.done ? one : toggledMilestone(one)), ...(date !== undefined && { date: dayIn(date) }) }))
-}, stored)
-
 function changePage({ name, summary, body, status, priority, lead, members, start, target, team, labels, milestones }: Asked) {
   const set = ([changes, note]: readonly [Partial<Project>, string?]) => setProject('plan', changes, note)
-  if (name) set([{ name }])
-  if (summary) set([{ summary }])
+  if (name) set(projectChange.name(name))
+  if (summary) set(projectChange.summary(summary))
   if (body) set([describedBy(body)])
   if (status) set(projectChange.status(WHO, theOne(STATUSES, status)))
   if (priority) set(projectChange.priority(WHO, theOne(PRIORITIES, priority)))
@@ -89,7 +92,7 @@ function changePage({ name, summary, body, status, priority, lead, members, star
   if (target !== undefined) set(projectChange.target(WHO, dayIn(target)))
   if (team) set(projectChange.team(WHO, theOne(table.teams, team)))
   for (const id of labels ? new Set([...project().labels ?? [], ...labels]) : []) if (labels?.includes(id) !== project().labels?.includes(id)) set(projectChange.label({ id }, project().labels ?? []))
-  if (milestones) set([{ milestones: milestonesAfter(project().milestones ?? [], milestones) }])
+  if (milestones) set([{ milestones: milestonesAsked(project().milestones ?? [], milestones) }])
 }
 
 for (const { name, before, asked, record, milestones, lines } of table.changed) {
@@ -118,6 +121,12 @@ for (const { name, before, issues, asked, record } of table.updated) {
     assert.deepEqual(linesOf(project()), [lineOf(table.updatedLine)])
   })
 }
+
+test('an update that came from elsewhere, so that the page never put it in its order, is the latest', () => {
+  const posted = (id: string, date: string) => ({ collection: 'updates', id, data: { id, kind: 'project', target: 'plan', date } })
+  const entries = [{ collection: 'storeOrder', id: 'updates', data: { ids: ['u-2', 'u-1'] } }, posted('u-1', '2026-12-01T10:00:00.000Z'), posted('u-2', '2026-12-02T10:00:00.000Z'), posted('by-agent', '2026-12-03T10:00:00.000Z')]
+  assert.deepEqual(newestFirst(assemble('updates', entries, []) as Update[]).map(({ id }) => id), ['by-agent', 'u-2', 'u-1'])
+})
 
 test('the page posts no update without a word in it', () => {
   assert.equal(updateOf({ kind: 'project', target: 'plan', author: ME, health: 'On track', lines: [{ text: ' ' }], links: [], pct: 0 }), null)
