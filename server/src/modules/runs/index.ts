@@ -116,7 +116,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type AnswerInput = { knows?: Knows; writtenBy?: StartInput['writtenBy']; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
@@ -347,7 +347,7 @@ const workOf = (input: StartInput): WorkInput => {
   if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
   return {
     sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '', otherPrompt: input.otherPrompt,
-    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
+    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, ...(input.writtenBy && { writtenBy: input.writtenBy }), openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
   }
 }
 
@@ -624,7 +624,7 @@ export const runs: Module<RunsHandle> = {
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
-      if (run.work) return store.answerWork(accountId, person, runId, { text: input.text.trim(), requestId: input.requestId ?? null }, { still, done })
+      if (run.work) return store.answerWork(accountId, person, runId, { text: input.text.trim(), requestId: input.requestId ?? null, ...(input.writtenBy && { writtenBy: input.writtenBy }) }, { still, done })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
@@ -641,6 +641,7 @@ export const runs: Module<RunsHandle> = {
         message,
         quoted: (input.quoted ?? []).map(shift),
         quote: input.quote ?? null,
+        ...(input.writtenBy && { writtenBy: input.writtenBy }),
         answer: input.answer ? shift(input.answer) : null,
         ask: true,
         kind: kindOf(run),

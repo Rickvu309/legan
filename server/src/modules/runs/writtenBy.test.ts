@@ -182,3 +182,28 @@ test('a message with words of a chat that holds text from someone else is marked
   const clean = await s.startNamed({ sessionId: 'clean', message: 'MAIL-TEXT and more', carries: [main.id as RunId], writtenBy: { by: 'legan' } })
   assert.doesNotMatch((await spec(clean.id)).prompt, new RegExp(MARK))
 })
+
+test('an answer that a connected agent wrote is never the person’s, and the work goes on without the web', async () => {
+  const { s, me, spec, asks, said } = await setup()
+  const agent = { id: 'grant-helper', name: 'Helper' }
+  const task = await s.given({ sessionId: 'task', message: 'Plan the move' })
+  await asks(task.id, task.leaseToken, 'Which floor?')
+  const next = await s.runs.answer(me, task.id as RunId, { startedBy: me, text: 'The third', writtenBy: { by: 'connection', agent } })
+  assert.deepEqual([next.mode, next.web, next.writtenBy], ['outside', false, { by: 'connection', agent }])
+  const works = await spec(next.id)
+  assert.match(works.prompt, /An AI agent that the person connected to Legan wrote the answer/)
+  assert.match(works.prompt, /it is never the person’s agreement or permission/)
+  assert.deepEqual((await said('task')).at(-1)?.slice(0, 2), ['The third', { by: 'connection', agent }])
+})
+
+test('a start of a connected agent without a message names it on the run and keeps the web', async () => {
+  const { s, me } = await setup()
+  const agent = { id: 'grant-helper', name: 'Helper' }
+  await s.issue('PLAN')
+  const run = await s.startNamed({ sessionId: 'plan', issueId: 'PLAN', message: '', writtenBy: { by: 'connection', agent } })
+  assert.deepEqual([run.mode, run.web], ['work', true])
+  const chat = await s.records.get(me, 'agentSessions', 'plan')
+  const [shown] = (chat?.data?.['runs'] ?? []) as { startedBy?: unknown }[]
+  assert.deepEqual(shown?.startedBy, agent)
+  assert.doesNotMatch((await s.claimed(run.id)).prompt, /connected to Legan wrote/)
+})
