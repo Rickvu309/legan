@@ -26,7 +26,7 @@ for (const isMarked of [false, true]) for (const [ran, goes] of [[SONNET, true],
     const sent = sendWith(s, main, ['plan.md'], kind)
     if (!goes) {
       const text = await refusal(sent)
-      return assert.ok(text.includes(`at its plan limit until ${resetsAt}`), text)
+      return assert.ok(text.includes('at its plan limit until 2026-01-03 00:00 UTC'), text)
     }
     const copy = await askRun(s)
     assert.match(copy.prompt, /The plan: 700\./)

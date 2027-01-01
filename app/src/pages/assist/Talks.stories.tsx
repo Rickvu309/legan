@@ -208,13 +208,13 @@ export const QuestionsAndWork: Story = {
     talk('answered', { kind: 'question', round: 0, messages: 1 }),
     talk('failed', { id: 'talk-2', chat: HOTELS, kind: 'question', round: 0, messages: 3, why: 'Its AI account has reached its limit.' }),
     talk('waits_for_chat', { id: 'talk-3', chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
-    talk('works', { id: 'talk-4', chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
+    talk('waits', { id: 'talk-4', mayStop: false, chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
     talk('done', { id: 'talk-5', chat: SLIDES, kind: 'work', round: 0, messages: 1 }),
   ]),
   name: 'Talks without a review: questions and work',
   play: async ({ canvasElement }) => {
     const c = await section(canvasElement)
-    for (const words of ['1 question', 'Answered', '3 messages', 'Waits until that chat is free', 'Works on it', 'Done']) await expect(c.getByText(words)).toBeVisible()
+    for (const words of ['1 question', 'Answered', '3 messages', 'Waits until that chat is free', 'Waits for your answer', 'Done']) await expect(c.getByText(words)).toBeVisible()
   },
 }
 

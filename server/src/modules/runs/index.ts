@@ -1,3 +1,4 @@
+import { lastRead } from './lastRead.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -824,7 +825,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showMoveSuggestion, showWishes, showTalks },
+      chats: { ...chats, lastRead: (q, id, sessionId) => platform.config.messagesNow ? lastRead(q, id, sessionId) : Promise.resolve(null), limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showMoveSuggestion, showWishes, showTalks },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {

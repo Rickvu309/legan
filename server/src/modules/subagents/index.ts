@@ -67,7 +67,7 @@ export const subagents: Module<SubagentsHandle> = {
     work.onSettings(talks.settingsWritten)
     const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
-    const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const wishes = createWishes({ changed: talks.changed, platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })

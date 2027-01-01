@@ -22,7 +22,7 @@ export type Store = {
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<LatestStart[]>
   given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
   every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean; hasDeleted: boolean }>
-  runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<RunId[]>
+  runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<{ runs: RunId[]; other: number }>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean, without?: readonly string[]): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
@@ -111,8 +111,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked, hasWished: !!rows[0]?.hasWished, hasDeleted: !!rows[0]?.hasDeleted }
   },
   async runsOf(q, accountId, requestRun) {
-    const { rows } = await q.query<{ run: RunId }>('select run_id as run from subagents_starts where account_id = $1 and request_run = $2', [accountId, requestRun])
-    return rows.map(({ run }) => run)
+    const { rows } = await q.query<{ runs: RunId[]; other: number }>(
+      `select array(select run_id from subagents_starts where account_id = $1 and request_run = $2) as runs,
+       (select count(*)::int from subagents_asks where account_id = $1 and request_run = $2) as other`, [accountId, requestRun])
+    return rows[0]!
   },
   async kinOf(q, accountId, session) {
     const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) or exists (select 1 from subagents_deleted where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])

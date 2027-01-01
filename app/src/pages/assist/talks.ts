@@ -59,7 +59,7 @@ function whatFor({ asks, kind, state, round, mostRounds, messages }: SubagentsTa
 export function talkState({ asks, kind, state, round, openPoints, why }: SubagentsTalk, needsYou: boolean): string {
   const isHere = asks === 'other'
   switch (state) {
-    case 'waits': return isHere ? 'Waiting for the answer of this chat' : 'Waiting for its answer'
+    case 'waits': return kind === 'work' ? 'Waits for your answer' : isHere ? 'Waiting for the answer of this chat' : 'Waiting for its answer'
     case 'answered': return 'Answered'
     case 'waits_for_chat': return isHere ? 'Waits until this chat is free' : 'Waits until that chat is free'
     case 'works': return isHere ? 'This chat works on it' : 'Works on it'
@@ -75,7 +75,8 @@ export function talkState({ asks, kind, state, round, openPoints, why }: Subagen
 
 export const talkFacts = (talk: SubagentsTalk, agent: string, needsYou: boolean): string[] => [...talk.asks === 'this' ? [agent] : [], whatFor(talk), talkState(talk, needsYou)]
 
-export function talkMark({ state }: SubagentsTalk, needsYou: boolean): TalkMark {
+export function talkMark({ state, kind }: SubagentsTalk, needsYou: boolean): TalkMark {
+  if (state === 'waits' && kind === 'work') return { status: 'waiting', done: false }
   const status = RUNNING.has(state) ? 'running' : state === 'waits_for_chat' ? 'waiting' : needsYou ? 'needs-review' : state === 'failed' || state === 'stopped' ? state : 'idle'
   return { status, done: DONE.has(state) }
 }

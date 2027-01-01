@@ -32,7 +32,7 @@ type Deps = {
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
-export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
+export type WorkItem = { waitsForConsent?: true; line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
   check(held: Holding, asked: string, message: string): Promise<void>

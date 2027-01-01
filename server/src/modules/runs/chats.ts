@@ -1,3 +1,4 @@
+import type { lastRead } from './lastRead.ts'
 import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { AgentId, PlanLimit, SubagentsTalkSign } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
@@ -30,6 +31,7 @@ export const MESSAGE_LIMIT = 100_000
 export type Chats = {
   readonly messageLimit: number
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
+  lastRead: typeof lastRead
   ownWords: typeof ownWords
   nextModel: typeof nextModelIn
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
@@ -72,7 +74,7 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
   return null
 }
 
-export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
+export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
