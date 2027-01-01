@@ -164,6 +164,7 @@ const DAY = platform.clock.now().toISOString().slice(0, 10)
 const total = (n: number, model: string) => ({ caller: `caller-${n}`.padEnd(64, 'x'), account: `account-${n}`.padEnd(64, 'x'), model, kind: 'k'.repeat(32), fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0 })
 const made = { requestId: 'request-1', project: 'portal', title: 'Remind clients' }
 const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: number]> = [
+  ['POST /api/grants/connections/:id/undo', '/grants/connections/none/undo', { target: 'one' }, 404],
   ['POST /api/sync/mutations', '/sync/mutations', sync('theme', 'storeValues', 'theme', { value: 'dark' }), 200],
   ['POST /api/documents/:id/save', '/documents/plan/save', { requestId: 'save-1', baseRev: 0, title: 'Plan', body: [] }, 200],
   ['POST /api/documents/:id/slides/edit', '/documents/deck/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],

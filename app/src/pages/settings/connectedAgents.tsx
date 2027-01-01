@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { flushSync } from 'react-dom'
 import { AgentChoices } from '../../lib/agentChoices/AgentChoices.tsx'
 import { LEVELS, placeName, problemWith, unlessHeld } from '../../lib/agentChoices/agentChoice.ts'
+import { hrefTo } from '../../lib/router.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { Button, Callout, Dialog, EmptyState, openDialog, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
@@ -59,15 +60,60 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
   )
 }
 
+function Actions({ connection }: { connection: Connection }) {
+  const time = useTime()
+  const { id } = connection
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof agentCalls.actions>> | null>()
+  const [busy, setBusy] = useState(false)
+  const [turn] = useState(() => ({ now: 0 }))
+  const load = useCallback(() => {
+    const mine = ++turn.now
+    void agentCalls.actions(id).then(next => { if (mine === turn.now) setRows(next) }, () => { if (mine === turn.now) setRows(null) })
+  }, [id, turn])
+  useReturn(load)
+  useEffect(load, [load])
+  const undo = async (target: string) => {
+    setBusy(true)
+    try {
+      const { message } = await agentCalls.undo(id, target)
+      toast(message)
+    } catch (error) {
+      toast((error as Error).message)
+    } finally {
+      setBusy(false)
+      load()
+    }
+  }
+  if (rows === undefined) return <Stack padding={4} align="center"><Spinner size="sm" label="Loading actions" /></Stack>
+  if (!rows) return <SettingsRow label="Couldn’t load actions" control={<Button onClick={load}>Try again</Button>} />
+  if (!rows.length) return <EmptyState variant="inline" title="No recent actions" />
+  return <>
+    <SettingsRow label="Recent actions" description="The last 100 actions appear here. You can undo changes for 24 hours. Later edits stay." />
+    {rows.map(({ id: target, at, label, link, note, canUndo }) => (
+      <SettingsRow key={target} label={label} description={<>
+        {link && <a href={hrefTo(link.path)}><bdi className="agent-name">{link.title}</bdi></a>}{' '}
+        <span>{time(whenText(at))}</span>{' '}{note}
+      </>} control={canUndo && <Button disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
+    ))}
+  </>
+}
+
 function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known: Connected; onChange: () => void; onDisconnect: () => void }) {
   const time = useTime()
   const { agent, isNamed, returnsTo, level, projects, repositories, connectedAt, usedAt, isEnded } = row
   const since = `Connected ${time(whenText(connectedAt, { mid: true }))}`
   const label = <bdi className="agent-name">{agent}</bdi>
-  if (isEnded) return <SettingsRow label={label} disabled description="No longer connected. It was disconnected somewhere else." />
+  const [expanded, setExpanded] = useState(false)
+  const toggle = <Button aria-label={`Actions by ${agent}. ${since}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Actions</Button>
+  const actions = expanded && <Actions connection={row} />
+  if (isEnded || row.endedAt) return <>
+    <SettingsRow label={label} description={row.endedAt ? `Disconnected ${dayOf(row.endedAt)}.` : 'No longer connected. It was disconnected somewhere else.'} control={toggle} />
+    {actions}
+  </>
   const named = new Map(known.projects.map(({ id, name }) => [id, name]))
   const keys = new Map((repositories === 'all' ? [] : repositories).map(key => [key, key]))
   return (
+    <>
     <SettingsRow label={label}
       description={<>
         <span className="s-agent-facts">
@@ -79,9 +125,12 @@ function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known:
         <span>Connected {dayOf(connectedAt)}. {lastUsed(usedAt)}</span>
       </>}
       control={<>
+        {toggle}
         <Button aria-label={`Change ${agent}. ${since}`} onClick={onChange}>Change</Button>
         <Button aria-label={`Disconnect ${agent}. ${since}`} onClick={onDisconnect}>Disconnect</Button>
       </>} />
+    {actions}
+    </>
   )
 }
 
@@ -159,7 +208,7 @@ export function ConnectedAgents({ address, panel, onClosed }: { address: string;
       onConfirm: () => agentCalls.disconnect(id).catch((cause: unknown) => { throw new Error(`Couldn’t disconnect it. ${RETRY}`, { cause }) }),
     })
     if (!done) return void keepFocus()
-    setRows(rows => rows.filter(row => row.id !== id))
+    setRows(rows => rows.map(row => row.id === id ? { ...row, endedAt: new Date().toISOString() } : row))
     toast('Agent disconnected')
     requestAnimationFrame(() => section.current?.focus({ preventScroll: true }))
   }
