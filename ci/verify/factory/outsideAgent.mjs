@@ -131,14 +131,14 @@ export async function planOrder(agent, issue, repository, steps) {
   return order
 }
 
-export async function reached(agent, id, status) {
+export async function reached(agent, id, status, timeout = 60000) {
   let cursor
   return until(async () => {
     const result = await agent.use('wait', { id, cursor })
     cursor = result.cursor
     if (result.status === status) return result
     assert.ok(!['failed', 'lost', 'stopped', 'done', 'delivered'].includes(result.status), `${id} ended ${result.status} before ${status}`)
-  }, `${id} to be ${status}`, 60000)
+  }, `${id} to be ${status}`, timeout)
 }
 
 export async function inspectBuild(agent, id, expected) {
