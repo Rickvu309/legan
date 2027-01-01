@@ -525,7 +525,7 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
     if (!item) return
     if (item.to) { replace(b.id, retype(withText(b, ''), item.to)); focus(b.id, 'start') }
     else if (item.id === 'design') {
-      const text = '<!doctype html><html data-design><head><title>New screen — Default</title>\n<style>body{font:16px system-ui;padding:24px}</style></head>\n<body><h2>New screen</h2><p>Choose Code to edit this design.</p></body></html>'
+      const text = '<!doctype html><html data-design><head><title>New screen / Default</title>\n<style>body{font:16px system-ui;padding:24px}</style></head>\n<body><h2>New screen</h2><p>Choose Code to edit this design.</p></body></html>'
       const after = newBlock()
       commit(blocks.flatMap<EdBlock>(x => x.id === b.id ? [{ id: b.id, type: 'code', text }, after] : [x]))
       focus(after.id, 'start')

@@ -65,7 +65,7 @@ export const BlueprintNothingLinked: Story = {
   },
 }
 
-const reminder = (empty: boolean) => `<!doctype html><html data-design><head><title>Payment reminders — ${empty ? 'Empty' : 'Scheduled'}</title>
+const reminder = (empty: boolean) => `<!doctype html><html data-design><head><title>Payment reminders / ${empty ? 'Empty' : 'Scheduled'}</title>
 <style>
 body{margin:0;padding:24px;background:#f5f6fa;font:14px system-ui;color:#20283b}
 main{max-width:680px;margin:auto;border:1px solid #e0e5ef;border-radius:14px;background:white;padding:24px}
@@ -73,7 +73,7 @@ h2{margin:0 0 6px;font-size:19px}p{margin:0 0 22px;color:#606b81}
 section{border-top:1px solid #edf0f5;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
 small{display:block;color:#606b81;margin-top:4px}span{background:#e1f6ef;color:#09634e;border-radius:16px;padding:4px 10px;font-size:12px}
 </style></head><body><main><h2>Payment reminders</h2><p>Three days before each invoice is due</p>
-${empty ? '<section>No reminders scheduled</section>' : '<section><div>Northwind Studio<small>INV-1042 · Jan 12</small></div><span>Scheduled</span></section><section><div>Maple Press<small>INV-1043 · Jan 14</small></div><span>Scheduled</span></section>'}
+${empty ? '<section>No reminders scheduled</section>' : '<section><div>Northwind Studio<small>INV-1042, Jan 12</small></div><span>Scheduled</span></section><section><div>Maple Press<small>INV-1043, Jan 14</small></div><span>Scheduled</span></section>'}
 </main></body></html>`
 
 export const BlueprintDraft: Story = {
@@ -87,10 +87,11 @@ export const BlueprintDraft: Story = {
     await expect(await primary(canvasElement, 'Approve')).toBeEnabled()
     const canvas = within(canvasElement)
     await expect(canvas.getByText('Freezes this blueprint and REQ-1 as they are now.')).toBeVisible()
-    const frame = canvas.getByTitle('Payment reminders — Scheduled') as HTMLIFrameElement
+    await expect(canvas.getByRole('img', { name: /Northwind Studio INV-1042, Jan 12 Scheduled/ })).toBeVisible()
+    const frame = canvas.getByTitle('Payment reminders / Scheduled') as HTMLIFrameElement
     await waitFor(() => expect(frame.contentDocument?.body.textContent).toContain('Northwind Studio'))
     await userEvent.click(canvas.getAllByRole('button', { name: 'Open full size' })[0]!)
-    await expect(await screen.findByRole('dialog', { name: 'Payment reminders — Scheduled' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Payment reminders / Scheduled' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(canvas.getAllByRole('button', { name: 'Code' })[0]!)

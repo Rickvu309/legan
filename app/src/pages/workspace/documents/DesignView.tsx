@@ -5,7 +5,11 @@ import { designPreview, drawDesign, type Design } from './designPreview.ts'
 const blank = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'"><body></body>`
 
 function Preview({ design }: { design: Design }) {
-  return <iframe title={design.title} className="ed-design-frame" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={blank} onLoad={event => drawDesign(event.currentTarget, design)} />
+  return (
+    <div role="img" aria-label={[design.title, design.description].filter(Boolean).join('. ')}>
+      <iframe title={design.title} aria-hidden="true" tabIndex={-1} className="ed-design-frame" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={blank} onLoad={event => drawDesign(event.currentTarget, design)} />
+    </div>
+  )
 }
 
 function DesignView({ design }: { design: Design }) {

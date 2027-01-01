@@ -687,7 +687,7 @@ export const UnsafeDesignSource: Story = {
   },
 }
 
-const sampleDesign = '<!doctype html><html data-design><head><title>Invoice — Empty</title></head><body>No invoices</body></html>'
+const sampleDesign = '<!doctype html><html data-design><head><title>Invoice / Empty</title></head><body>No invoices</body></html>'
 
 export const EditAroundDesign: Story = {
   args: {
@@ -708,7 +708,8 @@ export const EditAroundDesign: Story = {
     await expect(at(canvasElement, 'before')).toHaveFocus()
     const code = at(canvasElement, 'unfinished')
     caretAt(code, sampleDesign.length - 1)
-    await userEvent.keyboard('>')
+    insertText('>')
+    await waitFor(() => expect(code.textContent).toBe(sampleDesign))
     await expect(code).toHaveFocus()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Preview' }))
     await expect(canvasElement.querySelectorAll('iframe')).toHaveLength(2)

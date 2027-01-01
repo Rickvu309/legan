@@ -2,6 +2,17 @@ const elements = new Set('title style main header footer aside section article n
 const attributes = new Set('data-design class id style lang dir role type value placeholder checked selected disabled readonly min max step rows cols colspan rowspan scope width height'.split(' '))
 const unsafe = /\/\*|@import|url\s*\(|image-set\s*\(|\\/i
 
+function description(content: DocumentFragment) {
+  const nodes = document.createTreeWalker(content, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  const words: string[] = []
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) words.push(node.textContent ?? '')
+    if (node instanceof HTMLInputElement && node.type !== 'password' && node.type !== 'hidden') words.push(node.value || node.placeholder)
+    if (node instanceof HTMLTextAreaElement && !node.value) words.push(node.placeholder)
+  }
+  return words.join(' ').replace(/\s+/g, ' ').trim()
+}
+
 export function designPreview(source: string) {
   if (!/^<!doctype html>\s*<html data-design>/i.test(source.trimStart())) return
   if (/<!--|\/\*|<\s*script\b/i.test(source)) return null
@@ -26,7 +37,7 @@ export function designPreview(source: string) {
   if (unsafe.test(css)) return null
   for (const style of styles) style.remove()
   page.querySelector('title')?.remove()
-  return { title, css, content: page }
+  return { title, css, content: page, description: description(page) }
 }
 
 export type Design = NonNullable<ReturnType<typeof designPreview>>

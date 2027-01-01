@@ -72,8 +72,8 @@ for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot s
 test('blueprint previews reach the builder as separate visual references through suggestion, approval and pinning', async () => {
   const t = await setupAgent()
   const spec = await t.start({ factory: { record: t.blueprintId } }, { closes: true })
-  assert.ok(spec.prompt.includes('<!doctype html><html data-design><head><title>Screen — State</title>'))
-  const previews = ['Empty', 'Loading'].map(state => `<!doctype html><html data-design><head><title>Reminders — ${state}</title><style>main{padding:1rem}</style></head><body><main style="color:navy">${state}</main></body></html>`)
+  assert.ok(spec.prompt.includes('<!doctype html><html data-design><head><title>Screen / State</title>'))
+  const previews = ['Empty', 'Loading'].map(state => `<!doctype html><html data-design><head><title>Reminders / ${state}</title><style>main{padding:1rem}</style></head><body><main style="color:navy">${state}</main></body></html>`)
   const fences = previews.map(html => ['```', html, '```'].join('\n')).join('\n\n')
   const said = await t.suggest(spec, { text: fences }, 'BP-1')
   assert.equal(said.refused, false, said.text)
