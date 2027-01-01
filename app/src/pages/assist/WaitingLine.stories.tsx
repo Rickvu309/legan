@@ -395,7 +395,9 @@ export const AnswerWithAnotherModel: Story = {
   name: 'On a work item, an answer with another model names it above the box',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
-    await userEvent.type(canvasElement.querySelector<HTMLTextAreaElement>('.ses-reply-box textarea')!, 'On Monday.{Enter}')
+    const reply = within(canvasElement.querySelector<HTMLElement>('.ses-reply-box')!)
+    await userEvent.type(reply.getByRole('textbox'), 'On Monday.')
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
     await waitFor(() => expect(sent).toEqual([{ message: 'On Monday.', pick: { agent: 'claude', model: 'haiku' }, run: 'run-1' }]))
   },
 }
