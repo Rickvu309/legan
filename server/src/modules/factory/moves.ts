@@ -3,10 +3,11 @@ import { HttpError, parseId, type MachineId, type Tx } from '../../platform/inde
 import type { RunMove, WorkAttempt } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import { attemptId, createFollow, oneBuild, TRY_AGAIN, type StartAsk } from './attempts.ts'
+import { attemptId, createFollow, oneBuild, TRY_AGAIN } from './attempts.ts'
 import { forPage } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { initialCode, type MoveCode } from './moveCode.ts'
 import { factIn } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { idIn, notFound } from './store.ts'
@@ -28,28 +29,28 @@ type Moves = RunsHandle['buildMoves']
 type Asked = Parameters<Moves['find']>[1]
 type Move = NonNullable<Awaited<ReturnType<Moves['find']>>>
 type Wait = NonNullable<RunMove['waits']>
-type From = StartAsk['from']
-type Next = { from: From } | { waits: Wait | null }
+type Next = { code: MoveCode | null } | { waits: Wait | null }
 
 class MoveOver extends Error {}
 class MoveChanged extends Error {}
 
-const sameStart = ({ builtOn }: Pick<WorkAttempt, 'builtOn'>): From => {
-  if (builtOn?.unfinished) return 'unfinished'
-  return builtOn?.how === 'summary' && !builtOn.why && !builtOn.coming ? 'default_branch' : undefined
+function requireDestination(asked: { machine?: string | undefined; account?: string | undefined; model?: string | null | undefined }, target: WorkAttempt['target']): void {
+  if ((asked.machine && target.machine !== asked.machine) || (asked.account && target.account !== asked.account) || (asked.model && target.model !== asked.model)) {
+    throw new HttpError(409, 'target_changed', 'This build can’t move to the computer, account and model you chose. Choose again.')
+  }
 }
 
-export function nextOf(move: Pick<Move, 'fresh' | 'taken' | 'began' | 'cut' | 'unfinished' | 'endedAt'>, attempt: Pick<WorkAttempt, 'builtOn' | 'target'>, now: Date): Next {
+export function nextOf(move: Pick<Move, 'initial' | 'attempt' | 'fresh' | 'taken' | 'began' | 'cut' | 'unfinished' | 'endedAt'>, attempt: Pick<WorkAttempt, 'builtOn' | 'target'>, now: Date): Next {
   const { unfinished } = move
-  if (move.fresh) return { from: 'default_branch' }
-  if (!move.taken) return { from: sameStart(attempt) }
+  if (move.fresh) return { code: null }
+  if (!move.taken) return { code: initialCode(move.initial, attempt) }
   if (!unfinished) {
     const isLate = now.getTime() - move.endedAt.getTime() > NO_WORD_MS
-    if (isLate && !move.began && !move.cut) return { from: sameStart(attempt) }
+    if (isLate && !move.began && !move.cut) return { code: initialCode(move.initial, attempt) }
     return { waits: isLate || move.cut ? { why: 'no_word', text: `${attempt.target.machineName} hasn’t handed over the unfinished code yet. Check that it’s on and connected.` } : null }
   }
-  if ('commit' in unfinished) return { from: 'unfinished' }
-  if (unfinished.why === 'nothing' || (unfinished.there && unfinished.why === 'runner_outdated')) return { from: sameStart(attempt) }
+  if ('commit' in unfinished) return { code: { attempt: move.attempt, commit: unfinished.commit, unfinished: true, saved: unfinished } }
+  if (unfinished.why === 'nothing' || (unfinished.there && unfinished.why === 'runner_outdated')) return { code: initialCode(move.initial, attempt) }
   if (unfinished.there) return { waits: { why: 'not_kept', text: `The agent worked on ${attempt.target.accountMachineName}, and its files couldn’t be brought back from there, so they can’t come along.` } }
   return { waits: { why: 'not_kept', text: `${attempt.target.machineName} couldn’t keep the unfinished code, so it can’t come along.` } }
 }
@@ -64,10 +65,15 @@ export function createMoves(factory: Factory): Lane {
 
   const attemptIn = (tx: Tx, accountId: Asked['accountId'], id: string) => factIn(records, tx, accountId, 'workAttempts', id)
 
-  const start = (asked: Asked, { order: id, attempt: n }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
+  const start = (asked: Asked, { order: id, attempt: n, person, session, pick: requested }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
     const { accountId } = asked
     const order = await orders.lock(tx, accountId, id)
-    const move = await moves.find(tx, asked)
+    const own = (await runs.buildSessions(tx, accountId, person, [id])).get(id)!
+    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }])
+    const sessions = await runs.buildSessions(tx, accountId, person, [id])
+    const current = sessions.get(id)!
+    if (current.sessionId !== own.sessionId || current.openBuilds.some(run => !own.openBuilds.some(old => old.id === run.id && old.session === run.session))) throw new MoveChanged()
+    const move = await moves.find(tx, { ...asked, lock: true })
     const attempt = await attemptIn(tx, accountId, attemptId(id, n))
     if (!move || !attempt) return null
     if (order.attempts !== n) throw new HttpError(409, 'newer_attempt', `A newer attempt of ${order.key} has already started.`)
@@ -75,9 +81,12 @@ export function createMoves(factory: Factory): Lane {
     await requireOn(buildGate, tx, accountId)
     const next = nextOf(move, attempt, clock.now())
     if ('waits' in next) return next
-    const { pick, person, machine, account, picked } = move
+    if (move.person !== person) throw new MoveChanged()
+    const { pick, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
-    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, from: next.from, anyway: true, moves: true }, prepared)
+    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared, { builds: { ...held, sessions } })
+    const destination = await machines.followed(tx, accountId, person, { machine })
+    requireDestination({ machine: destination.machine, account, model: pick.model }, started.target)
     const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
     if (ended === 'over') throw new MoveOver()
     if (ended === 'changed') throw new MoveChanged()
@@ -157,17 +166,22 @@ export function createMoves(factory: Factory): Lane {
     const { attempt, asked } = last
     const own = (await runs.buildSessions(tx, accountId, person, [attempt.order])).get(attempt.order)
     if (own?.sessionId !== attempt.session) throw new HttpError(403, 'not_yours', 'Only the person who started this build can move it.')
-    const { pick, target, model } = await starts.place(own, attempt.repository, input, oneBuild(factory, tx, accountId, person))
+    const { machine, account } = input
+    const source = !input.pick && account && (await records.get(accountId, 'agentAccounts', account, { tx }))?.data?.source
+    const destination = source ? { ...input, pick: { source, machine, account, model: input.model, pickedAccount: true } } : input
+    const { pick, target, model } = await starts.place(own, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
+    if (!input.pick) requireDestination(input, target)
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
     const { machine: first, machineName, accountMachine, accountMachineName } = attempt.target
-    const isApart = accountMachine !== first
-    const stays = isApart && !await handsOver(tx, accountId, [holder, accountMachine])
-    if (attempt.state !== 'queued' && stays && !input.withoutCode) throw new HttpError(409, 'code_stays', `The agent of this build works on ${accountMachineName}, and its files come back to ${machineName} only when it finishes. Moving it now can lose what it has written.`)
-    if (attempt.state !== 'queued' && !stays && holder !== target.machine) {
-      const closed = await machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target.machine as MachineId, holder: holder as MachineId })
-      if (closed && closed.reason !== 'machine_offline') throw new HttpError(409, 'unfinished_out_of_reach', `The unfinished code can’t get to ${target.machineName}, so nothing was stopped. ${closed.error}`)
-    }
-    await moves.begin(tx, { ...asked, person, pick }, { machine: target.machine, computer: target.machineName, agent: target.agent, account: target.account, model })
+    await moves.begin(tx, { ...asked, person, pick }, { machine: target.machine, computer: target.machineName, agent: target.agent, account: target.account, model }, async () => {
+      const isApart = accountMachine !== first
+      const stays = isApart && !await handsOver(tx, accountId, [holder, accountMachine])
+      if (stays && !input.withoutCode) throw new HttpError(409, 'code_stays', `The agent of this build works on ${accountMachineName}, and its files come back to ${machineName} only when it finishes. Moving it now can lose what it has written.`)
+      if (!stays && holder !== target.machine) {
+        const closed = await machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target.machine as MachineId, holder: holder as MachineId })
+        if (closed && closed.reason !== 'machine_offline') throw new HttpError(409, 'unfinished_out_of_reach', `The unfinished code can’t get to ${target.machineName}, so nothing was stopped. ${closed.error}`)
+      }
+    })
     return shown(tx, last)
   }
 

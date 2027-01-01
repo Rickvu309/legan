@@ -7,7 +7,10 @@
 .docs-actions-menu.popover { position: absolute; top: calc(100% + var(--space-1-5)); right: 0; left: auto; width: 264px; }
 .docs-actions-menu[hidden] { display: none; }
 .docs-actions-menu .menu-item { height: auto; min-height: var(--menu-item-height); padding-block: var(--space-1-5); text-decoration: none; white-space: normal; cursor: pointer; }
-.docs-actions-menu .menu-item:is(:hover, :focus-visible) { background: var(--hover-raised); outline: none; }
+.docs-actions-menu .menu-item:focus-visible { background: var(--hover-raised); outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  .docs-actions-menu .menu-item:hover { background: var(--hover-raised); outline: none; }
+}
 .docs-actions-menu .menu-item > .ico { align-self: flex-start; margin-top: 2px; }
 .docs-actions-text { display: flex; flex-direction: column; min-width: 0; }
 .docs-actions-label { color: var(--heading); font-weight: var(--weight-medium); }

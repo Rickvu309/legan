@@ -4,7 +4,7 @@ import { Button, Callout, Dialog, toast } from '../../../design-system/index.ts'
 import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
-import { refusalOf } from '../kit/refusal.ts'
+import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
 import { sentPick } from '../target/clicks.ts'
@@ -46,8 +46,8 @@ const isApart = ({ target: { machine, accountMachine } }: WorkAttempt): boolean 
 
 function whatHappens(attempt: WorkAttempt, to: string, loses: boolean): string {
   const { state, n, target: { machineName: from, accountMachineName: there } } = attempt
+  if (loses) return `Legan stops this build. Attempt ${n + 1} starts on ${to} without any changes left on ${there}.`
   if (state === 'queued') return `Nothing has started yet, so attempt ${n + 1} starts on ${to} at once.`
-  if (loses) return `Legan stops this build. Then attempt ${n + 1} starts on ${to}, most likely from the beginning.`
   if (state === 'lost') return `${from} is out of reach. When it’s back, it hands over the unfinished code, and attempt ${n + 1} goes on from it on ${to}. Only a result that attempt ${n} still reports isn’t used.`
   if (isApart(attempt)) return `Legan stops this build, brings what the agent has written back from ${there} to ${from}, and saves it. Then attempt ${n + 1} goes on from it on ${to}.`
   return `Legan stops this build on ${from} and saves what the agent has written. Then attempt ${n + 1} goes on from it on ${to}.`
@@ -64,7 +64,8 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
   const [error, setError] = useState('')
   const to = state.computer?.computer.name ?? 'the other computer'
   const computers = useStore(s => s.computers)
-  const loses = attempt.state !== 'queued' && isApart(attempt) && ![from, attempt.target.accountMachine].every(id => computers?.some(one => one.id === id && handsOver(one)))
+  const [warned, setWarned] = useState(false)
+  const loses = warned || attempt.state !== 'queued' && isApart(attempt) && ![from, attempt.target.accountMachine].every(id => computers?.some(one => one.id === id && handsOver(one)))
   const same = machine === from && account === attempt.target.account && model === attempt.target.model
   const reason = same ? `This build is already on ${old}. Choose another computer, account or model.` : ready ? null : state.blocked?.says ?? 'Legan is checking that computer.'
   const move = () => {
@@ -74,7 +75,10 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
     send(`move:${attempt.id}:${machine}:${account}:${model ?? ''}`, async requestId => {
       await factoryApi().moveAttempt(attempt.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(loses && { withoutCode: true }) })
       close()
-    }, problem => setError(refusalOf(problem)))
+    }, problem => {
+      if (isRefusal(problem) && problem.code === 'code_stays') setWarned(true)
+      else setError(refusalOf(problem))
+    })
   }
   return (
     <Dialog title="Move to another computer" width={530} onClose={close} className="fac-at-move"
@@ -92,7 +96,7 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
             <dd>What the agent remembers and its steps. Files that Git ignores, such as node_modules: the install command makes them again. Files whose names can hold a secret, such as an .env that the build made.</dd>
           </dl>
         )}
-        <p>Checks on {to} use the variables that are set there.{attempt.state !== 'queued' && ' If the agent already sent or posted something, that stays done.'}</p>
+        <p>Checks on {to} use the variables that are set there.{(loses || attempt.state !== 'queued') && ' If the agent already sent or posted something, that stays done.'}</p>
         {error && <p className="fac-at-problem" role="alert">{error}</p>}
       </div>
     </Dialog>
