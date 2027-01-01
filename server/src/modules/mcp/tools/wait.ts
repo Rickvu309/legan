@@ -181,7 +181,13 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
     const { workspace, person } = call.actor
     const state = await inTx(call, async look => {
       if (!kind) return runState(look, asked)
-      const id = workspace === person ? await reads.idOf(look.tx, look.actor, kind, asked) : null
+      const id = await reads.idOf(look.tx, look.actor, kind, asked).catch((e: unknown) => { throw new ToolRefused(`PROBE idOf ${String(e)}`) })
+      if (workspace !== person) {
+        const open = id ? await isOpen(look, kind, id) : null
+        const projects = await look.scope.keep(['launch'], one => ({ projects: [one] }))
+        const state = id ? await states[kind](look, id).then(x => JSON.stringify(x), e => String(e)) : null
+        throw new ToolRefused(`PROBE ${asked} id=${id} open=${open} projects=${projects.join()} state=${state}`)
+      }
       return id && (await isOpen(look, kind, id)) ? states[kind](look, id) : null
     })
     if (!state) throw new ToolRefused(MISSING)

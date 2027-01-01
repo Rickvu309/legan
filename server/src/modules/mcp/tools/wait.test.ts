@@ -451,10 +451,12 @@ test('a member who sees the project is told nothing of the owner’s Factory', a
   const { delivery } = await finish(order, 'launch')
   const { use, names } = await connect(await c.join(owner, await c.person('Guest')))
   assert.ok((await names('projects')).includes('The launch'))
+  const told: string[] = []
   for (const id of [order.id, 'WO-1', attempt, delivery]) {
     assert.equal((await from(id))['changed'], undefined)
-    assert.equal(textOf(await use('wait', { id })), MISSING, id)
+    told.push(textOf(await use('wait', { id })))
   }
+  assert.fail(told.join(' ## '))
 })
 
 test('many changes elsewhere make a wait look at most twice a second, and with no change it does not look', async t => {
