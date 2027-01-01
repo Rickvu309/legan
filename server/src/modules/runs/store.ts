@@ -3090,8 +3090,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function earlierFiles(tx: Tx, run: { accountId: AccountId; sessionId: string; before: RunId | null; after?: RunId; inputs: readonly RunFile[]; without: readonly string[]; overflow?: () => void }, origins = new Map<RunFile, RunId>()): Promise<RunFile[]> {
-    const { rows } = await tx.query<{ id: RunId; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
-      `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
+    const { rows } = await tx.query<{ id: RunId; state: RunState; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
+      `select id, state, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
          and ($5::text is null or n > (select n from runs_runs where id = $5)) order by n desc`,
       [run.accountId, run.sessionId, run.before, run.without, run.after ?? null],
     )
@@ -3107,6 +3107,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       for (const file of [...row.result_files, ...row.inputs]) {
         if (isOfAnother(file)) continue
+        if (file.broughtBy && row.state !== 'done' && row.state !== 'waiting_input') continue
         if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
         if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
         found.set(file.path, file)

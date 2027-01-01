@@ -384,7 +384,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       seen = await read(db, chat, { alsoAlone })
     }
     if (!seen) return
-    const over = seen.turns.flatMap(({ runId, state }) => (ENDED.has(state) && seen.had.some(({ toldIn }) => toldIn === runId) ? [runId] : []))
+    const last = seen.turns.at(-1)
+    const over = seen.had.flatMap(({ toldIn }) => (toldIn !== last?.runId || ENDED.has(last.state) ? [toldIn] : []))
     if (over.length) await db.tx(tx => dropHad(tx, accountId, chat.main, over))
     const { decision: { start, report: isOver, tellWait, askPerson, lookAt } } = seen
     if (lookAt) await db.tx(tx => later.add(tx, accountId, chat.main, lookAt))
