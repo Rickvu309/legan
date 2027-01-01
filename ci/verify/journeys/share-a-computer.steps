@@ -101,7 +101,7 @@ click button Approve
 see Approved revision 1
 click button New work order
 fill textbox Work order title = Add the low stock list
-fill textbox Description = {stand-in:wait} Add lowStock(items) to src/stock.mjs and a test for it.
+fill textbox Description = Add lowStock(items) to src/stock.mjs and a test for it.
 click button ~Repository
 click menuitemradio ~stock-room
 click button Create work order
@@ -110,6 +110,8 @@ go /work-order/WO-1
 drawn
 click button Mark ready
 find button Build
+note the computer's runner stops, so the teammate's build waits for it
+stop-computer
 tab Binh
 go /router
 drawn
@@ -124,9 +126,9 @@ click menuitemradio ~Verify computer
 in region Build with: click button ~Account:
 click menuitemradio ~Local model
 click button Build
-agents-working 1 here, 0 there
+find heading Attempts 1
 see-no your computer
-shot binh-builds
+shot binh-waits
 tab A
 go /router
 drawn
