@@ -76,6 +76,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
   const run = latestRun(chat)
   if (run?.state === 'waiting_input') return { text: 'Waits until you answer.', canSend: false }
   if (item.state === 'paused') {
+    if (item.reason === 'away') return { text: 'Waits, because Legan was away for a while. Send it if you still want it.', canSend: true }
     const isBehind = line.slice(0, line.indexOf(item)).some(({ state }) => state === 'refused')
     return { text: isBehind ? 'Waits, because a message before it wasn’t sent.' : 'Waits, because you stopped Legan.', canSend: true }
   }
@@ -89,7 +90,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
 
 export const othersLine = (count: number): string => (count === 1 ? 'A message waits.' : `${count} messages wait.`)
 
-const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them'))
+const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them').replace('Send it if you still want it', 'Send them if you still want them'))
 
 export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Reason[] {
   const refused = line.filter(({ state }) => state === 'refused')
