@@ -292,7 +292,8 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
-        if (!rowCount && row.state === 'handed' && !row.leaving) {
+        if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
+          if (row.state === 'read' || row.leaving) return { ...answerOf(row), text: '', sent: {} }
           await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])
           await wake(tx, accountId)
           return { ...await changed(tx, accountId, row), text: '', sent: {} }

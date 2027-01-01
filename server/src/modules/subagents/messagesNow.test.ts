@@ -201,12 +201,13 @@ test('Remove asks the runner when it has the message, and the text comes back on
   for (const id of [one, two, three, four]) {
     const asked = await s.press('remove', id!)
     assert.deepEqual([asked.state, asked.leaving, asked.text], ['handed', true, ''])
+    assert.deepEqual(await s.press('remove', id!), asked)
   }
   assert.deepEqual((await s.line()).map(({ leaving }) => leaving), [true, true, true, true])
   assert.deepEqual(await s.gets(spec), ['unsay', 'unsay', 'unsay', 'say Four', 'unsay'])
   await s.says(spec, s.about(one!, 'back'), s.about(two!, 'read'))
   const [back, read] = [await s.press('remove', one!), await s.press('remove', two!)]
-  assert.deepEqual([back.state, back.text, read.state], ['removed', 'One', 'read'])
+  assert.deepEqual([back.state, back.text, read.state, read.text], ['removed', 'One', 'read', ''])
   await s.says(spec, { type: 'done', text: 'So', messages: { read: [two], unread: [three], unclear: [] } })
   await s.drain()
   assert.deepEqual([await s.messages(), await s.states()], [['Go'], []])
