@@ -195,3 +195,12 @@ export const ProjectUpdateDiscardAsks: Story = {
   name: 'Project update, the question before a draft is discarded',
   play: async ({ canvasElement }) => { await askedToDiscard(canvasElement) },
 }
+
+export const ProjectHomeUpdateByAgent: Story = {
+  ...page('/home', { setup: writtenByAgent }),
+  name: 'Home, an update by an agent names the agent and the person',
+  play: async ({ canvasElement }) => {
+    const summary = await within(canvasElement).findByText('The landing page is ready for review.')
+    await expect(summary.closest('li')!.querySelector('.home-author')).toHaveTextContent(`Claude Code for ${getState().people.find(({ id }) => id === 'mv')!.name}`)
+  },
+}
