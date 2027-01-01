@@ -84,7 +84,7 @@ const COSTS_NOW = { code: 'costs_now', message: 'The AI for this message costs m
 const stateOf = ({ state, paused, reason }: Pick<Row, 'state' | 'paused' | 'reason'>): WaitingAnswer['state'] =>
   state === 'stopped' ? 'removed' : state === 'waiting' && paused ? 'paused' : state === 'refused' && reason === 'chat_deleted' ? 'removed' : state
 
-const answerOf = (row: Row): WaitingAnswer => ({ id: row.id, requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }), ...(row.state === 'handed' && row.leaving && { leaving: true as const }), ...(row.state === 'refused' && { reason: row.reason ?? 'refused', says: row.said ?? '' }) })
+const answerOf = (row: Row): WaitingAnswer => ({ id: row.id, requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'waiting' && row.notNow && { notNow: row.notNow }), ...((row.state === 'handed' || row.state === 'unclear') && row.leaving && { leaving: true as const }), ...(row.state === 'refused' && { reason: row.reason ?? 'refused', says: row.said ?? '' }) })
 
 export async function ownItems(q: Queryable, accountId: AccountId, session: string): Promise<WaitingItem[]> {
   const { rows } = await q.query<Row>(`select ${FIELDS} from runs_waiting where account_id = $1 and session_id = $2 and from_session is null and (state in ('own_waiting', 'refused') or ${IN_TURN}) order by ${IN_ORDER}`, [accountId, session])
@@ -263,10 +263,10 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         if (last?.state === 'waiting_input') return { ...answerOf(row), state: 'question' as const }
         if (now.no) {
           const { code, message } = await says(tx, accountId, row, now.no)
-          await tx.query("update runs_waiting set state = 'refused', paused_at = null, starts_after = null, reason = $3, said = $4, ended_at = $5, run_id = null where account_id = $1 and id = $2", [accountId, id, code, message, clock.now()])
+          await tx.query("update runs_waiting set state = 'refused', paused_at = null, starts_after = null, reason = $3, said = $4, ended_at = $5, run_id = null, leaves_at = null where account_id = $1 and id = $2", [accountId, id, code, message, clock.now()])
           return changed(tx, accountId, row)
         }
-        await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = $4, run_id = null, handed_at = null, told_at = null, taken_at = null, not_now = null, sent = jsonb_set(sent, '{costs}', $3) where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(now.paid), clock.now()])
+        await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = $4, run_id = null, handed_at = null, told_at = null, taken_at = null, leaves_at = null, not_now = null, sent = jsonb_set(sent, '{costs}', $3) where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(now.paid), clock.now()])
         await goesOn(tx, accountId, row.session, last, true)
         return changed(tx, accountId, row)
       })
@@ -293,14 +293,14 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const row = await own(tx, accountId, person, id)
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
         if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
+          if (!row.leaving) await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])
           if (row.state === 'read' || row.leaving) return { ...answerOf(row), text: '', sent: {} }
-          await tx.query('update runs_waiting set leaves_at = $3 where account_id = $1 and id = $2', [accountId, id, clock.now()])
           await wake(tx, accountId)
           return { ...await changed(tx, accountId, row), text: '', sent: {} }
         }
         const text: WaitingText = mayRead ? await textOf(tx, accountId, row) : { ...answerOf(row), text: '', sent: {} }
         if (!rowCount) return text
-        const { reason: _reason, says: _says, ...kept } = text
+        const { reason: _reason, says: _says, leaving: _leaving, ...kept } = text
         return { ...kept, ...await changed(tx, accountId, row) }
       })
       return withNames(accountId, removed)

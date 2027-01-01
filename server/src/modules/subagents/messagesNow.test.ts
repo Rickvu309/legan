@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
@@ -230,6 +231,79 @@ test('Remove asks the runner when it has the message, and the text comes back on
   s.platform.clock.advance(25 * 60 * 60_000)
   await s.tidy()
   assert.deepEqual(await s.rows(), ['- stopped', 'Two read', '- stopped', '- stopped'])
+})
+
+const NOBODY_KNOWS: Record<string, (s: Now, spec: RunSpec, id: string) => Promise<unknown>> = {
+  'the end says so': (s, spec, id) => s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [], unclear: [id] } }),
+  'the runner restarted': (s, spec) => s.says(spec, { type: 'failed', reason: 'runner_restarted', error: 'Restarted' }),
+  'the computer was removed': async s => assert.ok((await s.app.request(`/api/machines/${s.desk.machineId}`, { method: 'DELETE', headers: s.person.headers })).ok),
+  'an earlier server ended the turn': async (s, spec) => {
+    await turnEndedByEarlierServer(s.platform.db, spec.id, s.platform.clock.now())
+    await s.tidy()
+  },
+  'a turn began beside the lost one': async s => {
+    await s.loses()
+    assert.ok((await s.send('Go on')).run)
+  },
+}
+
+for (const [name, ends] of Object.entries(NOBODY_KNOWS)) test(`a message the person takes back keeps saying so when nobody can tell, never starts, and Remove ends it: ${name}`, async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [id] = await s.handed(spec, 'Secret')
+  assert.equal((await s.press('remove', id!)).leaving, true)
+  await ends(s, spec, id!)
+  await s.drain()
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await s.line()).map(({ state, leaving }) => [state, leaving]), [['unclear', true]])
+    await s.tidy()
+    await s.drain()
+  }
+  assert.ok(!(await s.messages()).includes('Secret'))
+  const back = await s.press('remove', id!)
+  assert.deepEqual([back.state, back.leaving, back.text, await s.states()], ['removed', undefined, 'Secret', []])
+  assert.equal((await s.press('send', id!)).state, 'removed')
+})
+
+test('a message taken back from a lost turn ends as removed when a late list says it was not read, and as read when it was', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [one, two] = await s.handed(spec, 'One', 'Two')
+  for (const id of [one, two]) await s.press('remove', id!)
+  await s.loses()
+  assert.ok((await s.send('Go on')).run)
+  assert.deepEqual(await s.states(), ['unclear', 'unclear'])
+  await s.says(spec, { type: 'done', text: 'Late.', messages: { read: [two], unread: [one], unclear: [] } })
+  await s.ends()
+  assert.deepEqual([await s.rows(), await s.states(), await s.messages()], [['One stopped', 'Two read'], [], ['Go', 'Go on']])
+})
+
+test('a message taken back before or after the news that it was read never starts when the end says it was not', async () => {
+  for (const unread of [true, false]) {
+    const s = await open()
+    const spec = await s.begin()
+    const [one, two] = await s.handed(spec, 'One', 'Two')
+    assert.equal((await s.press('remove', one!)).state, 'handed')
+    await s.says(spec, s.about(one!, 'read'), s.about(two!, 'read'))
+    assert.deepEqual([(await s.press('remove', one!)).state, (await s.press('remove', two!)).state], ['read', 'read'])
+    await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: unread ? [one, two] : [], unclear: unread ? [] : [one, two] } })
+    await s.drain()
+    assert.deepEqual([await s.messages(), (await s.line()).map(({ state, leaving }) => [state, leaving])], [['Go'], unread ? [] : [['unclear', true], ['unclear', true]]])
+  }
+})
+
+test('Send on a message that was taken back starts it, and the wish to take it back is gone', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [id] = await s.handed(spec, 'One')
+  await s.press('remove', id!)
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [], unread: [], unclear: [id] } })
+  await s.drain()
+  await s.working('Go on')
+  assert.equal((await s.press('send', id!)).state, 'waiting')
+  assert.deepEqual((await insideOf(s.platform.db)).map(({ state, leaves }) => [state, leaves]), [['own_waiting', false]])
+  await s.ends()
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'Go on', 'One'], []])
 })
 
 test('a lost turn keeps its messages, and its list decides when the runner comes back', async () => {

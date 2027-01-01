@@ -93,7 +93,7 @@ const listIn = (events: readonly Event[]): List | null => {
 const set = async (tx: Tx, run: RunId, ids: readonly string[], states: readonly string[], to: string, at: Date): Promise<number> =>
   (await tx.query(`update runs_waiting set ${to} where run_id = $1 and id = any($3) and state = any($4) and $2::timestamptz is not null`, [run, at, ids, states])).rowCount ?? 0
 
-const READ = "state = 'read', reason = null, leaves_at = null, ended_at = coalesce(ended_at, $2)"
+const READ = "state = 'read', reason = null, ended_at = coalesce(ended_at, $2)"
 
 async function byList(tx: Tx, run: RunId, list: List, now: Date, isLate: boolean): Promise<number> {
   const { rows } = await tx.query<{ id: string; state: string }>("select id, state from runs_waiting where run_id = $1 and state in ('handed', 'read', 'unclear')", [run])
