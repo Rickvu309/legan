@@ -36,6 +36,12 @@ test('the files of a turn that the read turn had left out do not count, until a 
   assert.deepEqual(await filesOf([third!], [second!, third!], [first!, third!]), [files.slice(1).toSorted(), files.toSorted(), files.toSorted()])
 })
 
+test('a turn that only the earlier of two read turns had left out counts', async () => {
+  const { ids: [first, second, third], files } = await chat('ses-had', 3)
+  await leaveOut(second!, first!)
+  assert.deepEqual(await filesOf([second!], [second!, third!]), [[files[1]!], files.toSorted()])
+})
+
 test('one query finds what stands behind many read turns', async t => {
   const { ids } = await chat('ses-many', 4)
   const asked = t.mock.method(db, 'query')
