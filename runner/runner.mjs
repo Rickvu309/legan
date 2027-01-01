@@ -727,7 +727,7 @@ export function createRunner({
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
-        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
         dispatch(run, { type: 'spawned' })
       },
       onEnded(over) {
@@ -753,7 +753,7 @@ export function createRunner({
     const repos = home.readRepos()
     return {
       id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
-      repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
+      repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),

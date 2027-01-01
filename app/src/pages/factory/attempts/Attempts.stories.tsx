@@ -1116,3 +1116,29 @@ export const StoppedFollowUpMovesWhileWaiting: Story = {
     await expect(attempts(), 'nothing starts without the files').toHaveLength(2)
   },
 }
+
+const resolving = { number: 128, head: 'a'.repeat(40), resolve: true as const }
+
+export const ResolvingConflicts: Story = {
+  ...scene({ stage: 'running', attempts: [first(), second('running', { onto: resolving, builtOn: null, feedback: [] })], reviews: [review(1, 'accepted')] }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await waitFor(() => expect(next.getByText('Resolving conflicts on pull request #128.')).toBeVisible())
+  },
+}
+
+export const NoConflicts: Story = {
+  ...page('/work-order/WO-1', { setup: () => {
+    const landed = first()
+    const stopped = second('failed', { reason: 'no_conflicts', error: 'The pull request no longer conflicts.', onto: resolving, feedback: [], builtOn: null })
+    show({ stage: 'delivered', attempts: [landed, stopped], reviews: [review(1, 'accepted')], order: { latestDelivery: 'dlv-1', acceptedAttempt: landed.id } })
+    update({ workDeliveries: [{
+      id: 'dlv-1', order: ORDER, attempt: landed.id, n: 1, run: 'run-d', state: 'delivered', repository: landed.repository, branch: 'legan/wo-1-attempt-1', head: resolving.head, error: null, reason: null, startedAt: at(1), endedAt: at(1),
+      pullRequest: { url: `https://${landed.repository}/pull/128`, number: 128, title: 'WO-1', branch: 'legan/wo-1-attempt-1', head: resolving.head, state: 'open', seenAt: at(2), merge: 'clean' },
+    }] })
+  } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 2)
+    await waitFor(() => expect(one.getByText('The pull request no longer conflicts')).toBeVisible())
+  },
+}

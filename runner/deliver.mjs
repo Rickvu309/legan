@@ -346,7 +346,14 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const read = await runGit(['rev-parse', '--verify', '--quiet', `${commit}^{tree}`])
       return read.code === 0 ? read.stdout.trim() : null
     },
-    async replay(head, parent) {
+    async verifyTarget(branch, base) {
+      const tip = await this.remoteHead(branch)
+      if (!tip || (await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${branch}`])).code !== 0) throw new Failed('github_unreachable', `Couldn’t check ${branch}. Check GitHub and try again.`)
+      const found = await isAncestor(base, tip)
+      if (found.code === 1) throw new Failed('target_rewritten', `The commit used to resolve conflicts is no longer on ${branch}. Resolve again.`)
+      if (found.code !== 0) throw new Failed('github_unreachable', `Couldn’t check the history of ${branch}. Check GitHub and try again.`)
+    },
+    async replay(head, parent, merged) {
       const shown = await runGit(['cat-file', 'commit', head])
       if (shown.code !== 0) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
       const cut = shown.stdout.indexOf('\n\n')
@@ -356,7 +363,8 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const env = {}
       for (const line of headers) Object.assign(env, personEnv(line))
       if (!COMMIT.test(tree ?? '') || !env.GIT_AUTHOR_NAME || !env.GIT_COMMITTER_NAME) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
-      const made = await runGit(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, env })
+      if (merged && !headers.includes(`parent ${merged}`)) throw new Failed('commit_missing', 'The accepted result has a different base. Build again.')
+      const made = await runGit(['commit-tree', tree, '-p', parent, ...(merged ? ['-p', merged] : []), '-F', '-'], { input: message, env })
       const id = made.stdout.trim().toLowerCase()
       if (made.code !== 0 || !COMMIT.test(id)) throw new Failed('commit_missing', withDetail(`Git couldn't copy the accepted commit ${head.slice(0, 7)} onto the pull request. Build the work order again to deliver it.`, made.stderr, secrets))
       return id
@@ -383,6 +391,22 @@ function personEnv(line) {
   const match = /^(?:author|committer) (.*) <([^>\n]*)> (\d+) ([+-]\d{4})$/.exec(line)
   if (!match) return null
   return { [`GIT_${kind}_NAME`]: match[1], [`GIT_${kind}_EMAIL`]: match[2], [`GIT_${kind}_DATE`]: `${match[3]} ${match[4]}` }
+}
+
+function checkFollow(onto, raw, branch) {
+  const { number } = onto
+  if (raw?.isCrossRepository === true) throw new Failed('pull_request_refused', `Pull request #${number} is from a fork, so Legan left it alone.`)
+  const state = String(raw?.state).toLowerCase()
+  if (state !== 'open') throw new Failed('pull_request_closed', `Pull request #${number} is ${state}, so Legan left it alone.`)
+  const target = onto.target ?? (onto.resolve && branch)
+  if (target && raw.baseRefName !== target) throw new Failed('pull_request_moved', `Pull request #${number} now targets another branch. Check GitHub and build again.`)
+}
+
+export async function checkPullTarget(onto, branch, { repo, commands = {}, signal, log, secrets = [] }) {
+  const name = REPOSITORY.exec(repo.key)?.[1]
+  if (!name) throw new Failed('not_github', 'Legan resolves conflicts on GitHub only.')
+  const github = connect({ repo, name, commands, signal, timeoutMs: TIMEOUT_MS, log, secrets })
+  checkFollow(onto, await github.viewPull(onto.number), branch)
 }
 
 const grewOn = number => new Failed('pull_request_moved', `Pull request #${number} got new commits, so build again on top of them.`)
@@ -445,24 +469,23 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
     const grew = grewOn(number)
     onStep('Reading the pull request')
     const raw = await github.viewPull(number)
-    if (raw?.isCrossRepository === true) throw new Failed('pull_request_refused', `Pull request #${number} is from a fork, so Legan left it alone.`)
+    checkFollow(work.onto, raw, base)
     const pull = pullRequestOf(raw, name)
-    if (work.onto.target && pull.target !== work.onto.target) throw new Failed('pull_request_moved', `Pull request #${number} now targets another branch. Check GitHub and build again.`)
-    if (pull.state !== 'open') throw new Failed('pull_request_closed', `Pull request #${number} is ${pull.state}, so Legan left it alone.`)
     if (!isBuildBranch(pull.branch) || pull.branch === base) throw new Failed('push_refused', pull.branch === base ? `${pull.branch} is the default branch of ${name}. Legan never pushes to it.` : `Pull request #${number} is on ${pull.branch}, which is not a Legan branch, so nothing was pushed.`)
     const live = await github.tipOf(number)
     const ours = await github.treeOf(work.head)
     const there = await github.treeOf(seen)
     if (!ours) throw new Failed('commit_missing', `The accepted commit ${work.head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
     if (!there) throw grew
-    if (ours === there) throw new Failed('no_changes', 'The accepted attempt changes nothing compared with this pull request, so there is nothing to push.')
-    const follow = await github.replay(work.head, seen)
+    if (!work.onto.resolve && ours === there) throw new Failed('no_changes', 'The accepted attempt changes nothing compared with this pull request, so there is nothing to push.')
+    const follow = await github.replay(work.head, seen, work.onto.resolve && work.base)
     const finish = async tip => {
       const now = await github.pullRequest(number)
       return done(await withFacts({ ...now, head: now.head === seen ? tip : now.head, pushed: follow }))
     }
     if (await github.ancestor(follow, live)) return finish(live)
     if (live !== seen) throw grew
+    if (work.onto.resolve) await github.verifyTarget(work.onto.target ?? base, work.base)
     onStep(`Pushing ${pull.branch}`)
     await checkAccess?.()
     await github.push(follow, pull.branch, grew)

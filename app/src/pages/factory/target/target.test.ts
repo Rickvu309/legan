@@ -483,3 +483,11 @@ test('a computer whose update needs a command is never said to update by itself'
     for (const other of [undefined, {}, { notTaken: needs.notTaken }]) assert.equal(fix(about, { [name]: other }).text, 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', about)
   }
 })
+
+test('a resolution blocks old runners alongside other computer problems', () => {
+  const given = facts({})
+  given.answer!.computers[0]!.resolveBlock = block('runner_outdated', 'computer').block
+  assert.equal(reason(given, choose('studio', 'a-studio')), null)
+  assert.equal(reason({ ...given, resolving: true }, choose('studio', 'a-studio')), 'runner_outdated')
+  assert.equal(reason({ ...given, resolving: true }, choose('desk', 'a-desk')), 'repo_missing')
+})

@@ -338,3 +338,9 @@ test('a merged pull request says the last follow-up was not added only when that
   assert.equal(notAdded('changes_requested', delivery, attempts, { decision: 'changes_requested' }), false)
   assert.equal(NOT_ADDED, 'The last follow-up or request was not added.')
 })
+
+test('a rewritten target offers a new resolution instead of repeating delivery', () => {
+  const failure = failureWords({ reason: 'target_rewritten', error: null }, place)
+  assert.equal(failure.act, 'build')
+  assert.match(failure.text, /Resolve again/)
+})

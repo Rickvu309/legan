@@ -453,6 +453,6 @@ export type TargetAsk = { machine: string; account: string; repository: string; 
 
 export type TargetAnswer = { target: WorkTarget; warning: string | null } | { target: null; block: WorkBlock }
 
-export type TargetComputer = WorkAvailability & { id: string; accounts: Record<string, WorkAvailability> }
+export type TargetComputer = WorkAvailability & { resolveBlock?: WorkBlock; id: string; accounts: Record<string, WorkAvailability> }
 
 export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }

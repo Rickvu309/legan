@@ -421,7 +421,13 @@ export const runs: Module<RunsHandle> = {
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
     records.onRightsMoved(wake.notify)
-    stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
+    stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids,
+      async id => await store.accessFor(reader, id, false, tx) === 'starter',
+      async (id, attempt) => {
+        const row = await records.get(reader, 'workAttempts', attempt, { tx })
+        return !row?.deleted && row?.data?.['run'] === id
+      },
+    ))
     computers.departure.withRuns()
     accounts.departures(store.departure)
     computers.code.mayPassCode(store.mayPassCode)
