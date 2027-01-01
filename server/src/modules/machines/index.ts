@@ -42,7 +42,8 @@ import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
 import { accountsKey, holds as holdsSource } from './sources.ts'
-import { audienceFactsSql, mayUseComputer, workView } from './audience.ts'
+import { audienceFactsSql, detailsBelongTo, mayUseComputer, workView } from './audience.ts'
+import { gone, managedColumns, managementView, type PageRow } from './management.ts'
 import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, usableComputer, type Computer, type PairingCode } from './store.ts'
 import { sharedComputer, sharedWorkBlock } from './shared.ts'
 
@@ -101,6 +102,7 @@ export type MachinesHandle = {
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
+  affectedAudiences: ReturnType<typeof createStore>['affectedAudiences']
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
@@ -163,6 +165,12 @@ const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(
 const pauseBody = z.object({ paused: z.boolean() })
 const sameBody = z.object({ earlier: z.string(), same: z.boolean() })
 const atOnceBody = z.object({ atOnce: z.number().int().min(1).max(4) })
+const audienceBody = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('person') }),
+  z.object({ kind: z.literal('workspace') }),
+  z.object({ kind: z.literal('team'), team: text(128) }),
+])
+const answerBody = z.object({ yes: z.boolean(), requestedAt: z.iso.datetime() })
 
 function bearer(c: Context<Env>): string | null {
   return /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? null
@@ -176,6 +184,11 @@ const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): Age
 
 const forPage = ({ owner: _owner, audience: _audience, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
 
+function forReader(computer: Computer, page: PageAgents, person: AccountId, control = false) {
+  if (detailsBelongTo(computer, person)) return forPage(computer, page)
+  const { agents, ...work } = workView(computer)
+  return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)), ...(control && { pausedAt: computer.pausedAt, atOnce: computer.atOnce }) }
+}
 type Told = z.output<ReturnType<typeof pollBody>>
 
 const notByChoice = (agent: string): boolean => !listed(agent)?.byChoice
@@ -213,18 +226,23 @@ export const machines: Module<MachinesHandle> = {
           for (const row of rows) if (!row.deleted && row.data && row.data['sharedComputer'] !== true) visible.set(row, row.data)
         }
         if (!shared.length) return visible
-        const { rows: computers } = await tx.query<{ id: string; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
-          `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
+        const { rows: computers } = await tx.query<PageRow & { id: string; audience_facts: ComputerAudienceFacts; shared_linux: boolean | null; agents: ComputerAgent[]; runner_version: string | null; os: string; commands: boolean | null }>(
+          `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}, ${managedColumns('$1', '$3', 'true')},
+                  shared_linux, runner_version, os, agents, commands
            from machines_computers c where account_id = $1 and id = any($2)`,
-          [reader.workspace, [...new Set(shared.map(row => row.id))]],
+          [reader.workspace, [...new Set(shared.map(row => row.id))], reader.person],
         )
         const known = new Map(computers.map(computer => [computer.id, computer]))
         for (const row of shared) {
           const computer = known.get(row.id)
           if (!computer) continue
           const { sharedComputer: _shared, ...data } = row.data ?? {}
-          if (computer.owner === reader.person) visible.set(row, data)
-          else if (mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : workView(data))
+          const manages = managementView(computer, {
+            ...computer, audience: computer.audience_facts, runnerVersion: computer.runner_version, sharedLinux: computer.shared_linux,
+            ...('pausedAt' in data && { pausedAt: data['pausedAt'] }), ...('atOnce' in data && { atOnce: data['atOnce'] }),
+          }, reader.person, ownSources.inUse(reader.workspace))
+          if (detailsBelongTo({ owner: computer.owner, planPerson: computer.plan_person_id }, reader.person)) visible.set(row, { ...data, ...(!row.deleted && manages) })
+          else if (manages || mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : { ...workView(data), ...manages })
         }
         return visible
       },
@@ -312,6 +330,16 @@ export const machines: Module<MachinesHandle> = {
       },
       ownSources.sharing,
       async (...args) => { for (const handler of audienceHandlers) await handler(...args) },
+      {
+        lock: (tx, accountId) => records.mutate(accountId, 'server:machines', [], { tx }),
+        async role(tx, accountId, person) {
+          return (await accounts.membershipIn(tx, { workspace: accountId, person }, { forUpload: true }))?.role ?? null
+        },
+        async team(tx, accountId, team) {
+          const found = await records.get(accountId, 'teams', team, { tx })
+          return found && !found.deleted ? found.data : null
+        },
+      },
     )
     platform.every(SWEEP_EVERY_MS, () => {
       sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
@@ -475,12 +503,18 @@ export const machines: Module<MachinesHandle> = {
     async function removeOwn(tx: Tx, left: AccountId, person: AccountId) {
       if (left === person) throw new Error('The Owner’s computers stay with their workspace.')
       const owned = await departure.computers(tx, person, left)
-      for (const { id: machineId, name, revoked_at } of owned) {
+      const removed: MachineId[] = []
+      for (const { id: machineId, name, revoked_at, shared } of owned) {
+        if (shared) {
+          await tx.query('update machines_computers set owner_id = $2, plan_person_id = coalesce(plan_person_id, $3) where id = $1', [machineId, left, person])
+          await mirror.reconcile(tx, machineId, true)
+          continue
+        }
+        removed.push(machineId)
         if (revoked_at) continue
         await store.drop(tx, { accountId: left, machineId, name }, () => endHeld(machineId))
       }
-      const ids = owned.map(row => row.id)
-      await tx.query('delete from machines_grants where account_id = $1 and (caller_id = any($2) or holder_id = any($2))', [left, ids])
+      await tx.query('delete from machines_grants where account_id = $1 and (caller_id = any($2) or holder_id = any($2))', [left, removed])
       await tx.query('delete from machines_pairing_codes where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
       await tx.query('delete from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
     }
@@ -525,6 +559,7 @@ export const machines: Module<MachinesHandle> = {
         handler = next
       },
       list: (accountId, q) => store.list(accountId, q),
+      affectedAudiences: store.affectedAudiences,
       get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
@@ -638,11 +673,10 @@ export const machines: Module<MachinesHandle> = {
           const reader = await accounts.requireReader(c)
           const page = await pageFor(c, reader)
           const computers = await store.listFor(reader.workspace, reader.person, true)
-          const shown = computers.map(computer => {
-            if (computer.owner === reader.person) return forPage(computer, page)
-            const { agents, ...work } = workView(computer)
-            return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)) }
-          })
+          const shown = computers.map(computer => ({
+            ...forReader(computer, page, reader.person),
+            ...(computer.management && managementView(computer.management, computer, reader.person, ownSources.inUse(reader.workspace))),
+          }))
           return c.json({ computers: shown, hubs: hubs.open(reader.workspace) })
         })
         app.get('/machines/targets', async c => {
@@ -663,19 +697,35 @@ export const machines: Module<MachinesHandle> = {
         })
         app.delete('/machines/:id', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
-          const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId)))
-          if (!revoked) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          const machineId = parseId('mach', c.req.param('id'))
+          const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId), person))
+          if (!revoked) throw gone()
           if (revoked.pairedAgain) throw new HttpError(409, 'computer_paired_again', PAIRED_AGAIN)
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
           const reader = await accounts.requireReader(c)
           const { paused } = pauseBody.parse(await c.req.json())
-          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
-          const computer = machineId && (await store.setPaused(reader.workspace, machineId, paused))
-          if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
+          const machineId = parseId('mach', c.req.param('id'))
+          const computer = machineId && (await store.setPaused(reader.workspace, machineId, paused, reader.person))
+          if (!computer) throw gone()
+          return c.json({ computer: forReader(computer, await pageFor(c, reader), reader.person, true) })
+        })
+        app.put('/machines/:id/audience', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const choice = audienceBody.parse(await c.req.json())
+          const machineId = parseId('mach', c.req.param('id'))
+          if (!machineId) throw gone()
+          await store.changeAudience(accountId, machineId, person, { kind: choice.kind, team: 'team' in choice ? choice.team : null })
+          return c.json({})
+        })
+        app.post('/machines/:id/audience/answer', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const decision = answerBody.parse(await c.req.json())
+          const machineId = parseId('mach', c.req.param('id'))
+          if (!machineId) throw gone()
+          await store.changeAudience(accountId, machineId, person, decision)
+          return c.json({})
         })
         app.post('/machines/:id/same', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
@@ -696,10 +746,10 @@ export const machines: Module<MachinesHandle> = {
         app.put('/machines/:id/at-once', async c => {
           const reader = await accounts.requireReader(c)
           const { atOnce } = atOnceBody.parse(await c.req.json())
-          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
-          const computer = machineId && (await store.setAtOnce(reader.workspace, machineId, atOnce))
-          if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
+          const machineId = parseId('mach', c.req.param('id'))
+          const computer = machineId && (await store.setAtOnce(reader.workspace, machineId, atOnce, reader.person))
+          if (!computer) throw gone()
+          return c.json({ computer: forReader(computer, await pageFor(c, reader), reader.person, true) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

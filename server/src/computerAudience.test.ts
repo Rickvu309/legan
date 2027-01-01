@@ -76,9 +76,9 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.deepEqual(await workspaceRecordPeople(platform.db, workspace, 'computers', id), [null])
   for (const [who, may] of [[owner, true], [member, true], [colleague, false], [admin, false]] as const) {
     assert.equal(await canPick(who), may)
-    assert.equal((await screen(who)).some(one => one.id === id), may)
+    assert.equal((await screen(who)).some(one => one.id === id), may || who === admin)
     const seen = (await snapshot(who)).records
-    assert.equal(seen.some(one => one.collection === 'computers' && one.id === id), may)
+    assert.equal(seen.some(one => one.collection === 'computers' && one.id === id), may || who === admin)
     const targets = await who.ok<{ computers: { id: string }[] }>('GET', '/machines/targets?repository=' + REPO)
     assert.equal(targets.computers.some(one => one.id === id), may)
   }
@@ -159,12 +159,13 @@ test('a computer follows its team into lists, snapshots and work targets', async
   const inHand = await mine.next(asked => asked.id === running.id)
   const waiting = await build(member)
   await expectResync(member, () => owner.patch('teams', team, { members: ['mv'] }))
+  await platform.outbox.drain()
   assert.equal((await snapshot(member)).records.some(one => one.collection === 'computers' && one.id === id), false)
   assert.ok(!(await mine.claim()).some(spec => spec.id === waiting.id))
-  assert.equal((await runs.get(workspace, waiting.id))?.reason, 'machine_revoked')
+  assert.equal((await runs.get(workspace, waiting.id))?.reason, 'computer_access_lost')
   const access = await place.send('POST', { path: `/runner/runs/${inHand.id}/factory-access`, headers: mine.headers, body: { leaseToken: inHand.leaseToken } })
   assert.equal(access.status, 403)
-  assert.equal((await runs.get(workspace, running.id))?.reason, 'factory_access_lost')
+  assert.equal((await runs.get(workspace, running.id))?.reason, 'computer_access_lost')
 
   await audience('workspace', null)
   await runsOn(colleague)

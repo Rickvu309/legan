@@ -1,4 +1,4 @@
-import type { FactoryLossHandler } from './rights.ts'
+import type { FactoryLossHandler, TeamAccessHandler } from './rights.ts'
 import { connectInvitations } from './invitations.ts'
 import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
@@ -134,6 +134,7 @@ export type WorkspaceHandle = {
   onProjectRemoval(handler: NonNullable<Policy['removed']>): void
   onProjectsDeleted(handler: (tx: Tx, workspace: AccountId, documents: readonly string[]) => Promise<void>): void
   onFactoryAccessLost(handler: FactoryLossHandler): void
+  onTeamAccessMoved(handler: TeamAccessHandler): void
   factoryWorkEnded: {
     mark(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<void>
     has(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
@@ -191,6 +192,7 @@ export const workspace: Module<WorkspaceHandle> = {
     }
     const signedIn = use(identity)
     const factoryLossHandlers: FactoryLossHandler[] = []
+    const teamAccessHandlers: TeamAccessHandler[] = []
     const factoryLost: FactoryLossHandler = async (tx, accountId, losses) => {
       for (const handler of factoryLossHandlers) await handler(tx, accountId, losses)
     }
@@ -200,6 +202,9 @@ export const workspace: Module<WorkspaceHandle> = {
       membersIn: (...asked) => signedIn.membersIn(...asked),
       advanceReaders: (...asked) => signedIn.advanceReaders(...asked),
       moved,
+      async teamsMoved(tx, accountId, teams) {
+        for (const handler of teamAccessHandlers) await handler(tx, accountId, teams)
+      },
       factoryLost,
       factoryOpen: accountId => platform.config.factoryMembersFor === 'all' || platform.config.factoryMembersFor.has(accountId),
     }
@@ -408,6 +413,7 @@ export const workspace: Module<WorkspaceHandle> = {
         detachDocuments = handler
       },
       onFactoryAccessLost: handler => void factoryLossHandlers.push(handler),
+      onTeamAccessMoved: handler => void teamAccessHandlers.push(handler),
       factoryWorkEnded: {
         async mark(tx, accountId, ids) {
           if (ids.length) await tx.query(

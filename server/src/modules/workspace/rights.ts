@@ -7,7 +7,8 @@ import { PLACED_BY_DATA } from './recordAccess.ts'
 type Data = Readonly<Record<string, unknown>>
 export type FactoryLoss = { person: AccountId; projects: readonly string[] | null }
 export type FactoryLossHandler = (tx: Tx, workspace: AccountId, losses: readonly FactoryLoss[]) => Promise<void>
-export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'> & { moved?: (tx: Tx, workspace: AccountId) => Promise<void>; factoryLost?: FactoryLossHandler; factoryOpen?: (workspace: AccountId) => boolean }
+export type TeamAccessHandler = (tx: Tx, workspace: AccountId, teams: readonly string[]) => Promise<void>
+export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'> & { moved?: (tx: Tx, workspace: AccountId) => Promise<void>; teamsMoved?: TeamAccessHandler; factoryLost?: FactoryLossHandler; factoryOpen?: (workspace: AccountId) => boolean }
 type Row = { data: Data | null; deleted: boolean }
 type Entry = ChangedPlace & { isNew: boolean; passed: Map<string, Data | null> }
 export type Touched = Map<string, Entry>
@@ -40,7 +41,10 @@ export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
   const members = await rights.membersIn(tx, workspace)
   const [only] = members
-  if (!only || soleOwner(only)) return
+  if (!only) return
+  const teams = changed.filter(({ collection }) => collection === 'teams').map(({ id }) => id)
+  if (teams.length) await rights.teamsMoved?.(tx, workspace, teams)
+  if (soleOwner(only)) return
   if (rights.factoryLost && rights.factoryOpen?.(workspace)) {
     const places = changed.filter(({ collection, before, after }) => {
       if (collection === 'projects') return !!before && (!after || (after['team'] !== null && before['team'] !== after['team']))
