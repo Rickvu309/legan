@@ -318,3 +318,26 @@ test('the person can still accept and deliver the same title on the page', async
   const { work } = await claim()
   assert.ok(work?.action === 'deliver' && work.title.endsWith(sample))
 })
+
+for (const field of ['title', 'outOfScope']) {
+  test(`acceptance needs a new reading after only the ${field} changes`, async t => {
+    const d = await desk(t)
+    await d.read()
+    await d.save('patch', 'workAttempts', d.id, { [field]: 'New wording' })
+    refused(await d.review(), /read/i)
+    await d.read()
+    factOf(await d.review())
+  })
+
+  test(`delivery needs a new reading after only the ${field} changes`, async t => {
+    const { d, id, proof } = await finished(t)
+    await d.readOne(id)
+    await d.readOne(id, `patch.1.${proof.patch}`)
+    const review = factOf(await d.full.use('review_work', { ...accept, id, criteria: verdicts.slice(0, 1) }))['id']
+    await d.readOne(id)
+    await d.save('patch', 'workAttempts', id, { [field]: 'New wording' })
+    refused(await d.full.use('deliver_work', { id, review }), /read/i)
+    await d.readOne(id)
+    factOf(await d.full.use('deliver_work', { id, review }))
+  })
+}
