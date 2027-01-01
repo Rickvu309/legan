@@ -1,12 +1,12 @@
 import { connectInvitations } from './invitations.ts'
 import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
-import { LIMITS } from './limits.ts'
+import { LIMITS, recordTooLarge } from './limits.ts'
 import { applyBatch, applyMutations, CHANNEL, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import { ownId, plainId } from './own.ts'
@@ -210,6 +210,33 @@ export const workspace: Module<WorkspaceHandle> = {
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
+    rules.set('updates', {
+      owner: 'workspace',
+      reads: readsFor('updates'),
+      async written(tx, { workspace: accountId, person }, written) {
+        for (const { before, after } of written) {
+          const { kind, target, health } = after
+          if (before || kind !== 'project' || typeof target !== 'string' ||
+              (health !== 'On track' && health !== 'At risk' && health !== 'Off track')) continue
+          const project = (await readOne(tx, accountId, 'projects', target))?.data
+          if (!project) continue
+          const who = typeof after['who'] === 'string' ? after['who'] : storedPerson(accountId, person)
+          const now = platform.clock.now()
+          const profile = (await readOne(tx, accountId, 'people', who))?.data
+          const name = typeof profile?.['name'] === 'string' ? profile['name'].trim().split(/\s+/)[0] : null
+          const activity = [
+            { id: newId('act', now.getTime()), who, text: `${name || 'Someone'} posted a project update`, time: now.toISOString() },
+            ...(Array.isArray(project['activity']) ? project['activity'] : []),
+          ]
+          const data = recordTooLarge({ ...project, health, activity }, project) ? { health } : { health, activity }
+          const result = await own(accountId, 'server:workspace', {
+            mutationId: 'workspace:update-health:' + newId('mut', now.getTime()),
+            op: 'patch', collection: 'projects', id: target, data,
+          }, { tx })
+          if (result.status !== 'applied') throw new Error('The project health could not be saved with its update.')
+        }
+      },
+    })
     const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, people, accountId, 'server:workspace', [], 'workspace')
     async function sourceAccess(tx: Tx, reader: Reader, sources: readonly string[]) {
       const { rows: found } = await tx.query<WorkspaceRecord>(

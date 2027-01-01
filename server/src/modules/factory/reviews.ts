@@ -99,7 +99,7 @@ export function createReviews(factory: Factory): Lane {
       await store.put(tx, accountId, 'guidanceNotes', guidance.id, guidance)
     }
     const written: WorkReview = {
-      id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
+      id: reviewId, project: order.project, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
     }

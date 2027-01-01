@@ -1,13 +1,13 @@
 import { commentKey, confirmDiscard, openUpdate, receiveUpdate, remainingDraft, savedUpdate, updateDetails, updateKey } from './activityDrafts.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
-import { HealthBadge, Avatar, Button, confirmDialog, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
+import { ActionMenu, HealthBadge, Avatar, Button, confirmDialog, Dialog, Icon, IconButton, Menu, openDialog, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
 import { useDraft } from '../../lib/drafts.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
-import { patch, uid, update, useStore } from '../../lib/store.ts'
+import { patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
 import { PickButton } from './kit/pick.tsx'
@@ -164,14 +164,43 @@ function HealthPill({ value, onChange }: { value: string; onChange: (health: Hea
   )
 }
 
+function EditProjectUpdate({ update, close }: { update: Update; close: () => void }) {
+  const [text, setText] = useState(update.lines.join('\n'))
+  const field = useRef<HTMLTextAreaElement>(null)
+  const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
+  const save = () => {
+    if (!lines.length) return
+    whenSaved(() => patch('updates', update.id, { lines, summary: lines[0]! }), () => toast('Update saved'))
+    close()
+  }
+  return <Dialog title="Edit update" onClose={close} initialFocus={field} footer={<>
+    <Button onClick={close}>Cancel</Button>
+    <Button kind="primary" onClick={save} disabled={!lines.length}>Save changes</Button>
+  </>}>
+    <div className="dialog-body"><Textarea ref={field} bordered rows={5} aria-label="Update text" value={text} onChange={e => setText(e.target.value)} /></div>
+  </Dialog>
+}
+
 function Posted({ u, people }: { u: Update; people: Person[] }) {
   const time = useTime()
   const who = people.find(p => p.id === u.who)
+  const me = useStore(s => s.session.me)
+  const role = useStore(s => s.workspace.role)
+  const canEdit = u.kind === 'project' && u.who === me
+  const canDelete = canEdit || (u.kind === 'project' && (role === 'Owner' || role === 'Admin'))
+  const removeUpdate = () => void confirmDialog({
+    title: 'Delete this update?', confirm: 'Delete update', tone: 'danger',
+    onConfirm: () => whenSaved(() => remove('updates', u.id), () => toast('Update deleted')),
+  })
   return (
     <article className="ws-upd">
       <header>
         <Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span className="wx-when">{u.time ? `${u.date}, ${u.time}` : time(whenText(u.date))}</span>
         <span className="wx-hl"><Health value={u.health} gap={8} /></span>
+        {canDelete && <ActionMenu label="Update options" items={[
+          ...(canEdit ? [{ id: 'edit', label: 'Edit update…', icon: 'edit', onSelect: () => openDialog(close => <EditProjectUpdate update={u} close={close} />) }] : []),
+          { id: 'delete', label: 'Delete update…', icon: 'trash', onSelect: removeUpdate },
+        ]} />}
       </header>
       {u.style === 'bullets'
         ? <ul className="ws-bullets wx-view">{u.lines.map((l, i) => <li key={i}><div>{l}</div></li>)}</ul>
@@ -257,8 +286,10 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
     if (!lines.length) { toast('Write something first'); return }
     whenSaved(() => {
       update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null && !beside ? { pct } : {}) }, ...s.updates] }))
-      if (touches) patch(coll, target, { health })
-      if (touches) addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
+      if (touches && (kind === 'initiative' || available('localProjectUpdates'))) {
+        patch(coll, target, { health })
+        addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
+      }
       discard()
     }, () => toast('Update posted'))
   }
