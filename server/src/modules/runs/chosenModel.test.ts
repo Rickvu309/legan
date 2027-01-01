@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SourcePlace } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
-import { follow } from './accountOrder.ts'
+import { follow, nextAfter } from './accountOrder.ts'
 import { modelLabel, namedModel } from './chosenModel.ts'
 import { decide, type RuleAsk, type RuleFacts } from './rule.ts'
 import { ASTRA, LUNA, modelBench, ONE, PICK, THREE, TWO } from './testing/models.ts'
@@ -47,6 +47,10 @@ for (const agent of AGENT_IDS) {
       assert.ok(!('refused' in found))
       assert.deepEqual([found.source, found.model, found.bound?.model, found.waits], ['next', 'asked', undefined, null])
     }
+  })
+  test(`${AGENTS[agent].name}: after a limit the next account that is offered has the chosen model`, () => {
+    const offered = (over: Partial<SourcePlace>) => nextAfter(agent, { source: 'first' }, facts(over), 'asked')?.source ?? null
+    assert.deepEqual(NEXT.map(({ place: over }) => offered(over)), NEXT.map(({ runs }) => (runs(AGENTS[agent].models === 'reported') ? 'next' : null)))
   })
   test(`${AGENTS[agent].name}: a place at a hub keeps the chosen model, whatever its computer lists`, () => {
     const all = { places: [], named: [place('first'), place('next', { hub: 'hub', account: 'one', models: ['other'] } as Partial<SourcePlace>)], starter: 'me', order: { [agent]: [{ source: 'next', account: 'one' }] } }
@@ -154,15 +158,28 @@ test('a move by hand to an account without the model is refused, and nothing cha
   assert.deepEqual([named.status, named.body.run.choice?.source, named.body.run.requestedModel], [200, TWO, ASTRA])
 })
 
-test('after a limit the page is offered no account without the model, and hears which model that is', async () => {
+test('after a limit the page is offered no account without the model, and hears which model that is, and the message moves once the model is there', async () => {
   const s = await modelBench({ laptop: [LUNA], desktop: [ASTRA] })
   await s.limited(s.laptop)
-  await s.write(PICK)
+  const waits = await s.write(PICK)
   const ask = async () => s.runs.resolve(s.person.accountId, { kind: 'chat', sessionId: 'talk', pick: null }, { person: s.person.accountId })
   const none = await ask()
   assert.deepEqual([none.next, none.noneWith], [undefined, 'GPT-6 Luna'])
   s.reportsNow(s.desktop, [LUNA])
   await s.codexBeat(s.desktop)
-  const one = await ask()
-  assert.deepEqual([one.next?.source, one.noneWith], [TWO, undefined])
+  await s.settled()
+  const moved = await s.run(waits.id)
+  assert.deepEqual([moved.choice?.source, moved.requestedModel, (await ask()).noneWith], [TWO, LUNA, undefined])
+})
+
+test('a waiting message that is edited to another model moves on to the next account at once', async () => {
+  const s = await modelBench({ laptop: [ASTRA, LUNA], desktop: [ASTRA] })
+  await s.finish((await s.write(PICK)).id)
+  await s.limited(s.laptop)
+  const waits = await s.write(null)
+  assert.equal(waits.queuedCause, 'plan_limit')
+  await s.runs.stop(s.person.accountId, waits.id)
+  const run = await s.write({ agent: 'codex', model: ASTRA })
+  const given = await s.jobOf(run.id)
+  assert.deepEqual([(await s.run(waits.id)).state, (await s.run(run.id)).choice?.source, given?.on.machineId, given?.job.model], ['stopped', TWO, s.desktop.machineId, ASTRA])
 })

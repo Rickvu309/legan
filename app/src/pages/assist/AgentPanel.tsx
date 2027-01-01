@@ -417,15 +417,15 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const usual = useStandIn(kind, choice.agent, found.chosen?.id)
   const standsIn = found.known && (own || !found.chooses) && !session && !issue?.build && !issueSession && ready ? standInWords(choice.agent, usual, found) : null
   const asks = useWaitsForYes(!session && found.waiting ? { cause: found.waiting.cause, agent: choice.agent } : null)
-  const choose = (value: string, agent = choice.agent) => {
+  const choose = (value: string, agent = choice.agent, isUsual = false) => {
     setAccount(null)
     if (session) return setSessionModel(session.id, value, found.edit)
-    if (issue) return patch('issues', issue.id, { build: { agent, model: value, at: new Date().toISOString() } })
-    const runWith = pickWorkModel(agent, value, own?.machine)
+    if (issue) return patch('issues', issue.id, { build: { agent, model: value, ...(isUsual && { usualModel: true }), at: new Date().toISOString() } })
+    const runWith = pickWorkModel(agent, value, own?.machine, isUsual)
     update(s => ({ workView: { ...s.workView, runWith } }))
   }
   const chooseAgent = (agent: AgentId, then: () => void) => {
-    const take = () => { choose(modelOf(target, agent).value, agent); then() }
+    const take = () => { choose(modelOf(target, agent).value, agent, true); then() }
     if (issue) beforeBuild(issue.id, agent, take)
     else beforePick(null, take, { agent })
   }

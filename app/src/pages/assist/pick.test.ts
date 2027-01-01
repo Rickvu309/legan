@@ -83,10 +83,10 @@ test('the same account picked twice stays the same request, and a model the pers
 const usual = { claude: 'opus', codex: 'gpt-6-luna' }
 
 test('a start sent to another account takes the person’s own model for that program, as a waiting job that moves does', () => {
-  assert.deepEqual(sentTo(start, 'claude/mark/2', to, { usual, before: [] }, 'req-2').pick, { source: 'claude/mark/2', pickedAccount: true, model: 'opus' })
+  assert.deepEqual(sentTo(start, 'claude/mark/2', to, { usual, before: [] }, 'req-2').pick, { source: 'claude/mark/2', pickedAccount: true, model: 'opus', usualModel: true })
   assert.deepEqual(sentTo({ ...start, pick: { agent: 'claude', model: 'haiku' } }, 'claude/mark/2', to, { usual, before: [] }, 'req-2').pick, { source: 'claude/mark/2', pickedAccount: true, model: 'haiku' })
   const other = sentTo({ ...start, pick: { agent: 'claude', model: 'haiku' } }, 'codex/mark/4', { ...to!, agent: 'codex' }, { usual, before: [] }, 'req-2')
-  assert.deepEqual([other.agent, other.model, other.pick], ['codex', 'gpt-6-luna', { source: 'codex/mark/4', pickedAccount: true, model: 'gpt-6-luna' }])
+  assert.deepEqual([other.agent, other.model, other.pick], ['codex', 'gpt-6-luna', { source: 'codex/mark/4', pickedAccount: true, model: 'gpt-6-luna', usualModel: true }])
 })
 
 test('a model the person chose comes back when the start returns to its program by way of the other one or an address', () => {

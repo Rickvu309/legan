@@ -7,7 +7,7 @@ import type { AgentAbility, AgentId, ByOrder, QueuedCause, SourceAnswer, SourceF
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
 import { accountNow, decide, mayUse, NEEDS, NEVER_WAITS, OWN_ACCOUNT_ONLY, placeInOrder, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type RulePlace, type WaitsFor } from './rule.ts'
-import { modelLabel, withUsual } from './chosenModel.ts'
+import { knowsModel, modelLabel, withUsual } from './chosenModel.ts'
 import { GAP_STATE, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
@@ -163,8 +163,9 @@ const names = (source: string | null | undefined): boolean => isAddress(source ?
 
 function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
   if (!pick || pick.model !== undefined) return pick ?? null
-  const agent = [...known.places, ...known.named ?? []].find(place => place.source === pick.source || place.own === pick.source)?.agent
-  if (earlier?.modelChosen && (!agent || agent === earlier.agent)) return { ...pick, model: earlier.model }
+  const to = [...known.places, ...known.named ?? []].find(place => place.source === pick.source || place.own === pick.source)
+  const agent = to?.agent
+  if (earlier?.modelChosen && (!agent || agent === earlier.agent) && (!names(earlier.source) || knowsModel(to, earlier.model))) return { ...pick, model: earlier.model }
   if (names(pick.source)) return { ...pick, model: null }
   const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
   const model = keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model

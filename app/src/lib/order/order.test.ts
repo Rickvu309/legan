@@ -159,6 +159,8 @@ test('a job says which accounts were skipped, until when, and which one was next
   assert.equal(skippedLine({ skipped: [{ source: 'gone', until: at(16) }] }, 'DeepSeek', NAMES, NOW), 'An account that you removed rests until 4:00 PM, and DeepSeek is next in your order.')
   assert.equal(skippedLine({ skipped: [] }, 'DeepSeek', NAMES, NOW), null)
   assert.equal(allRestLine('Claude Code', at(16), NOW), 'Every account in your order for Claude Code has reached its limit. The work begins when the first one is back, at 4:00 PM.')
+  assert.match(allRestLine('Codex', at(16), NOW, 'GPT-6 Luna'), /^No other account has GPT-6 Luna\. The work begins when this account is back from its limit, .+\. Edit the message to choose another model\.$/)
+  assert.match(allRestLine('Codex', at(16), NOW, 'GPT-6 Luna', true), /^Every account with GPT-6 Luna has reached its limit\. The work begins when the first one is back, .+\. Edit the message to choose another model\.$/)
   assert.equal(allRestLine('Claude Code', at(9, 9), NOW), 'Every account in your order for Claude Code has reached its limit. The work begins when the first one is back, on Jan 9 at 9:00 AM.')
   assert.equal(goesOnLine('claude', 'DeepSeek'), 'This conversation goes on at DeepSeek. The text of your messages and Legan’s answers went along. What Claude Code had read and done in between did not.')
 })
