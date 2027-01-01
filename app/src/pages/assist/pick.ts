@@ -34,7 +34,7 @@ export function followUpPick(ran: Ran | null, sessionModel: string | null | unde
   if (isAddress(ran?.source)) return null
   const model = touched?.model ?? sessionModel
   if (!ran?.agent || !model || model === ran.asked) return null
-  return ran.source ? { source: ran.source, model } : { agent: ran.agent, model }
+  return { agent: ran.agent, model }
 }
 
 export function modelStill(target: Parameters<typeof modelsOf>[0], agent: AgentId | undefined, saved: string | null | undefined): string | null {
