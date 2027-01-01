@@ -216,6 +216,27 @@ test('a step is known once a person wrote it or approved it, and not because an 
   assert.equal(factOf(await use('save_record', again))['change'], 'created')
 })
 
+test('the newest approval of a person makes the words of an agent known, and one at the same moment as the words does not', async t => {
+  const d = await desk(t)
+  const { order } = await d.plan('launch')
+  const { use } = d.near
+  await d.testCase()
+  for (const [step, newest] of [[STEP, 1], [EXPECTED, 0]] as const) {
+    const { requirement } = await d.page('/requirements', { project: 'launch', title: 'Made', body: words('Words.'), criteria: CRITERIA })
+    const blueprints: string[] = []
+    for (const title of ['One', 'Two']) blueprints.push((await d.page('/blueprints', { project: 'launch', title, body: words('Words.'), requirements: [requirement.id] })).blueprint.id)
+    const [late, early] = [blueprints[newest]!, blueprints[1 - newest]!]
+    await d.save('patch', 'requirements', requirement.id, { body: words(step) })
+    factOf(await d.change(use, 'requirement', requirement.id, { title: 'Named by an agent' }))
+    const repeat = () => d.change(use, 'work_order', order.id, { text: step })
+    await d.approve(requirement.id, early)
+    refused(await repeat(), copied('The text repeats'), 'test_case_copied')
+    d.c.clock.advance(1_000)
+    await d.approve(requirement.id, late)
+    assert.equal(factOf(await repeat())['change'], 'changed')
+  }
+})
+
 test('words of a test case that a person wrote into a record never stop an agent that changes it, and words that it must not read are not counted', async t => {
   const d = await desk(t)
   const { order } = await d.plan('launch')
