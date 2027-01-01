@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { landedHead } from '../kit/landed.ts'
@@ -37,7 +38,7 @@ function conflictNames(own: Open, open: OpenResults, facts: PairFacts): string[]
   const main = hasMain ? fitsNow(own.attempt, own.order, facts, undefined) : null
   const others = own.moved ? [] : (fits?.others ?? []).flatMap(pair => {
     const other = open.get(pair.order)
-    return pair.answer === 'no' && other && isAbout(pair, other) ? [other.order.key] : []
+    return pair.answer === 'no' && other?.order.project === own.order.project && isAbout(pair, other) ? [other.order.key] : []
   })
   return [...(main?.fits.answer === 'no' && !main.note ? [visibleText(main.fits.branch)] : []), ...others]
 }
@@ -74,6 +75,7 @@ type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, ((machine: string, computer: Place) => Reason) | null> = {
   runner_outdated: (machine, computer) => notYet('runner_outdated', `Legan on ${machine} is too old. ${howItUpdates('compares', computer ?? null)}`),
+  factory_access_lost: () => cannot('factory_access_lost', FACTORY_ACCESS_WORDS),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
   not_by_itself: () => NO_MORE,
   too_many: null,
@@ -107,7 +109,7 @@ export function pairsNow(attempt: WorkAttempt, facts: PairFacts, computer: Place
   const open = openIn(facts)
   const own = open.get(attempt.order)
   if (!own || own.attempt.id !== attempt.id) return null
-  const others = [...open.values()].filter(one => one !== own && one.attempt.repository === attempt.repository).toSorted((a, b) => byKey.compare(a.order.key, b.order.key))
+  const others = [...open.values()].filter(one => one !== own && one.order.project === own.order.project && one.attempt.repository === attempt.repository).toSorted((a, b) => byKey.compare(a.order.key, b.order.key))
   const crowded = [own, ...others].filter(one => !one.moved && one.attempt.target.machine === attempt.target.machine).length > MOST_COMPARED
   const now: PairsNow = { fits: 0, conflicts: [], left: [] }
   const left = new Map<string, { say: Reason['say']; keys: string[] }>()

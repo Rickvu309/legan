@@ -8,7 +8,7 @@ import { setStarter } from '../runs/testing/kept.ts'
 import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, giveDeskTo, jobsOf } from './testing/twoPeople.ts'
 
 type Compare = Extract<WorkSpec, { action: 'compare' }>
 
@@ -378,6 +378,34 @@ test('a work order that has no room left for an answer never stops a merge from 
 
 const askedPairs = ({ results }: Compare) => results.flatMap(one => (one.with ?? []).map(other => [one.key, other].toSorted().join(' '))).toSorted()
 
+test('comparisons only use and show results from the same project', async () => {
+  const s = await bench(3, { paired: false })
+  const [one = '', two = '', three = ''] = s.results
+  await s.sync(s.person, { mutationId: 'other-project', collection: 'projects', id: 'another', op: 'put', data: { id: 'another', name: 'Another project' } })
+  for (const id of [two, three]) {
+    const [moved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
+      mutationId: 'move-to-project:' + id, collection: 'workOrders', id, op: 'patch', data: { project: 'another' },
+    }])
+    assert.equal(moved?.status, 'applied')
+  }
+  const [saved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
+    mutationId: 'earlier-comparison', collection: 'workOrders', id: one, op: 'patch',
+    data: { fits: { attempt: one + ':1', head: HEAD, main: null, others: [{ order: two, attempt: two + ':1', head: HEAD, answer: 'no', files: ['private.ts'], at: s.clock.now().toISOString() }] } },
+  }])
+  assert.equal(saved?.status, 'applied')
+  assert.deepEqual((await s.allOf(one))?.others ?? [], [])
+  const seen: string[] = []
+  for (let n = 0; n < 2; n++) {
+    const job = await s.round()
+    assert.ok(job)
+    seen.push(...askedPairs(job.work))
+    assert.equal(await s.answer(job), 200)
+  }
+  assert.deepEqual(seen.toSorted(), ['WO-1 WO-2', 'WO-3 WO-4'])
+  assert.deepEqual((await s.allOf(one))?.others?.map(result => result.order), [s.id])
+  assert.deepEqual((await s.allOf(two))?.others?.map(result => result.order), [three])
+})
+
 test('results that wait are compared with each other, each pair once, and both keep the answer', async () => {
   const s = await bench(3, { paired: false })
   const [a = '', b = '', c = ''] = s.results
@@ -600,7 +628,7 @@ for (const same of [true, false]) {
     const s = await bench()
     await s.merge()
     const next = await linkAgain(s)
-    const starter = somebodyElse()
+    const starter = await factoryMember(s)
     await setStarter(s.platform.db, s.person.accountId, starter, { build: true })
     await giveDeskTo(s, starter)
     if (same) await giveDeskTo(s, starter, next.machineId)

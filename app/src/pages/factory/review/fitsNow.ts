@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../../lib/presentation.ts'
 import type { Computer, FitsWait, OrderFits, WorkAttempt, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { mergedSince, mergedWords, type Facts } from './mergedSince.ts'
@@ -7,6 +8,7 @@ type Place = Pick<Computer, 'status' | 'pausedAt'> & Partial<Pick<Computer, 'not
 type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, (machine: string, computer: Place) => string> = {
+  factory_access_lost: () => FACTORY_ACCESS_WORDS,
   runner_outdated: (machine, computer) => `Legan on ${machine} is too old to compare again. ${howItUpdates('compares', computer ?? null)}`,
   machine_revoked: machine => `Legan can’t compare again, because ${machine} was removed.`,
   too_many: () => 'Legan compares only the 20 newest open results again.',
@@ -30,11 +32,11 @@ export type FitsNow = { fits: WorkFits; note: string | null }
 const ownFits = (attempt: Attempt, fits: OrderFits | null | undefined): OrderFits | null =>
   fits?.attempt === attempt.id && fits.head === attempt.evidence?.head ? fits : null
 
-export function fitsNow(attempt: Attempt, order: Pick<WorkOrder, 'fits'> | undefined, facts: Facts, computer: Place): FitsNow | null {
+export function fitsNow(attempt: Attempt, order: (Pick<WorkOrder, 'fits'> & Partial<Pick<WorkOrder, 'project'>>) | undefined, facts: Facts, computer: Place): FitsNow | null {
   const own = ownFits(attempt, order?.fits)
   const fits = own?.main ?? attempt.evidence?.fits
   if (!fits) return null
-  if (own?.old) {
+  if (own?.old && (!order?.project || facts.orders.some(one => one.id === own.old?.merged && one.project === order.project))) {
     const { merged, why } = own.old
     const key = facts.orders.find(one => one.id === merged)?.key ?? 'Another result'
     const next = why ? waitWords(why, attempt.target.machineName, computer) : soonWords(computer, attempt.target.machineName)

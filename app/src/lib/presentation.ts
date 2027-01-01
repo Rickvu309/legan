@@ -20,7 +20,10 @@ export function useTime(): TextShape {
   return useStore(s => s.settings?.preferences?.timeFormat === '24-hour' ? time24 : original)
 }
 
+export const FACTORY_ACCESS_WORDS = 'The person who started this work can’t use Factory in this project any more.'
+
 const vi: Record<string, string> = {
+  [FACTORY_ACCESS_WORDS]: 'Người bắt đầu công việc này không còn quyền dùng Factory trong dự án này.',
   Home: 'Trang chủ', Inbox: 'Hộp thư', Work: 'Công việc', Reviews: 'Duyệt', Search: 'Tìm kiếm',
   Settings: 'Cài đặt', 'Legan agent': 'Trợ lý Legan', 'Sidebar options': 'Tùy chọn thanh bên',
   Help: 'Trợ giúp', 'Team menu': 'Menu nhóm', 'No notifications': 'Không có thông báo',

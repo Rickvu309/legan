@@ -102,6 +102,7 @@ export type IdentityHandle = {
   advanceReaders: typeof advanceReaders
   memberships: ReturnType<typeof invitationService>['memberships']
   departures(hooks: Departure): void
+  onFactoryLost(handler: NonNullable<Parameters<IdentityHandle['memberships']>[0]['factoryLost']>): void
   invitations: ReturnType<typeof invitationService>['invitations']
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
@@ -265,6 +266,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   let connected: ReturnType<typeof invitations> | undefined
   let changes: ReturnType<IdentityHandle['memberships']> | undefined
   const departing: Departure[] = []
+  const factoryLost: Parameters<IdentityHandle['onFactoryLost']>[0][] = []
   const departed: Departure = {
     async beforeMembers(tx, workspace, person) {
       for (const hooks of departing.toReversed()) await hooks.beforeMembers?.(tx, workspace, person)
@@ -800,8 +802,14 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     holdAccount,
     advanceReaders,
     departures: hooks => void departing.push(hooks),
+    onFactoryLost: handler => void factoryLost.push(handler),
     memberships(effects) {
-      changes = memberships({ ...departed, ...effects })
+      changes = memberships({
+        ...departed, ...effects,
+        async factoryLost(tx, reader) {
+          for (const handler of factoryLost) await handler(tx, reader)
+        },
+      })
       return changes
     },
     invitations(effects, name, confirm) {

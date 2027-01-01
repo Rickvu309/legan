@@ -35,6 +35,19 @@ test('the accepted commit goes to its own branch and one pull request opens agai
   assert.equal(hub.git('status', '--porcelain'), '')
 })
 
+test('a delivery whose person loses Factory access before the push leaves GitHub untouched', only, async t => {
+  const hub = fakeGitHub(t)
+  let asked = false
+  assert.deepEqual(await send(hub, {}, {
+    async checkAccess() {
+      asked = true
+      throw Object.assign(new Error('Factory access ended.'), { code: 'factory_access_lost' })
+    },
+  }), { type: 'stopped' })
+  assert.ok(asked)
+  untouched(hub)
+})
+
 test('delivering again links the same pull request', only, async t => {
   const hub = fakeGitHub(t)
   const first = await send(hub)

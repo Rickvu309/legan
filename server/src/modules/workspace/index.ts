@@ -1,3 +1,4 @@
+import type { FactoryLossHandler } from './rights.ts'
 import { connectInvitations } from './invitations.ts'
 import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
@@ -130,6 +131,12 @@ export type WorkspaceHandle = {
   }
   policy(collection: string, rules: Policy): void
   onProjectsDeleted(handler: (tx: Tx, workspace: AccountId, documents: readonly string[]) => Promise<void>): void
+  onFactoryAccessLost(handler: FactoryLossHandler): void
+  factoryWorkEnded: {
+    mark(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<void>
+    has(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<ReadonlySet<string>>
+    clear(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<void>
+  }
   onRightsMoved(handler: (tx: Tx, accountId: AccountId) => Promise<void>): void
   onIssuesDeleted(handler: (tx: Tx, accountId: AccountId, issues: readonly { id: string; isPrivate: boolean }[]) => Promise<void>): void
   issue(accountId: AccountId, id: string, options?: Options): Promise<Issue | null>
@@ -180,11 +187,18 @@ export const workspace: Module<WorkspaceHandle> = {
       for (const handler of movedHandlers) await handler(tx, accountId)
     }
     const signedIn = use(identity)
+    const factoryLossHandlers: FactoryLossHandler[] = []
+    const factoryLost: FactoryLossHandler = async (tx, accountId, losses) => {
+      for (const handler of factoryLossHandlers) await handler(tx, accountId, losses)
+    }
+    signedIn.onFactoryLost((tx, { workspace: accountId, person }) => factoryLost(tx, accountId, [{ person, projects: null }]))
     const people: Parameters<typeof writeAs>[3] = {
       membershipIn: (...asked) => signedIn.membershipIn(...asked),
       membersIn: (...asked) => signedIn.membersIn(...asked),
       advanceReaders: (...asked) => signedIn.advanceReaders(...asked),
       moved,
+      factoryLost,
+      factoryOpen: accountId => platform.config.factoryMembersFor === 'all' || platform.config.factoryMembersFor.has(accountId),
     }
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
@@ -377,6 +391,23 @@ export const workspace: Module<WorkspaceHandle> = {
       onProjectsDeleted(handler) {
         detachDocuments = handler
       },
+      onFactoryAccessLost: handler => void factoryLossHandlers.push(handler),
+      factoryWorkEnded: {
+        async mark(tx, accountId, ids) {
+          if (ids.length) await tx.query(
+            'insert into workspace_factory_work_ended (account_id, id) select $1, unnest($2::text[]) on conflict do nothing',
+            [accountId, ids],
+          )
+        },
+        async has(tx, accountId, ids) {
+          if (!ids.length) return new Set()
+          const { rows } = await tx.query<{ id: string }>('select id from workspace_factory_work_ended where account_id = $1 and id = any($2)', [accountId, ids])
+          return new Set(rows.map(({ id }) => id))
+        },
+        async clear(tx, accountId, ids) {
+          if (ids.length) await tx.query('delete from workspace_factory_work_ended where account_id = $1 and id = any($2)', [accountId, ids])
+        },
+      },
       onRightsMoved: handler => void movedHandlers.push(handler),
       onIssuesDeleted: handler => void deletedHandlers.push(handler),
       async issue(accountId, id, options = {}) {
@@ -494,6 +525,6 @@ export const workspace: Module<WorkspaceHandle> = {
       },
     }
     connectInvitations(signedIn, handle, platform.clock, rules)
-    return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn, whenRead, sourcesFor) }
+    return { ...handle, erase: { rows: { workspace_factory_work_ended: 'account_id = (select id from erasing)' } }, routes: app => workspaceRoutes(app, handle, platform, signedIn, whenRead, sourcesFor) }
   },
 }

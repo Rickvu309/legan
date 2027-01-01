@@ -125,7 +125,7 @@ export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>
   const { rowCount } = await tx.query(
     `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
        and exists (select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at > one.let_go_at
-         and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
+         and reason is distinct from 'source_closed' and reason is distinct from 'factory_access_lost' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
   return !!rowCount
 }
 

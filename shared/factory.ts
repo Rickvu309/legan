@@ -211,7 +211,7 @@ export type OtherFits = PairFits & { order: string; attempt: string; head: strin
 
 export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPair[] }
 
-export type FitsWait = 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
+export type FitsWait = 'factory_access_lost' | 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
 
 export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
 
@@ -358,6 +358,7 @@ export type WorkSpec =
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'factory_access_lost'
   | 'factory_off'
   | 'build_not_open'
   | 'proxy_unreachable'

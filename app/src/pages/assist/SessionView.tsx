@@ -1,3 +1,4 @@
+import { FACTORY_ACCESS_WORDS } from '../../lib/presentation.ts'
 import { Fragment, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
@@ -489,6 +490,7 @@ function endLine(run: Run, last: Shown | undefined) {
   if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
   if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
   if (run.moving?.state === 'refused') return notMoved(run.moving)
+  if (run.state === 'stopped' && run.reason === 'factory_access_lost') return FACTORY_ACCESS_WORDS
   if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped Legan.'
   return 'Legan finished.'
 }

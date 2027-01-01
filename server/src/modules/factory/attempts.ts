@@ -108,22 +108,22 @@ export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 export type BuildSession = NonNullable<ReturnType<Awaited<ReturnType<Factory['runs']['buildSessions']>>['get']>>
 export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>> & { sessions?: ReadonlyMap<string, BuildSession> }
 
-export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId, background = false): HeldBuilds => ({
-  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person, background }),
+export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
+  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
   owns: async asked => {
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     return !!await machines.ownComputer(tx, accountId, person, machine)
   },
   target: ask => machines.target(tx, accountId, person, ask),
-  start: input => runs.start(accountId, input, { tx, background }),
+  start: input => runs.start(accountId, input, { tx }),
 })
 
 export type Starts = {
-  place(own: BuildSession, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
+  place(own: BuildSession, projectId: string, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; background?: boolean }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -200,9 +200,9 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const place: Starts['place'] = async (own, repository, asked, builds) => {
+  const place: Starts['place'] = async (own, projectId, repository, asked, builds) => {
     const pick = runs.readPick(asked.pick)
-    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick, starts: true })
+    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, projectId, repository, pick, starts: true })
     refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
@@ -215,14 +215,14 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const { pick, target, model } = await place(own, repository, asked, builds)
+    const { pick, target, model } = await place(own, order.project, repository, asked, builds)
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const lastDelivery = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data ?? null : null

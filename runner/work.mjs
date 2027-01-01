@@ -580,7 +580,10 @@ export async function build(asked, context) {
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
-    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
+    saved = await step(context, 'save', 'Saving the changes', async () => {
+      await context.checkAccess?.()
+      return commit(repo, job, place, { base, start }, wanted)
+    })
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { HttpError, newId, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import type { ComparedPair, ComparedResult, FitsWait, OtherFits, WorkSpec } from '../../../../shared/index.ts'
-import type { RunView } from '../runs/index.ts'
+import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
+import { workStillOpen } from './access.ts'
 import type { Factory, Lane } from './context.ts'
 import { keepFits, lacksPair, openResults, ownFits, pairWith, sayWait, type OpenResult } from './fits.ts'
 import { createSwitch } from './switch.ts'
@@ -68,14 +69,25 @@ export function createCompares(factory: Factory): Lane {
     const found = await openResults({ records }, tx, accountId, repository)
     const starters = await runs.buildStarters(tx, accountId, found.map(one => one.attempt))
     const entries = new Map<string, string>()
+    const access = new Map<string, boolean>()
     const present = async (person: AccountId, machine: string): Promise<string> => {
       const key = `${person} ${machine}`
       if (!entries.has(key)) entries.set(key, (await machines.followed(tx, accountId, person, { machine })).machine)
       return entries.get(key) ?? machine
     }
+    const pending = found.some(one => starters.get(one.attempt) && starters.get(one.attempt) !== accountId)
+      ? await records.factoryWorkEnded.has(tx, accountId, found.map(one => one.attempt))
+      : new Set<string>()
     const results: Placed[] = []
     for (const one of found) {
       const starter = starters.get(one.attempt) ?? accountId
+      const key = JSON.stringify([starter, one.project])
+      if (pending.has(one.attempt) || ownFits(one).wait === FACTORY_ACCESS_LOST.reason) continue
+      if (!access.has(key)) access.set(key, await workStillOpen(records, tx, accountId, starter, one.project))
+      if (!access.get(key)) {
+        await sayWait({ store }, tx, accountId, [one], FACTORY_ACCESS_LOST.reason)
+        continue
+      }
       results.push({ ...one, starter, machine: await present(starter, one.machine) })
     }
     return async machine => {
@@ -84,6 +96,33 @@ export function createCompares(factory: Factory): Lane {
       return same
     }
   }
+
+  const ACCESS_TOPIC = 'factory.compare_access_lost'
+  type Revoked = { accountId: AccountId; results: OpenResult[] }
+  records.onFactoryAccessLost(async (tx, accountId, losses) => {
+    const { rows } = await tx.query<{ repository: string }>(
+      'select distinct repository from factory_compares where account_id = $1 and (due_at is not null or run is not null)', [accountId],
+    )
+    const found = (await Promise.all(rows.map(({ repository }) => openResults({ records }, tx, accountId, repository)))).flat()
+    const starters = await runs.buildStarters(tx, accountId, found.map(one => one.attempt))
+    const results = found.filter(one => losses.some(loss => starters.get(one.attempt) === loss.person && (!loss.projects || loss.projects.includes(one.project))))
+    if (results.length) {
+      await records.factoryWorkEnded.mark(tx, accountId, results.map(one => one.attempt))
+      await platform.outbox.add(tx, ACCESS_TOPIC, newId('req'), { accountId, results } satisfies Revoked)
+    }
+  })
+  platform.outbox.on<Revoked>(ACCESS_TOPIC, ({ payload: { accountId, results } }) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const current = new Map((await records.list(accountId, 'workOrders', {
+      tx, ids: results.map(one => one.order), fields: ['acceptedAttempt', 'latestAttempt', 'fits'],
+    })).map(row => [row.id, row.data]))
+    const same = results.flatMap(one => {
+      const order = current.get(one.order)
+      return (order?.acceptedAttempt ?? order?.latestAttempt) === one.attempt ? [{ ...one, fits: order?.fits ?? null }] : []
+    })
+    await sayWait({ store }, tx, accountId, same, FACTORY_ACCESS_LOST.reason)
+    await records.factoryWorkEnded.clear(tx, accountId, results.map(one => one.attempt))
+  }))
 
   const handOn = async (tx: Tx, accountId: AccountId, repository: string, on: ResultsOn): Promise<Place[]> => {
     const handed: Place[] = []
@@ -128,15 +167,19 @@ export function createCompares(factory: Factory): Lane {
     const sayLeftOut = async () => {
       await sayWait({ store }, tx, accountId, results.filter(one => !owned(one)), 'machine_revoked')
       await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
-      await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+      for (const group of Map.groupBy(known, one => one.project).values()) await sayWait({ store }, tx, accountId, group.slice(MOST_RESULTS), 'too_many')
     }
-    const asked = known.slice(0, MOST_RESULTS)
-    const work = workOf(row.repository, asked)
-    if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
+    const groups = [...Map.groupBy(known, one => one.project)].map(([project, group]) => {
+      const asked = group.slice(0, MOST_RESULTS)
+      return { project, asked, work: workOf(row.repository, asked) }
+    })
+    const candidate = groups.find(({ asked, work }) => asksPairs(work) || asked.some(one => ownFits(one).old))
+    if (!candidate) {
       await sayLeftOut()
       await keep(tx, row, { due_at: null })
       return
     }
+    const { project, asked, work } = candidate
     if (machines.tooOldFor(computer, work, [], [])) {
       await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
@@ -144,7 +187,7 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true })
+    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', projectId: project, machineId: row.machine as MachineId, work }, { tx })
     await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   }
@@ -165,29 +208,36 @@ export function createCompares(factory: Factory): Lane {
     const on = await resultsIn(tx, accountId, place.repository)
     await handOn(tx, accountId, place.repository, on)
     const row = await rowOf(tx, accountId, place) ?? place
-    const open = await on(row.machine)
+    const results = await on(row.machine)
+    const project = run?.projectId ?? null
+    const open = results.filter(one => one.project === project)
+    if (run?.reason === FACTORY_ACCESS_LOST.reason || (run?.state === 'done' && !project)) {
+      await keep(tx, row, { run: null, due_at: results.length ? clock.now() : null })
+      return
+    }
     if (run?.state !== 'done' || !run.compared) {
       if (run?.reason === 'machine_revoked') {
-        const left = open.filter(one => one.machine === row.machine)
+        const left = results.filter(one => one.machine === row.machine)
         await sayWait({ store }, tx, accountId, left, 'machine_revoked')
-        await keep(tx, row, { run: null, due_at: left.length < open.length ? clock.now() : null })
+        await keep(tx, row, { run: null, due_at: left.length < results.length ? clock.now() : null })
         return
       }
       if (!NOT_ITS_FAULT.has(run?.reason ?? '')) return missed(tx, row, 'failed')
       await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
       return
     }
-    const answers = new Map(run.compared.map(one => [one.order, one]))
+    const wanted = new Set(run.work?.action === 'compare' ? run.work.results.map(item => item.order) : [])
+    const answers = new Map(run.compared.filter(one => wanted.has(one.order)).map(one => [one.order, one]))
     const noMain = run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')
     for (const one of open) {
       const answer = answers.get(one.order)
       if (answer?.attempt !== one.n || answer.commit !== one.head) continue
       const { attempt, head, main, old } = ownFits(one)
-      const others = open.filter(other => other !== one && !other.moved).flatMap(other => pairIn(answers, one, other) ?? pairWith(one, other) ?? [])
+      const others = open.filter(other => other !== one && other.starter === one.starter && !other.moved).flatMap(other => pairIn(answers, one, other) ?? pairWith(one, other) ?? [])
       await keepFits({ store }, tx, accountId, one.order, { attempt, head, main: noMain || (!old && answer.fits.answer === 'unknown') ? main : answer.fits, ...(old && (noMain || row.merges > row.asked) && { old }), ...(others.length && { others }) })
     }
     if (noMain && open.some(one => ownFits(one).old)) return missed(tx, row, 'not_fetched')
-    await keep(tx, row, { run: null, misses: 0 })
+    await keep(tx, row, { run: null, misses: 0, due_at: row.due_at ?? (results.some(one => one.project !== project) ? clock.now() : null) })
   })
 
   const lookAt = async (accountId: AccountId, rows: readonly Row[]): Promise<void> => {

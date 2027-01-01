@@ -356,7 +356,7 @@ const grewOn = number => new Failed('pull_request_moved', `Pull request #${numbe
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
 
-async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, log, secrets }) {
+async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, timeoutMs, log, secrets }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
   if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
@@ -422,6 +422,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     if (await github.ancestor(follow, live)) return finish(live)
     if (live !== seen) throw grew
     onStep(`Pushing ${pull.branch}`)
+    await checkAccess?.()
     await github.push(follow, pull.branch, grew)
     onStep('Reading the pull request')
     return finish(follow)
@@ -443,9 +444,11 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   if (plan.step === 'link') return done(await withFacts(plan.pullRequest))
   if (plan.step === 'push') {
     onStep(`Pushing ${work.branch}`)
+    await checkAccess?.()
     await github.push(work.head, work.branch)
   }
   onStep('Opening the pull request')
+  await checkAccess?.()
   const refused = await github.open({ ...work, base }).then(() => null, error => error)
   if (refused instanceof Stopped) throw refused
   const after = await look().catch(error => { throw refused ?? error })
@@ -453,11 +456,11 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   throw refused ?? new Failed('pull_request_refused', "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.")
 }
 
-export async function deliver(work, { repo = null, commands = {}, signal, onStep = () => {}, log, timeoutMs = TIMEOUT_MS, secrets = [] } = {}) {
+export async function deliver(work, { repo = null, commands = {}, signal, onStep = () => {}, checkAccess, log, timeoutMs = TIMEOUT_MS, secrets = [] } = {}) {
   try {
-    return await deliverWork(work, { repo, commands, signal, onStep, timeoutMs, log, secrets })
+    return await deliverWork(work, { repo, commands, signal, onStep, checkAccess, timeoutMs, log, secrets })
   } catch (error) {
-    if (error instanceof Stopped) return { type: 'stopped' }
+    if (error instanceof Stopped || error?.code === 'factory_access_lost') return { type: 'stopped' }
     if (error instanceof Failed) return { type: 'failed', error: error.message, reason: error.reason }
     return { type: 'failed', error: redact(`Legan couldn't deliver this work: ${error.message}`), reason: 'pull_request_refused' }
   }
