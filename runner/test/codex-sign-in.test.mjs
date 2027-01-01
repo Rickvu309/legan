@@ -296,9 +296,10 @@ test('after a turn of Codex that failed or was stopped, the next one checks the 
   writeFileSync(join(own, 'auth.json'), '{}')
   withEnv(t, { CODEX_HOME: own })
   const [asked, stays] = ['asked', 'stays'].map(name => join(ctx.dir, name))
+  writeFileSync(asked, '')
   const real = ctx.commands.codex
   ctx.commands.codex = fakeAgent(ctx.dir, 'counted-codex', `const fs = require('node:fs')
-if (process.argv[2] === 'login') fs.appendFileSync(${JSON.stringify(asked)}, 'x')
+if (process.argv.includes('app-server')) process.stdin.on('data', text => { if (String(text).includes('"includeLayers":false')) fs.appendFileSync(${JSON.stringify(asked)}, 'x') })
 if (process.argv[2] === 'exec' && fs.existsSync(${JSON.stringify(stays)})) {
   fs.appendFileSync(${JSON.stringify(stays)}, 'x')
   setInterval(() => {}, 1000)
@@ -307,7 +308,7 @@ if (process.argv[2] === 'exec' && fs.existsSync(${JSON.stringify(stays)})) {
   ctx.start({ clock: () => Date.now() + 10 * MINUTE })
   const machine = ctx.backend.machines.get(ctx.config.machineId)
   const account = () => machine.accounts?.find(({ agent }) => agent === 'codex')
-  await eventually(account, 'the account')
+  await eventually(() => account() && machine.agents?.find(({ id }) => id === 'codex')?.version, 'the account and the version')
   const { method, fingerprint } = account()
   const count = () => readFileSync(asked, 'utf8').length
   const turn = async (prompt, during = () => {}) => {
