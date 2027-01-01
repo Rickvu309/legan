@@ -11,6 +11,7 @@ import type { OrderAccounts, SourcePick, WaitingAnswer, WaitingText, WorkAnswer,
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
+export { FACTORY_ACCESS_LOST } from './store.ts'
 import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, planLimit, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
@@ -411,9 +412,11 @@ export const runs: Module<RunsHandle> = {
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
     computers.departure.withRuns()
     accounts.departures(store.departure)
+    computers.code.mayPassCode(store.factoryAccessEnded)
     computers.grants.readSource(async (tx, run, owner) => {
-      const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
-      return rows[0]?.source
+      const { rows: [row] } = await tx.query<{ source: string | null; started_by: AccountId | null }>('select source, started_by from runs_runs where id = $1 and account_id = $2', [run, owner])
+      if (row?.started_by && row.started_by !== owner && await store.factoryAccessEnded(tx, owner, run)) return undefined
+      return row?.source
     })
     computers.grants.mayHandOver(createHandOver(records, () => rules.grants?.keeps))
     computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
@@ -1112,6 +1115,11 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
+        })
+        app.post('/runner/runs/:id/factory-access', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
+          return c.json(await store.checkFactoryAccess(machine, runParam(c), leaseToken))
         })
         app.post('/runner/runs/:id/code', async c => {
           const machine = await computers.requireMachine(c)

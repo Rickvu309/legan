@@ -271,6 +271,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
       },
     },
     events: (runId, leaseToken, events, { timeout, line } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout, line }),
+    factoryAccess: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/factory-access`, answer => answer?.allowed === true, { json: { leaseToken }, signal }),
     codeFor: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/code`, answer => word(answer?.grant), { json: { leaseToken }, signal }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
     async input(runId, fileId, signal) {

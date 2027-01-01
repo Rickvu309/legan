@@ -133,7 +133,7 @@ export async function pauseBeforeStop(tx: Tx, { clock }: Pick<Platform, 'clock'>
   const { rowCount } = await tx.query(
     `update runs_waiting one set paused_at = ${nextChange('$3')}, reason = 'stopped', starts_after = null where account_id = $1 and session_id = $2 and from_session is null and state = 'own_waiting' and paused_at is null
        and exists (select 1 from runs_runs where account_id = $1 and session_id = $2 and turn is null and stop_requested_at > one.let_go_at
-         and reason is distinct from 'source_closed' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
+         and reason is distinct from 'source_closed' and reason is distinct from 'factory_access_lost' and coalesce(moving->>'state', 'canceled') = 'canceled')`, [accountId, session, clock.now()])
   return !!rowCount
 }
 
@@ -142,10 +142,13 @@ export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock
   await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:line:${newId('line', clock.now().getTime())}`, collection: 'agentSessions', id: session, op: 'patch', data: { line: await ownItems(tx, accountId, session) } }], { tx })
 }
 
-export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId): Promise<void> {
+export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId, withFactory = false): Promise<void> {
   const { rows } = await tx.query<{ session: string }>(
-    `update runs_waiting set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason else 'starter_left' end, state = 'stopped', ended_at = coalesce(ended_at, $3)
-     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now()])
+    `update runs_waiting w set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason
+       when $4 and exists (select 1 from runs_runs r where r.account_id = w.account_id and r.session_id = w.session_id
+         and r.started_by = w.person_id and r.factory is not null) then 'factory_access_lost' else 'starter_left' end,
+       state = 'stopped', ended_at = coalesce(ended_at, $3)
+     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now(), withFactory])
   for (const session of new Set(rows.map(row => row.session))) await show(tx, accountId, session)
 }
 

@@ -1,4 +1,5 @@
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
+import { FACTORY_ACCESS_LOST } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -74,3 +75,11 @@ export const specScope = (store: WorkspaceHandle, workspace: AccountId, id: stri
     return projects
   },
 })
+
+export const accessEnded = () => new HttpError(403, FACTORY_ACCESS_LOST.reason, FACTORY_ACCESS_LOST.error)
+
+export const workStillOpen = async (records: WorkspaceHandle, tx: Tx, workspace: AccountId, person: AccountId, project: string, id?: string, settled = false): Promise<boolean> => {
+  if (person === workspace) return true
+  return await records.mayUseFactory(tx, { workspace, person }, [project], { settled }) &&
+    (!id || !(await records.factoryWorkEnded.has(tx, workspace, [id])).has(id))
+}

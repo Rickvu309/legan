@@ -5,7 +5,7 @@ import type { Reader, WorkspaceRecord } from './index.ts'
 const person = Object.freeze({ by: 'person' } as const)
 export type Reads = 'owner' | 'workspace' | 'document' | 'sources' | 'place' | 'projectFiles' | typeof person
 
-export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
+export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[], reading: { alone: boolean; projectOpen(id: string): boolean }) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
 
 export const inventory = Object.freeze({
   people: 'place',

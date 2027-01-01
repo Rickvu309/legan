@@ -495,7 +495,7 @@ export function createRunner({
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: opensFor(spec), input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
-      job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
+      job: spec.work ?? null, checkFactoryAccess: spec.checkFactoryAccess === true, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
     run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
@@ -606,6 +606,8 @@ export function createRunner({
     run.working = working.then(event => jobEnded(run, event), error => jobFailed(run, error)).finally(() => jobs.delete(run))
   }
 
+  const factoryAccess = run => run.checkFactoryAccess ? () => retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal)) : undefined
+
   async function deliverJob(run) {
     dispatch(run, { type: 'spawned' })
     let steps = 0
@@ -613,6 +615,7 @@ export function createRunner({
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
     const event = await deliver(run.job, {
       repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
+      checkAccess: factoryAccess(run),
       onStep(label) {
         finish(true)
         open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
@@ -727,7 +730,7 @@ export function createRunner({
     return {
       id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
-      onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
+      checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
