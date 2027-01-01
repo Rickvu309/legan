@@ -47,7 +47,7 @@ ${body}
 `
 
 export async function until<T>(look: () => Promise<T | null | false | undefined> | T | null | false | undefined, label: () => string, ms = 30_000): Promise<T> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
+  for (const end = performance.now() + ms; performance.now() < end; await sleep(20)) {
     const found = await look()
     if (found) return found
   }
