@@ -59,7 +59,7 @@ async function main() {
   }
   const left = name => openPrograms(work, NAMES).filter(one => one.product === name && one.isFirst).length
   const head = `Claude Code ${claude}${codexVersion}, T3 Code ${VERSION}, Legan ${readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim()}. Round ${tries}. Seconds from the message of the person.`
-  if (['faults', 'disagree', 'review'].includes(row) && Object.keys(products).length < NAMES.length) throw new Error('Not every product is ready.')
+  if (['faults', 'disagree'].includes(row) && Object.keys(products).length < NAMES.length) throw new Error('Not every product is ready.')
   if (row === 'faults') return faults({ products, service, out, head, left, round: tries, calm: Number(only ?? 2), full: 1 })
   if (isReview) return review({ products, service, out, head, left, round: tries, writers: only ? [only] : ['claude', 'codex'] })
   if (row === 'disagree') return disagree({ products, service, out, head, left, round: tries })

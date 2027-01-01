@@ -63,7 +63,7 @@ export async function openLegan({ work, real, codex = null, service, stops }) {
     return seen.length === 2 && seen.every(({ status, agents = [] }) => status === 'online' && agents.length >= (codex ? 2 : 1)) && seen
   }, 'both computers')
   console.log(JSON.stringify(machines.map(({ name, agents }) => [name, agents])))
-  if (machines.some(({ agents }) => agents.some(({ problem }) => problem))) throw new Error(`An agent can't start: ${codex ? await output(codex, ['-c', 'default_permissions="try"', '-c', 'permissions.try.filesystem={":minimal"="read"}', 'sandbox', '-P', 'try', '--', '/bin/echo', 'inside'], { env: { ...withoutOwn(), HOME: homes.here } }).catch(error => error.message) : ''}`)
+  if (machines.some(({ agents }) => agents.some(({ problem }) => problem))) throw new Error(`An agent can't start: ${codex ? await output(process.execPath, [join(import.meta.dirname, 'sandbox-look.mjs'), codex], { env: { ...withoutOwn(), HOME: homes.here, LEGAN_HOME: join(homes.here, '.legan') } }).catch(error => error.message) : ''}`)
   const accounts = await until(async () => {
     const { records } = await call('GET', '/sync/snapshot')
     const read = records.filter(({ collection, deleted, data }) => collection === 'agentAccounts' && !deleted && data.method !== 'unread')
