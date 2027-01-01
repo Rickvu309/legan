@@ -155,7 +155,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const nameOf = async (collection: string, record: string) => String((await rowOf(tx, workspace, collection, record))?.['name'] ?? '')
       if (title !== undefined && title.trim() !== stored.title) change({ title: title.trim() })
       const text = stored.description ?? ''
-      if (description !== undefined && description !== text && description.trim() !== text) change({ description: description.trim() })
+      if (description !== undefined && description !== text) change({ description: description.trim() })
       if (status !== undefined && status !== stored.status) {
         change({ status }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
       }
@@ -168,7 +168,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
         for (const [word, changed] of [['added', added], ['removed', removed]] as const) for (const label of changed) lines.push(`${word} the label ${await nameOf('labels', label)}`)
       }
       if (project !== undefined && project !== (stored.project ?? null)) change({ project }, project ? `moved ${id} to ${await nameOf('projects', project)}` : `removed ${id} from its project`)
-      if (due !== undefined && (due !== (stored.dueDate ?? null) || (!due && stored.due))) {
+      if (due !== undefined && (due !== (stored.dueDate ?? null))) {
         const fields = dueFields(due, await todayIn(tx, reader))
         change(fields, fields.due ? `set the due date to ${fields.due}` : 'removed the due date')
       }
@@ -200,7 +200,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const patches = changes.map((one, at): Mutation => ({ mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
       const entries: Mutation[] = []
       const now = clock.now().getTime()
-      for (const { id: issue, lines } of changes) for (const [at, text] of lines.entries()) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text, at: new Date(now + at).toISOString() }))
+      for (const { id: issue, lines } of changes) for (const [at, text] of lines.entries()) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text, at: new Date(now).toISOString() }))
       const [all, results]: [Mutation[], MutationResult[]] = [[...patches, ...entries], []]
       for (let at = 0; at < all.length; at += LIMITS.mutationsPerBatch) results.push(...await records().mutate<string>(reader, 'browser', all.slice(at, at + LIMITS.mutationsPerBatch), { tx, agent }))
       return results.slice(0, patches.length)

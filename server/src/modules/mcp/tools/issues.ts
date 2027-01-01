@@ -161,7 +161,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     let inProject = project
     if (project) {
       const { all, teamOf } = await projectsIn(tx, scope)
-      inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
+      inProject = chooser('project', all.filter(one => one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
