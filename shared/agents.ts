@@ -96,7 +96,7 @@ export type ActivityAction = {
   folded?: { tools: Record<string, number>; failed: number }
 }
 
-export type MessageWriter = { by: 'agent'; chat: string } | { by: 'connection'; agent: AgentSignature } | { by: 'legan' }
+export type MessageWriter = { by: 'agent'; chat: string } | { by: 'connection'; agent: AgentSignature; chat?: undefined } | { by: 'legan'; chat?: string }
 
 export type SessionActivity = {
   id: string
@@ -183,6 +183,7 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  moveSuggestion?: { id: string; run: string } | null
   wishes?: string[]
   outside?: true
   brought?: true

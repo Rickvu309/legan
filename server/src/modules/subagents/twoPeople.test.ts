@@ -5,6 +5,7 @@ import { newId, type AccountId, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { createKeys } from './keys.ts'
+import { createAi } from './ai.ts'
 import { createStore } from './store.ts'
 import { createWakeUp } from './wake.ts'
 import { asksOf, leaves, question, wakesOf } from './testing/asks.ts'
@@ -104,7 +105,7 @@ test('an invited person has no tools, no text of a named chat and no sub-agent, 
   }
   assert.deepEqual(await ask(token), await ask('subs_never'))
   const calls = {
-    start_subagent: { subagents: [{ key: 'one', title: 'Part', task: 'Read it' }] }, check_subagents: {}, stop_subagent: { chat: 'A1' }, message_chat: { messages: [{ chat: 'A1', message: 'Go on' }] }, list_computers: {},
+    start_subagent: { subagents: [{ key: 'one', title: 'Part', task: 'Read it' }] }, check_subagents: {}, stop_subagent: { chat: 'A1' }, message_chat: { messages: [{ chat: 'A1', message: 'Go on' }] }, list_computers: {}, suggest_move: { computer: 'Desk' },
   }
   for (const [name, input] of Object.entries(calls)) {
     assert.ok(mine.tools.allow.includes(`mcp__legan__${name}`), name)
@@ -161,7 +162,7 @@ for (const isAsking of [true, false]) test(`a question that is open while the ch
   }
   await calm(s)
   assert.deepEqual(await wakesOf(s, main), [])
-  const { brings } = createWakeUp({ ...s, store: createStore(s.platform), askAgain: async () => {}, endNotTaken: async () => {} })
+  const { brings } = createWakeUp({ ...s, ai: createAi(s), store: createStore(s.platform), askAgain: async () => {}, endNotTaken: async () => {} })
   const found = await s.platform.db.tx(tx => brings.ready({ accountId: s.me, sessionId: main.sessionId, person: other, documentId: null, repeats: null }, 'all', tx))
   assert.deepEqual([found?.carries, JSON.stringify(found).includes('SECRET-700')], [[], false])
   assert.equal((await asksOf(s, main)).length, 1)

@@ -36,6 +36,7 @@ test('what a chat waits for, from the chats alone', () => {
     ['the chat failed', main('failed'), [sub('a', 'running')], null],
     ['the person wrote to the sub-agent after its answer', main(), [sub('a', 'done', { state: 'running' })], null],
     ['the person answered its question', main(), [asked], 'Waiting for 1 sub-agent'],
+    ['it went on by itself after a restart', main(), [chat('a', [{ state: 'failed', by: FROM }, { state: 'running', by: { by: 'legan', chat: 'main' } }])], 'Waiting for 1 sub-agent'],
     ['its turn ran again', main(), [sub('a', 'done', { state: 'running', by: null })], 'Waiting for 1 sub-agent'],
   ]
   for (const [name, chatOf, subagents, expected] of rows) {

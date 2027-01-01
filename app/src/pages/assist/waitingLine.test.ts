@@ -9,7 +9,7 @@ const standIns = new Map([
   ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = () => {}'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
-  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
+  ['/lib/remote/index.ts', `export { ApiError } from '${new URL('../../lib/remote/api.ts', import.meta.url).href}'; export const remote = () => null, flushDrafts = () => true, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null`],
   ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
@@ -30,7 +30,7 @@ const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
 const { typeDraft } = await import('./keptExtras.ts')
 const { endDrafts } = await import('../../lib/remote/testing/unsent.ts')
-const { lineAloud, lineOf, othersLine, readText, setTaken, takesLine, whyWaits } = await import('./waitingLine.ts')
+const { lineAloud, lineOf, othersLine, readText, setTaken, takesLine, tendLine, whyWaits } = await import('./waitingLine.ts')
 hooks.deregister()
 
 const ID = 'ses-main'
@@ -284,4 +284,33 @@ test('why messages wait is said once for the chat, and each refused message once
   assert.deepEqual([said('done', [item('a')]), said('running', [])], [[], []])
   const key = (line: WaitingItem[]) => lineAloud(chatOf('running'), line)[0]!.key
   assert.equal(key([item('a')]), key([item('a'), item('b')]), 'one more message is not said again')
+})
+
+const turnThatTakes = { agentRuns: [{ id: 'run-1', takesMessages: true }] }
+
+for (const [name, more, later, now] of [
+  ['a message goes into the work when the turn takes messages', turnThatTakes, undefined, true],
+  ['a message sent after this waits, also when the turn takes messages', turnThatTakes, true, undefined],
+  ['a turn that takes no messages gets the same request as before', {}, undefined, undefined],
+] as const) test(name, async t => {
+  const { sent, answers } = open(t, 'running', more)
+  followUp(ID, 'By train', { later })
+  await settled()
+  answers[0]!.give()
+  await settled()
+  assert.deepEqual(sent.map(({ waits, ...one }) => [waits, 'now' in one ? one.now : undefined]), [[true, now]])
+})
+
+test('a message that went in at once shows that, before the chat itself comes back', async t => {
+  const { answers } = open(t, 'running', turnThatTakes)
+  followUp(ID, 'By train')
+  await settled()
+  const [requestId] = Object.keys(getState().waitingTexts!)
+  answers[0]!.give({ waiting: { id: 'wait-1', requestId, state: 'handed', run: 'run-1' } })
+  await settled()
+  assert.deepEqual(lineOf(chat(), getState()).map(({ state, run }) => [state, run]), [['handed', 'run-1']])
+  update({ agentSessions: [{ ...chat(), activities: [...chat().activities, { id: 'later', requestId: requestId!, runId: 'run-1', at, type: 'prompt', body: 'By train', inside: true }] }] })
+  assert.deepEqual(lineOf(chat(), getState()), [])
+  tendLine(getState())
+  assert.deepEqual(getState().waitingTexts, {})
 })

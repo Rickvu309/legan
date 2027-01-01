@@ -182,6 +182,7 @@
     "`runs:${id}:refused:${platform.clock.now().getTime()}`": [],
     "`runs:document:${key}`": ["key"],
     "`runs:talks:${newId('req')}`": [],
+    "`runs:moveSuggestion:${newId('req')}`": [],
     "`runs:wishes:${key}`": []
   },
   "runs/ownLine.ts": {
@@ -205,6 +206,9 @@
     "`runs:${key}:${settings.rev}`": [],
     "`runs:text:${input.fileId}`": [],
     "`runs:artifact:${runId}:${sha256(path)}:${content}`": []
+  },
+  "subagents/goesOn.ts": {
+    "againId(run)": []
   },
   "subagents/wake.ts": {
     "wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId)": []

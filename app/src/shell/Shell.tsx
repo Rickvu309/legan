@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
-import { Button, Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
+import { Button, Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, WorkspaceAvatar, usePopover, useHotkey } from '../design-system/index.ts'
 import { available } from '../lib/available.ts'
 import { hrefTo, navigate, useRoute } from '../lib/router.ts'
 import { useNavigationLabel } from '../lib/presentation.ts'
@@ -265,6 +265,7 @@ function OfficeSidebar() {
   const [teamOpen, setTeamOpen] = useState(loadTeams)
   const toggle = useCallback((id: string, expanded: boolean) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next }), [])
   const addTeam = usePopover<HTMLButtonElement>()
+  const help = usePopover<HTMLButtonElement>()
   const more = usePopover<HTMLButtonElement>()
   const workspaceMenu = usePopover<HTMLButtonElement>()
   const is = useCallback((p: string): boolean => path === p || path.startsWith(p + '/'), [path])
@@ -277,20 +278,20 @@ function OfficeSidebar() {
     return item ? [item] : []
   })
   return (
-    <Sidebar id={SIDEBARS.home.id} label={label('Home')} className="office-side" initial={314} navigation>
+    <Sidebar className="office-side" initial={235} id={SIDEBARS.home.id} label={label('Home')} navigation>
       <div className="side-head">
-        <Button ref={workspaceMenu.ref} kind="ghost" className="side-title office-workspace" aria-haspopup="menu" aria-expanded={workspaceMenu.open} onClick={workspaceMenu.toggle}>
-          <span className="office-mark" aria-hidden="true">{name.replace(/\s/g, '').slice(0, 2).toUpperCase()}</span>
-          <span className="office-workspace-name">{name}</span>
+        <Button ref={workspaceMenu.ref} kind="ghost" className="side-title" aria-haspopup="menu" aria-expanded={workspaceMenu.open} onClick={workspaceMenu.toggle}>
+          <span aria-hidden="true" style={{ display: 'inline-flex', flex: 'none' }}><WorkspaceAvatar size={20} label={name.replace(/\s/g, '').slice(0, 2).toUpperCase()} /></span>
+          <Text tone="inherit" truncate title={name}>{name}</Text>
           <Icon name="chevronDown" />
         </Button>
         <IconButton icon="search" label={label('Search')} onClick={() => navigate('/search')} />
-        <IconButton icon="compose" label={label('New issue')} onClick={() => actions.newIssue?.()} />
+        <IconButton kind="secondary" icon="compose" label={label('New issue')} onClick={() => actions.newIssue?.()} />
       </div>
       {workspaceMenu.open && actions.workspaceMenu?.(workspaceMenu)}
       {!hiddenPath('/inbox') && <NavItem is={is} to="/inbox" icon="railInbox" count={unread || undefined} tip={label('Go to inbox')} keys="G then I">{label('Inbox')}</NavItem>}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues'} tip={label('Go to my issues')} keys="G then M">{label('Issues')}</NavItem>
-      {!hiddenPath('/reviews') && <NavItem is={is} to="/reviews" icon="railReviews" tip={label('Go to reviews')} keys="G then R" end={pending > 0 ? <span className="office-dot" /> : undefined}>{label('Reviews')}</NavItem>}
+      {!hiddenPath('/reviews') && <NavItem is={is} to="/reviews" icon="railReviews" end={pending > 0 && <span className="office-pending"><span className="sr-only">{pending} pending</span></span>} tip={label('Go to reviews')} keys="G then R">{label('Reviews')}</NavItem>}
       <NavItem is={is} to="/documents" icon="documents" tip={label('Go to my documents')}>{label('Documents')}</NavItem>
       <NavItem is={is} to="/work" icon="agent" current={path === '/work'} tip={label('New chat')}>{label('Agent')}</NavItem>
       <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>
@@ -313,27 +314,10 @@ function OfficeSidebar() {
         {addTeam.open && actions.teamMenu!(addTeam)}
       </div>
       <Collapse open={open.teams}><PinnedTeams is={is} route={route} teamOpen={teamOpen} toggle={toggle} office /></Collapse>
-      <div className="office-news-gap" />
-      <div className="office-news">
-        <svg className="office-news-art" viewBox="0 0 250 132" fill="none" aria-hidden="true">
-          <g stroke="currentColor" strokeWidth="0.6" opacity="0.22">
-            {Array.from({ length: 16 }, (_, i) => <line key={'v' + i} x1={6 + i * 16} y1="4" x2={6 + i * 16} y2="128" />)}
-            {Array.from({ length: 8 }, (_, i) => <line key={'h' + i} x1="4" y1={8 + i * 16} x2="246" y2={8 + i * 16} />)}
-          </g>
-          <ellipse cx="45" cy="55" rx="41" ry="39.5" stroke="currentColor" strokeWidth="1.5" />
-          <clipPath id="office-news-stripe"><ellipse cx="125.5" cy="55" rx="44" ry="42" /></clipPath>
-          <g className="office-news-stripes" clipPath="url(#office-news-stripe)" strokeWidth="2.2">
-            {Array.from({ length: 6 }, (_, i) => {
-              const b = -60 + i * 7
-              return <line key={i} x1={70} y1={70 + b} x2={210} y2={210 + b} />
-            })}
-          </g>
-          <ellipse cx="125.5" cy="55" rx="41" ry="39.5" stroke="currentColor" strokeWidth="1.5" />
-          <ellipse cx="185" cy="55" rx="20" ry="39.5" stroke="currentColor" strokeWidth="1.5" />
-          <ellipse cx="229" cy="55" rx="19" ry="39.5" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-        <p className="office-news-title">What’s new in Legan</p>
-        <p>One place to plan, draft, and send.</p>
+      <div className="office-links">
+        <IconButton ref={help.ref} icon="help" label={label('Help')} aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
+        {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
+        <Button kind="ghost" to="/agent" aria-label={label('Legan agent')}><LeganLogo size={14} color="currentColor" /></Button>
       </div>
     </Sidebar>
   )

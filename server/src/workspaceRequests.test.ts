@@ -228,6 +228,7 @@ const requireReader = [
   'POST /api/subagents/chats/:id/stop-all',
   'POST /api/subagents/chats/:id/wishes/:wish/yes',
   'POST /api/subagents/chats/:id/wishes/:wish/no',
+  'POST /api/subagents/chats/:id/move-suggestions/:suggestion/dismiss',
   'GET /api/subagents/chats/:id/talks',
   'POST /api/subagents/chats/:id/talks/:talk/stop',
   'GET /api/subagents/talks/:talk',

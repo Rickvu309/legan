@@ -34,6 +34,7 @@ import { createSaveState, currentSaveState, showSaveState } from './saveState.ts
 
 export { remoteMode } from '../mode.ts'
 export { ApiError, createApi, newRequestId } from './api.ts'
+export { flushDrafts } from './drafts.ts'
 export { followRun } from './follow.ts'
 export { same } from './records.ts'
 export { currentSaveState, useSaveState } from './saveState.ts'

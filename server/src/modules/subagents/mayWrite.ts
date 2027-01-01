@@ -33,7 +33,7 @@ export async function firstRequest(q: Queryable, chats: Pick<RunsHandle['chats']
     request = first
     if (!last) break
     seen.add(last.sessionId)
-    if (last.writtenBy?.by !== 'agent' || !last.writerRun) return { run: request, chats: seen, isWhole }
+    if (!last.writerRun) return { run: request, chats: seen, isWhole }
     request = last.writerRun
   }
   return { run: request, chats: seen, isWhole: true }

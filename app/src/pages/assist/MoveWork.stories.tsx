@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer, RunMove } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Computer, MoveSuggestion, RunMove } from '../../../../shared/index.ts'
 import { update } from '../../lib/store.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { subagentCalls } from './subagentsRead.ts'
 import { scriptRuns } from './replies.ts'
 
 export default {
@@ -77,10 +78,159 @@ async function open(canvasElement: HTMLElement) {
   return within(await screen.findByRole('dialog', { name: MOVE }))
 }
 
+const SUGGESTED = 'Move to Office desktop…'
+let dismissed: string[] = []
+
+function suggested(which: 'open' | 'gone' | 'replaced' | 'confirmed' = 'open') {
+  const offer: MoveSuggestion = { id: 'offer-' + which, run: RUN, machine: which === 'gone' ? 'removed' : OFFICE.id, computer: OFFICE.name, source: 'codex/mark/four', agent: 'codex' }
+  return page('/work', {
+    setup: () => {
+      const path = scene({})
+      update(s => ({ subagentsHere: true, computer: { ...s.computer, subagents: { on: true } }, agentSessions: s.agentSessions.map(one => one.id === ID ? { ...one, moveSuggestion: { id: offer.id, run: offer.run } } : one) }))
+      return path
+    },
+    beforeEach: () => {
+      const restore = taking(which === 'confirmed' ? () => Promise.resolve() : never)()
+      const before = { ...subagentCalls }
+      dismissed = []
+      let reads = 0
+      subagentCalls.read = async () => ({ moveSuggestion: which === 'replaced' && reads++ > 0 ? { ...offer, id: 'later' } : offer })
+      subagentCalls.dismissMove = async (session, id) => { dismissed.push(session, id); return { dismissed: true } }
+      return () => { restore(); Object.assign(subagentCalls, before) }
+    },
+  })
+}
+
 export const MoveOffered: Story = {
+  ...suggested(),
+  name: 'The agent suggests another computer and work continues',
+  play: async ({ canvasElement }) => {
+    await expect(await (await threadOf(canvasElement)).findByRole('button', { name: MOVE })).toBeVisible()
+    await expect(await within(canvasElement).findByRole('button', { name: SUGGESTED })).toBeVisible()
+    await expect(sent).toEqual([])
+  },
+}
+
+export const SuggestedInDark: Story = { ...suggested(), name: 'A suggested move in the dark', globals: { theme: 'dark' } }
+
+export const SuggestedOnPhone: Story = {
+  ...inFrame('pages-move--move-offered', 320, 'A suggested move on a phone'),
+  name: 'Both choices fit on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-move--move-offered', found => found.querySelector('.ses-suggest-move button'))
+    for (const button of doc.querySelectorAll('.ses-suggest-move button')) await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
+  },
+}
+
+export const SuggestedDialog: Story = {
+  ...suggested(),
+  name: 'Only confirmation in the existing dialog starts a move',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    await waitFor(() => expect(dialog.getByText('Legan stops this on Studio Mac. Then Codex goes on with it at Office desktop.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible())
+    await expect(sent).toEqual([])
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]]))
+  },
+}
+
+export const SuggestedByKeyboard: Story = {
+  ...suggested('confirmed'),
+  name: 'After confirming a suggested move the keyboard goes back to the reply box',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const button = await canvas.findByRole('button', { name: SUGGESTED })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    const confirm = await dialog.findByRole('button', { name: 'Move to Office desktop' })
+    confirm.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
+    await expect(canvas.queryByRole('button', { name: SUGGESTED })).toBeNull()
+    await expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]])
+  },
+}
+
+export const MoveAccountGone: Story = {
   ...on({}),
-  name: 'Work that runs can move to another computer',
-  play: async ({ canvasElement }) => { await expect(await (await threadOf(canvasElement)).findByRole('button', { name: MOVE })).toBeVisible() },
+  name: 'When the chosen account disappears the person must choose again',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Codex'))
+    update(() => ({ agentAccounts: ACCOUNTS.filter(one => one.agent !== 'codex') }))
+    await waitFor(() => expect(dialog.getByText('Your choice isn’t available any more. Choose where this goes on.')).toBeVisible())
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await expect(dialog.getByLabelText('Computer')).toHaveTextContent('Choose a computer')
+    await expect(sent).toEqual([])
+  },
+}
+
+export const SuggestedGone: Story = {
+  ...suggested('gone'),
+  name: 'A missing destination never selects another computer',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
+    const dialog = within(await screen.findByRole('dialog', { name: MOVE }))
+    await waitFor(() => expect(dialog.getByText('What the agent suggested isn’t available now. Choose where this goes on.')).toBeVisible())
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await userEvent.click(dialog.getByText('Choose a computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled())
+    await expect(sent).toEqual([])
+  },
+}
+
+export const SuggestedReplaced: Story = {
+  ...suggested('replaced'),
+  name: 'A stale suggestion explains why it no longer opens',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: SUGGESTED }))
+    await waitFor(() => expect(screen.getByText('This suggestion is no longer available.')).toBeVisible())
+    await expect(screen.queryByRole('dialog', { name: MOVE })).toBeNull()
+    await expect(sent).toEqual([])
+  },
+}
+
+export const SuggestedDismissed: Story = {
+  ...suggested(),
+  name: 'Not now dismisses only the suggestion',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('button', { name: SUGGESTED })
+    await userEvent.click(canvas.getByRole('button', { name: 'Not now' }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: SUGGESTED })).toBeNull())
+    await expect(dismissed).toEqual([ID, 'offer-open'])
+    await expect(sent).toEqual([])
+  },
+}
+
+export const MoveBackToFirstComputer: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      const other = computer('other', 'Laptop', 'Ubuntu 24.04')
+      update(s => ({ computers: [...s.computers ?? [], other], agentAccounts: [...ACCOUNTS, account('four', other.id, 'm…v@kestrel.example')] }))
+      return path
+    },
+    beforeEach: taking(never),
+  }),
+  name: 'Returning to the first computer keeps the account the person chose',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await userEvent.click(dialog.getByLabelText('Computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Laptop' }))
+    await userEvent.click(dialog.getByLabelText('Computer'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]]))
+  },
 }
 
 export const MoveAsked: Story = {
