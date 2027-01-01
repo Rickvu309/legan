@@ -78,6 +78,7 @@ export const GRAMMAR = [
   ['server-refuses {link}', 'wait until the server answers 404 when this browser asks for the workspace of {link} by its id; a server step on a page of that workspace comes earlier in the drive, while the person could still read it'],
   ['invitations-open', 'this stack lets people invite others to their workspace; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --invitations'],
   ['subagents-on', 'on this stack a chat may start sub-agents, and both computers have a stand-in Codex; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --on subagents'],
+  ['messages-now-on', 'on this stack a message that a person writes while an agent works goes to that agent at once; stacks start as for subagents-on, and stack up takes --on messages-now'],
   ['grok-on', 'on this stack Grok Build is open and the second computer has a stand-in Grok Build; it runs only in the real sandbox of this computer, so the step fails where that does not start, and sets it up first where LEGAN_CHECK_SUDO is 1; stacks start as for subagents-on, and stack up takes --on grok'],
   ['woken', 'wait until the chat that last started sub-agents with {stand-in:team:all} or {stand-in:team:lost} had its next turn, and print the time from its call to the start of each sub-agent and from the end of the last one to the start of that turn'],
   ['every-pair-talks', 'on a stack with subagents-on and grok-on, for each AI in AGENTS of the runner: a chat of it is told two things, and then a chat of each AI, also the same one, asks it two questions and has both answers in its own answer; beside them one chat asks a question that is answered only after its call has ended, and goes on by itself with the answer; fail with the first that has not'],
@@ -100,6 +101,7 @@ export const GRAMMAR = [
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
+  ['agent-reads', 'tell an agent that works until told, from {stand-in:until-told}, to read the messages that went to it while it works; it says “I read:” and each of them'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in, and no repository until repository add there'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off|lose', 'kill the second computer, start it again, lose it (kill it and its agents at once, when the server has the answer of each agent that had ended there), or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
@@ -127,7 +129,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -265,6 +267,7 @@ const PARSERS = {
   'telegram-link': linkAt('telegram-link'),
   'same-computer': bare('same-computer'),
   'agent-finish': bare('agent-finish'),
+  'agent-reads': bare('agent-reads'),
   reload: () => ({}),
   width: rest => {
     const found = /^(\d+)(px)?$/.exec(rest)
@@ -370,6 +373,7 @@ const PARSERS = {
   'invitations-open': () => ({}),
   'subagents-on': () => ({}),
   'grok-on': () => ({}),
+  'messages-now-on': () => ({}),
   woken: () => ({}),
   'every-pair-talks': () => ({}),
   'silence-over': () => ({}),
@@ -507,7 +511,7 @@ export function parseSteps(texts) {
 
 const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
 
-const switchesFor = steps => ['subagents', 'grok'].filter(name => holds(steps, `${name}-on`))
+const switchesFor = steps => ['subagents', 'grok', 'messages-now'].filter(name => holds(steps, `${name}-on`))
 
 export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open'), ...(switchesFor(steps).length && { switches: switchesFor(steps) }) })
 

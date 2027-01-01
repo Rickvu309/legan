@@ -351,6 +351,7 @@ export function createApi({
       waiting: {
         read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
         send: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`),
+        now: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/now`),
         remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
       },
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,

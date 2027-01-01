@@ -16,7 +16,7 @@ import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { joinedSources, picked, type Picks, placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { filesKey, putBackFiles } from './keptUploads.ts'
-import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { isLive, latestRun, opensTurn } from '../../lib/agent/agentSession.ts'
 import { subagentsOf } from './subagents.ts'
 import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
@@ -27,7 +27,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; insteadOf?: string[] | undefined; answers?: string | undefined; past?: string | undefined; waited?: true | undefined }
+type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; insteadOf?: string[] | undefined; answers?: string | undefined; past?: string | undefined; waited?: true | undefined; later?: true | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -205,7 +205,7 @@ const OTHER_CHOICE = [
   'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
 ]
 
-const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy', 'line_full', 'start_arrived', 'taken_back'])
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy', 'line_full', 'start_arrived', 'taken_back', 'already_given'])
 
 function emptyBox(id: string, text: string): void {
   if (draftOf(id).trim() !== text) return
@@ -249,7 +249,7 @@ const know = (id: string, { requestId, text, quote, at, with: carried }: Reply):
   knowText(requestId, { session: id, at, text: withQuote(quote, text), files: (carried?.files ?? []).flatMap(({ name }) => name ?? []), ...(carried?.insteadOf && { insteadOf: carried.insteadOf }) })
 
 function nowInLine(id: string, reply: Reply, waiting: WaitingAnswer): void {
-  if (waiting.state === 'removed') return forgetText(reply.requestId)
+  if (waiting.state === 'removed' || waiting.state === 'read') return forgetText(reply.requestId)
   know(id, reply)
   nowWaits(reply.requestId, waiting)
 }
@@ -411,7 +411,7 @@ export function discardReply(id: string, requestId: string): (() => void) | unde
   })
 }
 
-export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
+export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, ...(carried?.later && { later: carried.later }), instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
 
 export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'with'>): void {
   const box = replyDraftKey(id)
@@ -421,7 +421,7 @@ export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'wit
   const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.insteadOf && { insteadOf: [...insteadOf, ...reply.with.insteadOf] }) })
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.insteadOf && { insteadOf: [...new Set([...insteadOf, ...reply.with.insteadOf])] }) })
   if (reply.with?.sources?.length) keepExtras(box, joinedSources(reply.with, standingSources))
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
 }
@@ -491,12 +491,12 @@ export const useReplySending = (session: (Arrivals & { id: string }) | null | un
 
 export const keyOf = (item: { requestId?: string | undefined; id: string }): string => item.requestId ?? item.id
 
-type Placed = { run?: { id: string } | null | undefined; activities: readonly { type: string }[] }
+type Placed = { run?: { id: string } | null | undefined; activities: readonly { type: string; inside?: true }[] }
 
 function placeOf(segments: readonly Placed[], reply: Reply): number {
   const meant = reply.state === 'failed' ? meantFor(reply) : undefined
   const after = meant ? segments.findLastIndex(({ run }) => run?.id === meant) : -1
-  const next = after < 0 ? -1 : segments.findIndex(({ run, activities }, i) => i > after && !!run && activities.some(a => a.type === 'prompt'))
+  const next = after < 0 ? -1 : segments.findIndex(({ run, activities }, i) => i > after && !!run && activities.some(opensTurn))
   return next < 0 ? segments.length : next
 }
 

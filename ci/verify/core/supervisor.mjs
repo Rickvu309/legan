@@ -214,10 +214,22 @@ async function main() {
     }
     return false
   }
+  const tellAgents = async word => {
+    const working = () => [calls, bench.computers.account.calls].flatMap(file => {
+      const all = agentCalls(file)
+      return all.filter(call => call.marker === 'until-told' && !all.some(other => other.ended && other.pid === call.pid)).map(() => dirname(file))
+    })
+    for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
+    const waiting = working()
+    if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
+    for (const folder of new Set(waiting)) writeFileSync(join(folder, word), '')
+    return { told: waiting.length }
+  }
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
     'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
     'GET /subagents': async () => (options.switches?.includes('subagents') ? { on: true } : { error: 'no chat may start sub-agents on this stack; start it with node ci/verify.mjs stack up --on subagents' }),
+    'GET /messages-now': async () => (options.switches?.includes('messages-now') ? { on: true } : { error: 'no message goes to a working agent on this stack; start it with node ci/verify.mjs stack up --on messages-now' }),
     'POST /grok': async () => {
       if (!options.switches?.includes('grok')) return { error: 'Grok Build is closed on this stack; start it with node ci/verify.mjs stack up --on grok' }
       return letSandboxStart({ path: WALL_PATH }).then(() => ({ on: true }), ({ message }) => ({ error: message }))
@@ -300,17 +312,8 @@ async function main() {
       const { server: address, machineId } = JSON.parse(readFileSync(file, 'utf8'))
       return { server: address, machineId, pids: runners.filter(alive).map(child => child.pid) }
     },
-    'POST /agent/finish': async () => {
-      const working = () => [calls, bench.computers.account.calls].flatMap(file => {
-        const all = agentCalls(file)
-        return all.filter(call => call.marker === 'until-told' && !all.some(other => other.ended && other.pid === call.pid)).map(() => dirname(file))
-      })
-      for (let tries = 0; tries < 40 && !working().length; tries++) await sleep(250)
-      const waiting = working()
-      if (!waiting.length) return { error: 'no agent waits to be told; start a run with {stand-in:until-told} first' }
-      for (const folder of new Set(waiting)) writeFileSync(join(folder, 'agent-finish'), '')
-      return { told: waiting.length }
-    },
+    'POST /agent/finish': () => tellAgents('agent-finish'),
+    'POST /agent/reads': () => tellAgents('agent-reads'),
     'POST /server/restart': async ({ downMs = 3000 }) => {
       let t = Date.now()
       const exitCode = await server.stop('SIGTERM')
