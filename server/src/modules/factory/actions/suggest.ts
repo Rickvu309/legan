@@ -57,7 +57,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
 
   async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text, reason: string, before: Text | null = null): Promise<void> {
     const here = { records, tx, accountId, project }
-    const repeat = await repeatIn(here, text, before && { text: before, isKnown: true }) ?? (await repeatIn(here, { title: reason }, null) && 'The reason repeats')
+    const repeat = await repeatIn(here, {}, before && { text: before, isKnown: true }) ?? (await repeatIn(here, { title: reason }, null) && 'The reason repeats')
     if (repeat) throw new HttpError(422, 'test_case_copied', `${repeat} ${COPIED}`)
   }
 
