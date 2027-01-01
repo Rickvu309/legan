@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
-import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
+import { describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
@@ -269,7 +269,7 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
 const planned = mode === 'changed' || mode === 'preflight' || mode === 'all'
-const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, parity: 0 }
+const shards = picked ? plan(picked, root, selection.lanes) : { stories: 0, parity: 0 }
 if (picked && !picked.all) {
   selection = { ...selection, lanes: selection.lanes.filter(lane => !(lane in shards) || shards[lane] > 0) }
 }
