@@ -20,8 +20,9 @@ test('undo keeps later fields, both outside marks and the current web choice, an
   const marked = await read()
   assert.ok(marked?.outside && marked.agentWords)
   await patch(place, 'issues', 'ONE', { description: 'Later' })
-  const web = { by: place, at: new Date().toISOString() }
-  await records.mutate<string>(place, 'server:test', [{ collection: 'issues', id: 'ONE', op: 'patch', data: { web }, mutationId: 'test:allow' }])
+  await records.allowWeb(place, 'ONE', { requestId: 'permission', allowed: true })
+  const web = (await read())?.web
+  assert.ok(web)
   const result = await undo('edit')
   assert.deepEqual(factOf(result), { changed: 1, skipped: ['description'] })
   assert.match(result.content[0].text, /later changes to description/)
@@ -145,4 +146,15 @@ test('a thousand finished issues return in batches', async t => {
   factOf(await agent.use('save_issue', { id: 'ONE', status: 'done', request_id: 'finish' }))
   assert.equal(factOf(await undo('finish'))['changed'], 1000)
   assert.equal((await records.list(place, 'issues')).filter(row => row.data?.status === 'todo').length, 1000)
+})
+
+test('undo in a shared workspace preserves another person’s web permission', async t => {
+  const { owner, c, save, undo, records, read } = await setup(t)
+  const member = await c.join(owner, await c.person('Workshop'))
+  await save()
+  await records.allowWeb(member, 'ONE', { requestId: 'permission', allowed: true })
+  const web = (await read())?.web
+  assert.ok(web)
+  factOf(await undo('edit'))
+  assert.deepEqual((await read())?.web, web)
 })

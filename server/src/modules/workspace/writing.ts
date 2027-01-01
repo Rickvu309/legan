@@ -93,7 +93,7 @@ async function writeRuns(tx: Tx, reader: Reader, allowed: readonly Mutation[]) {
   return runs.flatMap(run => inRuns(run, previous))
 }
 
-export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents, agent?: Agent): Promise<MutationResult[]> {
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents, agent?: Agent, restoring = false): Promise<MutationResult[]> {
   checkBatch('browser', sent, rules, null)
   const { workspace } = reader
   await lockAccount(tx, workspace)
@@ -111,7 +111,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   tx = withWritePlaces(transaction, workspace)
   for (const collection of [ISSUES_COLLECTION, DOCUMENTS]) {
     const policy = rules.get(collection)
-    if (policy) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
+    if (policy && !restoring) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
   }
   const role = membership?.role
   const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))

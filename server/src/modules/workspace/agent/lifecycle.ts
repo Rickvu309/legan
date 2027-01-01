@@ -21,7 +21,7 @@ export type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: 
 export type Touched = { collection: string; id: string; before: number | null; after: number }
 
 export type LifecycleWrites = {
-  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<Mutation[] | null>
+  returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; restored(): Promise<Touched[]> } | null>
   leaving(tx: Tx, reader: Reader, collection: Place, id: string): Promise<Leaving | null>
   remove(tx: Tx, reader: Reader, agent: Agent, key: string, leaving: Leaving): Promise<Touched[]>
 }
@@ -145,10 +145,17 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
         [workspace, changes.map(row => row.collection), ids, changes.map(row => row.before), changes.map(row => row.after)],
       )
       if (rows.length !== changes.length || !rows[0]?.deleted) return null
-      return rows.map((row, at): Mutation => {
+      const batch = rows.map((row, at): Mutation => {
         const base = { mutationId: `${key}:${at}`, collection: row.collection, id: plainId(row).id, baseRev: Number(row.rev) }
         return row.data ? { ...base, op: 'put', data: row.data } : { ...base, op: 'delete' }
       })
+      return {
+        batch,
+        async restored() {
+          const after = await readRevisions(tx, workspace, rows)
+          return [...after.values()].flatMap(({ collection, id, rev }) => rev === null ? [] : [{ collection, id: plainId({ collection, id }).id, before: rev - 1, after: rev }])
+        },
+      }
     },
     async leaving(tx, reader, collection, id) {
       const { workspace } = reader
