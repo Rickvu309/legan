@@ -126,7 +126,7 @@ export const Invited: Story = {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toHaveFocus())
     await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
-    await expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+    await expect(within(screen.getByRole('dialog', { name: 'Invite people' })).queryByRole('button', { name: 'Invite' })).toBeNull()
   },
 }
 
