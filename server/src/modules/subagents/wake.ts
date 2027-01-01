@@ -286,6 +286,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
         withheld: [...leftBehind, ...rows.flatMap(row => (row.hasWords && words(row.run, row.what === 'held' ? 'done' : row.what, 'all') !== 'words' ? [row.run] : []))],
       }
     },
+    isSubagent: store.isSubagent,
     mayGoOn: (tx, accountId, main, person) => isOpen(tx, { accountId, main }, person, tx),
     broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords && !isDeleted(row.run)).map(row => row.run),
     deletedIn: async (tx, accountId, main, run) => (await toldOf(tx, accountId, main)).filter(row => row.toldIn === run && row.hasWords && isDeleted(row.run)).map(row => row.run),
