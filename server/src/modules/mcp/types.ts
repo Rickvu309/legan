@@ -55,7 +55,7 @@ export type JudgedActor = Actor & { still: NonNullable<NonNullable<Parameters<Ru
 
 export type Facts = Outcome['facts']
 
-export type WritePart = { actorFor(before: Named, facts?: Facts): JudgedActor; key: string }
+export type WritePart = { actorFor(before: Named, facts?: Facts): JudgedActor; key: string; earlier: Outcome['records'] }
 
 export type NamedPart = { about: string; write(part: WritePart): Promise<unknown> }
 
@@ -122,6 +122,7 @@ export type WorkTarget = {
   start(asked: { ids: readonly string[]; agent: string | null; model: string | null; computer: string | null }, call: WriteCall): Promise<unknown>
   answer(asked: { id: string; text: string }, call: WriteCall): Promise<unknown>
   stop(id: string, call: WriteCall): Promise<unknown>
+  tell(did: 'start' | 'answer' | 'stop', outcome: Outcome, call: Call): Promise<Answer | null>
 }
 
 export type Kinds = (parts: Parts) => readonly RecordKind[]

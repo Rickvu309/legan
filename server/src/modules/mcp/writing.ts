@@ -105,7 +105,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
           })
         })
         begin(part.key)
-        await part.write({ actorFor, key: part.key })
+        await part.write({ actorFor, key: part.key, earlier: records })
         if (!isTold) throw new Error(`A part of the tool ${name} ended without a word to the log about what it changed.`)
       }
     },

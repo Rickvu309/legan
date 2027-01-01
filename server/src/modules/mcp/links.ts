@@ -84,7 +84,7 @@ type Shorter = { milestones?: readonly Omit<Milestone, 'count' | 'total'>[]; web
 export type Shown<C extends Collection> = Omit<WorkspaceRecord<C>, 'data'> & { data: Omit<DataOf<C>, Withheld<C> | keyof Shorter> & Pick<Shorter, keyof Shorter & keyof DataOf<C>> }
 
 const REPLY = ['id', 'who', 'agent', 'text', 'edited', 'time', 'at', 'attach']
-const COMMENT = ['id', 'kind', 'who', 'agent', 'text', 'time', 'at', 'issue', 'document', 'version', 'run', 'replies', 'attach', 'reactions', 'unsent', 'edited', 'outside']
+const COMMENT = ['id', 'kind', 'who', 'agent', 'text', 'time', 'at', 'issue', 'document', 'version', 'run', 'session', 'replies', 'attach', 'reactions', 'unsent', 'edited', 'outside']
 const WRITABLE: ReadonlyMap<string, readonly string[]> = new Map([...Object.entries(FIELDS).map(([collection, fields]) => [collection, Object.keys(fields)] as const), ['activity', COMMENT]])
 
 type Data = Readonly<Record<string, unknown>> | null
