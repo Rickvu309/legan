@@ -54,9 +54,11 @@ From the runner:
 | While the agent works | What the agent writes in reply, the summary of its reasoning that Codex gives, the reasoning that Grok Build gives, as one text when it has finished thinking, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches your files | The words or the pattern it looked for |
+| The agent gives a file to a sub-agent | That file from the task folder, as it is at that moment, if Legan doesn't have this version yet |
 | Codex runs a command | The start of the command, up to 60 characters. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
 | Claude Code makes or changes a deck | The slides and each change to them, through Legan's slide tools |
 | A step searches or opens the web | The search words, or the address of the page |
+| A message reaches the agent while it works | Which message it was, by its id, and whether the runner has it, the agent read it, it was taken back or it came too late. When the work ends, also which of these messages the agent read, which it didn't, and for which the runner can't tell. Not the text of a message, but the answer can quote it |
 | You run `legan hub on` | The computer asks Legan whether your workspace may have a hub |
 | You turn your hub on or off, restart it, or press **Keep awake** or **Start by itself** in Legan | What you asked for, whether it worked and, if not, one of a fixed list of reasons. Never an address or a key |
 | You sign a computer in to Tailscale from Legan | What you asked for, how far the sign-in is, if it didn't work one of a fixed list of reasons, and the link to Tailscale's own sign-in page. Whoever opens that link decides whose network the computer joins, so only you can open it in Legan, and only within an hour of signing in to Legan or of confirming with a code from your email. Legan deletes it when the computer is connected, or after 10 minutes. Tailscale itself may accept it for longer. Never a Tailscale password or key |

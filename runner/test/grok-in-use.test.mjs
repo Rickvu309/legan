@@ -14,7 +14,7 @@ import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { clearAllBut, dropUse, takeUse } from '../in-use.mjs'
 import { fakeGrok, named } from './fake-grok.mjs'
-import { alive, eventually, sleep, withEnv } from './harness.mjs'
+import { alive, eventually, sleep, wholeLines, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const at = name => JSON.stringify(new URL(`../${name}`, import.meta.url).href)
@@ -31,7 +31,7 @@ function place(t, planned = {}) {
   mkdirSync(join(dir, 'sign-in'))
   writeFileSync(signIn, '{}')
   withEnv(t, { GROK_AUTH_PATH: signIn })
-  const calls = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(grok.calls).map(line => JSON.parse(line))
   const models = () => calls().filter(({ args }) => args[0] === 'models')
   const asks = () => calls().filter(({ args }) => args[0] === 'agent')
   const { folder } = grokUse()
