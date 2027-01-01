@@ -137,7 +137,7 @@ export function lifecycleWrites({ platform: { clock }, people, records }: AgentP
       await lockAccount(tx, workspace)
       const ids = changes.map(row => person !== workspace && isOwnKind(row) ? ownId(row.id, person) : row.id)
       const { rows } = await tx.query<{ collection: string; id: string; rev: string; deleted: boolean; data: Data | null }>(
-        `select r.collection, r.id, r.rev, r.deleted, b.data
+        `select r.collection, r.id, r.rev, r.deleted, case when r.deleted then b.data - 'web' else b.data end as data
          from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[]) with ordinality wanted(collection, id, was, now, n)
          join workspace_records r on r.account_id = $1 and r.collection = wanted.collection and r.id = wanted.id and r.rev = wanted.now
          left join workspace_changes b on b.account_id = $1 and b.collection = r.collection and b.id = r.id and b.rev = wanted.was

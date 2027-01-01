@@ -112,6 +112,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   for (const collection of [ISSUES_COLLECTION, DOCUMENTS]) {
     const policy = rules.get(collection)
     if (policy && !restoring) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
+    if (policy?.undeletedFields && restoring) policies.set(collection, { ...policy, undeletedFields: policy.undeletedFields.filter(field => field !== 'web') })
   }
   const role = membership?.role
   const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
