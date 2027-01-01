@@ -32,7 +32,7 @@ import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { unfinishedBody } from './unfinished.ts'
 import { BUILD_MOVE_TOPIC, type BuildMoves } from './buildMoves.ts'
-import { MOVE_TOPIC, type MoveAsked } from './moves.ts'
+import { MOVE_TOPIC, shownState, type MoveAsked } from './moves.ts'
 import {
   alreadyStarted,
   requireStarter,
@@ -150,6 +150,7 @@ export type RunsHandle = {
   startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   openToStarter(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
+  shownState(run: Pick<RunView, 'state' | 'moving'>): RunState
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -810,6 +811,7 @@ export const runs: Module<RunsHandle> = {
       startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
+      shownState,
       erase: {
         async stop(accountId, waitMs) {
           for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId, null)

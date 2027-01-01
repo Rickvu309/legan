@@ -3,6 +3,7 @@ import { cut, type AccountId, type RunId, type Tx } from '../../platform/index.t
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
+import { stateIn } from './moves.ts'
 import { OUTSIDE } from './prompt.ts'
 import { CHATS, IN_A_CHAT, OWN_CHATS, SAID_IN, answerOf, askedInChat, chatName, nameWord, ownerWord, titleIn, type Said as Stored } from './search.ts'
 import { agreementOf, basedOn, shownFiles, type RunRow, type Store } from './store.ts'
@@ -97,7 +98,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     if (!mine.length) return { rows: new Map<string, Row[]>(), titles: new Map<string, string>(), clean: new Set<string>() }
     const titles = new Map((await records.list(reader.workspace, CHATS, { tx, ids: mine, fields: ['title'] })).flatMap(chat => (chat.data && !chat.deleted ? [[chat.id, titleIn(chat.data)] as const] : [])))
     const { rows } = await tx.query<Row>(
-      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, reason, plan_limit, issue_id, document_id, project_id, coalesce(ended_at, created_at) as at
+      `select id, session_id, created_at, ${stateIn('r')} as state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, reason, plan_limit, issue_id, document_id, project_id, coalesce(ended_at, created_at) as at
        from runs_runs r where account_id = $1 and session_id = any($2) and ${IN_A_CHAT} order by n`,
       [reader.workspace, [...titles.keys()]],
     )
