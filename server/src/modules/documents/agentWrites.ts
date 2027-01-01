@@ -85,7 +85,6 @@ export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Cl
     text: textIn,
 
     async draft(reader, seen, { title: sent, text, edits }) {
-      const { workspace } = reader
       const title = sent === undefined ? undefined : records.fittedTitle(whole(sent), seen?.doc.title)
       const wasOutside = seen !== null && (seen.doc.outside || (await store.outside(reader.workspace, seen.doc.content)))
       if (seen && text === undefined && !edits) return { title, body: seen.body, wasOutside, links: { issues: [], documents: [] }, dropped: [] }
