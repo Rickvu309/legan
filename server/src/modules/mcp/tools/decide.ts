@@ -136,7 +136,6 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       if (row.hasSteps) throw new ToolRefused('Part of this attempt was left out. Ask the person to review it.')
       if (row.results !== current.results || row.rev !== current.rev) throw new ToolRefused('Read the attempt and its latest results again.')
       if ('criteria' in given && given.criteria.length !== row.attempt.criteria.length) throw new ToolRefused('Give one verdict and reason for every criterion.')
-      if (!row.results) return
       const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
         throw new ToolRefused(`Read page ${page} of the patch for this attempt, then continue to the end.`)
       })

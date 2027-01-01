@@ -17,8 +17,8 @@ async function setup(...given: Parameters<typeof factoryDesk>) {
   const rows = async () => (await s.c.db.query<Record<string, unknown>>('select * from mcp_served order by served_at')).rows
   const age = (hours: number) => s.c.db.query("update mcp_served set served_at = served_at - make_interval(hours => $1)", [hours])
   const sawText = (id: string, textMark: string, { id: connection }: { id: Grant['id'] } = s.full) => s.c.db.tx(tx => s.served.wasWholeTextWithThisMarkSentTo(tx, connection, { id, textMark }))
-  const sawAttempt = (id: string, patch: string | null, results: string | null, { id: connection }: { id: Grant['id'] } = s.full) =>
-    s.c.db.tx(tx => s.served.wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results: String(results) }))
+  const sawAttempt = (id: string, patch: string | null, results: string, { id: connection }: { id: Grant['id'] } = s.full) =>
+    s.c.db.tx(tx => s.served.wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results }))
   const resultsOf = (id: string) => s.c.db.tx(async tx => (await s.reads.attempt(tx, { ...s.owner, agent: { id: s.full.id, name: 'Stand-in' } }, id))!.results)
   return { ...s, resultsOf, rows, age, sawText, sawAttempt }
 }
@@ -41,11 +41,11 @@ test('a patch counts as sent only when each of its pages was, with the results, 
 })
 
 test('an attempt that was read while it was building does not count for the results it got later', async t => {
-  const { plan, build, upload, save, readOne, rows, resultsOf, sawAttempt } = await setup(t)
+  const { plan, build, upload, save, readOne, resultsOf, sawAttempt } = await setup(t)
   const { order } = await plan('launch')
   const attempt = await build('launch', order, { state: 'running', shown: null })
   await readOne('WO-1:1')
-  assert.deepEqual([await resultsOf(attempt), (await rows()).filter(row => row['what'] === 'results')], [null, []])
+  assert.equal(await sawAttempt(attempt, null, await resultsOf(attempt)), true)
   const patch = await upload('+one\n')
   const failed = { name: 'Unit tests', command: 'npm test', status: 'failed' as const, exitCode: 1, durationMs: 1, log: null }
   const files = Array.from({ length: 900 }, (_, n) => ({ path: `src/some/longer/folder/file-number-${n}.ts`, change: 'added' as const, added: 1, removed: 0 }))

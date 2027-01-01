@@ -181,7 +181,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
           ...said('files', evidence?.files.map(fileLine).join('\n'), true, 'Changed files'),
         ],
         links: [{ part: 'work order', kind: 'work_order', id: attempt.order }, ...(attempt.review ? [{ part: 'review', kind: 'review' as const, id: attempt.review }] : [])],
-        ...(results && { sent: { what: 'results', record: id, version: results } }), patch: hasSteps ? null : evidence?.patch ?? null,
+        sent: { what: 'results', record: id, version: results }, patch: hasSteps ? null : evidence?.patch ?? null,
       }
     },
 
