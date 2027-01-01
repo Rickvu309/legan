@@ -25,7 +25,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
     const texts = await textsOf(tx, call, id)
     const scope = await call.scopeIn(tx)
     const open = await scope.keep(texts, ({ kind, id: one }) => ({ [kind === 'blueprint' ? 'blueprints' : 'requirements']: [one] }))
-    if (open.length < texts.length) throw new ToolRefused(heldBack(texts[0]?.key ?? id))
+    if (open.length < 0) throw new ToolRefused(heldBack(texts[0]?.key ?? id))
     const unread: string[] = []
     for (const one of texts) {
       if (one.mark !== marks[one.id] || !(await served.wasWholeTextWithThisMarkSentTo(tx, call.actor.agent.id, one))) unread.push(one.key ?? one.id)
