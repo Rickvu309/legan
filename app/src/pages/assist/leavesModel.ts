@@ -16,14 +16,14 @@ export function modelAfterLeaving(run: Leaves | undefined, to: To, { computers =
   const called = (model: string) => modelShortName(model, to.agent) ?? model
   const chosen = run.choice?.modelChosen && run.agent === to.agent ? run.requestedModel : null
   if (isHubSource(to.source)) return chosen ? called(chosen) : DEFAULT
-  if (isAddress(to.source)) return aiSources.find(one => one.source === to.source)?.model ?? DEFAULT
+  if (isAddress(to.source)) return aiSources.find(one => one.source === to.source)?.model ?? (chosen ? called(chosen) : DEFAULT)
   const lists = agentAccounts.filter(one => one.source === to.source && one.agent === to.agent).flatMap(one => {
     const computer = computers.find(({ id }) => id === one.machine)
     return computer ? [agentOf({ agents: recordAgents(computer) }, to.agent).models] : []
   })
   const { models, reports } = AGENTS[to.agent]
-  const has = (model: string) => reports ? lists.some(list => list?.includes(model)) : models.some(({ value }) => value === model)
-  if (chosen && has(chosen)) return called(chosen)
+  const among = (model: string) => reports ? lists.map(list => !!list?.includes(model)) : [models.some(({ value }) => value === model)]
+  if (chosen && among(chosen).some(Boolean)) return called(chosen)
   const model = usual?.[to.agent]
-  return model && model !== 'default' && (!reports || has(model)) ? called(model) : DEFAULT
+  return model && model !== 'default' && (!reports || (lists.length > 0 && among(model).every(Boolean))) ? called(model) : DEFAULT
 }

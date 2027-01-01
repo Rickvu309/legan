@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AgentRun } from '../../../../shared/index.ts'
+import { modelShortName } from '../../lib/agent/computer.ts'
 import { modelAfterLeaving } from './leavesModel.ts'
+
+type LeavingCase = { name: string; lists: string[][]; chosen: boolean; usual?: string; to: 'account' | 'address' | 'plain address'; gives: string | null }
+
+const LEAVING = JSON.parse(readFileSync(new URL('../../../../server/src/modules/runs/testing/leavingCases.json', import.meta.url), 'utf8')) as LeavingCase[]
 
 const known = {
   computers: [{ id: 'desk', name: 'Desktop', agents: [{ id: 'codex', name: 'Codex', version: '1', model: null, models: ['gpt-6-luna'] }] }],
@@ -27,4 +33,15 @@ test('a job that leaves a hub or an own address says which model it goes on with
 test('a job at a plain account says nothing about the model', () => {
   assert.equal(modelAfterLeaving(ran('claude/mark/two', 'claude', 'opus'), claude, known), null)
   assert.equal(modelAfterLeaving(undefined, claude, known), null)
+})
+
+for (const { name, lists, chosen, usual, to, gives } of LEAVING) test(`the page names the model that the server sends: ${name}`, () => {
+  const all = {
+    computers: lists.map((models, at) => ({ id: `desk-${at}`, name: `Desk ${at}`, agents: [{ id: 'codex', name: 'Codex', version: '1', model: null, models }] })),
+    agentAccounts: lists.map((_, at) => ({ id: `a-${at}`, machine: `desk-${at}`, agent: 'codex', source: codex.source })),
+    aiSources: [{ id: 'b', machine: 'desk-0', agent: 'codex', source: 'asrc_other', model: 'big-model' }, { id: 'c', machine: 'desk-0', agent: 'codex', source: 'asrc_plain', model: null }],
+    usual: usual ? { codex: usual } : {},
+  } as unknown as Parameters<typeof modelAfterLeaving>[2]
+  const source = { account: codex.source, address: 'asrc_other', 'plain address': 'asrc_plain' }[to]
+  assert.equal(modelAfterLeaving(ran('asrc_first', 'codex', 'gpt-6-luna', chosen), { source, agent: 'codex' }, all), gives ? modelShortName(gives) ?? gives : 'its default model')
 })

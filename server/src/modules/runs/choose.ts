@@ -169,9 +169,10 @@ const names = (source: string | null | undefined): boolean => isAddress(source ?
 
 function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
   if (!pick || pick.model !== undefined) return pick ?? null
-  const to = [...known.places, ...known.named ?? []].find(place => place.source === pick.source || place.own === pick.source)
-  const agent = to?.agent
-  if (earlier?.modelChosen && (!agent || agent === earlier.agent) && (!names(earlier.source) || knowsModel(to, earlier.model))) return { ...pick, model: earlier.model }
+  const all = [...known.places, ...known.named ?? []].filter(place => place.source === pick.source || place.own === pick.source)
+  const agent = all[0]?.agent
+  const knows = all.some(place => knowsModel(place, earlier?.model ?? null))
+  if (earlier?.modelChosen && (!agent || agent === earlier.agent) && (!names(earlier.source) || knows)) return { ...pick, model: earlier.model }
   if (names(pick.source)) return { ...pick, model: null }
   const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
   const model = keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model
