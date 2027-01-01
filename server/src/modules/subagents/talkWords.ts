@@ -10,6 +10,7 @@ const REFUSED: Readonly<Record<Refusal | 'plan_limit', string>> = {
   not_agreed: 'You have to agree first, and there was no yes to this.',
   chat_closed: 'The chat that asked may no longer use that chat.',
   chat_deleted: 'That chat was deleted.',
+  files_closed: 'One of its files was deleted or is private now.',
   costs: 'Its AI may cost money for each use, and you didn’t name that chat with @.',
   not_for_work: 'That chat takes no work from other chats.',
   plan_limit: 'Its AI account has reached its limit.',

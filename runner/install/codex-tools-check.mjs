@@ -24,6 +24,8 @@ const NAMES = ['find_chats', 'start_subagent', 'read_chat']
 const GIVEN = NAMES.slice(0, 2)
 const WAIT_MS = 15000
 const LATE_MS = 8000
+const CASE_MS = 90000
+const CLOSE_MS = 5000
 const PROGRAM = `import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const [name, file] = process.argv.slice(2)
@@ -167,6 +169,7 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
   let kill
+  let limit
   const elsewhere = await toolServer({ key })
   const server = await toolServer({ key, hangs, late, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
   const forHome = list => list.map(step => typeof step === 'function' ? step(home) : step)
@@ -185,13 +188,20 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     if (tools) await door.open(tools.opens)
     const { file, prefix } = resolveCommand(program)
     const from = Date.now()
-    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
-    kill = () => process.kill(-child.pid, 'SIGKILL')
+    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    kill = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') } }
     let out = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => { out += bytes })
     child.stdin.on('error', () => {})
     child.stdin.end(ASKED)
-    const [code] = await once(child, 'close')
+    const isOver = new Promise(ok => { limit = setTimeout(ok, CASE_MS, 'over') })
+    const closed = once(child, 'close')
+    if (await Promise.race([closed, isOver]) === 'over') {
+      kill()
+      await Promise.race([closed, sleep(CLOSE_MS)])
+      throw new Error(`${slug}, ${name}: not done after ${CASE_MS / 1000} s, so it was ended. Requests to the model: ${model.state.bodies.length}. Requests to Legan: ${server.heard.map(({ method }) => method).join(', ') || 'none'}. It said last: ${out.slice(-2000).replaceAll(key, 'the key').replaceAll(door.secret, 'the key') || 'nothing'}`)
+    }
+    const [code] = await closed
     const ms = Date.now() - from
     door.close()
     const holds = text => [key, door.secret].some(one => text.includes(one))
@@ -202,6 +212,7 @@ async function work(base, { program, slug, name, steps, childSteps = [], given =
     const steps = out.split('\n').flatMap(createCodexParser({ cwd: folder })).filter(({ type }) => type === 'step').map(({ tool }) => tool)
     return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: holds(bodies), keyKept: holds(out) || files.length > 0, last: out.slice(-400) }
   } finally {
+    clearTimeout(limit)
     door.close()
     server.close()
     elsewhere.close()
@@ -231,7 +242,10 @@ async function main() {
     console.log(`Tested with ${version} on ${process.platform}: ${models.join(' ')}`)
     expect(models.length, 'there is a model to test with')
     for (const slug of models) {
-      const run = (name, spec) => work(base, { program, slug, name, ...spec })
+      const run = (name, spec) => {
+        console.log(`start  ${slug}: ${name}`)
+        return work(base, { program, slug, name, ...spec })
+      }
       const says = (ok, what, detail) => expect(ok, `${slug}: ${what}`, detail)
       const steps = [search, find, legan('refused', 'start_subagent'), legan('kept', 'read_chat'), other('planted'), other('plugged'), printsKeys]
       const usual = await run('given', { steps })

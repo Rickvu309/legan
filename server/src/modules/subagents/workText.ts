@@ -16,6 +16,7 @@ const REFUSED = {
   not_agreed: 'the person has to agree first now, and has not agreed to this',
   chat_closed: 'this chat may no longer use that chat',
   chat_deleted: 'that chat was deleted',
+  files_closed: 'one of the files that you sent was deleted or is private now',
   costs: 'its AI may cost money for each use, and the person didn’t name that chat with @ in this request',
   not_for_work: 'that chat takes no work from other chats',
 }
