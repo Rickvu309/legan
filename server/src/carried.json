@@ -1,0 +1,1 @@
+[["no lock for the id", "src/modules/workspace/agent/projects.ts", "await lockAccount(tx, workspace)\n      const base", "const base"], ["links not named", "src/modules/mcp/tools/projects.ts", "const links: Named = written?.links ?? {}", "const links: Named = {}"]]
