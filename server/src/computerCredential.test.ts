@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkTargets } from '../../shared/index.ts'
+import { oneBefore, SHARED_FROM } from './modules/machines/testing/install.ts'
 import { parseId } from './platform/index.ts'
 import { invitedWorkspace } from './testing/invited.ts'
 import { REPO, SHARED_REPORT, standInComputer } from './testing/standInComputer.ts'
@@ -9,7 +10,7 @@ test('a shared computer advertises and claims only builds for configured AI addr
   const place = await invitedWorkspace()
   const { owner, member, named, computers, runs, fresh, platform } = place
   Object.assign(member.headers, named(member))
-  const report = { ...SHARED_REPORT, commands: true, version: '0.2.270' }
+  const report = { ...SHARED_REPORT, commands: true, version: SHARED_FROM }
   const bench = await standInComputer(place, owner, 'Desk', report)
   const machine = parseId('mach', bench.machineId)
   assert.ok(machine)
@@ -35,10 +36,10 @@ test('a shared computer advertises and claims only builds for configured AI addr
   await bench.claim()
   await assert.rejects(enable(), { code: 'shared_sandbox' })
   report.commands = true
-  report.version = '0.2.269'
+  report.version = oneBefore(SHARED_FROM)
   await bench.claim()
   await assert.rejects(enable(), { code: 'shared_update' })
-  report.version = '0.2.270'
+  report.version = SHARED_FROM
   report.sharedLinux = false
   await bench.claim()
   await assert.rejects(enable(), { code: 'shared_platform' })
@@ -60,10 +61,10 @@ test('a shared computer advertises and claims only builds for configured AI addr
     startedBy: member.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(), message: 'Build it.', prompt: 'Build it.', machineId: machine,
     pick, work: { action: 'build', order: 'work-order', key: 'WO-1', attempt: 1, title: 'Build', repository: REPO, account: source.id, proxy: null },
   })
-  report.version = '0.2.269'
+  report.version = oneBefore(SHARED_FROM)
   assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
   assert.equal(await blocked(), 'shared_update')
-  report.version = '0.2.270'
+  report.version = SHARED_FROM
   report.commands = false
   assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
   assert.equal(await blocked(), 'shared_sandbox')

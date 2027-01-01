@@ -35,7 +35,7 @@ const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
+const startBody = z.object({ requestId, resolve: z.literal(true).optional(), pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -121,9 +121,9 @@ export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>,
 
 export type Starts = {
   place(own: BuildSession, projectId: string, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
-  read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
+  read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
-  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
+  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Prepared>
   start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; background?: boolean }): Promise<WorkAttempt>
 }
 
@@ -168,10 +168,10 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return allAnswers(sent, before?.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
   }
 
-  const read: Starts['read'] = async (tx, accountId, id, { anyway = false, moves } = {}) => {
+  const read: Starts['read'] = async (tx, accountId, id, { anyway = false, moves, resolve } = {}) => {
     const order = await store.read(accountId, 'workOrders', id, tx)
     const last = order && await lastReviewed(tx, accountId, order.data as WorkOrder)
-    const inputs = await orders.startAttempt(tx, accountId, id, { moves }).catch((error: unknown) => refusalOf(error) && null)
+    const inputs = await orders.startAttempt(tx, accountId, id, { moves, resolve }).catch((error: unknown) => refusalOf(error) && null)
     const waits = inputs && !anyway && (await unmergedOf({ records, store }, tx, accountId, inputs.order)).length > 0
     return { last: last?.attempt ?? null, inputs: waits ? null : inputs }
   }
@@ -217,7 +217,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   }
 
   const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {
-    const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
+    const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves, resolve: asked.resolve })
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
@@ -230,16 +230,20 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const latestAttempt = order.latestAttempt ? await factIn(records, tx, accountId, 'workAttempts', order.latestAttempt) : null
     const knownPull = lastDelivery?.pullRequest ?? null
     if (followsPull(knownPull, lastDelivery, latestAttempt) && knownPull?.state === 'merged') throw new HttpError(409, 'work_order_delivered', `Pull request #${knownPull.number} was merged. Make a new work order for more changes.`)
-    const onto = followOnto(knownPull, lastDelivery, latestAttempt)
+    const pull = followOnto(knownPull, lastDelivery, latestAttempt)
+    const resolving = asked.resolve || order.continuesResolution
+    if (resolving && !pull) throw new HttpError(409, 'pull_request_closed', 'Open the pull request again before resolving conflicts.')
+    const onto = pull && { ...pull, ...(resolving && { resolve: true as const }) }
+    if (asked.moves && resolving && (!latestAttempt?.onto?.resolve || !knownPull || !startsOn(latestAttempt.onto, knownPull))) throw new HttpError(409, 'pull_request_moved', 'The pull request changed. Build again to keep its new commits.')
     if (onto && stillReading(latestAttempt, lastDelivery, knownPull, await pullOf(tx, accountId, id))) throw new HttpError(409, 'pull_request_moved', reading(onto.number))
     const { asked: feedback, open, github: requested = [] } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map(), asked.moveCode)
-    const fresh = asked.from === 'default_branch'
+    const fresh = asked.from === 'default_branch' || (lastDelivery?.reason === 'target_rewritten' && !!found && lastDelivery.attempt === attemptId(id, found.earlier.attempt))
     const goesOn = asked.from === 'unfinished' || asked.moveCode?.unfinished ? await unfinishedFor({ records, platform, machines, runs }, tx, accountId, person, order, target.machine, asked.moveCode) : null
-    const sameStart = (held: WorkAttempt['onto'] | null) => onto && knownPull ? !!held && startsOn(held, knownPull) : !held
+    const sameStart = (held: WorkAttempt['onto'] | null) => onto && knownPull ? !!held && held.resolve === onto.resolve && startsOn(held, knownPull) : !held
     if (goesOn && !sameStart(goesOn.attempt.onto)) throw new HttpError(409, 'unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
-    const old = onto && machines.tooOldToFollow(target.machineName, computer?.data, !!goesOn)
+    const old = onto && machines.tooOldToFollow(target.machineName, computer?.data, !!goesOn, onto.resolve)
     if (old) throw new HttpError(409, 'runner_outdated', old)
     const landed = !!found && lastDelivery?.state === 'delivered' && lastDelivery.attempt === attemptId(id, found.earlier.attempt)
     const previous = onto && !fresh && !landed && found?.onto?.number === onto.number ? found.earlier.attempt : null
@@ -251,7 +255,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const written = prepared?.written
     if (written instanceof HttpError) throw written
     if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
-    const told = { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
+    const told = { inputs, resolving: !!onto?.resolve, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
     const leftBehind = goesOn?.attempt.n ?? previous
     const fallback = onto ? { onto, ...(leftBehind && { leftBehind }) } : {}
     const kept = onto ? { keeps: onto.number } : {}
@@ -268,6 +272,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     }))
     const { prompt, otherPrompt, github } = withGithub(basePrompt, other?.prompt ?? null, ordered)
     const missing = previous ? { attempt: previous, how: 'summary' as const } : null
+    if (onto?.resolve && (goesOn || carry) && !from && !otherPrompt) throw new HttpError(409, 'commit_missing', 'The earlier resolution couldn’t reach this computer. Choose the computer that has it.')
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,

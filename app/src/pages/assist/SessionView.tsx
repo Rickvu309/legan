@@ -70,6 +70,7 @@ import { lineAloud } from './waitingLine.ts'
 import { EditedAnswer } from './EditedAnswer.tsx'
 import { OtherModel } from './OtherModel.tsx'
 import { TOGETHER } from './joinChoices.ts'
+import { FromMain } from './FromMain.tsx'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
@@ -357,6 +358,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           </div>
         )
       })}
+      <FromMain session={session} />
       <WaitingLine session={session} line={line} box={replyBox} />
     </div>
   )

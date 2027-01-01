@@ -118,7 +118,11 @@ function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compa
 
 const since = z.object({ patch: uploaded, files: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), cut: z.literal(true).optional() })
 
+const resolution = z.object({ versions: uploaded.unwrap(), sides: z.array(z.enum(['pull', 'target', 'both'])).min(1).max(50), target: line(300), empty: z.boolean() })
+
 const evidence = z.object({
+  resolution: resolution.optional(),
+  conflicts: z.array(line(300)).min(1).max(50).optional(),
   repository: line(300),
   base: commit,
   head: commit.nullable(),
@@ -295,7 +299,10 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
-  const files = [found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
+  if (!!work.onto?.resolve !== !!found.data.conflicts) return null
+  const resolved = found.data.resolution
+  if (resolved?.sides.length !== found.data.conflicts?.length || (resolved && work.onto?.target && resolved.target !== work.onto.target)) return null
+  const files = [resolved?.versions ?? null, found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
   const { unchanged, fits: trial, ...rest } = found.data
   const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }

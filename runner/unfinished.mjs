@@ -111,11 +111,11 @@ async function treeOf(place, start, objects, most) {
   return { tree: await mine(['write-tree'], what), left: secret.length }
 }
 
-export async function commitUnfinished(place, { base, start, key, attempt, title }, { objects, identity, secrets, signal, most = MOST }) {
+export async function commitUnfinished(place, { base, start, key, attempt, title, resolve }, { objects, identity, secrets, signal, most = MOST }) {
   const { own, mine } = place
   for (const folder of [place.temp, place.ownHome]) if (!isFolder(folder)) mkdirSync(folder, { recursive: true })
   const { tree, left } = await treeOf(place, start, objects, most)
-  if (tree === await mine(['rev-parse', `${start}^{tree}`]) || tree === await mine(['rev-parse', `${base}^{tree}`])) return { ...NOTHING, ...(left && { left }) }
+  if (!resolve && (tree === await mine(['rev-parse', `${start}^{tree}`]) || tree === await mine(['rev-parse', `${base}^{tree}`]))) return { ...NOTHING, ...(left && { left }) }
   const words = `Unfinished: ${typeof title === 'string' && title.replace(/\s+/g, ' ').trim() || key}`
   const commit = await mine(['commit-tree', tree, '-p', base, '-m', words, '-m', `${key}, attempt ${attempt}. This build did not finish, and nothing checked it.`], 'Couldn’t save the unfinished code', { env: identity })
   const { files } = await filesIn(own, commit, base, { limits: most, secrets, signal })

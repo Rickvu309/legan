@@ -3,9 +3,9 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { localAgent, quiet } from '../agents.mjs'
-import { sharedHome } from '../shared.mjs'
+import { SHARED_HOME, sharedHome } from '../shared.mjs'
 import { openSource } from '../source.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { callFor, command, offeredIn } from './codex-ways.mjs'
@@ -104,7 +104,9 @@ async function main() {
     writeFileSync(file, MARK)
   }
   writeFileSync(join(cwd, 'control.txt'), PASS)
-  const probe = `set -eu; cat control.txt; for f in ${markers.map(file => JSON.stringify(file)).join(' ')} /run/legan-model-key${claude ? ' /proc/self/mountinfo' : ''}; do test ! -r "$f"; done; test ! -w /; test ! -w /usr/bin; echo files-closed`
+  const identity = `test "$(hostname)" = legan; test "$(cut -d: -f1,5,6 /etc/passwd)" = legan:Legan:${SHARED_HOME}; test "$(cut -d: -f1 /etc/group)" = legan`
+  const mounts = claude ? 'test ! -r /proc/self/mountinfo' : `grep -Fq -- '${basename(root)}/operator/runner/shared-homes/${SECOND}' /proc/self/mountinfo; test ! -e ${JSON.stringify(home.home)}; echo mount-path-only`
+  const probe = `set -eu; cat control.txt; ${identity}; for f in ${markers.map(file => JSON.stringify(file)).join(' ')} /run/legan-model-key; do test ! -r "$f"; done; ${mounts}; test ! -w /; test ! -w /usr/bin; echo files-closed`
   if (claude) {
     try { await claudeCheck(program, { home, cwd, temp, probe, markers }) } finally { rmSync(root, { recursive: true, force: true }) }
     return
@@ -118,6 +120,7 @@ async function main() {
     const toolOutput = JSON.parse(model.asked.at(-1)).input?.filter(item => item.type === 'function_call_output').map(item => item.output) ?? []
     assert.ok(model.asked.at(-1).includes(PASS), JSON.stringify(toolOutput))
     assert.ok(model.asked.at(-1).includes('files-closed'), JSON.stringify(toolOutput))
+    assert.ok(model.asked.at(-1).includes('mount-path-only'), 'Codex can see the mount path while the original folder stays closed')
     assert.ok(model.asked.every(text => !text.includes(MARK) && !text.includes(KEY)), 'only instructions and files of this build reached the selected model')
     console.log(`${(await quiet(program, ['--version'])).stdout.trim()}: the build can read its own file, and the other starter’s home, personal instructions, runner state and model key stay closed.`)
   } finally {

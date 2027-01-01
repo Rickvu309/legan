@@ -759,7 +759,7 @@ export function createRunner({
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
-        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address, ...(job.shared && { shared: job.shared }) })
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address, ...(job.shared && { shared: job.shared }) })
         dispatch(run, { type: 'spawned' })
       },
       onEnded(over) {
@@ -786,7 +786,7 @@ export function createRunner({
     const starter = sharedStarter(run.job)
     return {
       id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
-      repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
+      repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
       ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository), sharedProgram: commands[run.agent] }),
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),

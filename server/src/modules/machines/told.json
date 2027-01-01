@@ -390,6 +390,15 @@
       "kind": "by model and kind of work"
     }
   },
+  "../runs/work.ts resolution": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "versions": "all three versions of each conflicted file",
+      "target": "the target branch",
+      "sides": "which side was kept",
+      "empty": "whether any changes remain"
+    }
+  },
   "../runs/work.ts evidence": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -398,6 +407,8 @@
       "head": "the branch and its commits",
       "branch": "the branch and its commits",
       "files": "the list of changed files",
+      "resolution": "all three versions of each conflicted file",
+      "conflicts": "the names of files that had conflicts",
       "patch": "the changes themselves",
       "patchTruncated": "if something was hidden or cut",
       "redacted": "if something was hidden or cut",
