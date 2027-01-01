@@ -1152,6 +1152,11 @@ const UNFINISHED = `(state in ('queued', 'running', 'waiting_input') or ${isMovi
 
 export type Going = { asked: RunId; runs: RunId[] }
 
+async function nextBuild(q: Queryable, row: RunRow, next: RunId, lock: boolean): Promise<RunRow | null> {
+  const found = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work->>'action' = 'build'${lock ? ' for update' : ''}`, [row.account_id, next])
+  return found?.started_by === row.started_by ? found : null
+}
+
 async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
   const { rows: links } = await q.query<RunLink>(
     `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool,
@@ -1166,7 +1171,11 @@ async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunI
   const going: Array<Going & { row: RunRow }> = []
   for (const work of works) {
     const last = work.runs.at(-1)
-    const row = last && byId.get(last)
+    let row = last && byId.get(last)
+    while (row?.work?.action === 'build' && row.moving?.next) {
+      row = await nextBuild(q, row, row.moving.next, lock) ?? undefined
+      if (row) work.runs.push(row.id)
+    }
     if (row && (LIVE.includes(row.state) || row.state === 'lost' || isMoving(row) || (await stillAsks(q, row)))) going.push({ ...work, row })
   }
   return going
@@ -3587,10 +3596,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const askBuildMove = (tx: Tx, row: RunRow, key: string) => platform.outbox.add(tx, BUILD_MOVE_TOPIC, `${row.id}:${key}`, { accountId: row.account_id, runId: row.id } satisfies MoveAsked)
 
-  async function heldBuild(tx: Tx, accountId: AccountId, runId: RunId): Promise<RunRow> {
+  async function heldBuild(tx: Tx, accountId: AccountId, runId: RunId, sessions?: string[]): Promise<RunRow> {
     const found = await find(accountId, runId, tx)
     if (found?.work?.action !== 'build') throw notFound()
-    await lockSession(tx, accountId, found.session_id)
+    if (sessions) await lockSessions(tx, accountId, [found.session_id, ...sessions])
+    else await lockSession(tx, accountId, found.session_id)
     return (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId]))!
   }
 
@@ -3624,8 +3634,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       let last = row
       if (row.work?.action === 'build') {
         while (last.moving?.next) {
-          const next = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work->>'action' = 'build' for update`, [accountId, last.moving.next])
-          if (!next || next.started_by !== row.started_by || next.session_id !== row.session_id || (person !== null && await sourceClosed(tx, next))) return null
+          const next = await nextBuild(tx, last, last.moving.next, true)
+          if (!next || (person !== null && await sourceClosed(tx, next))) return null
           last = next
         }
         await stopRow(tx, last)

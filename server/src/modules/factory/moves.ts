@@ -59,10 +59,12 @@ export function createMoves(factory: Factory): Lane {
 
   const attemptIn = (tx: Tx, accountId: Asked['accountId'], id: string) => factIn(records, tx, accountId, 'workAttempts', id)
 
-  const start = (asked: Asked, { order: id, attempt: n }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
+  const start = (asked: Asked, { order: id, attempt: n, person }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
     const { accountId } = asked
     const order = await orders.lock(tx, accountId, id)
-    const move = await moves.find(tx, { ...asked, lock: true })
+    const sessions = await runs.buildSessions(tx, accountId, person, [id])
+    const { sessionId, openBuilds } = sessions.get(id)!
+    const move = await moves.find(tx, { ...asked, lock: [sessionId, ...openBuilds.map(run => run.session)] })
     const attempt = await attemptIn(tx, accountId, attemptId(id, n))
     if (!move || !attempt) return null
     if (order.attempts !== n) throw new HttpError(409, 'newer_attempt', `A newer attempt of ${order.key} has already started.`)
@@ -70,9 +72,10 @@ export function createMoves(factory: Factory): Lane {
     await requireOn(buildGate, tx, accountId)
     const next = nextOf(move, attempt, clock.now())
     if ('waits' in next) return next
-    const { pick, person, machine, account, picked } = move
+    if (move.person !== person) throw new MoveChanged()
+    const { pick, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
-    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared)
+    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared, { builds: { ...oneBuild(factory, tx, accountId, person), sessions } })
     const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
     if (ended === 'over') throw new MoveOver()
     if (ended === 'changed') throw new MoveChanged()

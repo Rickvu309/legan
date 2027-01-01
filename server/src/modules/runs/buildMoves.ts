@@ -24,7 +24,7 @@ type Stood = Pick<BuildMove, 'began' | 'cut' | 'unfinished' | 'initial'>
 
 export type BuildMoves<View> = {
   begin(tx: Tx, asked: Asked & { person: AccountId; pick: SourcePick | null }, place: BuildPlace, beforeStop: () => Promise<void>): Promise<View>
-  find(tx: Tx, asked: Asked & { lock?: true }): Promise<BuildMove | null>
+  find(tx: Tx, asked: Asked & { lock?: string[] }): Promise<BuildMove | null>
   wait(tx: Tx, asked: Asked, waits: MoveWait | null): Promise<void>
   fresh(tx: Tx, asked: Asked & { person: AccountId }): Promise<View>
   moved(tx: Tx, asked: Asked, stood: Stood, next: RunId): Promise<'moved' | 'over' | 'changed'>
@@ -37,7 +37,7 @@ type Deps<R extends Row, View> = {
   db: Queryable
   now(): Date
   read(tx: Tx, accountId: AccountId, runId: RunId): Promise<R | null>
-  build(tx: Tx, accountId: AccountId, runId: RunId): Promise<R>
+  build(tx: Tx, accountId: AccountId, runId: RunId, sessions?: string[]): Promise<R>
   mayMove(row: R, person: AccountId): void
   endQueued(tx: Tx, row: R): Promise<void>
   settle(tx: Tx, row: R): Promise<void>
@@ -88,7 +88,7 @@ export function createBuildMoves<R extends Row, View>({ db, now, read, build, ma
     },
 
     async find(tx, { accountId, runId, lock }) {
-      const row = await (lock ? build : read)(tx, accountId, runId)
+      const row = lock ? await build(tx, accountId, runId, lock) : await read(tx, accountId, runId)
       if (row?.moving?.state !== 'starting' || row.work?.action !== 'build') return null
       const { pick, person, machine, account, picked, fresh } = row.moving
       return {
