@@ -5,6 +5,7 @@ import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { hiding, redact } from './redact.mjs'
+import { validOptions } from './pull-options.mjs'
 import { repositoryKey } from './repos.mjs'
 
 const TIMEOUT_MS = 2 * 60 * 1000
@@ -14,7 +15,7 @@ const KILL_AGAIN_MS = 100
 const GIVE_UP_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
-const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
+const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository,baseRefName,isDraft'
 const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isDraft mergeable reviewDecision statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
 const NAME_MAX = 200
 const URL_MAX = 500
@@ -127,7 +128,7 @@ function pullRequestOf(raw, name) {
   if (!Number.isSafeInteger(number) || number < 1 || !named || !['open', 'merged', 'closed'].includes(state) || !COMMIT.test(raw.headRefOid)) {
     throw new Failed('pull_request_refused', `GitHub's answer about the pull request on ${name} wasn't one Legan could read. Try again.`)
   }
-  return { url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
+  return { ...(raw.baseRefName && { target: raw.baseRefName }), ...(raw.isDraft && { draft: true }), url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
 }
 
 const erred = (errors, field) => Array.isArray(errors) && errors.some(error => Array.isArray(error?.path) && error.path.includes(field))
@@ -279,6 +280,39 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       if (result.code !== 0) throw gitFailure(result, 'to read its branches')
       return result.stdout.split('\n').map(l => l.split('\t')).find(([, ref]) => ref === `refs/heads/${branch}`)?.[0] ?? null
     },
+    async checkTarget(target, head, branch) {
+      const tip = await this.remoteHead(target)
+      if (!COMMIT.test(tip ?? '') || target === branch) throw new Failed('pull_request_refused', `Choose an existing target branch other than ${branch}. Nothing was pushed.`)
+      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${target}`])
+      if (fetched.code !== 0) throw gitFailure(fetched, 'to read the target branch')
+      const range = await runGit(['--no-replace-objects', 'rev-list', '--max-count=2', head, `^${tip}`])
+      if (range.code !== 0 || range.stdout.trim() !== head || await this.remoteHead(target) !== tip || (await runGit(['rev-parse', '--is-shallow-repository'])).stdout.trim() !== 'false') {
+        throw new Failed('pull_request_refused', `Legan couldn’t verify that a pull request into ${target} would contain only the accepted commit. Nothing was pushed. Choose another branch.`)
+      }
+    },
+    async checkReviewers(pull, reviewers) {
+      try {
+        const { reviewRequests, reviews } = await askGh(['pr', 'view', String(pull.number), '-R', `github.com/${name}`, '--json', 'reviewRequests,reviews'])
+        const known = new Set([...reviewRequests.map(request => request.login), ...reviews.map(review => review.author?.login)].filter(Boolean).map(login => login.toLowerCase()))
+        const unasked = reviewers.filter(login => !known.has(login.toLowerCase()))
+        return unasked.length ? { ...pull, unasked } : pull
+      } catch (error) {
+        if (error instanceof Stopped) throw error
+        return { ...pull, unconfirmed: reviewers }
+      }
+    },
+    async askReviewers(pull, reviewers) {
+      const unasked = []
+      for (const login of reviewers) {
+        try {
+          await runGh(['api', `repos/${name}/pulls/${pull.number}/requested_reviewers`, '--hostname', 'github.com', '-X', 'POST', '-f', `reviewers[]=${login}`])
+        } catch (error) {
+          if (error instanceof Stopped) throw error
+          unasked.push(login)
+        }
+      }
+      return unasked.length ? { ...pull, unasked } : pull
+    },
     async pullRequests(branch) {
       const list = await askGh(['pr', 'list', '-R', `github.com/${name}`, '--head', branch, '--state', 'all', '--json', FIELDS])
       return list.filter(pr => pr.headRefName === branch && !pr.isCrossRepository).map(pr => pullRequestOf(pr, name))
@@ -337,7 +371,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const refusal = result.stdout.split('\n').slice(0, -1).find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
       throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
     },
-    open: ({ branch, base, title, body }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', base, `--title=${title}`, '--body-file', '-'], { input: body, failing: 'GitHub refused the pull request.' }),
+    open: ({ branch, base, title, body, options }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', base, `--title=${title}`, '--body-file', '-', ...(options?.draft ? ['--draft'] : [])], { input: body, failing: 'GitHub refused the pull request.' + (options?.draft ? ' Check whether this repository supports drafts.' : '') }),
   }
 }
 
@@ -362,7 +396,14 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
   const github = connect({ repo, name, commands, signal, timeoutMs, log, secrets })
 
+  const options = work.options
+  if (options !== undefined && (work.onto || work.pullRequest || !validOptions(options))) throw new Failed('pull_request_refused', 'Check the target branch and GitHub usernames. Nothing was pushed.')
+  let base
   async function withFacts(pullRequest) {
+    if (pullRequest.target) {
+      base ??= await github.defaultBranch()
+      if (pullRequest.target !== base) pullRequest.otherBranch = true
+    }
     if (pullRequest.state !== 'open') return pullRequest
     const [owner, repoName] = name.split('/')
     const read = async () => {
@@ -396,7 +437,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   onStep('Checking the repository')
   await github.checkRemote()
   await github.checkCommit(work.head)
-  const base = await github.defaultBranch()
+  base = await github.defaultBranch()
   if (work.branch === base) throw new Failed('push_refused', `${work.branch} is the default branch of ${name}. Legan never pushes to it.`)
 
   async function followOnto() {
@@ -406,6 +447,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     const raw = await github.viewPull(number)
     if (raw?.isCrossRepository === true) throw new Failed('pull_request_refused', `Pull request #${number} is from a fork, so Legan left it alone.`)
     const pull = pullRequestOf(raw, name)
+    if (work.onto.target && pull.target !== work.onto.target) throw new Failed('pull_request_moved', `Pull request #${number} now targets another branch. Check GitHub and build again.`)
     if (pull.state !== 'open') throw new Failed('pull_request_closed', `Pull request #${number} is ${pull.state}, so Legan left it alone.`)
     if (!isBuildBranch(pull.branch) || pull.branch === base) throw new Failed('push_refused', pull.branch === base ? `${pull.branch} is the default branch of ${name}. Legan never pushes to it.` : `Pull request #${number} is on ${pull.branch}, which is not a Legan branch, so nothing was pushed.`)
     const live = await github.tipOf(number)
@@ -439,17 +481,44 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     return plan
   }
 
+  const target = options?.target
+  const linked = async (pull, created) => {
+    if (target && pull.state === 'open') {
+      try {
+        if (pull.target !== target || pull.head !== work.head) pull.targetChanged = true
+        else await github.checkTarget(target, work.head, work.branch)
+      } catch (error) {
+        if (error instanceof Stopped) throw error
+        pull.targetChanged = true
+      }
+    }
+    if (options?.reviewers) {
+      pull = created && pull.state === 'open'
+        ? await github.askReviewers(pull, options.reviewers)
+        : await github.checkReviewers(pull, options.reviewers)
+    }
+    return done(await withFacts(pull))
+  }
   const plan = await look()
-  if (plan.step === 'link') return done(await withFacts(plan.pullRequest))
+  if (plan.step === 'link') return linked(plan.pullRequest, false)
+  if (target && plan.step === 'push') await github.checkTarget(target, work.head, work.branch)
   if (plan.step === 'push') {
     onStep(`Pushing ${work.branch}`)
     await github.push(work.head, work.branch)
   }
   onStep('Opening the pull request')
-  const refused = await github.open({ ...work, base }).then(() => null, error => error)
+  if (target) {
+    try {
+      await github.checkTarget(target, work.head, work.branch)
+    } catch (error) {
+      if (error instanceof Stopped) throw error
+      throw new Failed('pull_request_refused', `The branch was pushed, but no pull request was opened. Legan couldn’t verify that only the accepted commit would go into ${target}. Check the target branch and try again.`)
+    }
+  }
+  const refused = await github.open({ ...work, base: target ?? base }).then(() => null, error => error)
   if (refused instanceof Stopped) throw refused
   const after = await look().catch(error => { throw refused ?? error })
-  if (after.step === 'link') return done(await withFacts(after.pullRequest))
+  if (after.step === 'link') return linked(after.pullRequest, !refused)
   throw refused ?? new Failed('pull_request_refused', "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.")
 }
 

@@ -109,6 +109,7 @@ function pullAnswer(error: string | null) {
     const title = limit?.[1] ? 'Legan couldn’t confirm the pull request' : 'GitHub’s hourly limit is used up'
     return { title, uncertain: true, hourly: true, prefix: limit?.[1] ?? '', minutes: limit?.[2] ? Number(limit[2]) : undefined }
   }
+  if (error?.startsWith('The branch was pushed, but no pull request was opened.')) return { title: UNFINISHED, uncertain: false }
   if (!error || error.startsWith(REFUSED)) return { title: 'GitHub refused the pull request', uncertain: false }
   if (error.startsWith("The account signed in to gh on this computer can't see ") || /^\S+\/\S+ has no branch on GitHub yet,/.test(error)) return { title: UNFINISHED, uncertain: false }
   if (error.startsWith('GitHub took the pull request') || error.startsWith("GitHub's answer about the pull request on ") || error.startsWith('The computer reported a pull request that isn’t for ')) {
@@ -166,7 +167,7 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   },
   opened_late: ({ computer }, _error, pull) => lateWords(computer, pull),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
-  pull_request_moved: () => ({ title: 'The pull request has new commits', text: `Nothing was changed on GitHub. Build again on top of them. ${REVIEWED_AGAIN}`, act: 'build' }),
+  pull_request_moved: (_place, error) => / now targets another branch\./.test(error ?? '') ? { title: 'The pull request targets another branch', text: `Nothing was changed on GitHub. Build again for that branch, or set the branch back on GitHub first. ${REVIEWED_AGAIN}`, act: 'build' } : ({ title: 'The pull request has new commits', text: `Nothing was changed on GitHub. Build again on top of them. ${REVIEWED_AGAIN}`, act: 'build' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: `${NOT_KNOWN} Check the connection of ${computer} first.`, act: 'deliver' }),
@@ -201,7 +202,7 @@ export function pullFacts(pull: PullRequest): PullFact[] {
   if (pull.state !== 'open') return []
   const facts: PullFact[] = []
   if (pull.draft) facts.push({ text: 'Draft' })
-  if (pull.merge === 'conflicts') facts.push({ text: 'Conflicts with the default branch', look: 'bad' })
+  if (pull.merge === 'conflicts') facts.push({ text: pull.otherBranch ? `Conflicts with ${pull.target}` : 'Conflicts with the default branch', look: 'bad' })
   if (pull.review === 'approved') facts.push({ text: 'Approved', look: 'good' })
   else if (pull.review === 'changes_requested') facts.push({ text: 'Changes requested', look: 'bad' })
   else if (pull.review === 'required') facts.push({ text: 'Review required' })

@@ -496,8 +496,8 @@ const pickedColumn = (picked: PickedAccount | null) => picked && JSON.stringify(
 const choiceColumns = (chosen: Choice | null, { without }: { without: PickedAccount | null }) =>
   [chosen?.source ?? null, chosen?.label ?? null, chosen?.reason ?? null, chosen?.because ?? null, chosen?.bound ? JSON.stringify(chosen.bound) : null, chosen ? pickedColumn(chosen.picked) : pickedColumn(without)] as const
 
-const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'build', checks: 'run these checks', test: 'test', compare: 'compare' }
-const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : work && 'onto' in work && work.onto ? 'update this pull request' : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
+const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'use these pull request options', checks: 'run these checks', test: 'test', compare: 'compare' }
+const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : work?.action === 'deliver' && work.needsTarget ? 'check this pull request' : work && 'onto' in work && work.onto ? 'update this pull request' : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
 type Brought = KindRow & Pick<RunRow, 'agent' | 'source' | 'bound' | 'started_by' | 'picked_account'>
 

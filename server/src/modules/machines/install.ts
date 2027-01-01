@@ -1,6 +1,6 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.261'
+export const LATEST_RUNNER_VERSION = '0.2.262'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -13,6 +13,8 @@ export const LENDS_CODEX_FROM = '0.2.135'
 export const LENDS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: LENDS_CODEX_FROM, grok: null }
 
 export const TESTS_FROM = '0.2.148'
+
+export const PULL_OPTIONS_FROM = '0.2.262'
 
 export const COMPARES_FROM = '0.2.174'
 

@@ -130,7 +130,7 @@ export type Fix = WorkOrder & { change: Change }
 export type Orders = ReadonlyMap<string, Fix>
 
 export const readyAgain = (result: TestResult | null, orders: Orders): boolean =>
-  result?.status === 'failed' && !!result.workOrder && orders.get(result.workOrder)?.change.state === 'merged'
+  result?.status === 'failed' && !!result.workOrder && orders.get(result.workOrder)?.change.state === 'merged' && !orders.get(result.workOrder)?.change.pull?.otherBranch
 
 export const isUnfixed = ({ workOrder }: Pick<TestResult, 'workOrder'>, orders: ReadonlyMap<string, WorkOrder>): boolean => {
   const fix = workOrder ? orders.get(workOrder) : undefined

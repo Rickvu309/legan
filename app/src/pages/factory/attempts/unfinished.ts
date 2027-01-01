@@ -48,7 +48,8 @@ export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly Wor
   return null
 }
 
-export const startsWhere = ({ onto }: Pick<WorkAttempt, 'onto'>, pull: Pick<PullRequest, 'number' | 'head'> | null): boolean => onto?.number === pull?.number && onto?.head === pull?.head
+export const startsWhere = ({ onto }: Pick<WorkAttempt, 'onto'>, pull: Pick<PullRequest, 'number' | 'head' | 'target' | 'otherBranch'> | null): boolean =>
+  onto && pull ? onto.number === pull.number && onto.head === pull.head && (onto.target ? onto.target === pull.target : !pull.otherBranch) : !onto && !pull
 
 export const leftOutNote = (kept: Pick<WorkAttempt, 'n'>): string => `The pull request changed after attempt ${kept.n} started, so the next build can’t go on from what attempt ${kept.n} had written.`
 

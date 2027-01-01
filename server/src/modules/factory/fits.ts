@@ -75,7 +75,7 @@ export const askForPairs = ({ clock }: Pick<Factory['platform'], 'clock'>, tx: T
   )
 
 export async function askToCompare(stores: Stores, tx: Tx, accountId: AccountId, before: Merged, { order, repository, pullRequest }: Pick<WorkDelivery, 'order' | 'repository' | 'pullRequest'>): Promise<void> {
-  if (isMerged(before) || !isMerged({ pullRequest })) return
+  if (isMerged(before) || !isMerged({ pullRequest }) || pullRequest?.otherBranch) return
   const now = stores.platform.clock.now()
   const open = (await openResults(stores, tx, accountId, repository)).filter(one => one.order !== order)
   for (const one of open) {
