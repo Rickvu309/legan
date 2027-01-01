@@ -44,6 +44,8 @@ const personal = [
   'GET /api/machines/left',
   'DELETE /api/machines/:id',
   'PUT /api/machines/:id/paused',
+  'PUT /api/machines/:id/audience',
+  'POST /api/machines/:id/audience/answer',
   'POST /api/machines/:id/same',
   'POST /api/machines/:id/look',
   'PUT /api/machines/:id/at-once',
