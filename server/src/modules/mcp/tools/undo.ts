@@ -29,6 +29,7 @@ export function instead(tool: string): string | null {
   if (collections.has(tool) || tool === 'delete') return null
   if (tool === 'undo') return 'An undo is final. Make a new change.'
   if (tool.includes('deliver')) return 'Close the pull request on its page.'
+  if (tool.includes('review')) return 'Ask for a new review.'
   if (tool.includes('approve')) return 'Revise the blueprint and ask for approval again.'
   if (tool.includes('build')) return 'Stop the build if it is still running.'
   if (tool.includes('run') || tool === 'start_work') return 'Stop the run if it is still going.'
