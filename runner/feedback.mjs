@@ -350,10 +350,11 @@ function jobIdOf(raw, name) {
   if (!text) return null
   const url = new URL(text)
   if (url.hostname.toLowerCase() !== 'github.com') return null
-  const owner = name.toLowerCase().replaceAll('.', '\\.')
-  const path = url.pathname
-  const modern = new RegExp(`^/${owner}/actions/runs/\\d+/job/(\\d{1,20})$`, 'i').exec(path)
-  const older = new RegExp(`^/${owner}/runs/(\\d{1,20})$`, 'i').exec(path)
+  const owner = `/${name.toLowerCase()}/`
+  if (!url.pathname.toLowerCase().startsWith(owner)) return null
+  const path = url.pathname.slice(owner.length)
+  const modern = /^actions\/runs\/\d+\/job\/(\d{1,20})$/i.exec(path)
+  const older = /^runs\/(\d{1,20})$/i.exec(path)
   const id = modern?.[1] ?? older?.[1] ?? ''
   return JOB_ID.test(id) ? id : null
 }

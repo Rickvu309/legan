@@ -431,3 +431,15 @@ test('losing Factory access stops the reader before another GitHub call', async 
   assert.deepEqual(event, { type: 'stopped' })
   assert.equal(hub.read().calls.length, 1)
 })
+
+test('a log is read only when its address names this repository exactly', async t => {
+  const run = (id, url) => ({ name: `check ${id}`, conclusion: 'failure', details_url: url, app: { slug: 'github-actions' } })
+  const hub = use(t, [identity(), page()], {
+    [`repos/acme/app/commits/${HEAD}/check-runs`]: { total_count: 3, check_runs: [run(1, 'https://github.com/ACME/App/actions/runs/10/job/51'), run(2, 'https://github.com/acme/app2/actions/runs/10/job/52'), run(3, 'https://github.com/acme/app/runs/53')] },
+    [`repos/acme/app/commits/${HEAD}/status`]: { statuses: [] },
+    'repos/acme/app/actions/jobs/51': job(51, 'one'), 'repos/acme/app/actions/jobs/51/logs': 'first log',
+    'repos/acme/app/actions/jobs/53': job(53, 'three'), 'repos/acme/app/actions/jobs/53/logs': 'third log',
+  })
+  const { feedback: read } = await ask(hub)
+  assert.deepEqual(read.checks.map(({ name, log, why }) => [name, log ?? why]), [['check 1', 'first log'], ['check 2', 'not_readable'], ['check 3', 'third log']])
+})
