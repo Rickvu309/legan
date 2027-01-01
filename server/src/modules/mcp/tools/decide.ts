@@ -40,7 +40,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
       if (!(await scope.keep([target], ({ id }) => ({ blueprints: [id] }))).length) return null
       const row = await reads.blueprint(tx, call.actor, target.id)
       const approved = row?.data.approved
-      const pins = approved?.revision === revision ? approved?.requirements ?? [] : []
+      const pins = approved?.requirements ?? []
       const keys = new Map(pins.length ? (await reads.list(tx, call.actor, 'requirement', pins.map(({ id }) => id))).map(({ id, key }) => [id, key]) : [])
       return row && { row, isLatest: approved?.revision === revision, requirements: (await scope.keep(pins, ({ id }) => ({ requirements: [id] }))).map(({ id, revision: n }) => ({ id, key: keys.get(id) ?? id, revision: n })) }
     })
