@@ -66,7 +66,7 @@ import { goesOnByItself } from './waitingReplies.ts'
 import { lineAloud, takesLine } from './waitingLine.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { alsoStops, stoppedWithChat, waitsNow } from './builds.ts'
-import { BUILDS, stoppedLine, subagentsOf } from './subagents.ts'
+import { stoppedLine, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst } from './askFirst.ts'
 import { usedAloud, usedHere } from './messagesUsed.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
@@ -530,7 +530,7 @@ function useStoppedLine(session: string, run: Run, isLast: boolean) {
     return subagentsOf(s.agentSessions, session).filter(one => ended.has(one.id) && sessionState(one) === 'stopped').length
   })
   const builds = useStore(s => (isLast && read && 'main' in read ? stoppedWithChat(session, s) : 0))
-  return stoppedLine(run, isLast ? read : null, together || builds, together ? undefined : BUILDS)
+  return stoppedLine(run, isLast ? read : null, together, builds)
 }
 
 function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; stops: boolean; className?: string }) {

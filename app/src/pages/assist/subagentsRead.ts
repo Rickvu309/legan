@@ -49,15 +49,21 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
     if (!key) return
     let isCurrent = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const read = () => {
-      const lost = nextLost(subagentsOf(getState().agentSessions, id), Date.now())
+    const readWhenLost = () => {
+      const { agentSessions, chatBuilds } = getState()
+      const lost = nextLost(subagentsOf(agentSessions, id), Date.now(), builds ? chatBuilds?.[id] : [])
       clearTimeout(timer)
       if (lost !== null) timer = setTimeout(read, lost + 1000)
+    }
+    const read = () => {
+      readWhenLost()
       subagentCalls.read(id).then(answer => {
         if (!isCurrent) return
         reads.set(id, answer)
         tell()
-        if (builds) keepBuilds(id, answer)
+        if (!builds) return
+        keepBuilds(id, answer)
+        readWhenLost()
       }, (error: unknown) => {
         if (!isCurrent) return
         if (builds && error instanceof ApiError && error.status === 404) keepBuilds(id, null)

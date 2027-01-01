@@ -160,10 +160,10 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
       const open = new Set<string>()
       for (const id of new Set(own.map(({ project }) => project))) if ((await records.get(accountId, 'projects', id))?.data) open.add(id)
       return inSight(own.filter(({ project }) => open.has(project)), SHOWN).map(item => {
-        const { order, attempt, isLive, progress: { state }, stoppedBy, stoppedAt } = item
+        const { order, attempt, isLive, progress: { state, lostAt }, stoppedBy, stoppedAt } = item
         const line = attempt ? null : state === 'failed' ? 'refused' : isLive ? 'waits' : 'out'
         const isStopped = stoppedBy === 'with_main' && state !== 'done' && state !== 'failed'
-        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null }
+        return { order, attempt, line, stops: isStoppable(item), withChatAt: isStopped ? stoppedAt : null, ...(state === 'lost' && lostAt && { lostAt: lostAt.toISOString() }) }
       })
     },
 

@@ -10,6 +10,7 @@ import { useReviewOf, useRuns } from '../attempts/useAttempt.ts'
 import { gist, stateOf } from '../attempts/words.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { refusalOf } from '../kit/refusal.ts'
+import { stageIs } from '../kit/stages.ts'
 import { isInLine } from '../press/line.ts'
 import { leaveLine } from '../press/leaveLine.ts'
 import { sentence } from '../press/words.ts'
@@ -55,7 +56,7 @@ function AttemptRow({ attempt, stops, row, Row }: { attempt: WorkAttempt; stops:
   const mayStop = stops && (moves || state === 'queued' || state === 'running' || state === 'waiting_input' || state === 'lost')
   return (
     <Row status={moves ? 'running' : MARKS[state]} done={state === 'done'} name={nameOf(row)} to={state === 'waiting_input' ? answerPath(row.key, attempt.n) : recordPath('workOrder', row.key)}
-      agent={target.agent} model={target.model} run={run} facts={[target.machineName, both(isNow ? row.words : stateOf(attempt, review).words, why)]}
+      agent={target.agent} model={target.model} run={run} facts={[target.machineName, both(isNow && !isStopping ? row.words : stateOf(attempt, review).words, why)]}
       stop={mayStop || isStopping ? { label: 'Stop', name: `Stop “${row.key}”`, of: `${run}:${moving?.state ?? ''}`, isStopping, act } : null} />
   )
 }
@@ -67,7 +68,8 @@ export function BuildRows({ project, builds, Row }: Props) {
     <>
       {builds.map(({ order, attempt: id, line, stops }) => {
         const row = rows.find(one => one.id === order)
-        const attempt = id ? attempts?.find(one => one.id === id) : undefined
+        const hasStarted = line === 'waits' && row && !row.order.line && stageIs(row.stage, 'beingBuilt')
+        const attempt = id || hasStarted ? attempts?.find(one => one.id === (id ?? row?.order.latestAttempt)) : undefined
         if (!row || (id && !attempt)) return null
         return attempt ? <AttemptRow key={order} attempt={attempt} stops={stops} row={row} Row={Row} /> : <LineRow key={order} line={line} row={row} Row={Row} />
       })}
