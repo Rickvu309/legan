@@ -159,5 +159,5 @@ export async function bench(t: TestContext, more?: More) {
       Object.assign(db, { query, tx })
     }
   }
-  return { c, records, runs: handles.runs, tools, between, about, put, drop, connect, secondOf }
+  return { c, ...handles, tools, between, about, put, drop, connect, secondOf }
 }
