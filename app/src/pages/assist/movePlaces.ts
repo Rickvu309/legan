@@ -44,7 +44,8 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
       const local = aiSources.some(one => one.source === value && one.kind === 'local')
       const charge = costs ? (local ? null : account.cost) ?? 'Legan can’t see whether it costs money per use' : ''
       const reset = until && untilText(until, limits.at)
-      const name = [label, charge, reset && `limit until ${reset}`].filter(Boolean).join(' · ')
+      const details = [charge === 'Charged per use' ? 'charged per use' : charge, reset && `limit until ${reset}`].filter(Boolean).join(', ')
+      const name = details ? `${label} (${details})` : label
       const notice = [charge && `${charge}.`, reset && `Its plan is used up until ${reset}.`].filter(Boolean).join(' ')
       const reason = reset ? `The plan for ${label} is used up until ${reset}.` : charge ? `${label} may cost money per use.` : `${label} is available again.`
       return [{ value, label: name, agent: account.agent, needsChoice: costs && !runningPaid, limited: !!reset, notice, reason }]

@@ -121,12 +121,17 @@ test('a sign-in or address charged per use needs a choice when the current accou
   assert.equal(here.accounts.length, 2)
   assert.equal(firstDestination(options, other.value)?.source, null)
   for (const { value, label } of here.accounts) {
-    assert.match(label, /Charged per use/)
+    assert.match(label, /\(charged per use\)$/)
     assert.equal(atComputer(here, value)?.source, null)
     assert.equal(firstDestination(options, other.value, { ...offer, agent: 'claude', source: value })?.source, null)
     const selected = atComputer(here, value, true)
     assert.equal(destinationOf(options, selected, facts)?.pick.source, value)
   }
+  const gateway = facts.aiSources[0]!
+  const at = new Date(2027, 0, 1, 6)
+  const restsUntil = new Date(2027, 0, 1, 6, 39).toISOString()
+  const limited = movePlaces(works, accounts, facts, { at, accounts: [{ ...billing(gateway.source, true), restsUntil }] })
+  assert.equal(limited[0]!.accounts.find(one => one.value === gateway.source)?.label, 'Claude Code, Gateway (charged per use, limit until 6:39 AM)')
   const paid = { source: 'claude/mark/key', agent: 'claude', costs: true, restsUntil: null, label: 'Key', computers: ['Studio'], state: 'ready' } as const
   const run = { ...works, choice: { source: paid.source, kind: 'chat', label: 'Key', reason: 'picked', computer: 'your_default' } } as const
   const alreadyPaid = movePlaces(run, accounts, facts, { accounts: [{ ...paid, computers: ['Studio'] }], at: new Date() })
@@ -141,7 +146,7 @@ test('the dialog prefers a free plan across computers and on the computer the pe
   const facts = { computers: [studio, office], agentAccounts: both }
   const options = movePlaces(works, accountsOf(facts), facts, limits)
   const full = options[0]!
-  assert.match(full.accounts[0]!.label, /limit until 2:10 PM/)
+  assert.match(full.accounts[0]!.label, /\(limit until 2:10 PM\)$/)
   assert.equal(firstDestination(options, other.value)?.source, other.value)
   const free = { id: 'laptop', name: 'Laptop', accounts: [plan] }
   const mixed = { ...full, accounts: [...full.accounts, plan] }
