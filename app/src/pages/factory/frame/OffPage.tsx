@@ -15,31 +15,40 @@ function turnOn() {
   toast('Factory enabled', { action: 'Undo', onAction: () => setFactory(false), replaceKey: 'factory-on' })
 }
 
-function useMayEnable(): boolean | null {
-  const [may, setMay] = useState<boolean | null>(null)
+type Access = { mayUse: boolean; mayEnable: boolean }
+
+const DENIED: Access = { mayUse: false, mayEnable: false }
+const OWNER: Access = { mayUse: true, mayEnable: true }
+
+function useAccess(): Access | null {
+  const [access, setAccess] = useState<Access | null>(null)
   const role = useStore(s => s.workspace.role)
   const shared = useStore(s => s.workspace.isShared)
+  const denied = shared && role && role !== 'Owner'
   useEffect(() => {
-    if (shared && role && role !== 'Owner') { setMay(false); return }
+    if (denied) return
     let here = true
     factoryApi().access().then(
-      ({ mayEnable = true }) => { if (here) setMay(mayEnable) },
-      error => { if (here) setMay(!(error instanceof ApiError && (error.status === 403 || error.status === 404))) },
+      ({ mayUse, mayEnable = true }) => { if (here) setAccess({ mayUse: mayUse ?? mayEnable, mayEnable }) },
+      error => { if (here) setAccess(error instanceof ApiError && (error.status === 403 || error.status === 404) ? DENIED : OWNER) },
     )
     return () => { here = false }
-  }, [shared, role])
-  return may
+  }, [denied])
+  return denied ? DENIED : access
 }
 
 export function OffPage() {
   const workspace = useStore(s => s.workspace.name)
-  const may = useMayEnable()
+  const access = useAccess()
   const accounts = useAccounts()
+  const title = access ? (access.mayUse ? 'Factory is off' : 'You don’t have Factory') : 'Factory'
+  const description = access?.mayUse
+    ? `${access.mayEnable ? `Turn it on for every project in ${workspace}.` : 'Ask the Owner to turn it on in workspace settings.'} ${needs(accounts)}`
+    : access && `In ${workspace}, only the Owner can use Factory for now.`
   return (
     <Panel title={<Crumbs items={[{ label: workspace, to: TASK_APP }, { label: 'Factory' }]} />}>
-      <SettingsPage className="fac-off" title="Factory is off" aria-busy={may === null || undefined}
-        {...(may !== null && { description: `${may ? `Turn it on for every project in ${workspace}.` : `Ask someone who manages ${workspace} to turn on Factory.`} ${needs(accounts)}` })}>
-        {may && (
+      <SettingsPage className="fac-off" title={title} aria-busy={access === null || undefined} description={description ?? undefined}>
+        {access?.mayUse && access.mayEnable && (
           <SettingsCard flush>
             <SettingsRow icon="facWorkOrders" label="Enable Factory"><Toggle size="lg" checked={false} label="Enable Factory" onChange={turnOn} /></SettingsRow>
           </SettingsCard>

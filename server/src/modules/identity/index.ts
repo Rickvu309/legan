@@ -67,6 +67,7 @@ function checkWorkspace(c: Context<Env>, person: AccountId) {
   const { name, conflict } = claimOf(c)
   if (!conflict && (name === null || name === person)) return
   const path = routePath(c)
+  if (c.req.method === 'GET' && path === '/api/factory') return
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
