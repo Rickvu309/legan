@@ -2,7 +2,7 @@ import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } f
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
-import { isHubKey } from '../machines/index.ts'
+import { computerCredential, isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
 import { saysGap } from './gaps.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
@@ -65,6 +65,7 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 export const LOGIN = '~/.legan/bin/legan account login'
 
 const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order' | 'no_model'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+  personal_plan: () => ({ cause: 'sign_in', text: computerCredential.PERSONAL_PLAN.error }),
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),

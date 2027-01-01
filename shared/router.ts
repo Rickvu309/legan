@@ -47,6 +47,7 @@ export type SourcePlace = {
   machineName: string
   owner: string
   audience?: ComputerAudienceFacts
+  credential?: 'personal' | 'key' | 'local'
   state: SourceState
   buildState?: SourceState
   on: boolean

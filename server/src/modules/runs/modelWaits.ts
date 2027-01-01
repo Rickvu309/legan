@@ -3,7 +3,7 @@ import { follow } from './accountOrder.ts'
 import { hasModel, modelLabel } from './chosenModel.ts'
 import type { Held, Placed, RuleFacts, WaitsFor } from './rule.ts'
 
-const OTHER_REASONS: ReadonlySet<WaitsFor['state']> = new Set(['rests', 'no_model', 'choose', 'only_by_choice', 'not_in_order', 'no_place'])
+const OTHER_REASONS: ReadonlySet<WaitsFor['state']> = new Set(['rests', 'no_model', 'choose', 'only_by_choice', 'not_in_order', 'no_place', 'personal_plan'])
 
 function withoutModel({ bound, picked }: Held, facts: RuleFacts): Held {
   const { model: _model, byOrder, anySource, source, account, brought, ...rest } = bound

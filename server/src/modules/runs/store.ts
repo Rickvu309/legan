@@ -4,7 +4,7 @@ import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from 
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
-import { isHubKey, mayUseComputer as mayUse, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
@@ -1543,6 +1543,7 @@ export type Store = {
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
   factoryAccessEnded(tx: Tx, workspace: AccountId, run: RunId): Promise<typeof FACTORY_ACCESS_LOST | null>
+  mayPassCode(tx: Tx, workspace: AccountId, run: RunId, credentialOn?: MachineId): Promise<typeof FACTORY_ACCESS_LOST | typeof computerCredential.PERSONAL_PLAN | null>
   checkFactoryAccess(machine: Machine, runId: RunId, leaseToken: string): Promise<{ allowed: true }>
   codeFor(machine: Machine, runId: RunId, leaseToken: string): Promise<{ grant: string }>
   keepsCode(machine: Machine, runId: RunId, leaseToken: string, told: Told): Promise<{ keep: true }>
@@ -3500,6 +3501,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
+      const direct = !chosen && input.machineId && computers.find(computer => computer.id === input.machineId)
+      if (direct && direct.owner !== input.startedBy) {
+        const signIn = signIns.find(reported => reported.machine === direct.id && reported.agent === agent)
+        if (!computerCredential.mayUseComputerCredential(direct, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, computerCredential.PERSONAL_PLAN.reason, computerCredential.PERSONAL_PLAN.error)
+      }
       mustKnow(input.knows, agent)
       const cannot = cannotConverse({ mode: reach.mode, agent })
       if (cannot) throw new HttpError(422, cannot.reason, cannot.error)
@@ -3630,6 +3636,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const answered = (answers || again) && latest ? latest : null
     const before = answered ?? (kind === 'build' && (platform.config.router || !input.pick) ? await latestBuildOf(tx, accountId, input.sessionId) : null)
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
+    if (hasAgent(input.work) && held.owner !== input.startedBy && !hub && !isAddress(input.work.account)) {
+      const { account } = input.work
+      const signIn = (await looks.signIns()).find(reported => reported.id === account && reported.machine === input.machineId)
+      if (!computerCredential.mayUseComputerCredential(held, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, computerCredential.PERSONAL_PLAN.reason, computerCredential.PERSONAL_PLAN.error)
+    }
     const pick = input.pick ? await looks.pick(input.pick, input.startedBy) : (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
     if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
@@ -4404,9 +4415,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: row.work.account, source: row.source })
   }
 
-  async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<{ local: string; used: string } | null | undefined> {
+  async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Awaited<ReturnType<MachinesHandle['mayClaim']>>): Promise<{ local: string; used: string } | null | undefined> {
     if (!usesOwn(row)) return null
-    return (await machines.addresses.held(tx, poll, row.source)) ?? undefined
+    const source = await machines.addresses.held(tx, poll, row.source)
+    return source && computer && computerCredential.mayUseComputerCredential(computer, row.started_by, source.credential) ? source : undefined
   }
 
   async function placeFacts(poll: PollRequest) {
@@ -4464,6 +4476,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       const signIns = await machines.signIns(tx, poll.accountId, poll.machineId)
       const signInOf = (row: RunRow) => (row.work || isHubKey(row.source) || usesOwn(row) ? null : signIns.find(s => s.agent === row.agent) ?? null)
+      const mayTakeSignIn = (row: RunRow) => {
+        if (!asking) return false
+        if (asking.owner === row.started_by || isHubKey(row.source) || usesOwn(row) || (row.work && !hasAgent(row.work))) return true
+        const signIn = row.work ? signIns.find(s => s.id === signInUsed(row, null)) : signInOf(row)
+        return computerCredential.mayUseComputerCredential(asking, row.started_by, signIn?.credential ?? 'personal')
+      }
       const expects = (row: RunRow) => (isHubKey(row.source) || usesOwn(row) ? undefined : (row.work ? signIns.find(s => s.id === signInUsed(row, null)) : signInOf(row))?.expects)
       const signedIn = signIns.filter(s => !s.refusal && poll.agents.some(a => a.id === s.agent && !a.problem)).map(s => s.agent)
       const reached = joined && facts ? (await machines.hubs.places(tx, poll.accountId, facts.computers)).filter(place => place.machine === poll.machineId && place.state === 'ready') : []
@@ -4533,6 +4551,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           await endWithoutRunner(tx, row, removed)
           continue
         }
+        if (!mayTakeSignIn(row)) {
+          Object.assign(row, { queued_cause: 'sign_in', queued_reason: computerCredential.PERSONAL_PLAN.error })
+          await requeue(tx, row)
+          continue
+        }
         if (waitsForAgent(row.agent, kindOf(row)) || shut) {
           await requeue(tx, row)
           continue
@@ -4588,7 +4611,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           await endWithoutRunner(tx, row, grant)
           continue
         }
-        const own = await ownSourceFor(tx, row, poll)
+        const own = await ownSourceFor(tx, row, poll, asking)
         if (own === undefined) {
           await endWithoutRunner(tx, row, sourceGone(row))
           continue
@@ -4715,6 +4738,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           if (look && !row.work) Object.assign(row, { source: look.source, source_label: look.label, computer_reason: row.read && row.computer_reason === 'has_repository' && look.machine === row.bound?.prefer ? row.computer_reason : look.because, ...(look.model !== undefined && { model: look.model, bound: look.bound }), picked_account: look.picked, ...look.ended, ...(look.ended && { machine_id: null }), ...((look.ended || look.hubBecause) && { bound: { ...look.bound, source: look.source, ...(look.hubBecause && { hubBecause: look.hubBecause }) } }) })
           if (row.bound?.spread) settleAt(row, poll.machineId, look?.machine ?? null)
           if (place) Object.assign(row, { source: place.source, source_label: place.label, bound: { agent: row.agent, source: place.source, only: row.machine_id, prefer: poll.machineId, repository: null, lent: false, hubBecause: hubBecause(row.machine_id) } satisfies Bound })
+          if (!mayTakeSignIn(row)) {
+            if (row.queued_reason !== computerCredential.PERSONAL_PLAN.error) await show(tx, Object.assign(row, { queued_cause: 'sign_in', queued_reason: computerCredential.PERSONAL_PLAN.error }), true)
+            continue
+          }
           if (!await mayBeginNow(row, known)) {
             lookAgain = true
             continue
@@ -4735,7 +4762,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             await endWithoutRunner(tx, row, grant)
             continue
           }
-          const own = await ownSourceFor(tx, row, poll)
+          const own = await ownSourceFor(tx, row, poll, asking)
           if (own === undefined) {
             if (row.work) await endWithoutRunner(tx, row, sourceGone(row))
             continue
@@ -6057,6 +6084,18 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     async factoryAccessEnded(tx, workspace, run) {
       const row = await find(workspace, run, tx)
       return row && (row.reason === FACTORY_ACCESS_LOST.reason || await factoryRunClosed(tx, row)) ? FACTORY_ACCESS_LOST : null
+    },
+    async mayPassCode(tx, workspace, run, credentialOn) {
+      const row = await find(workspace, run, tx)
+      if (!row) return credentialOn ? FACTORY_ACCESS_LOST : null
+      if (row.reason === FACTORY_ACCESS_LOST.reason || await factoryRunClosed(tx, row)) return FACTORY_ACCESS_LOST
+      if (!credentialOn || !hasAgent(row.work)) return null
+      const computer = await machines.get(workspace, credentialOn, tx)
+      if (!computer) return FACTORY_ACCESS_LOST
+      const account = usesOwn(row) ? await machines.addresses.held(tx, { machineId: credentialOn, version: computer.runnerVersion ?? null }, row.source) :
+        await machines.account(tx, workspace, row.work.account)
+      const kind = account && (!('machine' in account) || account.machine === credentialOn) ? account.credential ?? 'personal' : 'personal'
+      return computerCredential.mayUseComputerCredential(computer, row.started_by, kind) ? null : computerCredential.PERSONAL_PLAN
     },
     checkFactoryAccess,
     codeFor,
