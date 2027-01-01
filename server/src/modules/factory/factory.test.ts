@@ -90,8 +90,8 @@ test('another account can’t read, link, approve or build from someone else’s
   assert.equal(await t.record(binh, 'requirements', requirement.id), undefined)
   assert.equal((await t.call(binh, 'GET', `/factory/revisions/${blueprint.id}/1`)).status, 404)
   assert.equal((await t.call(binh, 'POST', `/factory/blueprints/${blueprint.id}/approve`, { requestId: 'x', marks: {} })).status, 404)
-  assert.equal((await t.call(binh, 'POST', '/factory/blueprints', { requestId: 'x', project: 'portal', title: 'x', requirements: [requirement.id] })).body.error?.code, 'not_found')
-  assert.equal((await t.call(binh, 'POST', '/factory/work-orders', { requestId: 'x', project: 'portal', blueprint: blueprint.id, title: 'x' })).body.error?.code, 'not_found')
+  assert.equal((await t.call(binh, 'POST', '/factory/blueprints', { requestId: 'x', project: 'portal', title: 'x', requirements: [requirement.id] })).body.error?.code, 'requirement_not_found')
+  assert.equal((await t.call(binh, 'POST', '/factory/work-orders', { requestId: 'x', project: 'portal', blueprint: blueprint.id, title: 'x' })).body.error?.code, 'blueprint_not_found')
   assert.equal((await t.sync(binh, { mutationId: 'm1', collection: 'requirements', id: requirement.id, op: 'patch', data: { title: 'x' } }))?.status, 'refused')
 })
 
@@ -102,7 +102,7 @@ test('records of two projects never link to each other', async () => {
   const requirement = await t.requirement(an)
   const other = await t.call(an, 'POST', '/factory/blueprints', { requestId: 'b9', project: 'two', title: 'x', requirements: [requirement.id] })
   assert.equal(other.body.error?.code, 'requirement_not_found')
-  assert.equal((await t.call(an, 'POST', '/factory/requirements', { requestId: 'r9', project: 'gone', title: 'x' })).body.error?.code, 'not_found')
+  assert.equal((await t.call(an, 'POST', '/factory/requirements', { requestId: 'r9', project: 'gone', title: 'x' })).body.error?.code, 'project_not_found')
 })
 
 test('finished, accepted and delivered are three different stages', () => {

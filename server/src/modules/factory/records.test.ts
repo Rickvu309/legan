@@ -6,10 +6,9 @@ import { setup } from './testing/bench.ts'
 test('the browser makes phases and comments, but never makes a test case or writes a suggestion', async () => {
   const t = await setup()
   const an = await t.person('an@example.com')
-  const requirement = await t.requirement(an)
-  const put = (collection: string, id: string, data = {}) => t.sync(an, { mutationId: `m-${collection}`, collection, id, op: 'put', data: { project: 'portal', ...data } })
+  const put = (collection: string, id: string) => t.sync(an, { mutationId: `m-${collection}`, collection, id, op: 'put', data: { project: 'portal' } })
   assert.equal((await put('factoryPhases', 'phase-1'))?.status, 'applied')
-  assert.equal((await put('factoryComments', 'comment-1', { on: { kind: 'requirement', id: requirement.id } }))?.status, 'applied')
+  assert.equal((await put('factoryComments', 'comment-1'))?.status, 'applied')
   assert.equal((await put('testCases', 'made-up'))?.status, 'refused')
   assert.equal((await put('factorySuggestions', 'made-up'))?.status, 'refused')
 })

@@ -317,7 +317,7 @@ test('records of another project or another person can’t be read, changed or l
   await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })
   const [suggestion] = await t.suggestions()
   const theirs = await t.decide('accept', [{ suggestion: suggestion?.id ?? '' }], 'theirs', other)
-  assert.equal(theirs.status, 404)
+  assert.deepEqual(theirs.body.results.map(item => item.outcome), ['blocked'])
   assert.deepEqual(text((await t.readRequirement()).body), ['Nhắc khách hàng trước hạn nộp hồ sơ.'])
 })
 

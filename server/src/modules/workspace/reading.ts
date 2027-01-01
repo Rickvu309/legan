@@ -116,9 +116,9 @@ export async function placeRolesIn(tx: WriteTx, workspace: Reader['workspace']) 
     }
     return {
       documentRole,
-      projectOpen: (named: string, sole = false): boolean => {
+      projectOpen: (named: string): boolean => {
         const data = all.projects.get(named)
-        return !!data && (sole || mayRead({ collection: 'projects', id: named, data }, reader, places))
+        return !!data && mayRead({ collection: 'projects', id: named, data }, reader, places)
       },
       answerFor: (collection: string, place: WorkspaceRecord['data']): unknown => (collection === 'documents' ? documentRole(place) : mayRead({ collection, id: '', data: place }, reader, places)),
       recordFor(record: WorkspaceRecord): WorkspaceRecord | null {

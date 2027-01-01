@@ -75,5 +75,5 @@ test('one piece of feedback makes a requirement, and nothing of another project 
   await t.sync(an, { mutationId: 'p2', collection: 'projects', id: 'shop', op: 'put', data: { id: 'shop', name: 'Shop' } })
   assert.equal((await t.call(an, 'POST', '/factory/feedback/work', { ...input, requestId: 'w2', project: 'shop' })).status, 422)
   const binh = await t.person('binh@example.com')
-  assert.equal((await t.call(binh, 'POST', '/factory/feedback/work', { ...input, requestId: 'w3' })).status, 404)
+  assert.equal((await t.call(binh, 'POST', '/factory/feedback/work', { ...input, requestId: 'w3' })).status, 422)
 })

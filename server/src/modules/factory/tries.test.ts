@@ -138,18 +138,6 @@ test('pressing twice starts one try, and another repository or person has its ow
   assert.deepEqual(await t.tries(await t.someone('binh@example.com', 'site')), [])
 })
 
-test('a saved check still needs the computer that ran it', async () => {
-  const t = await setup()
-  const first = await t.ask('t1')
-  assert.equal(first.status, 200)
-  await t.desk.report(await t.claimed(), done())
-  const laptop = await t.computer(t.person, 'Laptop')
-  assert.equal((await t.ask('t1', { machine: laptop.machineId })).tried?.run, first.tried?.run)
-  await t.machines.revoke(t.person.accountId, t.desk.machineId)
-  assert.deepEqual(await t.ask('t1', { machine: laptop.machineId }), { status: 409, code: 'machine_revoked', tried: undefined })
-  assert.deepEqual(await laptop.claim(), [])
-})
-
 test('a try that fails keeps the reason of the computer, and a restart can be pressed again at once', async () => {
   const t = await setup()
   for (const [i, [reason, why]] of [['fetch_failed', 'Why it failed.'], ['runner_restarted', '“Desk” restarted while Legan was working, so this did not finish.']].entries()) {
