@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
@@ -359,7 +359,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })
     let refused = null
-    createInterface({ input: kept.child.stdout }).on('line', line => {
+    readJsonLines(kept.child.stdout, line => {
       if (refused) return
       refused = refusalIn(line)
       if (refused) return kept.stop()

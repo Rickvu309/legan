@@ -1,11 +1,14 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { readJsonLines } from '../json-lines.mjs'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { homedir } from 'node:os'
-import { buildProblem, claudeArgs, codexArgs, codexProfileOf, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
+import { AGENTS, buildProblem, claudeArgs, codexArgs, codexProfileOf, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
@@ -16,6 +19,25 @@ import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 const STREAMS = ['textDelta', 'writeDelta']
 const golden = JSON.parse(readFileSync(new URL('../fixtures/events.json', import.meta.url), 'utf8'))
 const names = readdirSync(new URL('../fixtures/', import.meta.url)).filter(f => f.endsWith('.jsonl')).sort()
+
+for (const agent of ['codex', 'claude', 'grok']) test(`${agent} keeps Unicode separators in an answer`, async () => {
+  const text = 'first\u2028second\u2029third'
+  const answers = {
+    codex: { type: 'item.completed', item: { type: 'agent_message', text } },
+    claude: { type: 'assistant', message: { content: [{ type: 'text', text }] } },
+    grok: { type: 'text', data: text },
+  }
+  const input = new PassThrough()
+  const parse = AGENTS[agent].parser({ cwd: '/work' })
+  const events = []
+  readJsonLines(input, line => events.push(...parse(line)))
+  const done = once(input, 'end')
+  const data = Buffer.from(JSON.stringify(answers[agent]) + '\r\n' + JSON.stringify({ type: 'end', stopReason: 'end_turn' }))
+  for (const byte of data) input.write(Buffer.from([byte]))
+  input.end()
+  await done
+  assert.deepEqual(events.filter(event => event.type === 'text').map(event => event.text), [text])
+})
 
 test('every recorded fixture replays to the same events as the original parsers', () => {
   assert.deepEqual(names, Object.keys(golden).sort())
@@ -321,6 +343,7 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
 
 const codexAlone = args => ['approval_policy="never"', `permissions.${codexProfileOf(args)}.network.enabled=false`, 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
+const EXTRA = process.platform === 'darwin' ? ',"/private/tmp"="deny","/private/var/tmp"="deny"' : ''
 const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
 
 test('each Codex start selects its own settings', () => {
@@ -344,7 +367,7 @@ test('every Codex run is held inside its folder, first time and resumed', () => 
     assert.deepEqual(args.slice(-4), sessionId ? ['-m', 'gpt-6.3-astra', sessionId, '-'] : [args.at(-4), '-m', 'gpt-6.3-astra', '-'])
     for (const wanted of ['--ignore-rules', UNTRUSTED, ...codexAlone(args), 'mcp_servers={"notes"={enabled=false},"my \\"own\\""={enabled=false}}']) assert.ok(args.includes(wanted), wanted)
     const own = closed ? `"${TASK}"="read"` : `":tmpdir"="write","${TASK}"="write"`
-    assert.ok(args.includes(`permissions.${codexProfileOf(args)}.filesystem={":minimal"="read",${SYSTEM}"${reads[0]}"="read",${own}}`), args.join(' '))
+    assert.ok(args.includes(`permissions.${codexProfileOf(args)}.filesystem={":minimal"="read",${SYSTEM}"${reads[0]}"="read",${own}${EXTRA}}`), args.join(' '))
     assert.equal(args.includes('web_search="disabled"'), closed)
     assert.ok(!args.some(a => /danger|bypass|sandbox_mode|--sandbox|--ignore-user-config|workspace_roots/.test(a)), 'an older sandbox setting would switch the profile off')
   }

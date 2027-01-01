@@ -92,7 +92,7 @@ test('a Codex run stays in its folder, has its own place for temporary files and
   assert.equal(events[0].model, 'gpt-5-codex-mini')
   assert.deepEqual(events.at(-1).tokens, { total: { 'gpt-5-codex-mini': { fresh: 5269, cached: 52129, written: 0, output: 334 } } })
   const [call] = calls(dir, 'codex')
-  assert.ok(call.args.some(a => a.startsWith(`permissions.${codexProfileOf(call.args)}.filesystem=`) && a.endsWith(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"}`)), call.args.join(' '))
+  assert.ok(call.args.some(a => a.startsWith(`permissions.${codexProfileOf(call.args)}.filesystem=`) && a.includes(`"write",${JSON.stringify(realpathSync.native(join(home.tasks, 'issue-c')))}="write"`)), call.args.join(' '))
   assert.ok(!call.args.includes('--ignore-user-config'), 'the person’s own model provider stays')
   assert.match(call.temp, /legan-run-/)
   assert.ok(call.tempOpen)

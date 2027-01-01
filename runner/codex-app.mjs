@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { killTree, launch, WINDOWS } from './launch.mjs'
 import { within } from './restart.mjs'
@@ -79,7 +79,7 @@ export const codexAsker = times => async (command, cwd, ...questions) => {
     const enough = () => { clearTimeout(last); ok(true) }
     child.once('error', enough)
     child.once('close', enough)
-    createInterface({ input: child.stdout }).on('line', line => {
+    readJsonLines(child.stdout, line => {
       const message = read(line)
       if (message?.id === 1) {
         say({ method: 'initialized' })

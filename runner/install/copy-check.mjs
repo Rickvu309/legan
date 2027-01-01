@@ -303,6 +303,8 @@ async function chain(job) {
     row('every other conversation is the same byte for byte', Object.keys(whole).every(name => name.includes(q1.id) || now[name] === whole[name]) && holding(wrote.id).length === others)
     const fourth = await turn({ ...original, name: 'fourth', prompt: 'FOURTH-REQUEST And now?', from: first.id })
     row('the original goes on after its copy was deleted', fourth.code === 0 && fourth.id === first.id && fourth.first.includes('THIRD-REQUEST') && fourth.first.includes(WORD), fourth.wrong)
+    const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
+    console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
     if (!WINDOWS) {
       const elsewhere = realpathSync(own.at('.legan/tasks/two'))
       mkdirSync(join(elsewhere, '.git'))
@@ -326,8 +328,6 @@ async function chain(job) {
       row('the chat uses the settings of its own folder', !!back.answers.where && !back.answers.where.includes('another-project') && parsed(back.first)?.reasoning?.effort !== effort)
       row('a chat with its own saved settings', back.answers.sample?.includes('own-note'))
     }
-    const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
-    console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
   }
   console.log(`${rows.filter(Boolean).length} of ${rows.length} pass`)
   if (rows.includes(false) || rows.length < 20) process.exitCode = 1

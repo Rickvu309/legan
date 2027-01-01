@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { Agent, request } from 'node:http'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 
 function carry(file) {
   const { url, secret } = JSON.parse(readFileSync(file, 'utf8'))
@@ -15,7 +15,7 @@ function carry(file) {
     }).on('error', failed).end(body)
   })
 
-  createInterface({ input: process.stdin }).on('line', async line => {
+  readJsonLines(process.stdin, async line => {
     if (!line.trim()) return
     const { id, method } = JSON.parse(line)
     try {
