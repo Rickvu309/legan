@@ -5,23 +5,24 @@ import { namedOnly } from './namedOnly.ts'
 import { originOf } from './request.ts'
 import { settingOf } from './setting.ts'
 import type { Going } from './shownFiles.ts'
-import { agreedChats } from './wishes.ts'
+import { agreements } from './wishes.ts'
 import type { Store } from './store.ts'
 
 type Deps = { records: Pick<WorkspaceHandle, 'get'>; runs: Pick<RunsHandle, 'chats' | 'search'>; store: Pick<Store, 'latest' | 'on'> }
-export type WhyNot = 'subagents_off' | 'chat_closed' | 'only_named' | 'not_agreed'
+export type WhyNot = 'subagents_off' | 'chat_closed' | 'only_named' | 'not_agreed' | 'said_no' | 'mark_unseen'
 
 const LONGEST = 50
 
-export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; files?: readonly Going[] } }): Promise<WhyNot | null> {
+export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId, main, person, to }: { accountId: AccountId; main: string; person: AccountId; to?: { asked: string; kind: 'ask' | 'work'; run: RunId; files?: readonly Going[]; sentAt?: Date } }): Promise<WhyNot | null> {
   if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) return 'subagents_off'
   if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) return 'chat_closed'
   if (!to) return null
-  const { asked, kind, run, files = [] } = to
+  const { asked, kind, run, files = [], sentAt } = to
   const only = await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main })
   if (!only || only.chats.includes(asked)) return null
   if (!only.asks) return 'only_named'
-  return (await agreedChats(tx, runs.chats, { accountId, main, run, kind, files })).has(asked) ? null : 'not_agreed'
+  const is = (await agreements(tx, runs.chats, { accountId, main, run, kind, files, ...(sentAt && { sentAt }) })).get(asked)
+  return is === 'agreed' ? null : is ?? 'not_agreed'
 }
 
 export type First = { run: RunId; chats: ReadonlySet<string>; isWhole: boolean }

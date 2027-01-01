@@ -212,6 +212,22 @@ export const QuestionsAndWork: Story = {
   },
 }
 
+const SAID_NO = 'You said no, so the review ended.'
+const FILE_MARKED = 'Couldn’t answer. A file of this message now holds text from someone else, so Legan didn’t send it.'
+
+export const NotSent: Story = {
+  ...open([
+    talk('stopped', { why: SAID_NO }),
+    talk('failed', { id: 'talk-2', chat: HOTELS, kind: 'question', round: 0, messages: 1, why: FILE_MARKED.slice('Couldn’t answer. '.length) }),
+  ]),
+  name: 'A no ends a review, and a file with a new mark keeps a question from being sent',
+  play: async ({ canvasElement }) => {
+    const c = await section(canvasElement)
+    for (const words of [SAID_NO, FILE_MARKED]) await expect(c.getByText(words)).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Stop the talk with/ })).toBeNull()
+  },
+}
+
 export const EachReviewDark: Story = { ...open(REVIEWS), name: 'Each state of a review, dark', globals: { theme: 'dark' } }
 
 const HERE = talk('waits', { asks: 'other', chat: SLIDES, agent: 'claude' })

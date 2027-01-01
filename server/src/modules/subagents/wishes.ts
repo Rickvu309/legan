@@ -77,13 +77,30 @@ const openRows = async (q: Queryable, accountId: AccountId, main: string): Promi
 const idsOf = (files: readonly WishFile[]): string => files.map(({ id }) => id).toSorted().join(' ')
 const filesAgreed = (rows: readonly Wish[], asked: string): WishFile[] => rows.filter(row => row.asked === asked).flatMap(({ files }) => files)
 
-export async function agreedChats(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { accountId, main, run, kind, files = [] }: { accountId: AccountId; main: string; run: RunId; kind: SubagentsWishKind; files?: readonly Going[] }): Promise<ReadonlySet<string>> {
-  const sent = (await wishesOf(q, accountId, main)).filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
-  if (!sent.length) return new Set()
+type Use = { accountId: AccountId; main: string; run: RunId; kind: SubagentsWishKind; files?: readonly Going[]; sentAt?: Date }
+export type Agreement = 'agreed' | 'said_no' | 'mark_unseen'
+
+export async function agreements(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { accountId, main, run, kind, files = [], sentAt }: Use): Promise<ReadonlyMap<string, Agreement>> {
+  const all = (await wishesOf(q, accountId, main)).filter(({ state }) => state === 'sent' || state === 'no')
+  if (!all.length) return new Map()
   const request = await requestAt(q, chats, accountId, run)
-  const agreed = sent.filter(row => row.run === run || row.request === request)
-  return new Set(agreed.map(({ asked }) => asked).filter(asked => coversFiles(filesAgreed(agreed, asked), files)))
+  const its = all.filter(row => row.run === run || row.request === request)
+  const agreed = its.filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
+  const refused = new Set(its.flatMap(({ state, asked, endedAt }) => (state === 'no' && !(sentAt && endedAt && endedAt >= sentAt) ? [asked] : [])))
+  return new Map([...new Set(its.map(({ asked }) => asked))].flatMap((asked): [string, Agreement][] => {
+    if (refused.has(asked)) return [[asked, 'said_no']]
+    const shown = filesAgreed(agreed, asked)
+    if (!agreed.some(row => row.asked === asked) || !coversFiles(shown, files.map(({ name }) => ({ name, outside: false })))) return []
+    return [[asked, coversFiles(shown, files) ? 'agreed' : 'mark_unseen']]
+  }))
 }
+
+export async function agreedChats(...asked: Parameters<typeof agreements>): Promise<ReadonlySet<string>> {
+  return new Set([...await agreements(...asked)].flatMap(([chat, is]) => (is === 'agreed' ? [chat] : [])))
+}
+
+export const saidNo = async (q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, { asked, ...about }: Pick<Use, 'accountId' | 'main' | 'run'> & { asked: string }): Promise<boolean> =>
+  (await agreements(q, chats, { ...about, kind: 'read' })).get(asked) === 'said_no'
 
 export function createWishes({ platform: { db, clock }, store, records, runs, askFiles, send, lookLater }: Deps) {
   const turnsOf = (q: Queryable, { accountId, main }: Pick<Wish, 'accountId' | 'main'>) => runs.chats.progress(q, accountId, [main])
@@ -218,7 +235,7 @@ export function createWishes({ platform: { db, clock }, store, records, runs, as
       const rows = await wishesOf(tx, accountId, main)
       const same = rows.filter(row => row.asked === asked)
       const now = same.filter(row => row.request === request)
-      if (now.some(({ state }) => state === 'no')) return { is: 'no' }
+      if (await saidNo(tx, runs.chats, { accountId, main, run, asked })) return { is: 'no' }
       const sent = now.filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
       if (sent.length && coversFiles(filesAgreed(sent, asked), files)) return { is: 'allowed' }
       const open = same.find(({ state }) => state === 'open')

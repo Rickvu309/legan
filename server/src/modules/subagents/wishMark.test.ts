@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { FileId, RunId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { askRowOf } from '../runs/testing/turns.ts'
+import { askedWith, mark, sendWith, untilAsked } from './testing/askFiles.ts'
+import { agreeing } from './testing/consent.ts'
+import { makes } from './testing/makes.ts'
+import { copyOf, points, review } from './testing/reviews.ts'
+import { beside } from './testing/sideBySide.ts'
+import { pageOf } from './testing/talks.ts'
+import { calm, news, newsTurn, PRICES } from './testing/work.ts'
+
+const WAITS = /The person has to agree first/
+const PERSON = 'A file of this message now holds text from someone else, so Legan didn’t send it.'
+const AGENT = /didn’t get your question, because a file of this message now holds text from someone else\. You can send the same message again, and then Legan asks the person again\./
+
+async function scene(kind: 'ask' | 'review' = 'ask') {
+  const t = await agreeing()
+  const id = await makes(t.s, t.main, 'plan.md', 'Text of the plan') as FileId
+  const ask = async (from: RunSpec = t.main) => (await sendWith(t.s, from, ['plan.md'], kind).told()).text
+  const comes = async () => {
+    await t.s.poll(t.s.desk)
+    await calm(t.s)
+  }
+  const isMarked = async () => {
+    await mark(t.s, { fileId: id, path: 'plan.md' })
+    await comes()
+  }
+  const last = async () => askRowOf(t.s.platform.db, (await askedWith(t.s, t.main)).at(-1)!.run as RunId)
+  return { ...t, id, ask, comes, isMarked, last }
+}
+
+for (const kind of ['ask', 'review'] as const) test(`a file that is marked after the yes stops the ${kind}, both read why, and the same message opens a new request and counts once`, async () => {
+  const t = await scene(kind)
+  await t.ask()
+  await t.press('yes')
+  await t.isMarked()
+  const { state, reason, prompt } = await t.last()
+  assert.deepEqual([state, reason, prompt], ['failed', 'mark_unseen', ''])
+  const before = await pageOf(t.s).talk(t.main.sessionId)
+  assert.deepEqual([before.state, before.why], ['failed', PERSON])
+  await t.s.done(t.main)
+  assert.match((await news(t.s, t.main)).join('\n'), AGENT)
+  const next = await newsTurn(t.s, t.main)
+  await t.s.platform.db.query('update runs_artifacts set run_id = $1', [next.id])
+  assert.match(await t.ask(next), WAITS)
+  const [wish] = await t.open()
+  assert.deepEqual(wish!.files, [{ id: t.id, name: 'plan.md', outside: true }])
+  assert.deepEqual(await t.press('yes'), { state: 'sent' })
+  const copy = await copyOf(t.s)
+  assert.equal(copy.mode, 'outside')
+  assert.match(copy.prompt, /Text of the plan/)
+  assert.equal(await t.copies(), 1)
+  const after = await pageOf(t.s).talk(t.main.sessionId)
+  assert.deepEqual([after.state, after.messages], ['waits', 1])
+})
+
+test('in the same turn too: a new request, one message, and its answer', async () => {
+  const t = await scene()
+  await t.ask()
+  await t.press('yes')
+  await t.isMarked()
+  assert.match(await t.ask(), WAITS)
+  await t.press('yes')
+  const copy = await copyOf(t.s)
+  const again = sendWith(t.s, t.main, ['plan.md']).told()
+  await t.s.done(copy, { text: 'It is right.' })
+  const { text } = await again
+  assert.match(text, /has answered, but its answer holds text from someone else/)
+  assert.equal(await t.copies(), 1)
+})
+
+test('a marked file that only an earlier round named stops the next round in the same way', async () => {
+  const t = await scene('review')
+  await t.ask()
+  await t.press('yes')
+  const copy = await copyOf(t.s)
+  const answer = sendWith(t.s, t.main, ['plan.md'], 'review').told()
+  await t.s.done(copy, { text: points(1) })
+  await answer
+  const second = review(t.s, t.main, 'Better').told()
+  await untilAsked(t.s, t.main, 2)
+  await t.isMarked()
+  assert.match((await second).text, AGENT)
+  assert.match((await review(t.s, t.main, 'Better').told()).text, WAITS)
+  await t.press('yes')
+  const next = await copyOf(t.s)
+  assert.match(next.prompt, /round 2 of 5/)
+  assert.equal(await t.copies(), 2)
+})
+
+test('two presses on two servers send the message again once', async test_ => {
+  const t = await scene()
+  const other = await beside(t.s)
+  test_.after(() => other.platform.close())
+  await t.ask()
+  await t.press('yes')
+  await t.isMarked()
+  await t.ask()
+  const [wish] = await t.open()
+  const said = await Promise.all([t.s, other, t.s, other].map(on => t.press('yes', on, wish!.id, wish!.shows)))
+  assert.deepEqual([said.map(({ state }) => state), await t.copies()], [['sent', 'sent', 'sent', 'sent'], 1])
+})
+
+test('with a chat that the person named, the question is prepared again with the mark, and nobody is asked', async () => {
+  const t = await agreeing(`Ask @${PRICES}`)
+  const id = await makes(t.s, t.main, 'plan.md', 'Text of the plan') as FileId
+  const told = sendWith(t.s, t.main, ['plan.md']).told()
+  await untilAsked(t.s, t.main)
+  await mark(t.s, { fileId: id, path: 'plan.md' })
+  const copy = await copyOf(t.s)
+  assert.equal(copy.mode, 'outside')
+  await t.s.done(copy, { text: 'Fine.' })
+  await told
+  assert.deepEqual([await t.states(), await t.copies()], [[], 1])
+})
+
+test('once the person agreed to the file with its mark, the message that was not sent goes without another request', async () => {
+  const t = await scene()
+  await t.ask()
+  await t.press('yes')
+  await t.isMarked()
+  assert.match((await sendWith(t.s, t.main, ['plan.md'], 'ask', 'Something else?').told()).text, WAITS)
+  await t.press('yes')
+  await t.s.done(await copyOf(t.s), { text: 'Yes.' })
+  const again = sendWith(t.s, t.main, ['plan.md']).told()
+  const copy = await copyOf(t.s)
+  assert.match(copy.prompt, /Is the plan right\?/)
+  await t.s.done(copy, { text: 'It is right.' })
+  await again
+  assert.deepEqual([await t.copies(), (await t.states()).length], [2, 2])
+})

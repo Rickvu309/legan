@@ -55,10 +55,10 @@ export function createConsent({ db, runs, wishes, asking, giving }: Deps) {
       const kind = wanting === 'review' ? 'ask' : wanting
       const { workspace: accountId, session: main, runId: run } = held
       if (!held.starts) throw new ToolRefused(NAME_IT)
-      if (wanting !== 'work' && files.length && await asking.wasAsked(held, asked, message, wanting, files)) return toldBefore(db, held)
+      if (wanting !== 'work' && await asking.wasAsked(held, asked, message, wanting, files)) return toldBefore(db, held)
       const going = wanting === 'work' ? [] : await goingWith(held, asked, wanting, files)
       if ((await agreedChats(db, chats, { accountId, main, run, kind, files: going })).has(asked)) return toldBefore(db, held)
-      await (wanting === 'work' ? giving.check(held, asked, message) : asking.check(held, asked, message, wanting))
+      await (wanting === 'work' ? giving.check(held, asked, message) : asking.check(held, asked, message, wanting, files))
       return db.tx(async tx => {
         await asking.allowed(tx, held)
         return once(tx, held, () => wanted(tx, held, asked, kind, message, wanting === 'review', going))

@@ -8,6 +8,7 @@ import type { StillGoes } from './stillGoes.ts'
 import { filesOf, type AskRow, type Store } from './store.ts'
 import { closedTo } from './titles.ts'
 import { toldOf } from './told.ts'
+import { saidNo } from './wishes.ts'
 
 export type Pair = { accountId: AccountId; main: string; asked: string; request: string }
 export type Review = { id: string; round: number; standing: Standing }
@@ -63,11 +64,12 @@ export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountI
   if (!reviewed.length) return new Map()
   const rounds = new Map((await roundsOf(q, deps, accountId, reviewed, tx)).map(round => [round.run, round]))
   const stopped = await stoppedReviews(q, accountId, reviewed.map(({ review }) => review!))
+  const closedBy = async ({ review, asked, mainRun }: AskRow): Promise<'stop' | 'no' | null> => (stopped.has(review!) ? 'stop' : await saidNo(q, deps.runs.chats, { accountId, main, asked, run: mainRun }) ? 'no' : null)
+  const newest = new Map(await Promise.all([...new Map(reviewed.map(row => [row.review, row])).values()].map(async row => [row.run, await closedBy(row)] as const)))
   return new Map(reviewed.flatMap(({ run, review }, i): [RunId, string][] => {
     if (!rounds.get(run)?.verdict) return []
-    const isNewest = !reviewed.slice(i + 1).some(row => row.review === review)
     const soFar = reviewed.slice(0, i + 1).flatMap(row => (row.review === review ? [rounds.get(row.run)!] : []))
-    return [[run, roundText(standingOf(soFar), isNewest && stopped.has(review!))]]
+    return [[run, roundText(standingOf(soFar), newest.get(run) ?? null)]]
   }))
 }
 

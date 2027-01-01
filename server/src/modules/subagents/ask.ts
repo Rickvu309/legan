@@ -15,7 +15,7 @@ import type { Along } from './filesAlong.ts'
 import type { Holding } from './keys.ts'
 import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
 import { NotNow, NotStarted, RefusedFor } from './refused.ts'
-import { isRefused } from './workText.ts'
+import { isRefused, MARK_UNSEEN } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
 import { requestAt } from './request.ts'
 import { addReview, forgetReviews, isStopped, reviewNotes, reviewNow, roundsOf } from './reviews.ts'
@@ -41,7 +41,8 @@ type Deps = {
   waitMs?: number
 }
 type Chat = { accountId: AccountId; main: string }
-type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId; isAgreed?: boolean; review?: string | null; kept?: readonly AskFile[]; files?: readonly NamedFile[]; seen?: { ids: ReadonlySet<string>; still(tx: Tx): Promise<void> } }
+type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId; isAgreed?: boolean; review?: string | null; kept?: readonly AskFile[]; files?: readonly NamedFile[]; seen?: { ids: ReadonlySet<string>; still(tx: Tx): Promise<void> }; sentAt?: Date }
+type To = { asked: string; kind: 'ask' | 'work'; run: RunId; files?: readonly Going[]; sentAt?: Date }
 type Kind = 'ask' | 'review'
 type Turn = { id: string; round: number }
 type Written = { files: AskFile[]; carried: AskFile[] }
@@ -67,15 +68,17 @@ const WHY: Record<Exclude<WhyNot, 'chat_closed'>, string> = {
   subagents_off: 'Sub-agents are turned off, so you can’t write to another chat. The person can turn them on in Settings.',
   only_named: ONLY_NAMED,
   not_agreed: 'The person has to agree first before you write to that chat. Send the message again, and Legan asks them.',
+  said_no: 'The person said no to your request about that chat. Go on without it. The no counts until the person writes a new message here.',
+  mark_unseen: 'A file of this message now holds text from someone else, so Legan didn’t send it. Send the same message again, and Legan asks the person again.',
 }
 
 export type Asking = {
-  allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: First }>
+  allowed(tx: Tx, held: Holding, to?: To): Promise<{ main: Asker; requestRun: RunId; first: First }>
   ask(held: Holding, asked: string, question: string, signal: AbortSignal, asksInCall?: number, kind?: Kind, along?: Omit<Along, 'byName'>, note?: string | null): Promise<string>
   effective(held: Holding, asked: string, kind: Kind, files: readonly NamedFile[]): Promise<Look>
   made(held: Holding): Promise<Made | null>
   wasAsked(held: Holding, asked: string, question: string, kind: Kind, files: readonly AskFile[]): Promise<boolean>
-  check(held: Holding, asked: string, question: string, kind?: Kind): Promise<void>
+  check(held: Holding, asked: string, question: string, kind?: Kind, files?: readonly NamedFile[]): Promise<void>
   sendAgreed: Agreed
   again(chat: Chat): Promise<void>
   endNotTaken(accountId: AccountId, run: RunId): Promise<void>
@@ -90,6 +93,8 @@ const isSame = (before: Turn | null, now: Turn | null): boolean => before?.round
 
 const keptIn = (rows: readonly AskRow[], review: string | null | undefined): readonly AskFile[] => (review ? rows.findLast(row => row.review === review)?.files ?? [] : [])
 
+const namesOf = (files: readonly { name: string }[]): string => JSON.stringify(files.map(({ name }) => name).toSorted())
+
 const notStopped = (row: AskRow | undefined): boolean => !!row && !row.stoppedBy && row.tries < MOST_TRIES
 
 const isSameHistory = (one: History, other: History): boolean => one.last === other.last && one.isOutside === other.isOutside && [...one.known].join() === [...other.known].join()
@@ -99,17 +104,17 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   const { search, asks, chats } = runs
   const ai = createAi({ platform, machines, runs })
 
-  async function mayStart(tx: Tx, { chat: { accountId, main }, person, to }: { chat: Chat; person: AccountId; to?: { asked: string; kind: 'ask'; run: RunId; files: readonly Going[] } }): Promise<void> {
+  async function mayStart(tx: Tx, { chat: { accountId, main }, person, to }: { chat: Chat; person: AccountId; to?: To | undefined }): Promise<void> {
     const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, ...(to && { to }) })
     if (why) throw why === 'chat_closed' ? closed() : new RefusedFor(why, WHY[why])
   }
 
-  async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): ReturnType<Asking['allowed']> {
+  async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>, to?: To): ReturnType<Asking['allowed']> {
     await store.hold(tx, accountId, session)
     const main = await chats.asker(tx, accountId, runId)
     if (!main?.works || main.person !== person || main.sessionId !== session || person !== accountId) throw closed()
     if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can write to another chat.')
-    await mayStart(tx, { chat: { accountId, main: session }, person })
+    await mayStart(tx, { chat: { accountId, main: session }, person, to })
     return { main, requestRun: await requestAt(tx, chats, accountId, runId), first: await firstRequest(tx, chats, accountId, runId) }
   }
 
@@ -162,7 +167,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     const along = filesOf(row)
     if (along.length) await holdWorkspace(tx, accountId)
     const its = await askFiles.look(tx, { accountId, person }, along)
-    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun, files: markedFiles(row.files, its) } })
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun, files: markedFiles(row.files, its), sentAt: row.at } })
     if (why) return askRefusal(why)
     if (its.closed.some(file => row.files.includes(file) && !file.kept)) return askRefusal('files_closed')
     if (its.closed.length) return NO_LONGER
@@ -177,7 +182,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   })
 
   async function put(about: About, requestId: string, { onlySaved, replaces, notOn = null }: { onlySaved: boolean; replaces: RunId | null; notOn?: AskEnd['machine'] }, still: (tx: Tx) => Promise<readonly AskRow[] | null>, also: (tx: Tx, run: RunId, written: Written) => Promise<void>): Promise<void> {
-    const { chat, person, asked, talk, by, question, requestRun } = about
+    const { chat, person, asked, talk, by, question, requestRun, sentAt } = about
     const { accountId, main } = chat
     const reader = { workspace: accountId, person }
     for (let i = 0; i < PLANS; i++) {
@@ -205,7 +210,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
           await holdWorkspace(tx, accountId)
         }
         const now = await askFiles.look(tx, { accountId, person }, files)
-        await mayStart(tx, { chat, person, ...(!about.isAgreed && { to: { asked, kind: 'ask', run: by, files: markedFiles(files, now) } }) })
+        await mayStart(tx, { chat, person, ...(!about.isAgreed && { to: { asked, kind: 'ask', run: by, files: markedFiles(files, now), ...(sentAt && { sentAt }) } }) })
         await about.seen?.still(tx)
         if (now.closed.length || now.outside !== outside || !await isStill(tx, about, replaces, history, rows)) throw new ChangedMeanwhile()
         const stillHidden = plan.hidden.length ? (await search.whole(tx, reader, asked))?.hidden ?? [] : []
@@ -295,7 +300,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     const { accountId, main } = chat
     const by = await chats.asker(db, accountId, row.mainRun)
     if (!by) return
-    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question, main: by, requestRun: await requestAt(db, chats, chat.accountId, row.mainRun), review: row.review, kept: row.files.filter(({ kept }) => kept), files: row.files.filter(({ kept }) => !kept) }
+    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question, main: by, requestRun: await requestAt(db, chats, chat.accountId, row.mainRun), review: row.review, kept: row.files.filter(({ kept }) => kept), files: row.files.filter(({ kept }) => !kept), sentAt: row.at }
     const still = async (tx: Tx) => {
       await store.hold(tx, accountId, main)
       if (await isStopped(tx, { accountId, main, asked: row.asked, request: row.requestRun })) return null
@@ -305,7 +310,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       await before(tx)
       return rows
     }
-    await put(about, askId(main, row.key, row.tries + 1), { ...how, replaces: row.run }, still, (tx, run, written) => store.askedAgain(tx, accountId, row.run, run, written))
+    await put(about, askId(main, row.run, row.tries + 1), { ...how, replaces: row.run }, still, (tx, run, written) => store.askedAgain(tx, accountId, row.run, run, written))
   }
 
   async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow, asksInCall: number, note: string | null): Promise<string> {
@@ -339,10 +344,16 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     if (question.length > chats.messageLimit) throw no(`The question is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
   }
 
-  async function mayAskMore(tx: Tx, { accountId, main }: Chat, request: RunId, rows: readonly AskRow[], asked: string, kind: Kind): Promise<Turn | null> {
+  async function unsentIn(q: Queryable, accountId: AccountId, rows: readonly AskRow[], { request, asked, question, kind, files }: { request: RunId; asked: string; question: string; kind: Kind; files: readonly NamedFile[] }): Promise<AskRow | undefined> {
+    const its = rows.filter(row => row.files.length > 0 && row.asked === asked && row.requestRun === request && !!row.review === (kind === 'review') && !row.stoppedBy && namesOf(row.files.filter(({ kept }) => !kept)) === namesOf(files))
+    const ends = await asks.read(q, accountId, its.map(({ run }) => run))
+    return its.findLast(({ run }) => ends.get(run)?.reason === MARK_UNSEEN && ends.get(run)?.question === question)
+  }
+
+  async function mayAskMore(tx: Tx, { accountId, main }: Chat, request: RunId, rows: readonly AskRow[], asked: string, kind: Kind, unsent: AskRow | undefined): Promise<Turn | null> {
     const [name, pair] = [search.nameOf(asked), { accountId, main, asked, request }]
     if (await isStopped(tx, pair)) throw no(talkStoppedText(name))
-    if (await store.ofRequest(tx, accountId, request, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    if (await store.ofRequest(tx, accountId, request, true) - Number(!!unsent) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if ((await openOf(tx, accountId, rows.filter(row => row.asked === asked))).length) throw no(`Your last question to ${name} has no answer yet. Ask the next one after it.`)
     const now = await reviewNow(tx, { runs }, pair, rows, tx)
     if (now?.standing.is === 'undecided') throw no(undecidedText(name))
@@ -361,33 +372,35 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const before = files.length ? await madeBy(tx, held) : null
       if (before) return { before }
       const rows = await store.asks(tx, accountId, main, key)
-      if (rows.some(row => row.key === key)) {
+      const unsent = await unsentIn(tx, accountId, rows, { request: now.first.run, asked, question, kind, files })
+      if (rows.some(row => row.key === key && row !== unsent)) {
         if (files.length) await keepMade(tx, held, made)
         return { before: made }
       }
-      return { ...now, rows, turn: await mayAskMore(tx, { accountId, main }, now.first.run, rows, asked, kind) }
+      return { ...now, rows, unsent, turn: await mayAskMore(tx, { accountId, main }, now.first.run, rows, asked, kind, unsent) }
     }
     const now = await db.tx(mayAsk)
     if (now.before) return now.before
     let written = made
     const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: runId, question, main: now.main, requestRun: now.requestRun, review: now.turn?.id ?? null, kept: keptIn(now.rows, now.turn?.id), files }
-    await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => {
+    await put(about, askId(main, now.unsent?.run ?? key, 1), { onlySaved: false, replaces: null }, async tx => {
       const again = await mayAsk(tx)
       if (again.before) {
         written = again.before
         return null
       }
-      if (!isSame(now.turn, again.turn)) throw new NotNow(`${search.nameOf(asked)} changes just now. Send this round again in a moment.`)
+      if (!isSame(now.turn, again.turn) || now.unsent?.run !== again.unsent?.run) throw new NotNow(`${search.nameOf(asked)} changes just now. Send this round again in a moment.`)
       return again.rows
     }, async (tx, run, all) => {
-      await keep(tx, about, { key, request: now.first.run, run, ...all })
+      await keep(tx, about, { key, request: now.first.run, run, unsent: now.unsent, ...all })
       if (files.length) await keepMade(tx, held, made)
     })
     return written
   }
 
-  async function keep(tx: Tx, { chat: { accountId, main }, person, asked, talk, by, review = null }: About, { key, request, run, files, carried }: { key: string; request: RunId; run: RunId } & Written): Promise<void> {
+  async function keep(tx: Tx, { chat: { accountId, main }, person, asked, talk, by, review = null }: About, { key, request, run, unsent, files, carried }: { key: string; request: RunId; run: RunId; unsent: AskRow | undefined } & Written): Promise<void> {
     const at = clock.now()
+    if (unsent) await store.dropAsk(tx, accountId, unsent.run)
     if (review) await addReview(tx, { id: review, accountId, person, main, asked, request, at })
     await store.addAsk(tx, accountId, { mainSession: main, key, startedBy: person, mainRun: by, requestRun: request, asked, talk, run, at, review, files, carried })
   }
@@ -446,16 +459,20 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       return setOf({ accountId, main }, person, kept, files)
     },
 
-    wasAsked: async ({ workspace, session, runId }, asked, question, kind, files) => !!await rowAt(workspace, session, keyOf(runId, asked, question, kind, files)),
+    async wasAsked({ workspace, session, runId }, asked, question, kind, files) {
+      const row = await rowAt(workspace, session, keyOf(runId, asked, question, kind, files))
+      return !!row && (await asks.read(db, workspace, [row.run])).get(row.run)?.reason !== MARK_UNSEEN
+    },
 
-    async check(held, asked, question, kind = 'ask') {
+    async check(held, asked, question, kind = 'ask', files = []) {
       const { workspace: accountId, person, session: main, runId } = held
       fits(question)
       const whole = await db.tx(tx => search.whole(tx, { workspace: accountId, person }, asked))
       if (!whole) throw missing(search.nameOf(asked))
       const now = await db.tx(async tx => {
         const found = await allowed(tx, held)
-        await mayAskMore(tx, { accountId, main }, found.first.run, await store.asks(tx, accountId, main), asked, kind)
+        const rows = await store.asks(tx, accountId, main)
+        await mayAskMore(tx, { accountId, main }, found.first.run, rows, asked, kind, await unsentIn(tx, accountId, rows, { request: found.first.run, asked, question, kind, files }))
         return found
       })
       const plan = await asks.plan(accountId, person, { of: asked, ...whole, by: runId, before: null, onlySaved: false })
@@ -474,17 +491,18 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const mayAsk = async (tx: Tx) => {
         const { run: request } = await firstRequest(tx, chats, accountId, run)
         const rows = await store.asks(tx, accountId, main)
-        return { request, rows, turn: await mayAskMore(tx, { accountId, main }, request, rows, asked, kind) }
+        const unsent = await unsentIn(tx, accountId, rows, { request, asked, question: message, kind, files: named })
+        return { request, rows, unsent, turn: await mayAskMore(tx, { accountId, main }, request, rows, asked, kind, unsent) }
       }
       const now = await db.tx(mayAsk)
       const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: run, question: message, main: by, requestRun: await requestAt(db, chats, accountId, run), isAgreed: true, review: now.turn?.id ?? null, kept: keptIn(now.rows, now.turn?.id), files: named, seen: { ids: new Set(files.map(({ id }) => id)), still: filesStill } }
-      await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => {
+      await put(about, askId(main, now.unsent?.run ?? key, 1), { onlySaved: false, replaces: null }, async tx => {
         await still(tx)
         const again = await mayAsk(tx)
-        if (!isSame(now.turn, again.turn)) throw new NotNow(`${search.nameOf(asked)} changes just now. Send this round again in a moment.`)
+        if (!isSame(now.turn, again.turn) || now.unsent?.run !== again.unsent?.run) throw new NotNow(`${search.nameOf(asked)} changes just now. Send this round again in a moment.`)
         return again.rows
       }, async (tx, copy, all) => {
-        await keep(tx, about, { key, request: now.request, run: copy, ...all })
+        await keep(tx, about, { key, request: now.request, run: copy, unsent: now.unsent, ...all })
         await also(tx)
         await lookLater(tx, accountId, main, new Date(clock.now().getTime() + NOT_TAKEN_MS))
       })

@@ -15,6 +15,7 @@ import { createOwnPairs, isThere as isChatThere } from './talkPairs.ts'
 import { rowsOfTalks, talksIn, type Pair, type Talk, type TalkRow } from './talkRows.ts'
 import { askEnd, isGoing, shownOf, workEnd, type Asking, type RowEnd, type Shown } from './talkState.ts'
 import { closedTo } from './titles.ts'
+import { saidNo } from './wishes.ts'
 import { synthetic, workItems, type WorkItem } from './work.ts'
 
 type Deps = {
@@ -55,6 +56,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
 
   async function askingOf(q: Queryable, accountId: AccountId, main: string, last: TalkRow, is: Standing['is'] | undefined, tx?: Tx): Promise<Asking> {
     const goes = (at: Tx) => stillGoes(at, accountId, { main, request: last.requestRun, by: last.mainRun })
+    if (is === 'open' && await saidNo(q, runs.chats, { accountId, main, asked: last.asked, run: last.mainRun })) return { goesOn: false, isSameRequest: false, saidNo: true }
     if (is === 'open') return { goesOn: await (tx ? goes(tx) : db.tx(goes)), isSameRequest: false }
     const now = is === 'undecided' ? (await runs.chats.newest(q, accountId, [main])).get(main) : undefined
     return { goesOn: false, isSameRequest: !!now && (await firstRequest(q, runs.chats, accountId, now.runId)).run === last.requestRun }
