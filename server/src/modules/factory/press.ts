@@ -59,7 +59,7 @@ export async function runChecksIn({ records, machines, runs, orders, buildGate }
   const block = await machines.checksBlock(tx, accountId, person, { machine, repository, built: true })
   if (block) throw new HttpError(409, block.reason, block.reason === machines.removed.reason ? BUILD_REMOVED : block.text)
   const started = await runs.start(accountId, {
-    startedBy: person,
+    startedBy: person, projectId: order.project,
     sessionId: sessionOf(id), requestId: keyOf(by, `press:${id}:${request}`), message: install ? 'Install again and run the checks' : 'Run the online checks', machineId: machine as MachineId,
     work: { action: 'checks', order: order.id, key: order.key, attempt: attempt.n, repository, commit: evidence.head, install: !!install, online: true, shown: shownBy(evidence, install) },
   }, { tx })
