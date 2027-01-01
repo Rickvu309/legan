@@ -237,7 +237,25 @@ const sends = async (s: Bench, spec: RunSpec, at: Computer, ...events: object[])
 }
 const FAILS = { type: 'failed', error: 'Broke.' }
 
+const stopsIt = async ({ s, spec }: Taken) => {
+  await sends(s, spec, s.desk, { type: 'started', sessionId: 'agent-wake' }, { type: 'step', id: 's1', tool: 'read', label: 'Read A1/note.md' })
+  await s.runs.stop(s.me, spec.id as RunId)
+  const res = await s.call(`/api/runner/runs/${spec.id}/events`, s.desk.token, { leaseToken: spec.leaseToken, events: [{ seq: 3, type: 'stopped' }] })
+  assert.equal(res.status, 200)
+  await calm(s)
+  assert.equal((await s.run(spec.id)).state, 'stopped')
+}
+
 const BEFORE: Record<string, (c: Taken) => Promise<Computer>> = {
+  'began and was stopped': async c => {
+    await stopsIt(c)
+    return c.s.desk
+  },
+  'began and was stopped, and another computer goes on': async c => {
+    await stopsIt(c)
+    assert.ok((await c.s.app.request(`/api/machines/${c.s.desk.machineId}`, { method: 'DELETE', headers: c.s.person.headers })).ok)
+    return c.two
+  },
   'waited': async c => c.s.desk,
   'waited and was stopped': async ({ s, wake }) => {
     await s.runs.stop(s.me, wake.id)
