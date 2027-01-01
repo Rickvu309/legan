@@ -25,5 +25,5 @@ export function mayUseComputerCredential(computer: Computer | { owner: string; a
 
 export const PERSONAL_PLAN = {
   reason: 'personal_plan',
-  error: 'This computer has only its owner’s own plan for this agent. An Admin can add an API key.',
+  error: 'This computer has only its owner’s own plan for this agent. An Admin can add an AI address with an API key or a local model.',
 } as const

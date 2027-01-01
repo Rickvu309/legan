@@ -7,6 +7,12 @@ export const REPO = 'github.com/kestrel/client-portal'
 const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }]
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test', online: true }] }]
 
+export const SHARED_REPORT = {
+  sharedLinux: true,
+  agents: [{ id: 'codex', name: 'Codex', version: '0.180.0', model: 'gpt-5.4-mini' }],
+  sources: [{ id: 'work-local', agent: 'codex', name: 'Local model', kind: 'local', host: '127.0.0.1', model: 'gpt-5.4-mini', rev: 1 }],
+}
+
 export async function standInComputer({ platform, runs, send }: Two, who: Person, name: string, more: Record<string, unknown> = {}, method: 'claude.ai' | 'api_key' = 'claude.ai') {
   const { code } = await who.ok<{ code: string }>('POST', '/machines/pairing')
   const json = { 'content-type': 'application/json' }

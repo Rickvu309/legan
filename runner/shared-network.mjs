@@ -72,7 +72,7 @@ export async function sharedInstallDoor(temp) {
     if (!at || at.protocol !== 'http:' || at.port || at.username || at.password) return response.writeHead(403).end()
     let address
     try { address = await addressOf(at.hostname.replace(/^\[|\]$/g, '')) } catch { return response.writeHead(403).end() }
-    const { connection, 'proxy-authorization': _signIn, 'proxy-connection': _proxy, ...headers } = asked.headers
+    const { connection: _connection, 'proxy-authorization': _signIn, 'proxy-connection': _proxy, ...headers } = asked.headers
     const sent = request({ host: address, port: 80, path: at.pathname + at.search, method: asked.method, headers: { ...headers, host: at.host }, agent: false }, read => {
       response.writeHead(read.statusCode, read.headers)
       pipeline(read, response, () => {})

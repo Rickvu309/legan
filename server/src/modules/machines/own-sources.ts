@@ -13,6 +13,7 @@ import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
 import { commandAt, computerState, uncheckedAt } from './sources.ts'
 import { computerOwner, ownComputer, type Computer } from './store.ts'
+import { sharedComputer, sharedWorkBlock } from './shared.ts'
 
 const COLLECTION = 'aiSources'
 const MOST = 20
@@ -116,6 +117,8 @@ const SAYS: Partial<Record<SourceState, (name: string, computer: string, program
 }
 
 function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkBlock | null {
+  const shared = sharedWorkBlock(computer, { kind: 'build', addresses: inUse, source: { agent: row.agent, credential: credentialKind(row.agent, null, row.kind), ready: stateOf(row) === 'ready' && !row.gone_at } })
+  if (shared) return shared
   const unable = notForBuilds(row.agent)
   if (unable) return unable
   const place = ownPlaces([computer], [row], inUse)[0]
@@ -152,7 +155,7 @@ const rowsOf = async (q: Queryable, machineId: MachineId) => (await q.query<OwnS
 
 const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (await q.query<OwnSource>('select * from machines_sources where account_id = $1 order by id', [owner])).rows.filter(usesAddresses)
 
-export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused'>
+export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused' | 'inUse' | 'sharedAddress'>
 
 export function createOwnSources({ platform, records, requireReader }: Pick<PartContext, 'platform' | 'records' | 'requireReader'>) {
   const { config } = platform
@@ -256,9 +259,32 @@ export function createOwnSources({ platform, records, requireReader }: Pick<Part
   return {
     part,
     inUse,
+    async sharedAddress(q: Queryable, machine: MachineId, source: string | null) {
+      const id = ownSourceId(source)
+      if (!id) return null
+      const { rows } = await q.query<OwnSource>('select * from machines_sources where id = $1 and machine_id = $2 and gone_at is null', [id, machine])
+      const row = rows[0]
+      if (!row || (source?.includes('/') && keyOf(row) !== source)) return null
+      return { source: keyOf(row), agent: row.agent, credential: credentialKind(row.agent, null, row.kind), ready: inUse(row.account_id) && stateOf(row) === 'ready' }
+    },
+    async sharing(q: Queryable, owner: AccountId, computer: Computer): Promise<WorkBlock | null> {
+      const addresses = inUse(owner)
+      const asked = { kind: 'sharing' as const, addresses }
+      const base = sharedWorkBlock(computer, asked)
+      if (base?.reason !== 'shared_account') return base
+      const rows = (await list(q, owner)).filter(row => row.machine_id === computer.id && !row.gone_at && stateOf(row) === 'ready')
+      return rows.some(row => !sharedWorkBlock(computer, { ...asked, source: { agent: row.agent, credential: credentialKind(row.agent, null, row.kind), ready: true } })) ? null : base
+    },
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
-    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
-      return inUse(owner) ? withAddresses(answer, computers, (await list(q, owner)).filter(({ agent }) => knows(agent))) : answer
+    async targets(q: Queryable, owner: AccountId, person: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
+      if (!inUse(owner)) return answer
+      const rows = (await list(q, owner)).filter(({ agent }) => knows(agent))
+      const sharedSources = rows.flatMap((row): AiSource[] => {
+        const home = computers.find(computer => computer.id === row.machine_id)
+        if (!home || !sharedComputer(home) || home.owner === person || row.gone_at) return []
+        return [{ id: row.id, machine: row.machine_id, agent: row.agent, name: nameOf(row.agent), kind: row.kind, model: row.model, source: keyOf(row), state: stateOf(row), host: '' }]
+      })
+      return { ...withAddresses(answer, computers, rows), ...(sharedSources.length && { sharedSources }) }
     },
     async held(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<{ local: string; used: string; credential: CredentialKind } | null> {
       if (isBehind(version, SOURCES_FROM)) return null
@@ -279,7 +305,7 @@ export function createOwnSources({ platform, records, requireReader }: Pick<Part
       const computer = computers.find(c => c.id === ask.machine)
       const row = (await list(tx, owner)).find(r => r.id === ownSourceId(ask.account))
       if (!computer || row?.machine_id !== computer.id) return { target: null, block: { reason: 'source_missing', about: 'account', text: 'The AI chosen for this work is not on this computer. Choose another one.' } }
-      if (!mayUseComputerCredential(computer, person, credentialKind(row.agent, null, row.kind))) return { target: null, block: { reason: PERSONAL_PLAN.reason, about: 'account', text: PERSONAL_PLAN.error } }
+      if (!sharedComputer(computer) && !mayUseComputerCredential(computer, person, credentialKind(row.agent, null, row.kind))) return { target: null, block: { reason: PERSONAL_PLAN.reason, about: 'account', text: PERSONAL_PLAN.error } }
       const here = computerBlock(computer, 'computer') ?? buildBlock(computer, ask.repository)
       if (here) return { target: null, block: here }
       const block = addressBlock(row, computer, inUse(owner))

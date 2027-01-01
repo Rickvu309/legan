@@ -11,7 +11,7 @@ export const SANDBOX_TESTS = [
   { file: 'runner/test/tests-sandbox.test.mjs', job: INSTALL, least: 2 },
   { file: 'runner/test/grok-wall.test.mjs', job: INSTALL, least: 24 },
   { file: 'runner/test/linked-sandbox.test.mjs', job: INSTALL, least: 4 },
-  { file: 'runner/test/shared.test.mjs', job: INSTALL, names: ['each starter has its own home and the runner keeps its state to itself', 'two shared builds use the default install and keep their files apart'] },
+  { file: 'runner/test/shared.test.mjs', job: INSTALL, names: ['each starter has its own home and the runner keeps its state to itself', 'concurrent shared builds keep their processes, temporary files and doors apart', 'two shared builds use the default install and keep their files apart'] },
   {
     file: 'runner/test/grok-program.test.mjs', job: INSTALL,
     names: ['a command that Legan runs adds no program where Legan looks for one', 'a command that Legan runs adds no program where Legan looks for one, also through links'],

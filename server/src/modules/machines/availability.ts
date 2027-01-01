@@ -253,12 +253,12 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
   }
 }
 
-export function sharedWorkTargets(computers: readonly Computer[], repository: string | null): TargetComputer[] {
+export function sharedWorkTargets(computers: readonly Computer[], repository: string | null, person: string): TargetComputer[] {
   return computers.map(computer => {
     const unavailable = computerBlock(computer, 'computer')
     const repositoryProblem = unavailable ? null : buildBlock(computer, repository)
     const reason = unavailable?.reason ?? repositoryProblem?.reason
-    const block = reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
+    const block = computer.owner === person ? unavailable ?? repositoryProblem : reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
     return { id: computer.id, accounts: {}, block, warning: null }
   })
 }

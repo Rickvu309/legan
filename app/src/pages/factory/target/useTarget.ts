@@ -53,7 +53,8 @@ export function useTargetFacts(repository: string | null, session: string | null
     window.addEventListener('online', again)
     return () => window.removeEventListener('online', again)
   }, [about])
-  return { computers, accounts, addresses, hubs, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
+  const available = useMemo(() => asked.answer?.sharedSources ? [...addresses, ...asked.answer.sharedSources] : addresses, [addresses, asked.answer?.sharedSources])
+  return { computers, accounts, addresses: available, hubs, answer: asked.answer, failed: asked.failed, checking: asked.answered !== key, retry }
 }
 
 export type Opened = 'computer' | 'account' | null

@@ -370,6 +370,15 @@ export type WorkSpec =
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
 export type WorkFailure =
+  | 'shared_account'
+  | 'shared_addresses'
+  | 'shared_agent'
+  | 'shared_code'
+  | 'shared_platform'
+  | 'shared_sandbox'
+  | 'shared_session'
+  | 'shared_update'
+  | 'shared_work'
   | 'factory_access_lost'
   | 'factory_off'
   | 'build_not_open'

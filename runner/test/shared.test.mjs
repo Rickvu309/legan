@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { claimFolder } from '../place.mjs'
 import { repo } from '../repos.mjs'
 import { contained, sandboxProblem } from '../sandbox.mjs'
 import { sharedCode, sharedHome, sharedProblem, sharedTools } from '../shared.mjs'
+import { sharedInstallDoor, sharedSourceDoor } from '../shared-network.mjs'
+import { keepPassed, triedOn } from '../tried.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
 import { setup, withEnv } from './harness.mjs'
@@ -60,16 +63,16 @@ function computer(t) {
 
 test('each starter has its own home and the runner keeps its state to itself', SANDBOX, t => {
   const machine = computer(t)
-  for (const path of ['AGENTS.md', 'CLAUDE.md', '.codex/config.toml', '.claude/settings.json', '.codex/skills/personal/SKILL.md', '.gitconfig']) {
-    const [file, ...parts] = path.split('/').reverse()
-    writeFileSync(join(machine.folder('personal', ...parts.reverse()), file), 'personal marker')
-  }
-  const hidden = ['runner.json', 'runner.log', 'runner-runs/journal.json', 'work/first/out/build.log'].map(path => {
-    const [file, ...parts] = path.split('/').reverse()
-    const at = join(machine.folder('personal', 'runner', ...parts.reverse()), file)
-    writeFileSync(at, 'runner marker')
+  const marker = (path, text) => {
+    const at = join(machine.personal, path)
+    mkdirSync(dirname(at), { recursive: true })
+    writeFileSync(at, text)
     return at
-  })
+  }
+  for (const path of ['AGENTS.md', 'CLAUDE.md', '.codex/config.toml', '.claude/settings.json', '.codex/skills/personal/SKILL.md', '.gitconfig']) {
+    marker(path, 'personal marker')
+  }
+  const hidden = ['runner.json', 'runner.log', 'runner-runs/journal.json', 'work/first/out/build.log'].map(path => marker(`runner/${path}`, 'runner marker'))
   const run = (scope, command, words = []) => {
     const folder = machine.folder(scope, 'code')
     const temp = machine.folder(scope, 'tmp')
@@ -83,6 +86,27 @@ test('each starter has its own home and the runner keeps its state to itself', S
   const second = run(SECOND, 'set -eu; test ! -e "$HOME/marker"; test ! -e "$CODEX_HOME/sessions/mine"; test ! -e "$CLAUDE_CONFIG_DIR/settings.json"; for path do test ! -e "$path"; done; printf second > "$HOME/marker"', [first, machine.personal, ...hidden])
   run(FIRST, 'set -eu; test "$(cat "$HOME/marker")" = first; test "$(cat "$CODEX_HOME/sessions/mine")" = session')
   assert.deepEqual([readFileSync(join(first, 'marker'), 'utf8'), readFileSync(join(second, 'marker'), 'utf8')], ['first', 'second'])
+})
+
+test('concurrent shared builds keep their processes, temporary files and doors apart', SANDBOX, async t => {
+  const machine = computer(t)
+  const temp = machine.folder('first', 'tmp')
+  const model = await sharedSourceDoor(CHOICE.address, temp)
+  t.after(model.close)
+  const install = await sharedInstallDoor(temp)
+  t.after(install.close)
+  const start = (starter, command, scratch, words = []) => contained(command, { folder: machine.folder(starter, 'work'), temp: scratch, ownHome: sharedHome({ home: machine.home }, starter), shared: true, words })
+  const first = start(FIRST, 'set -eu; test -S /tmp/legan-model.sock; test -S /tmp/legan-install.sock; touch /tmp/first-file; echo ready; read -r done', temp, ['first-shared-process'])
+  const child = spawn(first.file, first.args, { cwd: first.cwd, env: first.env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const exit = once(child, 'exit')
+  t.after(() => { child.stdin.end(); child.kill() })
+  const [ready] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
+  assert.equal(ready.toString().trim(), 'ready')
+  const second = start(SECOND, 'set -eu; test ! -e /tmp/first-file; test ! -S /tmp/legan-model.sock; test ! -S /tmp/legan-install.sock; test ! -e "$1/first-file"; ! ps ax -o args | grep -q "[f]irst-shared-process"', machine.folder('second', 'tmp'), [temp])
+  const result = spawnSync(second.file, second.args, { cwd: second.cwd, env: second.env, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  child.stdin.end('done\n')
+  assert.equal((await exit)[0], 0)
 })
 
 test('a shared tool folder is separate from every registered repository', LINUX, t => {
@@ -127,6 +151,22 @@ test('each starter keeps its own packages and install home for an order', async 
   assert.equal(again.kept, first.kept)
   assert.deepEqual([readFileSync(join(again.kept, 'install-home'), 'utf8'), readFileSync(join(second.kept, 'install-home'), 'utf8')], ['first', 'second'])
   await Promise.all([again.release(true), second.release(true), own.release(true)])
+})
+
+test('a passed try is reused by its own starter and by the computer that works for one person', t => {
+  const machine = computer(t)
+  const work = machine.folder('personal', 'runner', 'work')
+  const context = { home: { work }, repo: { key: 'repo', checks: [{ command: 'test -f answer' }] }, log() {} }
+  const commit = 'a'.repeat(40)
+  const checks = [{ status: 'passed' }]
+  const first = { ...context, shared: FIRST }
+  const second = { ...context, shared: SECOND }
+  keepPassed(context, commit, checks)
+  assert.deepEqual(triedOn(context, commit), ['passed'])
+  assert.deepEqual(triedOn(first, commit), [])
+  keepPassed(first, commit, checks)
+  assert.deepEqual(triedOn(first, commit), ['passed'])
+  assert.deepEqual(triedOn(second, commit), [])
 })
 
 test('two shared builds use the default install and keep their files apart', SANDBOX, async t => {

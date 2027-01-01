@@ -40,7 +40,7 @@ const MAX_SHOWN = 1200
 const MAX_UNREAD = 50
 const MAX_PATHS = 200
 const MAX_LOG = 100 * 1024
-export const SHARED_IDENTITY = { GIT_AUTHOR_NAME: 'Legan', GIT_AUTHOR_EMAIL: 'legan@localhost', GIT_COMMITTER_NAME: 'Legan', GIT_COMMITTER_EMAIL: 'legan@localhost' }
+export const LEGAN = { GIT_AUTHOR_NAME: 'Legan', GIT_AUTHOR_EMAIL: 'legan@localhost', GIT_COMMITTER_NAME: 'Legan', GIT_COMMITTER_EMAIL: 'legan@localhost' }
 const MAX_RESTARTS = 3
 const CHANGES = { A: 'added', D: 'deleted', R: 'renamed' }
 
@@ -144,7 +144,7 @@ async function pulledStart(repo, onto, tip, signal, log) {
     if (head !== onto.head) throw new WorkError('pull_request_moved', `Pull request #${onto.number} got new commits. Check GitHub and build again.`)
     const base = await must(['merge-base', head, tip.base], { cwd: repo.path, signal }, `Couldn't find where pull request #${onto.number} meets ${tip.defaultBranch}`)
     const tree = await must(['rev-parse', '--verify', `${head}^{tree}`], { cwd: repo.path, signal }, `Couldn't read pull request #${onto.number}`)
-    const start = await must(['commit-tree', tree, '-p', base, '-m', `Pull request #${onto.number}`], { cwd: repo.path, signal, env: SHARED_IDENTITY }, `Couldn’t start from pull request #${onto.number}`)
+    const start = await must(['commit-tree', tree, '-p', base, '-m', `Pull request #${onto.number}`], { cwd: repo.path, signal, env: LEGAN }, `Couldn't start from pull request #${onto.number}`)
     await keepUnfinished(repo.path, `legan/${String(onto.key).toLowerCase()}-onto-${onto.attempt}`, start)
     return { base, start, defaultBranch: tip.defaultBranch }
   } finally {
@@ -224,7 +224,7 @@ export async function openPlace(repo, dir, branch, { signal, contain, reads: too
     const wanted = paths.map(path => entries.get(path)).filter(Boolean)
     for (let at = 0; at < wanted.length; at += MAX_PATHS) await mine(['update-index', '--add', '--replace', ...wanted.slice(at, at + MAX_PATHS).flatMap(entry => ['--cacheinfo', entry])], what, scratch)
     const tree = await mine(['write-tree'], what, scratch)
-    return mine(['commit-tree', tree, '-p', onto, '-m', 'The code from before with the tests of this change'], what, { env: SHARED_IDENTITY })
+    return mine(['commit-tree', tree, '-p', onto, '-m', 'The code from before with the tests of this change'], what, { env: LEGAN })
   }
   const setAside = folders => {
     const aside = mkdtempSync(join(dir, 'aside-'))
@@ -281,7 +281,7 @@ async function commit(repo, job, { mine, own, saveFiles }, { base, start }, bran
   if (tree === await treeOf(base) || (unchanged && !(job.from && job.acceptUnchanged === true))) return null
   const place = `${job.key}, attempt ${job.attempt}`
   const subject = typeof job.title === 'string' && job.title.replace(/\s+/g, ' ').trim()
-  const head = await mine(['commit-tree', tree, '-p', base, ...(subject ? ['-m', subject] : []), '-m', place], 'Couldn’t save the changes', { env: code ? SHARED_IDENTITY : await identity(repo) })
+  const head = await mine(['commit-tree', tree, '-p', base, ...(subject ? ['-m', subject] : []), '-m', place], 'Couldn’t save the changes', { env: code ? LEGAN : await identity(repo) })
   await mine(['update-ref', 'refs/heads/out', head], 'Couldn’t save the changes')
   await must(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', own, 'refs/heads/out'], { cwd: repo.path, timeout: FETCH_MS }, 'Couldn’t save the changes')
   const saved = await newBranch(repo, branch, head)
