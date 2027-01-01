@@ -1391,7 +1391,7 @@ export function createRunner({
     if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
     if (!given?.path) return null
     if (!run.job && !run.ask && !run.chat) run.files ??= filesFirst({
-      cwd: run.cwd, skip: run.closed ? COPY_FOLDER : null, known: () => known(run.folder), cache: () => hashes(run.folder),
+      cwd: run.cwd, skip: run.closed ? COPY_FOLDER : null, known: () => known(run.folder), cache: () => hashes(run.folder), log: line => log(`run ${run.id}: ${line}`),
       send: (file, signal) => sendResult(run, file, signal).catch(error => {
         if ((error instanceof Revoked || error instanceof LeaseLost) && run.state === 'running') handleError(run, error)
         throw error
