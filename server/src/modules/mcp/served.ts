@@ -10,25 +10,28 @@ export type Shown = About & Span
 
 export type Served = {
   note(actor: Actor, shown: readonly Shown[]): Promise<void>
-  wereWholePatchAndTheseResultsSentTo(tx: Tx, connection: Grant['id'], attempt: { id: string; patch: string | null; results: string }): Promise<boolean>
+  wereWholePatchAndTheseResultsSentTo(tx: Tx, connection: Grant['id'], attempt: { id: string; patch: string | null; results: string }, missing?: (page: number) => void): Promise<boolean>
   wasWholeTextWithThisMarkSentTo(tx: Tx, connection: Grant['id'], record: { id: string; textMark: string }): Promise<boolean>
   sweep(): Promise<void>
 }
 
 const KEPT = "interval '24 hours'"
 
-function coversAll(spans: readonly Span[]): boolean {
+function firstMissing(spans: readonly Span[]): number {
   let end = 0
   for (const { starts, ends } of spans.toSorted((a, b) => a.starts - b.starts)) if (starts <= end) end = Math.max(end, ends)
-  return end === spans[0]?.total
+  return end === spans[0]?.total ? 0 : end + 1
 }
 
-async function wasSent(tx: Tx, connection: string, { what, record, version }: About): Promise<boolean> {
+async function wasSent(tx: Tx, connection: string, { what, record, version }: About, missing?: (page: number) => void): Promise<boolean> {
   const { rows } = await tx.query<Span>(
     `select sign, starts, ends, total from mcp_served where grant_id = $1 and what = $2 and record_id = $3 and version = $4 and served_at > clock_timestamp() - ${KEPT}`,
     [connection, what, record, version],
   )
-  return [...Map.groupBy(rows, ({ sign }) => sign).values()].some(coversAll)
+  const pages = [...Map.groupBy(rows, ({ sign }) => sign).values()].map(firstMissing)
+  if (pages.includes(0)) return true
+  missing?.(Math.max(1, ...pages))
+  return false
 }
 
 export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHandle, 'look'>): Served {
@@ -44,8 +47,8 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
       }
     }),
 
-    async wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results }) {
-      return (patch === null || await wasSent(tx, connection, { what: 'patch', record: id, version: patch })) && wasSent(tx, connection, { what: 'results', record: id, version: results })
+    async wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results }, missing) {
+      return (patch === null || await wasSent(tx, connection, { what: 'patch', record: id, version: patch }, missing)) && wasSent(tx, connection, { what: 'results', record: id, version: results })
     },
 
     wasWholeTextWithThisMarkSentTo: (tx, connection, { id, textMark }) => wasSent(tx, connection, { what: 'text', record: id, version: textMark }),

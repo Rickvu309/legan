@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { ToolRefused, type Tx } from '../../../platform/index.ts'
+import { HttpError, ToolRefused, type Tx } from '../../../platform/index.ts'
 import { fenced, lineOf } from '../kinds/facts.ts'
 import { oneLine } from '../names.ts'
-import { MISSING } from '../scope.ts'
+import { MISSING, requireRepository } from '../scope.ts'
 import type { AgentTool, Call, JudgedActor, Outcome, ToolParts, WriteCall, WriteTool } from '../types.ts'
 
 const input = { id: z.string().min(1).max(128).describe('The blueprint, such as BP-1.') }
@@ -14,7 +14,29 @@ const heldBack = (key: string) => `${key} is linked to a requirement that is gon
 const notRead = (keys: readonly string[]) =>
   `Nothing was approved, because this connection was not sent the whole text of ${listed.format(keys)} as it is now, in the last 24 hours. Read ${keys.length === 1 ? 'it' : 'each'} with read, and go on with from until there is no more. Then approve again. If read says that a part was left out or could not be opened, only a person can approve this blueprint, on its page.`
 
-export function decideTools({ platform: { db }, factory: { plan, read: reads }, served }: Pick<ToolParts, 'platform' | 'factory' | 'served'>): readonly AgentTool[] {
+const attempt = z.string().min(1).max(128).describe('Attempt, e.g. WO-1:1.')
+const reviewId = z.string().min(1).max(128)
+const reviewInput = {
+  id: attempt, after: reviewId.optional().describe('Latest review id, if any.'),
+  decision: z.enum(['accept', 'request_changes']),
+  criteria: z.array(z.strictObject({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), reason: z.string().trim().min(1).max(2000) })).max(100),
+  note: z.string().max(20000).optional(),
+}
+const deliverInput = { id: attempt, review: reviewId }
+type Review = z.output<z.ZodObject<typeof reviewInput>>
+type Delivery = z.output<z.ZodObject<typeof deliverInput>>
+
+function afterReading(actor: JudgedActor, check: (tx: Tx) => Promise<void>, done: JudgedActor['done']): JudgedActor {
+  return {
+    ...actor, done,
+    async still(tx, about) {
+      await actor.still(tx, about)
+      await check(tx)
+    },
+  }
+}
+
+export function decideTools({ platform: { db, config }, factory: { plan, read: reads, reviews }, served, records, identity }: Pick<ToolParts, 'platform' | 'factory' | 'served' | 'records' | 'identity'>): readonly AgentTool[] {
   async function textsOf(tx: Tx, { actor }: Pick<WriteCall, 'actor'>, id: string) {
     const found = await reads.approval(tx, actor, id)
     if (!found) throw new ToolRefused(MISSING)
@@ -79,22 +101,99 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
       })
       const before = { blueprints: [id] }
       await call.act(({ actorFor, key: requestId }) => {
-        const actor = actorFor(before)
-        return plan.approveBlueprint({
-          ...actor,
-          async still(tx: Tx, about?: Parameters<JudgedActor['still']>[1]) {
-            await actor.still(tx, about)
-            await requireRead(tx, call, id)
-          },
-          async done(tx: Tx, touched: Outcome['records'] | null) {
-            const approval = await reads.approval(tx, call.actor, id)
-            await actorFor(before, { revision: approval?.revision ?? 0 }).done(tx, touched)
-          },
-        }, id, { requestId, marks })
+        const actor = afterReading(actorFor(before), tx => requireRead(tx, call, id), async (tx, touched) => {
+          const approval = await reads.approval(tx, call.actor, id)
+          await actorFor(before, { revision: approval?.revision ?? 0 }).done(tx, touched)
+        })
+        return plan.approveBlueprint(actor, id, { requestId, marks })
       })
     },
     answer,
   }
 
-  return [approveBlueprint]
+  async function decide(given: Review | Delivery, call: WriteCall) {
+    const { workspace } = call.actor
+    const after = 'review' in given ? given.review : given.after ?? null
+    const current = await db.tx(async tx => {
+      const scope = await call.scopeIn(tx)
+      const id = await reads.idOf(tx, call.actor, 'attempt', given.id)
+      if (!id) throw new ToolRefused(MISSING)
+      await scope.require({ workAttempts: [id] })
+      const row = await reads.attempt(tx, call.actor, id)
+      if (!row) throw new ToolRefused(MISSING)
+      return row
+    })
+    const { attempt: { id, order, evidence, n } } = current
+    const before = { workOrders: [order], workAttempts: [id], ...(after && { workReviews: [after] }) }
+    const inspect = async (tx: Tx) => {
+      const row = await reads.attempt(tx, call.actor, id)
+      const latest = (await records.get(workspace, 'workOrders', order, { tx }))?.data
+      if (!row || !latest || row.attempt.order !== order) throw new ToolRefused(MISSING)
+      const scope = await call.scopeIn(tx)
+      for (const repository of [latest.repository, row.attempt.repository, row.attempt.evidence?.repository]) if (repository) requireRepository(scope.grant, repository)
+      if (latest.latestAttempt !== id) throw new ToolRefused('A newer attempt exists. Read the work order and its latest attempt.')
+      if (row.attempt.review !== after) throw new ToolRefused('Read the attempt and its latest review before deciding.')
+      if (row.hasSteps) throw new ToolRefused('Part of this attempt was left out. Ask the person to review it.')
+      if (row.results !== current.results || row.rev !== current.rev) throw new ToolRefused('Read the attempt and its latest results again.')
+      if ('criteria' in given && given.criteria.length !== row.attempt.criteria.length) throw new ToolRefused('Give one verdict and reason for every criterion.')
+      if (!row.results) return
+      const seen = await served.wereWholePatchAndTheseResultsSentTo(tx, call.actor.agent.id, { id, patch: evidence?.patch ?? null, results: row.results }, page => {
+        throw new ToolRefused(`Read page ${page} of the patch for this attempt, then continue to the end.`)
+      })
+      if (!seen) throw new ToolRefused('Read the attempt to the end for its latest results and review.')
+    }
+    try {
+      await call.act(async ({ actorFor, key: requestId }) => {
+        const actor = afterReading(actorFor(before), inspect, async (tx, touched) => {
+          const saved = 'review' in given
+            ? (await records.get(workspace, 'workOrders', order, { tx }))?.data?.latestDelivery
+            : (await records.get(workspace, 'workAttempts', id, { tx }))?.data?.review
+          if (!saved) throw new ToolRefused(MISSING)
+          await actorFor(before, { id: saved }).done(tx, touched)
+        })
+        if ('review' in given) return reviews.deliver(actor, id, { requestId })
+        const criteria = given.criteria.map(({ id, verdict, reason }) => ({ id, verdict, note: reason }))
+        const review = given.decision === 'accept' ? reviews.accept : reviews.requestChanges
+        return review(actor, id, { requestId, after, checkedAt: evidence?.again?.at ?? null, changesShown: !!evidence?.patch, criteria, note: given.note ?? '' })
+      })
+    } catch (error) {
+      if (!(error instanceof HttpError && error.code === 'unproved')) throw error
+      const slug = (await identity.account(workspace))?.workspace?.slug
+      const link = `${config.apps['factory'] ?? config.taskOrigin}${slug ? '/' + slug : ''}/work-order/${encodeURIComponent(current.order)}/review?attempt=${n}`
+      throw new ToolRefused(`Ask the person to review at ${link}\nNot proved: ${error.message}`)
+    }
+  }
+
+  const full = { app: 'factory', level: 'full', writes: true, destructive: false, idempotent: true, facts: { id: 'id' }, write: decide } as const
+  const reviewWork: WriteTool<typeof reviewInput> = {
+    ...full, name: 'review_work', title: 'Review work', input: reviewInput,
+    words: 'Read the attempt and every patch page first. Judge each criterion. Asking for changes starts no build.',
+    async answer({ facts }, call) {
+      const id = String(facts['id'])
+      const found = await db.tx(async tx => {
+        const scope = await call.scopeIn(tx)
+        if (!(await scope.keep([id], one => ({ workReviews: [one] }))).length) return null
+        return reads.review(tx, call.actor, id)
+      })
+      if (!found) throw new ToolRefused(MISSING)
+      const { decision } = found.review
+      return { text: lineOf('Review', { id }, decision), data: { kind: 'review', id, decision } }
+    },
+  }
+  const deliverWork: WriteTool<typeof deliverInput> = {
+    ...full, name: 'deliver_work', title: 'Deliver work', input: deliverInput,
+    words: 'Reread the accepted attempt. Give its review id to open a pull request, never merge. Use wait on the delivery.',
+    async answer({ facts }, call) {
+      const id = String(facts['id'])
+      await db.tx(async tx => {
+        const scope = await call.scopeIn(tx)
+        if (!(await scope.keep([id], one => ({ workDeliveries: [one] }))).length) throw new ToolRefused(MISSING)
+        const row = await reads.delivery(tx, call.actor, id)
+        if (!row) throw new ToolRefused(MISSING)
+        requireRepository(scope.grant, row.delivery.repository)
+      })
+      return { text: lineOf('Delivery', { id }, { own: 'Use wait with this id.' }), data: { kind: 'delivery', id } }
+    },
+  }
+  return [approveBlueprint, reviewWork, deliverWork]
 }
