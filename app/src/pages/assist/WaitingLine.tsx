@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState, type RefObject } from 'react'
 import type { AgentSession, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { Button, toast } from '../../design-system/index.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
-import { getState, useStore } from '../../lib/store.ts'
+import { getState, subscribe, useStore } from '../../lib/store.ts'
 import { keepFocus } from './keepFocus.ts'
 import { PromptBubble } from './kit/bubbles.tsx'
+import { insideTurn, takesNow, type Inside, type SendWay } from './messagesNow.ts'
 import { backToBox, focusReply, usePendingReplies } from './replies.ts'
 import { hostedRuns } from './sessions.ts'
 import { lineOf, readText, othersLine, setTaken, whyWaits, type Shown } from './waitingLine.ts'
@@ -14,6 +15,8 @@ type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'> & { line?: WaitingI
 
 const FAILED = 'Legan can’t be reached. Check your connection and try again.'
 const STARTED = 'Legan has already started this message.'
+const READ = 'Legan has already read this message.'
+const SEND: Record<SendWay, string> = { now: 'Send now', again: 'Send again' }
 
 type Box = RefObject<HTMLTextAreaElement | null> | null
 
@@ -31,13 +34,32 @@ function intoBox(session: string, { text, sent, insteadOf }: Back, box: Box): vo
   else focusReply(session)
 }
 
-async function takeBack(session: string, { id, requestId }: Shown): Promise<Back | null> {
+const letGo = (session: string, requestId: string): Promise<WaitingItem | undefined> => new Promise(resolve => {
+  const look = () => {
+    const item = getState().agentSessions.find(({ id }) => id === session)?.line?.find(one => one.requestId === requestId)
+    if (item?.state === 'handed') return
+    stop()
+    resolve(item)
+  }
+  const stop = subscribe(look)
+  look()
+})
+
+async function takeBack(session: string, { id, requestId, state }: Shown): Promise<Back | null> {
   const insteadOf = [...getState().waitingTexts?.[requestId]?.insteadOf ?? [], requestId]
-  setTaken(requestId, true)
-  const back = await hostedRuns()?.waiting?.remove(id).catch(() => null) ?? null
+  const askBack = async () => await hostedRuns()?.waiting?.remove(id).catch(() => null) ?? null
+  setTaken(requestId, state !== 'handed')
+  let back = await askBack()
+  if (back?.state === 'handed') {
+    setTaken(requestId, false)
+    if ((await letGo(session, requestId))?.state === 'unclear') return null
+    back = await askBack()
+    if (back?.state === 'handed') return null
+  }
   if (back?.state === 'removed') return { ...back, insteadOf }
   setTaken(requestId, false)
-  toast(back?.run ? STARTED : FAILED, back?.run ? {} : { tone: 'error', replaceKey: 'waiting-failed' })
+  const late = back?.state === 'read' ? READ : back?.run ? STARTED : null
+  toast(late ?? FAILED, late ? {} : { tone: 'error', replaceKey: 'waiting-failed' })
   return null
 }
 
@@ -53,8 +75,8 @@ async function edit(session: string, item: Shown, box: Box): Promise<void> {
   if (back.withoutQuotes) toast('What you quoted is no longer open to Legan, so it was left out.')
 }
 
-async function sendNow({ id, state, says }: Shown): Promise<void> {
-  const answer = await hostedRuns()?.waiting?.send(id).catch(() => null) ?? null
+async function send({ id, state, says }: Shown, way?: SendWay): Promise<void> {
+  const answer = await hostedRuns()?.waiting?.[way === 'now' ? 'now' : 'send'](id).catch(() => null) ?? null
   if (!answer) toast(FAILED, { tone: 'error', replaceKey: 'waiting-failed' })
   else if (answer.state === 'question') toast('Answer the question first. This message comes after it.')
   else if (state === 'refused' && answer.state === 'refused' && answer.says && answer.says === says) toast(answer.says)
@@ -82,7 +104,8 @@ function useText(session: string, item: Shown) {
 function Row({ session, item, line, box }: { session: Chat; item: Shown; line: readonly Shown[]; box: Box }) {
   const { words, files, again } = useText(session.id, item)
   const [isAsked, setAsked] = useState(false)
-  const { text, canSend } = whyWaits(item, session, line)
+  const takes = useStore(s => takesNow(session, s))
+  const { text, canSend = false, way, canEdit = true, canRemove = true }: Partial<Inside> & { text: string; canSend?: boolean } = insideTurn(isAsked && item.state === 'handed' ? { ...item, leaving: true } : item, session, takes) ?? whyWaits(item, session, line)
   const press = (action: () => Promise<void>) => () => {
     if (isAsked) return
     setAsked(true)
@@ -96,9 +119,10 @@ function Row({ session, item, line, box }: { session: Chat; item: Shown; line: r
       <div className={'ses-prompt-row ses-prompt-note' + (item.state === 'refused' ? '' : ' is-waiting')}>
         <span>{text}</span>
         {!item.isSending && <>
-          {canSend && <Button size="sm" variant="ghost" aria-label={`Send: ${about}`} onClick={press(() => sendNow(item))}>Send</Button>}
-          <Button size="sm" variant="ghost" aria-label={`Edit: ${about}`} onClick={press(() => edit(session.id, item, box))}>Edit</Button>
-          <Button size="sm" variant="ghost" aria-label={`Remove: ${about}`} onClick={event => { keepFocus(event.currentTarget); press(() => remove(session.id, item, box))() }}>Remove</Button>
+          {canSend && <Button size="sm" variant="ghost" aria-label={`Send: ${about}`} onClick={press(() => send(item))}>Send</Button>}
+          {way && <Button size="sm" variant="ghost" aria-label={`${SEND[way]}: ${about}`} onClick={press(() => send(item, way))}>{SEND[way]}</Button>}
+          {canEdit && <Button size="sm" variant="ghost" aria-label={`Edit: ${about}`} onClick={event => { if (item.state === 'handed') keepFocus(event.currentTarget); press(() => edit(session.id, item, box))() }}>Edit</Button>}
+          {canRemove && <Button size="sm" variant="ghost" aria-label={`Remove: ${about}`} onClick={event => { keepFocus(event.currentTarget); press(() => remove(session.id, item, box))() }}>Remove</Button>}
         </>}
       </div>
     </li>

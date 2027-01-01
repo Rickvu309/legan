@@ -1,4 +1,4 @@
-import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
@@ -9,7 +9,7 @@ import { sourceOf } from '../../lib/triage.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
-import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
+import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, opensTurn, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { isStoppable, stopsWhenBack } from '../../lib/stopping/stopping.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { sandboxRepair } from '../../lib/agent/fixes.ts'
@@ -63,6 +63,7 @@ import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
+import { insideAloud, piecesOf } from './messagesNow.ts'
 import { lineAloud, takesLine } from './waitingLine.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
@@ -213,7 +214,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const usedUp = useStore(() => usedHere(session, brought))
   const line = useLine(session)
   const isOwn = useStore(s => isOwnChat(session, s))
-  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? lineAloud(session, line) : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line]) // eslint-disable-line react-hooks/exhaustive-deps
+  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? [...lineAloud(session, line), ...insideAloud(session, line)] : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && firstAsked(session.activities)
@@ -278,11 +279,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         </div>
       )}
       {shown.map(({ key, run, activities }, i) => {
-        const rerunOf = (j: number) => j > 0 && shown[j]?.run && !shown[j].activities.some(a => a.type === 'prompt')
+        const rerunOf = (j: number) => j > 0 && shown[j]?.run && !shown[j].activities.some(opensTurn)
         const folded = run && rerunOf(i + 1)
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
-        const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
-        const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
+        const prompts = activities.filter(a => opensTurn(a) && a !== first)
+        const work = activities.filter(a => a.type === 'thought' || a.type === 'action' || a.inside)
         const kind = run && !folded && !isAway(run) && (!live || run !== last) ? endKind(run) : null
         const ending = run && seenLive.current.has(run.id)
         const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation' && !a.about)
@@ -301,7 +302,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} stops={run === last && !asked} />] : [],
         ]
         const read = !running && readLine(run, inFactory, machineBy(run))
-        const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
+        const whyOpen = run && !folded && (running || !work.some(a => !a.inside) || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
         let tries = 1
         while (rerunOf(i - tries + 1) && i - tries >= 0) tries++
@@ -327,12 +328,17 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
               : running
               ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} move={run === last && moveOf(session, run)} refused={refused} />
               : (
-                <RunWork run={run} after={after} fold={work.length > 0 && (
-                  <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} note={unsaved?.get(run.id) ?? null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
-                    {!whyOpen && <RunWhy run={run} />}
-                    <RunWork items={work} run={run} />
-                  </WorkedFor>
-                )} />
+                <RunWork run={run} after={after} fold={work.length > 0 && piecesOf(work, run).map(({ message, steps, seconds, isFirst, isLast }) => (
+                  <Fragment key={message ? keyOf(message) : 'first'}>
+                    {message && <Activity a={message} className={fresh(keyOf(message))} />}
+                    {steps.length > 0 && (
+                      <WorkedFor seconds={seconds} stopped={isLast && run.state === 'stopped'} note={isLast ? unsaved?.get(run.id) ?? null : null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
+                        {!whyOpen && isFirst && <RunWhy run={run} />}
+                        <RunWork items={steps} run={run} />
+                      </WorkedFor>
+                    )}
+                  </Fragment>
+                ))} />
               )}
             {run?.moving?.state === 'finished' && <p className="ses-rerun">This was done before it could move to {run.moving.computer}.</p>}
             {run && <LateAnswer run={run.id} />}
@@ -361,7 +367,7 @@ function useRequest(session: Session, show: boolean) {
   const feed = useStore(s => show && session.issue ? s.activity?.[session.issue] ?? null : null)
   const myEmail = useStore(s => s.people.find(p => p.id === s.session.me)?.email ?? null)
   const firstRun = session.runs[0]
-  if (!issue || !firstRun || session.activities.some(a => a.type === 'prompt' && a.runId === firstRun.id)) return null
+  if (!issue || !firstRun || session.activities.some(a => opensTurn(a) && a.runId === firstRun.id)) return null
   const description = issue.description?.trim()
   const channel = issue.source ? sourceOf(issue.source.kind) : null
   const sender = issue.source && issue.source.from !== myEmail ? issue.source.name || issue.source.from : null
@@ -659,7 +665,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   for (const a of items) {
     if (active.includes(a)) continue
     const prev = parts.at(-1)
-    if (a.type === 'thought') parts.push(a)
+    if (a.type !== 'action') parts.push(a)
     else if (Array.isArray(prev)) prev.push(a)
     else parts.push([a])
   }
@@ -756,6 +762,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && a.reason !== 'waits' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
+        {a.inside && <div className="ses-prompt-row ses-prompt-note is-waiting"><span>Read</span></div>}
         {a.reply && (
           <div className={'ses-prompt-row ses-prompt-note' + (a.reason === 'waits' ? ' is-waiting' : '')} aria-live="polite">
             {a.reply === 'failed' && a.reason === 'waits' && (
@@ -981,7 +988,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
 export function useLatestTryTime(session: Session | null | undefined, time: string) {
   const format = useTime()
   const last = session && latestRun(session)
-  const rerun = last && session.runs.length > 1 && !session.activities.some(a => a.type === 'prompt' && a.runId === last.id)
+  const rerun = last && session.runs.length > 1 && !session.activities.some(a => opensTurn(a) && a.runId === last.id)
   const at = rerun ? (isLive(last) ? null : last.endedAt ?? last.lostAt) ?? last.claimedAt ?? last.startedAt : null
   return at ? format(feedTime({ at })) : time
 }

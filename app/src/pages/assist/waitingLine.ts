@@ -2,11 +2,12 @@ import type { AgentSession, WaitingAnswer, WaitingItem, WaitingText } from '../.
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { insideTurn } from './messagesNow.ts'
 import type { Reason } from './threadVoice.ts'
 
-type Chat = Pick<AgentSession, 'id' | 'runs'> & { line?: WaitingItem[]; mine?: unknown }
+type Chat = Pick<AgentSession, 'id' | 'runs'> & { activities?: AgentSession['activities']; line?: WaitingItem[]; mine?: unknown }
 
-export type KnownText = { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string }
+export type KnownText = { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string; inside?: Pick<WaitingItem, 'state' | 'run' | 'notNow'> }
 
 export type Shown = WaitingItem & { isSending?: boolean }
 
@@ -25,7 +26,7 @@ export const knowText = (requestId: string, text: KnownText): void => keepText(r
 
 export const forgetText = (requestId: string): void => keepText(requestId, () => undefined)
 
-export const nowWaits = (requestId: string, { id }: Pick<WaitingAnswer, 'id'>): void => keepText(requestId, before => before && { ...before, id, isNew: true })
+export const nowWaits = (requestId: string, { id, state, run, notNow }: WaitingAnswer): void => keepText(requestId, before => before && { ...before, id, isNew: true, ...((state === 'handed' || notNow) && { inside: { state: state === 'handed' ? state : 'waiting', ...(run && { run }), ...(notNow && { notNow }) } }) })
 
 export const readText = (session: string, item: Shown, { id, text, sent }: WaitingText): void => keepText(item.requestId, before => ({
   session, id, at: item.at, text, files: (sent.files ?? []).flatMap(({ name }) => name ?? []),
@@ -37,7 +38,7 @@ export const setTaken = (requestId: string, isTaken: boolean): void => update(s 
   return { takenBack: isTaken ? [...others, requestId] : others }
 })
 
-const hasRun = (chat: Chat, requestId: string): boolean => chat.runs.some(run => run.requestId === requestId)
+const hasRun = (chat: Chat, requestId: string): boolean => chat.runs.some(run => run.requestId === requestId) || !!chat.activities?.some(one => one.inside && one.requestId === requestId)
 
 const refusedFor = ({ state, reason = '' }: Pick<WaitingItem, 'state' | 'reason'>): string | undefined => (state === 'refused' ? reason : undefined)
 
@@ -47,7 +48,7 @@ function tended(text: KnownText, requestId: string, chat: Chat | undefined): Kno
   if (!item) return text.id && !text.isNew ? null : text
   const refused = refusedFor(item)
   if (!text.isNew && text.refused === refused) return text
-  const { text: words, refused: _refused, ...others } = text
+  const { text: words, refused: _refused, inside: _inside, ...others } = text
   const isStale = refused !== undefined && text.refused !== refused
   return { ...others, isNew: false, files: isStale ? [] : text.files, ...(!isStale && words !== undefined && { text: words }), ...(refused !== undefined && { refused }) }
 }
@@ -62,8 +63,8 @@ export function tendLine(state: AppState): void {
 export function lineOf(chat: Chat, { waitingTexts = {}, takenBack = [] }: Pick<AppState, 'waitingTexts' | 'takenBack'>): Shown[] {
   const stored = (chat.line ?? NONE).filter(({ requestId }) => !takenBack.includes(requestId) && !hasRun(chat, requestId))
   const known = new Set((chat.line ?? NONE).map(({ requestId }) => requestId))
-  const added = Object.entries(waitingTexts).flatMap(([requestId, { session, id, at, isNew }]): Shown[] =>
-    isNew && id && session === chat.id && !known.has(requestId) && !takenBack.includes(requestId) && !hasRun(chat, requestId) ? [{ id, requestId, at, state: 'waiting' }] : [])
+  const added = Object.entries(waitingTexts).flatMap(([requestId, { session, id, at, isNew, inside }]): Shown[] =>
+    isNew && id && session === chat.id && !known.has(requestId) && !takenBack.includes(requestId) && !hasRun(chat, requestId) ? [{ id, requestId, at, state: 'waiting', ...inside }] : [])
   return [...stored, ...added]
 }
 
@@ -93,7 +94,7 @@ const aloud = (text: string, count: number): string => (count === 1 ? text.repla
 
 export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Reason[] {
   const refused = line.filter(({ state }) => state === 'refused')
-  const waiting = line.filter(({ state, isSending }) => state !== 'refused' && !isSending)
+  const waiting = line.filter(item => item.state !== 'refused' && !item.isSending && !insideTurn(item, chat, false))
   const [first] = waiting
   const text = first && whyWaits(first, chat, line).text
   const count = waiting.filter(item => whyWaits(item, chat, line).text === text).length
