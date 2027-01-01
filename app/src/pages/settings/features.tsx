@@ -108,8 +108,8 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
 }
 
-function describe(row: Row, beside: boolean) {
-  if (!beside || row.type !== 'toggle' || !row.helpBeside) return row.help
+function describe(row: Row, beside: boolean, choosesMembers: boolean) {
+  if (!beside || row.type !== 'toggle' || !row.helpBeside || (row.linkBeside && !choosesMembers)) return row.help
   return row.linkBeside ? <>{row.helpBeside} <a href={hrefTo(row.linkBeside.to)}>{row.linkBeside.label}</a></> : row.helpBeside
 }
 
@@ -118,6 +118,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
   const isBeside = useStore(besideOthers)
+  const choosesMembers = useStore(s => s.workspaceFactoryMembers === true)
   const canEdit = useStore(s => may('workspace', 'change', s))
   const savedValues: Record<string, unknown> | undefined = saved
   const groupValues = (group: 'agent'): Record<string, unknown> => settings[group]
@@ -133,7 +134,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
-            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={describe(r, isBeside)} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={describe(r, isBeside, choosesMembers)} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
           </SettingsCard>
         </SettingsSection>
       ))}
