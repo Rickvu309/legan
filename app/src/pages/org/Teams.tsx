@@ -89,7 +89,7 @@ function teamMenu(team: Team, me: string, role: Parameters<typeof teamRights>[2]
   return [
     ...open,
     { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => openEditTeam(team) },
-    ...privacy && !team.archived ? [{ id: 'vis', label: priv ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => changeVisibility(team, priv ? 'Workspace' : 'Private') }] : [],
+    ...privacy && !team.archived ? [{ id: 'vis', label: priv ? 'Make visible to workspace' : 'Make private', icon: 'shield', onSelect: () => changeVisibility(team, priv ? 'Workspace' : 'Private') }] : [],
     { separator: true },
     team.archived
       ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', team.id, { archived: false, pinned: team.pinnedBeforeArchive ?? team.joined }); toast(`${team.name} restored`) } }
