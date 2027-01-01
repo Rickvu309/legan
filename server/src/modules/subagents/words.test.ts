@@ -67,6 +67,7 @@ test('two files with one name in two folders both come, under their own names', 
 })
 
 const saysStopped = (more: Partial<Part>, stopAsked = false) => partsOf([part('', { what: 'stopped', ...more, run: { ...part('').run, stopAsked } })])[0]!.says
+const saysRestarted = (hears: Part['hears']) => partsOf([part('', { what: 'failed', hears, run: { ...part('').run, state: 'failed', reason: 'runner_restarted' } })])[0]!.says
 
 test('only what the person stopped is told as stopped by the person', () => {
   assert.match(saysStopped({ stoppedBy: 'person' }), /stopped by the person/)
@@ -76,7 +77,6 @@ test('only what the person stopped is told as stopped by the person', () => {
 })
 
 test('a chat that this one may no longer write to is left to the person', () => {
-  const saysRestarted = (hears: Part['hears']) => partsOf([part('', { what: 'failed', hears, run: { ...part('').run, state: 'failed', reason: 'runner_restarted' } })])[0]!.says
   for (const said of [saysRestarted('closed'), saysStopped({ hears: 'closed' }), saysStopped({ hears: 'other' })]) {
     assert.match(said, /Its conversation is kept, and the person can go on in it\./)
     assert.doesNotMatch(said, /message_chat/)
