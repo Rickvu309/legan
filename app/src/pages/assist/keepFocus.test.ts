@@ -2,38 +2,47 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { keepFocus } from './keepFocus.ts'
 
-function page(t: TestContext, inDialog = true) {
-  const frames: FrameRequestCallback[] = []
+function page(t: TestContext, overlay = true) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const frames = new Set<FrameRequestCallback>()
   const changes = new Set<() => void>()
-  const body = {}
-  const dialog = { isConnected: true }
-  const button = { matches: () => true, closest: () => inDialog ? dialog : null }
-  const document = Object.assign(new EventTarget(), { body, activeElement: button as object })
+  const body = {}, trigger = {}, other = {}, writing = {}
+  const document = Object.assign(new EventTarget(), { body, activeElement: body })
   const reply = { matches: () => false, focus: () => { document.activeElement = reply } }
-  const parentElement = { querySelector: () => reply }
-  const gone = { closest: () => null, parentElement } as unknown as HTMLElement
+  const dialog = { isConnected: overlay, contains: (node: object): boolean => node === button || node === other }
+  const button = { matches: () => true, closest: () => overlay ? dialog : null }
+  const row = {
+    closest: () => null, parentElement: { querySelector: () => reply }, isConnected: true,
+    contains: (node: object): boolean => node === row || node === trigger || (!overlay && node === button),
+  }
   class Observer {
     readonly changed: () => void
     constructor(changed: () => void) { this.changed = changed }
     observe() { changes.add(this.changed) }
     disconnect() { changes.delete(this.changed) }
   }
-  const globals = { document, requestAnimationFrame: (fn: FrameRequestCallback) => frames.push(fn), MutationObserver: Observer }
+  const globals = { document, requestAnimationFrame: (fn: FrameRequestCallback) => { frames.add(fn); return fn }, cancelAnimationFrame: (fn: FrameRequestCallback) => frames.delete(fn), MutationObserver: Observer }
   Object.assign(globalThis, globals)
   t.after(() => { for (const key of Object.keys(globals)) Reflect.deleteProperty(globalThis, key) })
-  const frame = () => frames.splice(0).forEach(fn => fn(0))
-  const close = () => {
-    dialog.isConnected = false
-    if (document.activeElement === button) document.activeElement = body
+  const frame = () => [...frames].forEach(fn => { frames.delete(fn); fn(0) })
+  const focus = (node: object) => {
+    document.activeElement = node
+    document.dispatchEvent(new Event('focusin'))
+  }
+  const remove = (node: typeof row | typeof dialog) => {
+    node.isConnected = false
+    if (node.contains(document.activeElement)) document.activeElement = body
     changes.forEach(fn => fn())
     frame()
   }
-  keepFocus(gone)
-  return { document, button, reply, frame, close, changes, gone }
+  document.activeElement = button
+  keepFocus(row as unknown as HTMLElement)
+  return { document, button, reply, frame, changes, trigger, row, other, writing, focus, close: () => remove(dialog), leave: () => remove(row) }
 }
 
-test('a dialog that closes four frames later gives focus back to Reply', t => {
-  const { document, button, reply, frame, close, changes } = page(t)
+test('a dialog that closes four frames after the row leaves gives focus back to Reply', t => {
+  const { document, button, reply, frame, close, leave, changes } = page(t)
+  leave()
   for (let i = 0; i < 4; i++) frame()
   assert.equal(document.activeElement, button)
   close()
@@ -41,45 +50,59 @@ test('a dialog that closes four frames later gives focus back to Reply', t => {
   assert.equal(changes.size, 0)
 })
 
-test('the person can move focus while the dialog closes', t => {
-  const { document, frame, close, changes } = page(t)
-  frame()
-  const writing = {}
-  document.activeElement = writing
-  document.dispatchEvent(new Event('focusin'))
-  close()
-  assert.equal(document.activeElement, writing)
-  assert.equal(changes.size, 0)
+for (const target of ['row', 'trigger'] as const) {
+  test(`focus returns to the ${target} until the server removes the row`, t => {
+    const p = page(t)
+    p.focus(p.other)
+    p.focus(p[target])
+    p.close()
+    t.mock.timers.tick(200)
+    p.frame()
+    assert.equal(p.document.activeElement, p[target])
+    p.leave()
+    assert.equal(p.document.activeElement, p.reply)
+    assert.equal(p.changes.size, 0)
+  })
+}
+
+test('a trigger that stays on the page keeps focus and the watch expires', t => {
+  const p = page(t)
+  p.focus(p.row)
+  p.close()
+  assert.equal(p.changes.size, 1)
+  t.mock.timers.tick(5000)
+  assert.equal(p.changes.size, 0)
+  assert.equal(p.document.activeElement, p.row)
+  p.leave()
+  assert.equal(p.document.activeElement, p.document.body)
 })
 
-test('moving to another field before the first frame cancels the transfer even after blur', t => {
-  const { document, close } = page(t)
-  document.activeElement = {}
-  document.dispatchEvent(new Event('focusin'))
-  document.activeElement = document.body
-  close()
-  assert.equal(document.activeElement, document.body)
+test('moving to another field cancels the transfer even after blur', t => {
+  const p = page(t)
+  p.focus(p.writing)
+  p.document.activeElement = p.document.body
+  p.close()
+  p.leave()
+  assert.equal(p.document.activeElement, p.document.body)
+  assert.equal(p.changes.size, 0)
 })
 
-test('an inline action only restores focus when nothing else took it', t => {
-  const { document, reply, close } = page(t, false)
-  close()
-  assert.equal(document.activeElement, reply)
-})
+for (const overlay of [true, false]) {
+  test(`an action ${overlay ? 'in a menu' : 'inline'} leaves the person typing in another field`, t => {
+    const p = page(t, overlay)
+    if (overlay) {
+      p.focus(p.trigger)
+      p.close()
+    }
+    p.focus(p.writing)
+    p.leave()
+    assert.equal(p.document.activeElement, p.writing)
+    assert.equal(p.changes.size, 0)
+  })
+}
 
-test('an inline action leaves the person typing in another field', t => {
-  const { document, frame } = page(t, false)
-  const writing = {}
-  document.activeElement = writing
-  frame()
-  assert.equal(document.activeElement, writing)
-})
-
-test('a closing menu returns focus to its trigger just before the trigger disappears', t => {
-  const { document, gone, reply, close } = page(t)
-  document.activeElement = gone
-  document.dispatchEvent(new Event('focusin'))
-  document.activeElement = document.body
-  close()
-  assert.equal(document.activeElement, reply)
+test('an inline action returns focus to Reply when the row leaves', t => {
+  const p = page(t, false)
+  p.leave()
+  assert.equal(p.document.activeElement, p.reply)
 })

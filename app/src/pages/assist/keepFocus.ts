@@ -12,8 +12,13 @@ export function keepFocus(gone: HTMLElement) {
   const pressed = document.activeElement
   const opensKeyboard = !pressed?.matches(':focus-visible') && matchMedia('(pointer: coarse)').matches
   const overlay = pressed?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')
+  let frame: number | undefined
   const restore = () => {
-    if (document.activeElement !== document.body) return
+    frame = undefined
+    const active = document.activeElement
+    if (overlay?.isConnected || (gone.isConnected && gone.contains(active))) return
+    stop()
+    if (active !== document.body) return
     const box = place?.querySelector<HTMLElement>(thread ? 'textarea:not(:disabled)' : 'textarea')
     if (box && !opensKeyboard && !box.matches(':disabled')) return box.focus({ preventScroll: true })
     const rest = thread ?? place
@@ -21,24 +26,22 @@ export function keepFocus(gone: HTMLElement) {
     rest.tabIndex = -1
     rest.focus({ preventScroll: true })
   }
-  if (!overlay) {
-    requestAnimationFrame(restore)
-    return
-  }
+  const check = () => { frame ??= requestAnimationFrame(restore) }
   const moved = () => {
-    if (document.activeElement !== gone) stop()
+    const active = document.activeElement
+    if (!overlay?.contains(active) && !gone.contains(active)) stop()
   }
   const stop = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    clearTimeout(timeout)
     observer.disconnect()
     document.removeEventListener('focusin', moved)
   }
-  const observer = new MutationObserver(() => {
-    if (overlay.isConnected) return
-    stop()
-    requestAnimationFrame(restore)
-  })
+  const observer = new MutationObserver(check)
+  const timeout = setTimeout(stop, 3000)
   observer.observe(document.body, { childList: true, subtree: true })
   document.addEventListener('focusin', moved)
+  check()
 }
 
 export function useKeepFocus(ref: RefObject<HTMLElement | null>) {
