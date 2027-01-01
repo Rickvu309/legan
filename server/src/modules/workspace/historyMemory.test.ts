@@ -210,7 +210,7 @@ test('an erased workspace written again under the same id starts with its own pr
   )
   const fresh = history.foldHistory(rows, history.dayIn('UTC')!)
   assert.deepEqual(fresh, { other: [todo] })
-  const again = () => read(owner, 'UTC', async () => ({ role: 'Owner', sole: true, rightsRevision: '1' }))
+  const again = () => read(owner, 'UTC', async () => ({ role: 'Owner', sole: true, rightsRevision: '1', factory: false }))
   assert.deepEqual(await again(), fresh)
   assert.deepEqual(await again(), fresh)
   assert.equal(scans(), 2)

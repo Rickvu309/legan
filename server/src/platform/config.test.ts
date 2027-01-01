@@ -264,3 +264,16 @@ test('invitations open for listed workspaces or all and stay closed by default',
     assert.throws(() => invitationsFor(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
   }
 })
+
+const factoryMembersFor = (value?: string) => loadConfig({ ...base, FACTORY_MEMBERS_FOR: value }).factoryMembersFor
+
+test('the software factory for members opens for listed workspaces or all and stays closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(factoryMembersFor(empty), new Set())
+  assert.deepEqual(factoryMembersFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(factoryMembersFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => factoryMembersFor(wrong), (error: Error) => error.message.includes('FACTORY_MEMBERS_FOR') && !error.message.includes(wrong))
+  }
+})
