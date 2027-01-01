@@ -625,6 +625,8 @@ export const runs: Module<RunsHandle> = {
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still, done }: Judged = {}): Promise<RunView> => {
       const person = input.startedBy
+      const asked = still ? await store.find(accountId, runId) : null
+      const hadProject = asked?.projectId && (await records.get(accountId, 'projects', asked.projectId))?.data ? asked.projectId : null
       if (still) await platform.db.tx(tx => still(tx, { runs: [runId] }))
       const { run, starter } = await store.forAction(accountId, runId, person)
       requireStarter(starter, person, 'answer')
@@ -666,6 +668,7 @@ export const runs: Module<RunsHandle> = {
         inputs,
         retry: false,
         previous: run.id,
+        hadProject,
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,

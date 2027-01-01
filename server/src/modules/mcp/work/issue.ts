@@ -103,7 +103,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
     const sessionId = thread ?? newId('ses', clock.now().getTime())
     try {
       await runs.start(workspace, {
-        sessionId, requestId: key, issueId: issue, projectId: data.project ?? null, title: data.title, startedBy: person, writtenBy: writerOf(actor),
+        sessionId, requestId: key, issueId: issue, title: data.title, startedBy: person, writtenBy: writerOf(actor),
         sources: inputs.sources, inputs: inputs.inputs,
         ...(program && { agent: program, model, machineId: machine, pick: { agent: program, model, ...(machine && { machine }) } }),
       }, {
