@@ -26,13 +26,13 @@
 <link rel="expect" href="#tour" blocking="render">
 </head>
 <body><main id="main"><section class="hero field" data-i="0" aria-labelledby="hero-title">
-<div class="scene"><img class="pic" data-photo="partners" fetchpriority="high" src="/partners.webp" srcset="{{photos}}" sizes="{{sizes}}" alt="{{alt}}"></div><div class="shade"></div>
+<div class="scene"><div class="frame"><img class="pic" data-photo="partners" fetchpriority="high" src="/partners.webp" srcset="{{photos}}" sizes="{{sizes}}" alt="{{alt}}"></div></div><div class="shade"></div>
 {{> coverHeader}}
 <div class="opening" aria-live="polite">
 <h1 id="hero-title">{{title}}</h1><p>{{intro}}</p>
-<div class="actions"><button class="btn" data-explore><span>Explore {{task.name}}</span><svg><use href="#ne"/></svg></button><button data-tour>How it works <svg><use href="#down"/></svg></button></div>
+<div class="actions"><button class="btn action" data-explore><span>Explore <span class="product-name">{{task.name}}</span></span><i class="arrow" aria-hidden="true"><svg><use href="#forward"/></svg><svg><use href="#forward"/></svg></i></button><button data-tour>How it works <svg><use href="#down"/></svg></button></div>
 </div>
-<div class="tabs" role="group" aria-label="Legan products"><span class="indicator" aria-hidden="true"></span>{{tabs}}</div>
+<div class="tabs" role="group" aria-label="Legan products"><span class="indicator" aria-hidden="true"></span>{{tabs}}<div class="peek" aria-hidden="true"></div></div>
 </section>
 <div id="tour"><section id="suite" aria-labelledby="suite-title">
 <div class="heading"><h2 id="suite-title">Legan in practice</h2></div>
@@ -56,7 +56,7 @@
   <img loading="lazy" src="/lake.webp" srcset="/lake.webp 1620w, /lake-large.webp 2480w" sizes="max(100vw, 100svh)" alt="A fisher on the lake in a shaft of sunlight" width="2480" height="1653">
   <div>
     <h2 id="start-title">Try Legan</h2>
-    <a class="btn" href="/signup" data-primary rel="noopener">Get started <svg><use href="#ne"/></svg></a>
+    <a class="btn action" href="/signup" data-primary rel="noopener">Get started<i class="arrow" aria-hidden="true"><svg><use href="#forward"/></svg><svg><use href="#forward"/></svg></i></a>
   </div>
 
 </section>

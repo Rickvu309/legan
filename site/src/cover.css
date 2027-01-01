@@ -69,6 +69,7 @@ svg {
   --width: 100vw;
 }
 .scene,
+.frame,
 .pic,
 .shade {
   position: absolute;
@@ -78,6 +79,10 @@ svg {
 .scene,
 .shade {
   z-index: -1;
+}
+.frame {
+  overflow: clip;
+  background: #0b1816;
 }
 .pic {
   width: var(--width);
@@ -133,30 +138,73 @@ header {
 }
 .btn {
   position: relative;
-  height: 40px;
-  padding: 0 14px 0 16px;
-  gap: 15px;
-  font-size: 14px;
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13.5px;
   font-weight: 520;
-  letter-spacing: -0.018em;
-  background: var(--ivory);
-  color: #10231e;
-  border-radius: 5px;
+  line-height: 1;
+  letter-spacing: -0.016em;
+  border-radius: 999px;
   white-space: nowrap;
-  box-shadow: inset 0 0 0 1px #0000000a, 0 1px 2px #0001;
 }
-header .btn {
-  height: 35px;
-  padding: 0 12px 0 14px;
-  font-size: 13px;
-  gap: 12px;
+.action {
+  background: var(--ivory);
+  color: #0d201a;
+  padding: 0 5px 0 16px;
+  gap: 13px;
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px #07100b1a, 0 3px 10px #07100b0d;
+}
+.arrow {
+  display: grid;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  overflow: clip;
+  background: #152622;
+  color: var(--ivory);
+  transition: background-color 200ms var(--ease), transform 250ms var(--ease);
 }
 .btn svg {
   width: 14px;
   height: 14px;
 }
+.action .arrow svg {
+  grid-area: 1/1;
+  stroke-width: 1.7;
+  transition: transform 350ms var(--spring);
+}
+.arrow svg + svg {
+  transform: translateX(-170%);
+}
+header .btn {
+  height: 34px;
+  padding: 0 12px 0 14px;
+  font-size: 13px;
+  font-weight: 475;
+  gap: 10px;
+  color: white;
+  background-color: #0c171449;
+  border: 1px solid #ffffff85;
+}
 .menu {
   display: none;
+}
+.hero.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .hero {
+    cursor: grab;
+  }
+  .opening :is(h1, p) {
+    cursor: text;
+  }
+  header, .tabs {
+    cursor: default;
+  }
 }
 .opening {
   margin: auto 0;
@@ -172,6 +220,7 @@ h3 {
   margin: 0;
 }
 h1 {
+  width: fit-content;
   margin-left: -0.035em;
 }
 p {
@@ -188,13 +237,22 @@ p {
   text-wrap: balance;
 }
 .actions {
-  gap: 26px;
-  font-size: 14px;
+  gap: 24px;
+  font-size: 13.5px;
   margin-top: clamp(26px, 2.25vw, 40px);
 }
-.actions .btn {
-  width: 156px;
-  justify-content: space-between;
+h1 > span {
+  position: relative;
+  display: block;
+  clip-path: inset(-0.1em -0.06em -0.15em);
+}
+h1 > span > span {
+  display: block;
+}
+h1 > span > [aria-hidden] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 .tabs {
   --gap: 2.1vw;
@@ -212,7 +270,7 @@ p {
   width: calc((100% - 3 * var(--gap)) / 4);
   height: 2px;
   background: var(--ivory);
-  transition: transform 400ms var(--spring);
+  transition: transform 500ms var(--spring);
 }
 [data-i='1'] .indicator {
   transform: translateX(calc(100% + var(--gap)));
@@ -381,11 +439,10 @@ dialog a:not(.btn) {
     gap: 20px;
     font-size: 13px;
   }
-  .actions .btn {
-    width: 144px;
-    height: 38px;
+  .action {
     font-size: 13px;
-    gap: 12px;
+    padding-left: 14px;
+    gap: 10px;
   }
   .tabs {
     padding: 0 0 max(3.6svh, env(safe-area-inset-bottom));
@@ -412,10 +469,9 @@ dialog a:not(.btn) {
     gap: 16px;
     font-size: 13px;
   }
-  .actions .btn {
-    width: 136px;
-    padding: 0 1em;
-    gap: 0.8em;
+  .action {
+    padding-left: 12px;
+    gap: 8px;
   }
   .brand {
     font-size: 15px;
@@ -620,7 +676,10 @@ dialog {
 .tile button {
   width: 100%;
   display: block;
-  transition: filter 200ms var(--ease), scale 200ms var(--ease);
+  transition:
+    transform 180ms var(--ease),
+    filter 200ms var(--ease),
+    scale 200ms var(--ease);
   pointer-events: auto;
   clip-path: polygon(3% 50%, 41% 9%, 97% 38%, 97% 48%, 59% 90%, 3% 60%);
 }
@@ -1697,6 +1756,49 @@ dialog .links {
   left: 50%;
   transform: translate(-50%, -50%);
 }
+.action:active .arrow {
+  transform: scale(0.94);
+}
+.product-name {
+  display: inline-block;
+}
+.action > span {
+  min-width: 0;
+  overflow: clip;
+  padding-block: 3px;
+  display: inline-block;
+}
+.peek {
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  bottom: calc(100% + 14px);
+  width: clamp(144px, 12vw, 196px);
+  aspect-ratio: 1.6;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 150ms ease-out, visibility 150ms;
+}
+.peek img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  box-shadow: 0 12px 28px #03100f42, 0 0 0 1px #ffffff40;
+  transform: translateY(8px) scale(0.96);
+  transform-origin: bottom;
+  transition: transform 250ms var(--ease);
+}
+@media (min-width: 901px) and (min-height: 780px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .peek.visible {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 200ms ease-out, transform 250ms var(--spring);
+  }
+  .peek.visible img {
+    transform: none;
+  }
+}
 .hero :focus-visible,
 #start :focus-visible {
   outline-color: var(--ivory);
@@ -1748,13 +1850,27 @@ header nav :is(a, button)::before,
     transform: scaleX(1);
     opacity: 0.8;
   }
-  .btn:hover {
-    background-color: #e6eae4;
+  header .btn:hover {
+    color: #10221d;
+    background-color: var(--ivory);
+    border-color: var(--ivory);
+  }
+  .action:hover {
+    background-color: #fff;
+  }
+  .action:hover .arrow {
+    background: #224d40;
+  }
+  .action:hover .arrow svg:first-child {
+    transform: translateX(170%);
+  }
+  .action:hover .arrow svg + svg {
+    transform: translateX(0);
   }
   dialog .btn:hover {
     background-color: #1b5340;
   }
-  :is(.btn, .more, .example button, header nav a):hover svg {
+  :is(header .btn, .more, .example button, header nav a):hover svg {
     transform: translate(2px, -2px);
   }
   .actions [data-tour]:hover svg,
@@ -1769,6 +1885,21 @@ header nav :is(a, button)::before,
   }
   .tab:hover {
     opacity: 1;
+  }
+  .tab:not([aria-pressed='true'])::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: var(--ivory);
+    opacity: 0;
+    transform: scaleX(0.02);
+    transform-origin: left center;
+    transition: transform 400ms var(--ease), opacity 150ms ease-out;
+  }
+  .tab:not([aria-pressed='true']):hover::after {
+    transform: scaleX(1);
+    opacity: 0.9;
   }
   .tab:hover svg,
   .switch:hover svg {
@@ -1793,6 +1924,65 @@ header nav :is(a, button)::before,
   }
   .volume:hover {
     scale: 1.018;
+  }
+}
+.product-panel {
+  --inset: 32px;
+  padding: 0 var(--inset) var(--inset);
+  border-radius: 16px;
+}
+.panorama {
+  position: relative;
+  isolation: isolate;
+  margin-inline: calc(-1 * var(--inset));
+  height: clamp(116px, 23svh, 202px);
+  background: #10221d;
+  color: white;
+  overflow: hidden;
+}
+.panorama img,
+.panorama::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.panorama::before {
+  content: '';
+  background: linear-gradient(#071612ab, transparent 65%);
+  z-index: -1;
+}
+.panorama[data-photo='mobile'] img {
+  object-position: 50% 17%;
+}
+.panorama .detail {
+  padding: 16px 18px 0 var(--inset);
+}
+.panorama .detail button {
+  color: #132521;
+  background: var(--ivory);
+}
+.product-panel h2 span {
+  padding: 4px 8px;
+  margin-left: 4px;
+  background: #eef1ee;
+  border-radius: 6px;
+  color: #3d534e;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.product-panel p {
+  font-size: 15px;
+  color: #454b49;
+}
+@media (max-width: 600px) {
+  .product-panel {
+    --inset: 21px;
+  }
+  .product-panel .links {
+    gap: 16px;
   }
 }
 #navigation {
@@ -1846,6 +2036,11 @@ header nav :is(a, button)::before,
 .reader-pages {
   overscroll-behavior: contain;
 }
+@keyframes lift-line {
+  from {
+    transform: translateY(116%);
+  }
+}
 @keyframes arrive {
   from {
     opacity: 0;
@@ -1868,38 +2063,50 @@ header nav :is(a, button)::before,
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .product-panel[open] .panorama img {
+    animation: settle 650ms var(--ease);
+  }
+  .product-panel[open] :is(h2, p, .links) {
+    animation: arrive 350ms var(--ease) backwards;
+  }
+  .product-panel[open] p {
+    animation-delay: 40ms;
+  }
+  .product-panel[open] .links {
+    animation-delay: 75ms;
+  }
+  .example > div > div {
+    transform: translateY(-6px);
+    transition: transform 250ms var(--ease);
+  }
+  .pane:has([aria-expanded='true']) .example > div > div {
+    transform: none;
+  }
   .arriving {
     animation: arrive 500ms var(--ease) backwards;
   }
   .scene {
     animation: settle 1100ms var(--ease);
   }
-  .opening h1,
+  h1 > span > span:first-child {
+    animation: lift-line 650ms var(--ease) backwards;
+  }
+  h1 > span + span > span:first-child {
+    animation-delay: 75ms;
+  }
   .opening p,
   .actions,
   .tabs {
     animation: arrive 500ms var(--ease) backwards;
   }
   .opening p {
-    animation-delay: 50ms;
-  }
-  .actions {
-    animation-delay: 90ms;
-  }
-  .tabs {
     animation-delay: 150ms;
   }
-  .pic {
-    transition: opacity 420ms var(--ease), transform 700ms var(--ease);
+  .actions {
+    animation-delay: 200ms;
   }
-  .pic[aria-hidden] {
-    opacity: 0;
-  }
-  @starting-style {
-    .pic + .pic {
-      opacity: 0;
-      transform: scale(1.035);
-    }
+  .tabs {
+    animation-delay: 240ms;
   }
   dialog,
   dialog::backdrop {

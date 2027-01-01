@@ -41,7 +41,7 @@ function chapter(product, i, on, published) {
     note,
     intro,
     alt,
-    title: headline.join('<br>'),
+    title: headline.map(line => `<span><span>${line}</span></span>`).join(' '),
     tab: `<button class="tab" data-show="${i}" aria-pressed="${i === 0}"
       data-photo="${card.photo}" data-src="/${card.photo}.webp" data-srcset="${photoSet(card.photo)}" data-alt="${alt}" data-intro="${intro}"
       data-first="${headline[0]}" data-second="${headline[1]}">${icon}<span><strong>${name}</strong><small>${label}</small></span></button>`,
@@ -54,7 +54,7 @@ function chapter(product, i, on, published) {
       </div></div></div>
     </div>`,
     menu: `<button class="menu-choice" data-show="${i}">${icon}${name}<span>${label}</span></button>`,
-    details: `<dialog id="product-${i}" aria-labelledby="name-${i}">${close}
+    details: `<dialog id="product-${i}" aria-labelledby="name-${i}" class="product-panel"><div class="panorama" data-photo="${card.photo}">${close}</div>
       <h2 id="name-${i}">Legan ${name} <span>${stage}</span></h2>
       ${info ? `<p>${safe(info.line)}${note ? ' ' + note : ''}</p>` : ''}
       <p>${safe(card.details)}</p>
