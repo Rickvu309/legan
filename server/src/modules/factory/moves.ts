@@ -34,6 +34,12 @@ type Next = { code: MoveCode | null } | { waits: Wait | null }
 class MoveOver extends Error {}
 class MoveChanged extends Error {}
 
+function requireDestination(asked: { machine?: string | undefined; account?: string | undefined; model?: string | null | undefined }, target: WorkAttempt['target']): void {
+  if ((asked.machine && target.machine !== asked.machine) || (asked.account && target.account !== asked.account) || (asked.model && target.model !== asked.model)) {
+    throw new HttpError(409, 'target_changed', 'This build can’t move to the computer, account and model you chose. Choose again.')
+  }
+}
+
 export function nextOf(move: Pick<Move, 'initial' | 'attempt' | 'fresh' | 'taken' | 'began' | 'cut' | 'unfinished' | 'endedAt'>, attempt: Pick<WorkAttempt, 'builtOn' | 'target'>, now: Date): Next {
   const { unfinished } = move
   if (move.fresh) return { code: null }
@@ -76,6 +82,7 @@ export function createMoves(factory: Factory): Lane {
     const { pick, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
     const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared, { builds: { ...oneBuild(factory, tx, accountId, person), sessions } })
+    requireDestination({ machine, account, model: pick.model }, started.target)
     const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
     if (ended === 'over') throw new MoveOver()
     if (ended === 'changed') throw new MoveChanged()
@@ -155,7 +162,11 @@ export function createMoves(factory: Factory): Lane {
     const { attempt, asked } = last
     const own = (await runs.buildSessions(tx, accountId, person, [attempt.order])).get(attempt.order)
     if (own?.sessionId !== attempt.session) throw new HttpError(403, 'not_yours', 'Only the person who started this build can move it.')
-    const { pick, target, model } = await starts.place(own, attempt.repository, input, oneBuild(factory, tx, accountId, person))
+    const { machine, account } = input
+    const source = !input.pick && account && (await records.get(accountId, 'agentAccounts', account, { tx }))?.data?.source
+    const destination = source ? { ...input, pick: { source, machine, account, model: input.model, pickedAccount: true } } : input
+    const { pick, target, model } = await starts.place(own, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
+    if (!input.pick) requireDestination(input, target)
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
     const { machine: first, machineName, accountMachine, accountMachineName } = attempt.target
     await moves.begin(tx, { ...asked, person, pick }, { machine: target.machine, computer: target.machineName, agent: target.agent, account: target.account, model }, async () => {

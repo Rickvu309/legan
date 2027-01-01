@@ -1,7 +1,7 @@
 import type { RunId } from '../../platform/index.ts'
 import type { RunState } from './states.ts'
 
-export type RunLink = { id: RunId; session_id: string; root: RunId; state: RunState; tool: string | null; moved?: RunId | null }
+export type RunLink = { id: RunId; session_id: string; root: RunId; state: RunState; tool: string | null; build?: boolean | null }
 
 type Step = RunLink & { retry?: Step; next?: Step }
 
@@ -23,10 +23,10 @@ export function linkRuns(links: readonly RunLink[]): (asked: RunId) => RunId[] {
   return asked => {
     const ids = new Set<RunId>()
     let step = byId.get(asked)
-    while (step && !ids.has(step.id)) {
+    while (step) {
       ids.add(step.id)
-      if (step.moved) step = byId.get(step.moved)
-      else if (step.retry) step = step.retry
+      if (step.build) break
+      if (step.retry) step = step.retry
       else {
         const { next } = step
         if (step.state !== 'waiting_input' || !next || next.tool !== step.tool || (next.root !== next.id && !ids.has(next.root))) break

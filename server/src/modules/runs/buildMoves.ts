@@ -55,6 +55,26 @@ const stoodOn = ({ last_seq, moving, unfinished, work }: Row): Stood => ({
   initial: work?.action === 'build' ? { from: work.from, ...(work.code && { code: work.code }) } : { from: null },
 })
 
+export async function currentBuild<R extends Row & { started_by: AccountId }>(q: Queryable, columns: string, first: R, lock: boolean, runs: RunId[] = [first.id]): Promise<R | null> {
+  let row = first
+  const seen = new Set(runs)
+  while (row.work?.action === 'build' && (row.moving?.next || row.state === 'waiting_input')) {
+    const next = row.moving?.next
+    const match = next ? 'id = $2' : `session_id = $2 and work->>'order' = $3 and work->>'attempt' = $4 and n > (select n from runs_runs where id = $5)`
+    const { rows } = await q.query<R>(
+      `select ${columns} from runs_runs where account_id = $1 and turn is null and work->>'action' = 'build' and ${match} order by n limit 1${lock ? ' for update' : ''}`,
+      next ? [row.account_id, next] : [row.account_id, row.session_id, row.work.order, String(row.work.attempt), row.id],
+    )
+    const found = rows[0]
+    if (!found) return next ? null : row
+    if (found.started_by !== first.started_by || seen.has(found.id)) return null
+    seen.add(found.id)
+    runs.push(found.id)
+    row = found
+  }
+  return row
+}
+
 export function createBuildMoves<R extends Row, View>({ db, now, read, build, mayMove, endQueued, settle, show, wake, ask, tell, view }: Deps<R, View>): BuildMoves<View> {
   const waitingRow = async (tx: Tx, { accountId, runId }: Asked): Promise<(R & { moving: Moving }) | null> => {
     const row = await build(tx, accountId, runId)

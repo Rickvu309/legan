@@ -23,7 +23,7 @@ import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noLi
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
-import { BUILD_MOVE_TOPIC, createBuildMoves, type BuildMoves } from './buildMoves.ts'
+import { BUILD_MOVE_TOPIC, createBuildMoves, currentBuild, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -1152,15 +1152,9 @@ const UNFINISHED = `(state in ('queued', 'running', 'waiting_input') or ${isMovi
 
 export type Going = { asked: RunId; runs: RunId[] }
 
-async function nextBuild(q: Queryable, row: RunRow, next: RunId, lock: boolean): Promise<RunRow | null> {
-  const found = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work->>'action' = 'build'${lock ? ' for update' : ''}`, [row.account_id, next])
-  return found?.started_by === row.started_by ? found : null
-}
-
 async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
   const { rows: links } = await q.query<RunLink>(
-    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool,
-       case when work->>'action' = 'build' then moving->>'next' end as moved from runs_runs
+    `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool, work->>'action' = 'build' as build from runs_runs
      where account_id = $1 and turn is null and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
     [accountId, runIds],
   )
@@ -1171,11 +1165,8 @@ async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunI
   const going: Array<Going & { row: RunRow }> = []
   for (const work of works) {
     const last = work.runs.at(-1)
-    let row = last && byId.get(last)
-    while (row?.work?.action === 'build' && row.moving?.next) {
-      row = await nextBuild(q, row, row.moving.next, lock) ?? undefined
-      if (row) work.runs.push(row.id)
-    }
+    const found = last && byId.get(last)
+    const row = found?.work?.action === 'build' ? await currentBuild(q, COLUMNS, found, lock, work.runs) : found
     if (row && (LIVE.includes(row.state) || row.state === 'lost' || isMoving(row) || (await stillAsks(q, row)))) going.push({ ...work, row })
   }
   return going
@@ -3631,16 +3622,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
-      let last = row
       if (row.work?.action === 'build') {
-        while (last.moving?.next) {
-          const next = await nextBuild(tx, last, last.moving.next, true)
-          if (!next || (person !== null && await sourceClosed(tx, next))) return null
-          last = next
-        }
-        await stopRow(tx, last)
-        return view(last)
+        const current = await currentBuild(tx, COLUMNS, row, true)
+        if (!current || (person !== null && current !== row && await sourceClosed(tx, current))) return null
+        await stopRow(tx, current)
+        return view(current)
       }
+      let last = row
       while (last.moving?.next) last = await heldRow(tx, accountId, last.moving.next) ?? { ...last, moving: null }
       await stopRow(tx, last)
       return view(row)

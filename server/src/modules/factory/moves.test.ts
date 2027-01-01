@@ -602,3 +602,49 @@ test('a move locks its build sessions in order before reading the locked run', a
   }, { accountId: s.person.accountId, runId: first.id as RunId, lock: ['zulu', session, 'alpha'] }))
   assert.deepEqual(held, ['alpha', session, 'zulu', 'row'])
 })
+
+for (const together of [false, true]) test(`a ${together ? 'group' : 'page'} stop follows a moved build through an answer`, async () => {
+  const s = await bench()
+  const first = await s.working()
+  await s.move()
+  await s.stops(first)
+  await s.tell(first, { commit: LEFT })
+  const question = only(await s.laptop.claim([], LENT))
+  await s.laptop.report(question, [{ seq: 1, type: 'started', sessionId: 'two' }, { seq: 2, type: 'question', text: 'Which file?' }])
+  const answer = await s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${question.id}/answer`, { requestId: 'answer', text: 'One.' })
+  assert.equal(answer.status, 200)
+  const current = answer.body.run.id
+  if (together) {
+    const stopped = await s.inTx(tx => s.runs.stopTogether(tx, s.person.accountId, [first.id as RunId], ({ runs }) => runs.at(-1) === current))
+    assert.deepEqual(stopped, [{ asked: first.id, state: 'stopped', stopped: true }])
+  } else {
+    const end = await s.call<{ run: { id: string; state: string } }>(s.person, 'POST', `/runs/${first.id}/stop`, {})
+    assert.equal(end.status, 200)
+    assert.deepEqual([end.body.run.id, end.body.run.state], [current, 'stopped'])
+  }
+  assert.deepEqual(await s.laptop.claim(), [])
+})
+
+test('a new move after cancel uses its own request and a repeat stays canceled', async () => {
+  const s = await bench()
+  const first = await s.working()
+  await s.move('first')
+  assert.equal((await s.call(s.person, 'POST', `/runs/${first.id}/move/cancel`, {})).status, 200)
+  await s.move('first')
+  assert.deepEqual(await s.states(), [['running', 'canceled']])
+  assert.equal((await s.move('second')).status, 200)
+  assert.deepEqual(await s.states(), [['stopping', 'stopping']])
+})
+
+test('a move naming only the computer, account and model starts there', async () => {
+  const s = await bench()
+  await s.press('one')
+  const choice = { machine: s.laptop.machineId, account: s.laptop.account, model: 'haiku' }
+  const moved = await s.call(s.person, 'POST', `/factory/attempts/${s.id}:1/move`, { requestId: 'move', ...choice })
+  assert.equal(moved.status, 200)
+  await s.platform.outbox.drain()
+  const { machine, account, model } = (await s.attempt(2)).target
+  assert.deepEqual({ machine, account, model }, choice)
+  assert.deepEqual(await s.desk.claim([], LENT), [])
+  assert.equal(buildOf(only(await s.laptop.claim())).attempt, 2)
+})
