@@ -68,7 +68,7 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
 }
 
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
 })
 
 export type StartAsk = Omit<z.output<typeof startInput>, 'requestId'> & { moves?: true }
@@ -245,7 +245,7 @@ export async function buildNow({ records, runs }: Pick<Factory, 'records' | 'run
   if (!attempt || !run) return null
   const { said: _earlier, unfinished: _before, moving: _moving, hold, ...facts } = attempt
   const builtOn = builtOnNow(attempt.builtOn, run)
-  return { run, attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } }
+  return { run, attempt: { ...facts, builtOn, ...outcomeOf({ ...run, state: runs.shownState(run) }, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } }
 }
 
 export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' | 'runs' | 'orders'>) => async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {

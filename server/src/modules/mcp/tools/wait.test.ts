@@ -302,6 +302,16 @@ test('a run on the move says where it moves and why it waits, and the wait follo
   assert.deepEqual([told['id'], told['after'], told['status'], told['move']], [later, run, 'queued', undefined])
 })
 
+test('wait, read and find tell the same state of a run that moves', async t => {
+  const { c, chat, from, readOne, full } = await setup(t)
+  const run = await chat('ses-one', { issueId: 'A-1' })
+  for (const [state, moving] of [['stopping', move('stopping')], ['stopped', move('starting')]] as const) {
+    await markMoving(c.db, run, state, moving)
+    const { items } = factOf(await full.use('find', { kind: 'run', status: 'stopping' })) as { items: Data[] }
+    assert.deepEqual([(await from(run))['status'], (await readOne(run))['status'], items.map(one => [one['id'], one['status']])], ['stopping', 'stopping', [[run, 'stopping']]])
+  }
+})
+
 test('a move that was refused is told with its reason', async t => {
   const { c, chat, from, next } = await setup(t)
   const run = await chat('ses-one', { issueId: 'A-1' })

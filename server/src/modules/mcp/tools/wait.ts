@@ -108,7 +108,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
     const isOwn = line.length > 0 && (await runs.askedBy(tx, workspace, run.id))?.person === person
     return {
       kind: 'run', id: run.id, after: first && first.id !== run.id ? first.id : undefined, rev: null, next: [run.id], isChat: !first,
-      status: run.moving?.state === 'starting' ? 'stopping' : run.state,
+      status: runs.shownState(run),
       facts: { waits: waitsOf(run, scope), move: moveOf(run, 'work'), messages: line.length ? messagesIn(line, isOwn) : null },
     }
   }

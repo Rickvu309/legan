@@ -78,7 +78,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
       const { run, links, title, titleOutside, text, isHeld } = found
       const note = isHeld ? leftOut('the question and the result of this run') : text === null ? NO_TEXT : null
       return pieceOf({
-        kind: 'run', id: asked, title: title ?? UNTITLED, status: run.state, rev: null, outside: title !== null && titleOutside,
+        kind: 'run', id: asked, title: title ?? UNTITLED, status: runs.shownState(run), rev: null, outside: title !== null && titleOutside,
         facts: { agent: { own: run.agent }, started: run.createdAt, ...(run.endedAt && { ended: run.endedAt }), ...Object.fromEntries(links), ...(note && { note: { own: note } }) },
         parts: text && !isHeld ? [{ key: 'result', line: run.state === 'waiting_input' ? 'Question' : 'Result', text, outside: true, data: { part: 'result' } }] : [],
       }, from)
