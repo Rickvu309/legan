@@ -73,6 +73,11 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
       await platform.outbox.drain()
       return sent.status
     }
+    const asks = async (spec: RunSpec, text: string, facts: Record<string, unknown> = {}, seq = 1) => {
+      assert.equal(await report(spec, [{ seq, type: 'question', text, ...facts }]), 200)
+      assert.equal((await app('POST', `/runner/runs/${spec.id}/unfinished`, token, { leaseToken: spec.leaseToken, why: 'nothing' })).status, 200)
+      await platform.outbox.drain()
+    }
     const upload = async (spec: RunSpec, path: string, text: string | Buffer): Promise<string> => {
       const form = new FormData()
       form.set('leaseToken', spec.leaseToken)
@@ -84,11 +89,11 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     }
     await claim()
     const shown = (await h.records.snapshot(who.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['machine'] === machineId)
-    if (owner !== who.accountId) return { name, token, machineId, account: shown?.id ?? '', claim, report, upload }
+    if (owner !== who.accountId) return { name, token, machineId, account: shown?.id ?? '', claim, report, asks, upload }
     const connected = await call<{ account: AgentAccount }>(who, 'POST', `/machines/${machineId}/accounts`, { agent: SIGN_IN.agent, method: SIGN_IN.method, label: SIGN_IN.label, person: shown?.data?.['person'] ?? null })
     assert.equal(connected.status, 200)
     const account = connected.body.account.id
-    return { name, token, machineId, account, claim, report, upload }
+    return { name, token, machineId, account, claim, report, asks, upload }
   }
 
   const person = await bench.person('an@example.com')

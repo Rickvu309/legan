@@ -305,6 +305,7 @@ export type WorkSpec =
     branch?: string
     code?: WorkCode
     onto?: { number: number; head: string }
+    resumed?: { run: string; waits?: { since: string | null; seen: string | null }; why?: string; some?: true }
   }
   | {
     action: 'deliver'
@@ -455,6 +456,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  resumed?: { why: string; some?: true }
   moving?: RunMove
   startedAt: string
   endedAt: string | null

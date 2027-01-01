@@ -49,8 +49,10 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     assert.ok(found)
     return found
   }
-  const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) =>
+  const finish = async (on: Paired, id: string, leaseToken: string, last: object = { type: 'done', text: 'Done.' }) => {
     assert.equal((await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...last }])).status, 200)
+    if ('type' in last && last.type === 'question') await s.platform.db.query(`update runs_runs set unfinished = '{"why":"nothing"}' where id = $1 and work->>'action' = 'build'`, [id])
+  }
   const post = async (path: string, body: object) => {
     const res = await s.request('POST', path, { headers: person.headers, body: { requestId: `http-${++n}`, ...body } })
     return { status: res.status, body: (await res.json()) as { run: Awaited<ReturnType<typeof run>>; error?: { code: string; message: string } } }
