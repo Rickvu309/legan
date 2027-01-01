@@ -20,6 +20,7 @@ import { isLive, latestRun, opensTurn } from '../../lib/agent/agentSession.ts'
 import { subagentsOf } from './subagents.ts'
 import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
+import { forgetStop } from './waitingActions.ts'
 import { forgetText, knowText, nowWaits } from './waitingLine.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -314,6 +315,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const trip = newTrip()
   markSent(requestId)
   dropStop(id, requestId)
+  forgetStop(id, requestId)
   const otherEdit = before && extrasOf(replyDraftKey(id)).insteadOf?.length
   if (!otherEdit) dropQuote(id, quote)
   setReply(id, () => reply)
