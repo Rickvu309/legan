@@ -313,7 +313,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     } catch (error) {
       if (!(error instanceof Barred || isRefusal(error))) throw error
       const { why } = error instanceof Barred ? error : (isKnown ? mayNot : hasEnded)(agent)
-      await leave(accountId, open.id, waiting.order, why)
+      return
     }
   }
 
