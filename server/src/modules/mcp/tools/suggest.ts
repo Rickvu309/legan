@@ -20,32 +20,32 @@ const criteria = z.array(z.string().trim().min(1).max(2_000)).max(100)
 const why = z.string().trim().min(1).max(1_000).describe('One sentence for the person on why.')
 
 const textInput = {
-  id: id.describe('The requirement or blueprint, such as REQ-3 or BP-1.'),
-  mark: z.string().min(1).max(64).describe('The mark that read gave with the text you are changing. Read the whole record first. If its text has changed since, nothing is suggested.'),
-  title: title.optional().describe('The new title, one line.'),
+  id: id.describe('Such as REQ-3 or BP-1.'),
+  mark: z.string().min(1).max(64).describe('The mark that read gave with the whole text. If the text has changed since, nothing is suggested.'),
+  title: title.optional(),
   text: markdown.optional().describe(`The whole new text, with everything that should stay, at most 200 KB. ${FORMAT}`),
-  edits: editsInput.optional().describe('Small changes to the text that read gave, made one after another. Give either edits or text.'),
-  criteria: criteria.optional().describe('For a requirement: the whole new list of acceptance criteria, with the ones that should stay, word for word.'),
+  edits: editsInput.optional().describe('Small changes, one after another. Give either edits or text.'),
+  criteria: criteria.optional().describe('For a requirement: the whole new list, with the ones that should stay, word for word.'),
   why,
 }
 
 const recordInput = {
-  project: id.describe('The project it goes into.'),
+  project: id,
   kind: z.enum(['requirement', 'blueprint', 'work_order']),
   title,
-  text: markdown.describe(`The whole text, at most 200 KB. ${FORMAT}`),
-  criteria: criteria.optional().describe('For a requirement or a work order: the acceptance criteria. For a work order, copy each criterion of its requirements that it meets word for word.'),
-  section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Where it goes in the list. A requirement: overview or features. A blueprint: containers, components or features. Features when left out.'),
-  parent: id.optional().describe('For a requirement or a blueprint: one of the same kind to put it under, or the id of one you suggested.'),
-  requirements: z.array(id).max(50).optional().describe('For a blueprint: the requirements it answers, or the ids of ones you suggested.'),
-  blueprint: id.optional().describe('For a work order: the approved blueprint it is cut from, such as BP-1. Not the id of a suggestion.'),
-  blocked_by: z.array(id).max(20).optional().describe('For a work order: the work orders that must be done first, or the ids of ones you suggested.'),
+  text: markdown.describe('The whole text, in Markdown as for suggest_text.'),
+  criteria: criteria.optional().describe('For a work order, copy each criterion of its requirements that it meets word for word.'),
+  section: z.enum(['overview', 'features', 'containers', 'components']).optional().describe('Requirement: overview or features. Blueprint: containers, components or features. Features when left out.'),
+  parent: id.optional().describe('One of the same kind to put it under.'),
+  requirements: z.array(id).max(50).optional().describe('For a blueprint: the requirements it answers.'),
+  blueprint: id.optional().describe('For a work order: the approved blueprint it is cut from, not a suggested one.'),
+  blocked_by: z.array(id).max(20).optional().describe('Work orders that must be done first.'),
   out_of_scope: z.string().max(20_000).optional().describe('For a work order: what it leaves out.'),
-  replaces: id.optional().describe('The id of an open suggestion of yours for a new record, to replace it with this.'),
+  replaces: id.optional().describe('Your open suggestion for a new record that this replaces.'),
   why,
 }
 
-const takeBackInput = { id: id.describe('The id of a suggestion that you made and that is still open.') }
+const takeBackInput = { id }
 
 type TextAsked = Parameters<WriteTool<typeof textInput>['write']>[0]
 type RecordAsked = Parameters<WriteTool<typeof recordInput>['write']>[0]
@@ -134,7 +134,7 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
   const suggestText: WriteTool<typeof textInput> = {
     name: 'suggest_text',
     title: 'Suggest a change of a text',
-    words: 'Suggests changes to the title, text or acceptance criteria of a requirement or blueprint. The person sees each change beside the text and accepts or rejects it: until then the record stays as it is. A second call for the same record replaces your open suggestion for the parts you give, so give all your changes of a part together, against the text that read gave. Never copy the steps of a test case.',
+    words: 'Suggests changes to the title, text or acceptance criteria of a requirement or blueprint. The record stays as it is until the person accepts them. A second call replaces your open changes of each part you give, so give all changes of a part together. Never copy the steps of a test case.',
     app: 'factory', level: 'suggest', writes: true, destructive: false, idempotent: true,
     input: textInput, facts: droppedFacts,
     async write(asked, call) {
@@ -159,8 +159,8 @@ export function suggestTools({ platform: { db }, documents: { forAgents }, facto
 
   const suggestRecord: WriteTool<typeof recordInput> = {
     name: 'suggest_record',
-    title: 'Suggest a new requirement, blueprint or work order',
-    words: 'Suggests a new requirement, blueprint or work order of the Factory. It is made only when the person accepts it. The answer has an id that you can use in parent, requirements, blocked_by and replaces of later suggestions. Never copy the steps of a test case.',
+    title: 'Suggest a new record',
+    words: 'Suggests a new requirement, blueprint or work order of the Factory. It is made only when the person accepts it. Until then its id works in parent, requirements, blocked_by and replaces of your later suggestions. Never copy the steps of a test case.',
     app: 'factory', level: 'suggest', writes: true, destructive: false, idempotent: true,
     input: recordInput, facts: droppedFacts,
     async write(asked, call) {
