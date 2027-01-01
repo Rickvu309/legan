@@ -86,7 +86,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
           },
           async done(tx: Tx, touched: Outcome['records'] | null) {
             const approval = await reads.approval(tx, call.actor, id)
-            await actorFor(before, { revision: approval?.revision ?? 0 }).done(tx, touched)
+            await actorFor(before, { revision: approval ? 1 : 0 }).done(tx, touched)
           },
         }, id, { requestId, marks })
       })
