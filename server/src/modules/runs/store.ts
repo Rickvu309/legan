@@ -4137,7 +4137,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   type Agreed = { text: string | null; given: string[] }
-  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; retryAt: number; paused?: boolean }
+  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; records: Map<RunId, string[]>; retryAt: number; paused?: boolean }
   type Heard = { knows: boolean; lost: boolean }
   type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { decides?: boolean; anew?: boolean }
 
@@ -4190,6 +4190,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const { text, given, agreed, agreed_from, decides = false, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
       if (!checking && given.length) {
         const noted = await records.withOrigins(row.account_id, given, { tx })
+        left.records.get(row.id)?.push(...noted)
         await tx.query("update runs_runs set given = array(select distinct unnest(given || $2::text[])), kinds = $3::jsonb || coalesce(kinds, '{}') where id = $1 and given is not null", [row.id, noted, JSON.stringify(await records.sourceKinds(row.account_id, noted, { tx }))])
       }
       if (!checking && anew) await startAnew(tx, records, row)
@@ -4212,6 +4213,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (now - since > UNREAD_GIVE_UP_MS) await endWithoutRunner(tx, row, MATERIAL_NOT_READ)
       return null
     }
+  }
+
+  async function holdsOutside(tx: Tx, row: RunRow, left: Left): Promise<boolean> {
+    const ids = row.mode === 'work' ? left.records.get(row.id) ?? [] : []
+    return ids.length > 0 && await records.anyOutside(tx, row.account_id, ids) && (await outsideNow(row.account_id, [row.id], { tx })).has(row.id)
+  }
+
+  async function changedAtStart(tx: Tx, row: RunRow, left: Left): Promise<boolean> {
+    if (row.mode !== 'work' || !left.records.get(row.id)?.length) return false
+    await records.mutate(row.account_id, ORIGIN, [], { tx })
+    return holdsOutside(tx, row, left)
   }
 
   async function askWhat(asked: RunRow): Promise<void> {
@@ -4272,7 +4284,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         !isBrought(row) && !(seen ? seen.order : await hasOrder()) || mayBegin(row, await atHandOver())
       const now = clock.now()
       const commands: RunnerCommand[] = []
-      const left: Left = { rewrites: [], unsure: [], sessions: [], retryAt: Infinity }
+      const left: Left = { rewrites: [], unsure: [], sessions: [], records: new Map(), retryAt: Infinity }
       let lookAgain = mayClaim && [...holds.held.values()].includes(null)
       const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
       const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null, agents: poll.agents }
@@ -4422,10 +4434,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           lookAgain ||= !failedBefore
           continue
         }
+        const taking = await takes(tx, row, poll)
+        if (taking.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
+        if (await changedAtStart(tx, row, left)) {
+          lookAgain = true
+          continue
+        }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), ...(own && { sign_in: own.used }) })
-        if (row.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...taking, ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         await tellGiven(tx, row, now)
@@ -4564,13 +4581,18 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             const repository = repositoryOf((await records.get(row.account_id, 'projects', row.project_id, { tx }))?.data)
             row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
+          const taking = await takes(tx, row, poll)
+          if (taking.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
+          if (await changedAtStart(tx, row, left)) {
+            lookAgain = true
+            continue
+          }
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...taking, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
-          if (row.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
           await tellGiven(tx, row, now)
@@ -5283,7 +5305,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
     }
     for (const id of await broughtClosed(tx, row)) removed.add(id)
-    const marked = row.mode === 'work' && await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId)))
+    left.records.set(row.id, [...new Set([...refs, ...issues].map(ref => ref.id).concat(active.flatMap(run => [...run.sources, ...(run.quote ?? []).map(place => place.document), run.project_id].filter(id => typeof id === 'string'))))])
+    const marked = row.mode === 'work' && (await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId))) || await holdsOutside(tx, row, left))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
     const isAllowed = async () => row.issue_id ? records.allowedWeb(reader, now.web.get(row.issue_id))
