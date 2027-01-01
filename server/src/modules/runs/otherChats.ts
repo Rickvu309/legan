@@ -74,7 +74,7 @@ const WITH_ANY = `select session_id, run_id, array(select place::int from unnest
 const endOf = ({ state, agent, reason, plan_limit: limit }: Row) => ({ state, agent, reason, resetsAt: limit?.resetsAt ?? null })
 const NOTHING: Said = { message: '', later: [], answer: '', writer: null, quotes: false }
 
-const named = (writer: Writer | null): Writer | null => (writer?.by === 'agent' ? { by: 'agent', chat: chatName(writer.chat) } : writer)
+const writerOf = (writer: Writer | null): Writer | null => (writer?.by === 'agent' ? { by: 'agent', chat: chatName(writer.chat) } : writer)
 
 async function said(tx: Tx, reader: Reader, rows: readonly Row[]): Promise<Map<string, Said>> {
   if (!rows.length) return new Map()
@@ -86,7 +86,7 @@ async function said(tx: Tx, reader: Reader, rows: readonly Row[]): Promise<Map<s
   )
   const quotes = new Set(quoting.map(row => row.id))
   const later = Map.groupBy(await laterIn(tx, reader.workspace, { runs: rows.map(row => row.id) }), one => one.run as string)
-  return new Map(texts.map(text => [text.id, { message: text.message ?? '', later: (later.get(text.id) ?? []).map(({ message, by }) => ({ message, writer: named(by) })), answer: answerOf(text).trim(), writer: named(text.writer), quotes: quotes.has(text.id) }]))
+  return new Map(texts.map(text => [text.id, { message: text.message ?? '', later: (later.get(text.id) ?? []).map(({ message, by }) => ({ message, writer: writerOf(by) })), answer: answerOf(text).trim(), writer: writerOf(text.writer), quotes: quotes.has(text.id) }]))
 }
 
 const rootOf = (run: Row): string => run.repeats ?? run.id

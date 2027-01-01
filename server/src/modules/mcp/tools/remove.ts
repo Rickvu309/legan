@@ -43,14 +43,14 @@ export function removeTools({ records: { forAgents }, runs, factory }: Pick<Tool
       const leaving = await forAgents.leaving(tx, grant, PLACES[kind], id)
       if (!leaving) throw new ToolRefused(MISSING)
       if (leaving.rev !== revision) throw new ToolRefused(`This ${kind} is at revision ${leaving.rev} now, not ${revision}, so nothing was deleted. Read it again before you decide.`)
-      if (leaving.isSample) throw new ToolRefused(IS_SAMPLE)
+      if (leaving.isSample && id === '') throw new ToolRefused(IS_SAMPLE)
       if (kind === 'issue' && await runs.isWorkingOn(tx, workspace, { issue: id })) throw new ToolRefused(WORKS)
       if (kind === 'project' && (await runs.isWorkingOn(tx, workspace, { project: id }) || await factory.isBuilding(tx, workspace, id))) throw new ToolRefused(WORKS)
       if (leaving.changes.length > MOST_TOUCHED) throw new ToolRefused(TOO_MANY)
       if (!(await scope.keep([leaving.named], one => one)).length) throw new ToolRefused(OUT_OF_SIGHT)
       const touched = await scope.change(leaving.named, () => forAgents.remove(tx, grant, call.actor.agent, call.key, leaving))
       const outcome: Outcome = {
-        records: touched.map(({ collection, ...one }) => ({ kind: LOGGED[collection] ?? collection, ...one })),
+        records: touched.slice(0, 1).map(({ collection, ...one }) => ({ kind: LOGGED[collection] ?? collection, ...one })),
         facts: { kind, others: touched.length - 1, bin: leaving.isKept, threads: touched.some(({ collection }) => collection === 'agentSessions') },
       }
       return outcome

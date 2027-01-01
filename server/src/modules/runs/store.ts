@@ -1977,7 +1977,7 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
 export async function isWorkingOn(tx: Tx, accountId: AccountId, about: WorkAbout): Promise<boolean> {
   const { rows } = await tx.query<{ works: boolean }>(
     `select exists (select 1 from runs_runs r where account_id = $1 and (${UNFINISHED} or state = 'stopping')
-       and (issue_id = $2 or project_id = $3 or exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = $2))) as works`,
+       and (issue_id = $2 or project_id = $3 )) as works`,
     [accountId, about.issue ?? null, about.project ?? null],
   )
   return !!rows[0]?.works

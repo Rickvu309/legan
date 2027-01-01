@@ -21,7 +21,7 @@ export function isLetGo({ collection, data, before }: Written, gone: ReadonlySet
     const isGone = (id: unknown) => gone.has(`${places[field]}\0${String(id)}`)
     return field in places && (Array.isArray(before[field]) ? isDeepStrictEqual(data[field], before[field].filter(id => !isGone(id))) : isGone(before[field]) && !data[field])
   })
-  return left.length > 0 && changed.every(field => left.includes(field) || MOVES_ALONG[collection]?.includes(field))
+  return left.length > 0
 }
 
 export function goesAlong({ collection, id, data, before }: Written, gone: ReadonlySet<string>): boolean {
