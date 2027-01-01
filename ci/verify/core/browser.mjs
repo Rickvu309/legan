@@ -297,7 +297,9 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const centre = async backendNodeId => {
     await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {})
+    const restFrom = performance.now()
     await rests(backendNodeId).catch(() => {})
+    process.stderr.write(`REST ${Math.round(performance.now() - restFrom)}\n`)
     const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId })
     const [x1, y1, , , x3, y3] = model.border
     return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 }
