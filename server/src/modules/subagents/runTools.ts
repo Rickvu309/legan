@@ -13,6 +13,7 @@ import { uniqueNames } from './names.ts'
 import { givesText } from './rights.ts'
 import { sendEach, type ToSend } from './several.ts'
 import { shortName, subagentNamed } from './shortNames.ts'
+import type { Call } from './start.ts'
 import { startIds, type Store } from './store.ts'
 import { closed } from './tools.ts'
 import { findAi } from './wantedAi.ts'
@@ -105,7 +106,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return new Set(texts)
   })
 
-  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean): Promise<RefusedPart | Begun> {
+  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean, call: Call): Promise<RefusedPart | Begun> {
     const { key, title, task, documents } = part
     const refusal = (refused: string): RefusedPart => ({ title, refused })
     const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
@@ -117,7 +118,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
       run: held.runId, key, title, task, files: given.files, each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
-    }, (tx, note) => keepTold(tx, one, notesOf(ai.note, note)))
+    }, (tx, note) => keepTold(tx, one, notesOf(ai.note, note)), call)
     if (answer.ok) {
       const before = answer.isNew ? null : await toldBefore(db, one)
       return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? ai.note : before, answer.note) || null }
@@ -174,9 +175,10 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         const known = new Set(before.map(({ session }) => session))
         const keys = new Set<string>()
         const done: (RefusedPart | Begun)[] = []
+        const call: Call = {}
         for (const part of parts) {
           if (keys.has(part.key)) done.push({ title: part.title, refused: 'Another part of this call has the same key. Give each part its own key.' })
-          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each))
+          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each, call))
           keys.add(part.key)
         }
         const now = await listed(held)
