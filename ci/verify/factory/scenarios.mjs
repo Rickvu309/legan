@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { finishIssue, outsideAgent, press } from './outsideAgent.mjs'
+import { finishIssue, inspectBuild, outsideAgent, press, reached } from './outsideAgent.mjs'
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
 import { request } from 'node:http'
@@ -944,7 +944,126 @@ async function disconnect(page, agent) {
   await until(async () => (await page.text()).includes('Disconnected'), 'the connection to end')
 }
 
+const buildWith = ids => ({ kind: 'work_order', ids, agent: 'claude', model: 'haiku' })
+
+async function startedBy(agent, order) {
+  const result = await agent.use('start_work', buildWith([order]))
+  assert.deepEqual(result.started, [order + ':1'])
+  return result.started[0]
+}
+
+async function changeAccess(page, w, agent, choice) {
+  await settings(page, w)
+  await press(page, `~Change ${agent.name}.`)
+  await press(page, choice, 'radio')
+  if (choice === 'Only chosen projects') await press(page, 'Other shelf', 'checkbox')
+  await press(page, 'Save changes')
+  await until(async () => !(await page.find('button', 'Save changes', 0)), 'the new access to be saved')
+}
+
+async function pendingWait(agent, id) {
+  const { cursor } = await agent.use('wait', { id })
+  let ended = false
+  const answer = agent.call('wait', { id, cursor }).then(result => {
+    ended = true
+    return result.content[0].text
+  })
+  await sleep(350)
+  assert.equal(ended, false)
+  return { answer }
+}
+
 const OUTSIDE = {
+  async race({ agent, connect, issue }) {
+    const other = await connect('Osprey')
+    const agents = [agent, other]
+    const before = await Promise.all(agents.map(one => one.read(issue)))
+    assert.deepEqual(before[0], before[1])
+    const edits = await Promise.all(agents.map((one, i) => one.call('save_issue', { id: issue, expected: before[i].rev, title: one.name })))
+    assert.equal(edits.filter(edit => edit.isError).length, 1)
+    assert.match(edits.find(edit => edit.isError).content[0].text, /changed since/i)
+    const after = await agent.read(issue)
+    assert.equal(after.rev, before[0].rev + 1)
+    assert.equal(after.title, agents[edits.findIndex(edit => !edit.isError)].name)
+  },
+  async offline({ w, agent }) {
+    const order = await w.order('stall,good')
+    const id = await startedBy(agent, order)
+    await agentStarted(w, 'build')
+    await w.lose('build')
+    await reached(agent, id, 'lost', 150000)
+    assert.ok((await agent.call('start_work', buildWith([order]))).isError)
+    await w.start('build')
+    await reached(agent, id, 'failed')
+    const again = await agent.use('start_work', buildWith([order]))
+    assert.deepEqual(again.started, [order + ':2'])
+    await reached(agent, again.started[0], 'done')
+  },
+  async level({ page, w, agent, issue }) {
+    const before = await agent.read(issue)
+    await changeAccess(page, w, agent, 'Read')
+    assert.equal((await agent.use('status')).level, 'read')
+    const refused = await agent.call('comment', { issue, text: 'Waiting on stock' })
+    assert.equal(refused.content[0].text, 'There is no such tool.')
+    assert.deepEqual(await agent.read(issue), before)
+  },
+  async project({ page, w, agent }) {
+    const order = await w.order('good')
+    await agent.use('save_project', { name: 'Other shelf' })
+    assert.equal((await agent.read(order)).status, 'ready')
+    await changeAccess(page, w, agent, 'Only chosen projects')
+    assert.deepEqual((await agent.use('read', { ids: [order] })).records, [{ id: order, missing: true }])
+    assert.ok((await agent.call('start_work', buildWith([order]))).isError)
+    assert.equal(await w.stage(order), 'ready')
+  },
+  async repository({ page, w, agent }) {
+    const order = await w.order('good')
+    assert.equal((await agent.read(order)).status, 'ready')
+    await changeAccess(page, w, agent, 'Only chosen repositories')
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.ok(refused.isError)
+    assert.match(refused.content[0].text, /repository/i)
+    assert.equal(await w.stage(order), 'ready')
+  },
+  async restart({ w, agent }) {
+    const id = await w.order('good')
+    const { answer } = await pendingWait(agent, id)
+    const restarted = await w.server('/server/restart', { downMs: 100 })
+    assert.equal(restarted.exitCode, 0)
+    assert.equal(await answer, 'Legan is restarting. Call again in a minute.')
+    assert.equal((await agent.use('wait', { id })).status, 'ready')
+  },
+  async failed({ w, agent }) {
+    const order = await w.order('bad')
+    const id = await startedBy(agent, order)
+    await reached(agent, id, 'done')
+    const refused = await agent.call('review_work', await inspectBuild(agent, id, 'failed'))
+    assert.ok(refused.isError)
+    assert.ok(refused.content[0].text.includes(`/${w.person.slug}/work-order/${order}/review?attempt=1`), refused.content[0].text)
+    assert.equal(await w.stage(order), 'review')
+    assert.deepEqual(pulls(w), [])
+    await w.accept(order)
+    assert.equal(await w.stage(order), 'accepted')
+  },
+  async line({ w, page, agent }) {
+    const first = await w.order('stall')
+    const second = await w.order('good')
+    const order = await agent.read(second)
+    await agent.use('set_order', { id: second, revision: order.rev, action: 'link', blocked_by: [first] })
+    const result = await agent.use('start_work', buildWith([first, second]))
+    assert.deepEqual(result.waiting, [second])
+    await agentStarted(w, 'build')
+    await settings(page, w)
+    const { answer } = await pendingWait(agent, result.started[0])
+    await disconnect(page, agent)
+    const at = performance.now()
+    assert.equal(await answer, 'This connection has ended.')
+    assert.ok(performance.now() - at < 2000)
+    await agent.disconnected()
+    await until(async () => (await w.read('workOrders', second)).line?.left, 'the blocked order to leave the line', 65000)
+    assert.equal(await w.attempt(second), null)
+    assert.equal((await w.attempt(first)).state, 'running')
+  },
   async finish({ w, page, agent, issue }) {
     const main = git(w.bench.remote, 'rev-parse', 'main')
     const { order, delivered, url } = await finishIssue(agent, issue, w.bench.key)
@@ -967,7 +1086,7 @@ const OUTSIDE = {
 
 export async function outsideScenario(name, state, page, account) {
   const signedIn = { email: account.email, slug: account.slug, token: account.session }
-  const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], signedIn })
+  const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], factory: false, signedIn })
   const clients = []
   const connect = async (name, project) => {
     const agent = await outsideAgent(page, state, name, project)
@@ -975,7 +1094,7 @@ export async function outsideScenario(name, state, page, account) {
     return agent
   }
   try {
-    const issue = (await w.all('issues')).find(row => row.data.title === 'Show what to reorder').id
+    const issue = (await w.all('issues')).find(row => row.data.title === 'Show what to reorder')?.id
     await w.connect('build')
     const agent = await connect('Kestrel')
     assert.equal((await agent.use('status')).level, 'full')

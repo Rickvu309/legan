@@ -63,7 +63,7 @@ test('the lane gives moves, invitations and sub-agents their own stacks, stops e
   const downs = []
   const ups = []
   const ran = {}
-  const isolated = LANE.filter(name => name.startsWith('move-') || ['outside-agent', 'stored-copy', 'invitations', 'subagents', 'chats-ask-each-other', 'chats-review', 'messages-now'].includes(name)).map(name => [name])
+  const isolated = LANE.filter(name => name.startsWith('move-') || name.startsWith('outside-') || ['stored-copy', 'invitations', 'subagents', 'chats-ask-each-other', 'chats-review', 'messages-now'].includes(name)).map(name => [name])
   assert.ok(LANE.includes('stored-copy') && LANE.includes('invitations') && LANE.includes('subagents'))
   const code = await runLane({
     io,
@@ -80,7 +80,7 @@ test('the lane gives moves, invitations and sub-agents their own stacks, stops e
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => name === 'outside-agent' ? [false, false, false, 'mcp'] : name === 'messages-now' ? [false, false, false, name] : ['subagents', 'chats-ask-each-other', 'chats-review'].includes(name) ? [false, false, false, 'subagents', 'grok'] : [false, name !== 'invitations', name === 'invitations'])])
+  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => name.startsWith('outside-') ? [false, false, false, 'mcp'] : name === 'messages-now' ? [false, false, false, name] : ['subagents', 'chats-ask-each-other', 'chats-review'].includes(name) ? [false, false, false, 'subagents', 'grok'] : [false, name !== 'invitations', name === 'invitations'])])
   assert.deepEqual(downs, Object.keys(ran))
   assert.deepEqual(Object.values(ran).slice(1), isolated)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))
@@ -94,7 +94,8 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 })
 
 const SECONDS = {
-  'outside-agent': 60,
+  'outside-agent': 35, 'outside-failed': 30, 'outside-race': 22, 'outside-level': 22,
+  'outside-project': 20, 'outside-repository': 20, 'outside-restart': 24, 'outside-line': 60, 'outside-offline': 140,
   'acceptance': 148, 'factory-deliver': 140, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 77, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'move-ready-and-back': 30, 'live-thread': 27, 'move-mail-and-links': 22,
@@ -102,9 +103,9 @@ const SECONDS = {
   'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9, 'invitations': 65, 'build-on-another-computer': 75, 'subagents': 90, 'chats-ask-each-other': 77, 'messages-wait': 17, 'messages-now': 25, 'chats-review': 61,
 }
 
-test('the lane is 7 to 15 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+test('the lane is 7 to 17 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
   const groups = Object.entries(GROUPS)
-  assert.ok(groups.length >= 7 && groups.length <= 15, `${groups.length} groups`)
+  assert.ok(groups.length >= 7 && groups.length <= 17, `${groups.length} groups`)
   assert.equal(new Set(LANE).size, LANE.length)
   assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
   for (const [group, names] of groups) {
