@@ -6,6 +6,8 @@ import type { AccountId, FileId } from '../../../platform/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
+import type { Built } from '../../factory/testing/builtFrom.ts'
+import { identity } from '../../identity/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { grants } from '../../grants/index.ts'
 import { needs } from '../../needs/index.ts'
@@ -39,7 +41,7 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Unit tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
-export async function factoryDesk(t: TestContext, { markdown, through = parts => parts }: { markdown?: DocumentsHandle['markdown']; through?: (parts: Parts) => Parts } = {}) {
+export async function factoryDesk(t: TestContext, { studio, markdown, through = parts => parts }: { studio?: Built; markdown?: DocumentsHandle['markdown']; through?: (parts: Parts) => Parts } = {}) {
   let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
@@ -50,12 +52,13 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
     return (act as (...asked: never[]) => Promise<unknown>)(...given)
   }])) as T
   const b = await bench(t, {
+    ...(studio && { platform: studio.platform }),
     modules: [needs],
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan: reaching(line.plan), suggest: reaching(line.suggest) }, needs: use(needs), served } as unknown as Parts)
+      const parts = through({ platform, identity: use(identity), records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, reviews: reaching(line.reviews), plan: reaching(line.plan), suggest: reaching(line.suggest) }, needs: use(needs), served } as unknown as Parts)
       const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
       return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts), ...suggestTools(parts), ...decideTools(parts), ...removeTools(parts)]
     },
@@ -63,13 +66,13 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
   assert.ok(served && stored && line)
   const { c, records } = b
   const [memory, store, { read: reads, suggest }] = [served, stored, line]
-  const owner = await c.person()
+  const owner = studio ? { workspace: studio.person.accountId, person: studio.person.accountId } : await c.person()
   const place = owner.workspace
   c.platform.mayBuild(place, true)
   b.runs.search.openFor('all')
   let n = 0
   const turn = (enabled: boolean) => b.put(place, [['storeValues', 'settings', { value: { features: { factory: { enabled } } } }]])
-  await turn(true)
+  if (!studio) await turn(true)
   await b.put(place, ['launch', 'later'].map(id => ['projects', id, { name: `The ${id}`, team: null, members: [] }]))
 
   const page = async (path: string, body: Data, status = 200) => {
