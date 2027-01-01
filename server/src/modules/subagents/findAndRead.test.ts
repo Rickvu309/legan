@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type AccountId } from '../../platform/index.ts'
@@ -202,6 +203,8 @@ test('with only named chats, words find the best of them, and a chat that names 
 test('a chat of another person, a deleted chat and a chat that never was get the same answer', async () => {
   const s = await desk()
   const colleague = newId('acct') as AccountId
+  await membersFor(s.platform.db, s.me).allowSeveral()
+  await fixtureMember(s.platform.db, s.me, colleague)
   const theirs = await s.pair(colleague)
   const spec = await s.runs.start(s.me, { sessionId: 'ses-colleagu', message: 'Zebra salary', startedBy: colleague, agent: 'claude', title: 'Zebra' })
   const [claimed] = (await s.claim(theirs)).filter(run => run.id === spec.id)

@@ -1,3 +1,5 @@
+export { personIn, storedPerson } from './teamAccess.ts'
+import { personIn, teamIncludes } from './teamAccess.ts'
 import type { roleOf } from './access.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
@@ -20,16 +22,6 @@ export const PLACE_FIELDS: readonly string[] = ['team', 'project', 'importedPriv
 const TEAM_OUTSIDE = ['name', 'key', 'icon', 'color', 'access', 'archived']
 const AUTOMATION_NAMED = ['id', 'name']
 const WORKSPACE_SHOWN = ['id', 'name', 'initials', 'slug', 'color']
-const STORED_OWNER = 'mv'
-
-export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Reader['workspace'] {
-  return stored === STORED_OWNER ? workspace : stored
-}
-
-export function storedPerson(workspace: Reader['workspace'], person: Reader['person']): string {
-  return person === workspace ? STORED_OWNER : person
-}
-
 export function allowedWeb(reader: Reader, web: unknown): boolean {
   return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person
 }
@@ -75,7 +67,7 @@ function strictest(one: Reach, other: Reach): Reach {
 
 function teamLetsIn(id: string, { reader: { person }, places }: Subject): boolean {
   const team = places.teams.get(id)
-  return !!team && (team.access === 'open' || team.members.includes(person))
+  return teamIncludes(team, person)
 }
 
 function teamReach(id: unknown, subject: Subject): Reach {

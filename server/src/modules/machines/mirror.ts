@@ -66,7 +66,7 @@ const SHOWN: Record<keyof Shown, true> = {
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
-type Row = ComputerRow & { owner: AccountId; account_id: AccountId; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
+type Row = ComputerRow & { owner: AccountId; account_id: AccountId; audience: string; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
@@ -75,7 +75,7 @@ const same = (a: Shown | null, b: Shown | null) => {
 }
 
 export type Mirror = {
-  reconcile(tx: Tx, machineId: MachineId): Promise<void>
+  reconcile(tx: Tx, machineId: MachineId, audienceChanged?: boolean): Promise<void>
   sweep(): Promise<number>
 }
 
@@ -94,9 +94,9 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     return { id: earlier, lastSeenAt: found.last_seen_at.toISOString(), holds: found.holds, hub: found.hub }
   }
 
-  async function reconcile(tx: Tx, machineId: MachineId): Promise<void> {
+  async function reconcile(tx: Tx, machineId: MachineId, audienceChanged = false): Promise<void> {
     const { rows } = await tx.query<Row>(
-      `select account_id, coalesce(owner_id, account_id) as owner, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
+      `select account_id, coalesce(owner_id, account_id) as owner, audience, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]
@@ -105,15 +105,17 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const holds = holdsFor(platform.config, row.account_id)
     const isOpen = ({ id, version }: PageAgent) => !!listed(id)?.outsideFrom && holds(id) && !gapAt(id, { os: row.os, runnerVersion: row.runner_version, version })
     const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents).map(agent => ({ ...agent, ...(isOpen(agent) && { outside: true as const }) })), ...(asked && { sameAs: asked }) }
-    if (same(row.shown, next)) return
+    if (!audienceChanged && same(row.shown, next)) return
     const isTurning = row.shown?.status !== next?.status
     if (isTurning) await holdLater(tx, machineId)
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
+    const personal = row.audience === 'person'
+    const data = next && (personal ? next : { ...next, sharedComputer: true })
     const [result] = await workspace.mutate(
       row.account_id,
       'server:machines',
-      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: row.owner, data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
+      [data ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: personal ? row.owner : null, data } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
       { tx },
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {

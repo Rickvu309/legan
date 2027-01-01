@@ -33,7 +33,7 @@ async function exactKept({ records, platform, runs }: Pick<Factory, 'records' | 
 export async function unfinishedFor(factory: Pick<Factory, 'records' | 'platform' | 'machines' | 'runs'>, tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: string, code?: MoveCode | null): Promise<Unfinished> {
   const found = code ? await exactKept(factory, tx, accountId, order, code) : await newestKept(factory, tx, accountId, order)
   const machine = found && (await factory.machines.followed(tx, accountId, person, found.attempt.target)).machine
-  if (!found || !machine || !await factory.machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, 'unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
+  if (!found || !machine || !await factory.machines.usableComputer(tx, accountId, person, machine)) throw new HttpError(409, 'unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
   if (!code && found.attempt.n === order.attempts && await factory.runs.stillSaves(tx, accountId, { order: order.id, attempt: order.attempts })) throw new HttpError(409, 'unfinished_saving', `${found.attempt.target.machineName} is still saving the code of this build. Try again in a moment.`)
   const here = machine === target
   const closed = here ? null : await factory.machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target as MachineId, holder: machine as MachineId })

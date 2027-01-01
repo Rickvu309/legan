@@ -1,9 +1,10 @@
+import { mayUseComputer as mayUse } from '../machines/index.ts'
 import type { AgentId, SourcePick, SourcePlace, WorkKind } from '../../../../shared/index.ts'
 import { can, isAgent, listed } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Asked } from './choose.ts'
-import { mayUse, NEEDS, NO_AI } from './rule.ts'
+import { NEEDS, NO_AI } from './rule.ts'
 import { namedIn } from './setting.ts'
 
 export type Door = Pick<IdentityHandle, 'openAgents' | 'agentClosed'>

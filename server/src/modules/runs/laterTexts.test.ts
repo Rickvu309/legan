@@ -1,3 +1,4 @@
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -715,6 +716,8 @@ test('the lines about a damaged file and a cut one stay when another file is rea
 test('a request goes only to a computer of the person who sent it after its file is read', { timeout: 30_000 }, async t => {
   const s = await begin(t)
   const colleague = newAccount()
+  await membersFor(s.platform.db, s.accountId).allowSeveral()
+  await fixtureMember(s.platform.db, s.accountId, colleague)
   const { token: theirs } = await s.pair(s.accountId, 'Theirs', undefined, colleague)
   await s.poll(theirs)
   const lease = await s.file('lease.docx', 'held')
