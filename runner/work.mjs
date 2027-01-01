@@ -406,12 +406,12 @@ export async function talk({ agent, model, prompt, place, base, reads, names, pa
   throw new WorkError(reason ?? atLimit, refused?.error ?? (saidAtLast && outcome ? error : shownWords(error)), { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
 }
 
-export async function mayBuild(job, { repo, repos, codex, secrets, shared, blocked }, withCodex = false) {
+export async function mayBuild(job, { repo, repos, codex, secrets, shared, sharedProgram, blocked }, withCodex = false) {
   if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run this in its folder there: ${ANYWHERE} repo add .`)
   if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. In its new folder there, run: ${ANYWHERE} repo add .`)
   if (shared) {
     if (blocked) throw new WorkError('shared_sandbox', 'A shared computer needs a working safety sandbox.')
-    return sharedRepoTools(repo, repos, withCodex ? [...installOf(codex), programFile(codex), process.execPath].filter(Boolean) : [])
+    return sharedRepoTools(repo, repos, sharedProgram ? [...installOf(sharedProgram), programFile(sharedProgram), process.execPath].filter(Boolean) : [])
   }
   const misplaced = await placeProblem(repo, repos, { codex: withCodex ? codex : null, secrets })
   if (misplaced) throw new WorkError('repo_unsupported', misplaced)

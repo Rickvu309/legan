@@ -5,7 +5,7 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { CredentialKind } from './credential.ts'
 import { isBehind, SHARED_FROM } from './install.ts'
 
-export type SharedComputer = { audience?: Pick<ComputerAudienceFacts, 'kind'>; os?: string | null; commands?: boolean | null; runnerVersion?: string | null; sharedLinux?: boolean | null }
+export type SharedComputer = { audience?: Pick<ComputerAudienceFacts, 'kind'>; os?: string | null; commands?: boolean | null; runnerVersion?: string | null; sharedLinux?: boolean | null; agents?: readonly { id: string; version: string | null }[]; sharedAgentVersions?: Readonly<Record<string, string | null>> }
 type Source = { agent: AgentId; credential: CredentialKind; ready: boolean }
 type Asked = { kind: WorkKind | 'sharing'; online?: boolean; install?: boolean; session?: boolean; addresses: boolean; source?: Source | null }
 
@@ -13,7 +13,7 @@ export const sharedComputer = ({ audience }: SharedComputer): boolean => audienc
 
 const WORK = { reason: 'shared_work', about: 'computer', text: 'A shared computer runs builds, checks without the internet, and deliveries only.' } as const
 const ACCOUNT = { reason: 'shared_account', about: 'account', text: 'A shared computer needs an AI address with a key or a local model. An Admin can run ~/.legan/bin/legan source add on this computer.' } as const
-const AGENT = { reason: 'shared_agent', about: 'account', text: 'Use Codex for builds on a shared computer.' } as const
+const AGENT = { reason: 'shared_agent', about: 'account', text: 'Use Claude Code or Codex for builds on a shared computer.' } as const
 
 export function sharedWorkBlock(computer: SharedComputer, asked: Asked): WorkBlock | null {
   if (asked.kind !== 'sharing' && !sharedComputer(computer)) return null
@@ -28,7 +28,11 @@ export function sharedWorkBlock(computer: SharedComputer, asked: Asked): WorkBlo
   const { source } = asked
   if (asked.kind === 'checks' || asked.kind === 'delivery') return null
   if (!source || source.credential === 'personal') return ACCOUNT
-  if (!AGENTS[source.agent].sharedBuild) return AGENT
+  const program = AGENTS[source.agent]
+  const from = program.sharedBuildFrom
+  if (!from) return AGENT
+  const version = computer.agents?.find(one => one.id === source.agent)?.version ?? computer.sharedAgentVersions?.[source.agent] ?? null
+  if (isBehind(version, from)) return { ...AGENT, text: `Update ${program.name} to ${from} or newer on this shared computer.` }
   if (!source.ready) return ACCOUNT
   return null
 }

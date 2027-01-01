@@ -26,15 +26,20 @@ async function listener(server, folder, socket) {
   }
 }
 
-export async function sharedSourceDoor(address, temp) {
+export async function sharedSourceDoor(address, temp, path = '/responses') {
   const target = new URL(address)
-  target.pathname = `${target.pathname.replace(/\/$/, '')}/responses`
+  target.pathname = `${target.pathname.replace(/\/$/, '')}${path}`
+  const count = path === '/v1/messages' ? `${path}/count_tokens` : null
   const sockets = new Set()
   const server = createServer((asked, response) => {
-    if (asked.method !== 'POST' || asked.url !== '/responses') return response.writeHead(403).end()
+    const at = URL.parse(asked.url ?? '', 'http://127.0.0.1')
+    if (asked.method !== 'POST' || (at?.pathname !== path && at?.pathname !== count)) return response.writeHead(403).end()
     const send = target.protocol === 'https:' ? secureRequest : request
-    const headers = Object.fromEntries(['authorization', 'content-type', 'accept', 'content-length'].filter(name => asked.headers[name] !== undefined).map(name => [name, asked.headers[name]]))
-    const outward = send(target, { method: 'POST', headers, agent: false }, received => {
+    const headers = Object.fromEntries(['authorization', 'x-api-key', 'anthropic-version', 'anthropic-beta', 'content-type', 'accept', 'content-length'].filter(name => asked.headers[name] !== undefined).map(name => [name, asked.headers[name]]))
+    const requestUrl = new URL(target)
+    if (at.pathname === count) requestUrl.pathname += '/count_tokens'
+    requestUrl.search = at.search
+    const outward = send(requestUrl, { method: 'POST', headers, agent: false }, received => {
       response.writeHead(received.statusCode, Object.fromEntries(['content-type', 'content-length', 'retry-after'].filter(name => received.headers[name] !== undefined).map(name => [name, received.headers[name]])))
       pipeline(received, response, () => {})
     })

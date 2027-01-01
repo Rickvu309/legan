@@ -24,7 +24,7 @@ const LINUX = { skip: process.platform !== 'linux' }
 const SANDBOX = { skip: LINUX.skip || (await sandboxProblem() ? 'needs a sandbox: Linux bubblewrap' : false) }
 
 test('a shared computer refuses work outside its shared-run rules', () => {
-  const check = (run, options) => sharedProblem(run, { platform: 'linux', mode: 'shared', source: CHOICE, ...options })?.reason ?? null
+  const check = (run, options) => sharedProblem(run, { platform: 'linux', mode: 'shared', source: CHOICE, version: '0.180.0', ...options })?.reason ?? null
   assert.equal(check(BUILD), null)
   assert.equal(check({ job: { action: 'checks', shared: BUILD.job.shared, online: false, install: false } }), null)
   assert.equal(check({ job: { action: 'deliver', shared: BUILD.job.shared, requestedBy: 'A Worker' } }), null)
@@ -37,6 +37,7 @@ test('a shared computer refuses work outside its shared-run rules', () => {
     { ...BUILD, job: { ...BUILD.job, proxy: {} } },
   ]) assert.equal(check(run), 'shared_account')
   assert.equal(check({ ...BUILD, agent: 'claude' }, { source: { ...CHOICE, agent: 'claude' } }), 'shared_agent')
+  assert.equal(check({ ...BUILD, agent: 'claude' }, { source: { ...CHOICE, agent: 'claude' }, version: '2.1.358' }), null)
   assert.equal(check({ ...BUILD, resumeSessionId: 'session' }), 'shared_session')
   assert.equal(check({ ...BUILD, job: { action: 'build' } }), 'shared_scope')
   assert.equal(check({ ...BUILD, job: { ...BUILD.job, shared: { starter: '../a' } } }), 'shared_scope')

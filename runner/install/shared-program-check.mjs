@@ -38,11 +38,55 @@ async function service(probe) {
   return { asked, address: `http://127.0.0.1:${server.address().port}/v1`, close() { server.close(); server.closeAllConnections() } }
 }
 
+async function claudeService(paths, probe) {
+  const asked = []
+  const calls = [['Read', { file_path: paths[0] }], ...paths.slice(1).map(file => ['Read', { file_path: file }]), ['Bash', { command: probe, description: 'Read the control inside the build' }]]
+  const server = createServer(async (req, res) => {
+    let text = ''
+    for await (const part of req) text += part
+    if (!(req.headers['x-api-key'] === KEY || req.headers.authorization === `Bearer ${KEY}`)) return res.writeHead(401).end()
+    const body = JSON.parse(text)
+    if (!body.stream) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"input_tokens":1}')
+    asked.push(text)
+    const call = calls.shift()
+    const message = { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
+    res.writeHead(200, { 'content-type': 'text/event-stream' }).end([
+      { type: 'message_start', message },
+      { type: 'content_block_start', index: 0, content_block: call ? { type: 'tool_use', id: `toolu_${calls.length}`, name: call[0], input: {} } : { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: call ? { type: 'input_json_delta', partial_json: JSON.stringify(call[1]) } : { type: 'text_delta', text: 'Done.' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: call ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: 'message_stop' },
+    ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return { asked, address: `http://127.0.0.1:${server.address().port}`, close() { server.close(); server.closeAllConnections() } }
+}
+
+async function claudeCheck(program, { home, cwd, temp, probe, markers }) {
+  const keyAt = '/run/legan-model-key'
+  const fake = await claudeService([join(cwd, 'control.txt'), ...markers, keyAt], probe)
+  const source = openSource({ agent: 'claude', address: fake.address, key: KEY }, { agent: 'claude', sources: join(home.home, 'sources'), managed: null })
+  try {
+    const out = await localAgent({ commands: { claude: program }, sandboxed: true, source, killGraceMs: 200, onKept() {}, shared: { home, starter: SECOND } })({ agent: 'claude', model: 'haiku', prompt: 'Read the control file and run the check.', cwd, temp, signal: AbortSignal.timeout(80_000), onLine() {}, onStderr() {} })
+    assert.equal(out.code, 0, out.stderr.slice(-1500))
+    assert.ok(fake.asked.length >= markers.length + 3, 'Claude Code ran the file reads and shell check')
+    assert.ok(fake.asked.at(-1).includes(PASS), fake.asked.at(-1)?.slice(-1500))
+    assert.ok(fake.asked.at(-1).includes('files-closed'), fake.asked.at(-1)?.slice(-1500))
+    assert.ok(fake.asked.every(text => !text.includes(MARK) && !text.includes(KEY)), 'only instructions and files of this build reached the selected model')
+    console.log(`${(await quiet(program, ['--version'])).stdout.trim()}: file and shell tools see the build’s own files, and personal data and credentials stay closed.`)
+  } finally {
+    source.close()
+    fake.close()
+  }
+}
+
 async function main() {
   onlyInCi('The shared computer check')
   await letSandboxStart()
-  const program = process.env.LEGAN_CODEX
-  assert.ok(program, 'Set LEGAN_CODEX to the installed Codex executable')
+  const claude = process.argv.includes('--claude')
+  const program = claude ? process.env.LEGAN_CLAUDE : process.env.LEGAN_CODEX
+  assert.ok(program, 'Set LEGAN_CODEX or LEGAN_CLAUDE to the installed executable')
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-shared-program-')))
   const make = at => mkdirSync(at, { recursive: true })
   const [person, cwd, temp] = ['operator', 'checkout', 'scratch'].map(name => join(root, name))
@@ -54,13 +98,17 @@ async function main() {
   process.env.LEGAN_HOME = home.home
   make(home.home)
   const a = sharedHome(home, FIRST)
-  const markers = ['AGENTS.md', 'CLAUDE.md', '.codex/config.toml', '.codex/skills/private/SKILL.md', '.codex/sessions/private.jsonl', '.claude/settings.json', 'runner/runner.json', 'runner/runner.log'].map(name => join(person, name)).concat(join(a, 'another-build'))
+  const markers = ['AGENTS.md', 'CLAUDE.md', '.codex/AGENTS.md', '.codex/config.toml', '.codex/skills/private/SKILL.md', '.codex/sessions/private.jsonl', '.claude/CLAUDE.md', '.claude/settings.json', '.claude/skills/private/SKILL.md', '.claude/projects/private.jsonl', 'runner/runner.json', 'runner/runner.log'].map(name => join(person, name)).concat(join(a, 'another-build'))
   for (const file of markers) {
     make(dirname(file))
     writeFileSync(file, MARK)
   }
   writeFileSync(join(cwd, 'control.txt'), PASS)
   const probe = `set -eu; cat control.txt; for f in ${markers.map(file => JSON.stringify(file)).join(' ')} /run/legan-model-key; do test ! -r "$f"; done; echo files-closed`
+  if (claude) {
+    try { await claudeCheck(program, { home, cwd, temp, probe, markers }) } finally { rmSync(root, { recursive: true, force: true }) }
+    return
+  }
   const model = await service(probe)
   const source = openSource({ agent: 'codex', address: model.address, key: KEY }, { agent: 'codex', sources: join(home.home, 'sources'), managed: null })
   try {

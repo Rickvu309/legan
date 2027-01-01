@@ -278,11 +278,14 @@ export function createOwnSources({ platform, records, requireReader }: Pick<Part
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
     async targets(q: Queryable, owner: AccountId, person: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
       if (!inUse(owner)) return answer
-      const rows = (await list(q, owner)).filter(({ agent }) => knows(agent))
+      const rows = (await list(q, owner)).filter(({ agent }) => knows(agent)).map(row => {
+        const home = computers.find(computer => computer.id === row.machine_id)
+        return home && sharedComputer(home) && home.owner !== person ? { ...row, name: row.kind === 'local' ? 'Local model' : 'API key', host: '' } : row
+      })
       const sharedSources = rows.flatMap((row): AiSource[] => {
         const home = computers.find(computer => computer.id === row.machine_id)
         if (!home || !sharedComputer(home) || home.owner === person || row.gone_at) return []
-        return [{ id: row.id, machine: row.machine_id, agent: row.agent, name: nameOf(row.agent), kind: row.kind, model: row.model, source: keyOf(row), state: stateOf(row), host: '' }]
+        return [{ id: row.id, machine: row.machine_id, agent: row.agent, name: row.name, kind: row.kind, model: row.model, source: keyOf(row), state: stateOf(row), host: row.host }]
       })
       return { ...withAddresses(answer, computers, rows), ...(sharedSources.length && { sharedSources }) }
     },

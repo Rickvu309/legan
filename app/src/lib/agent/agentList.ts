@@ -4,7 +4,7 @@ export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly
 
 const GROK_FROM = '0.2.213'
 
-type AgentRuntime = ListedAgent & { personalSignInOnly?: true; sharedBuild?: true }
+type AgentRuntime = ListedAgent & { personalSignInOnly?: true; sharedBuildFrom?: string }
 
 export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], AgentRuntime>> = {
   claude: {
@@ -12,6 +12,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], AgentRuntime>> 
     command: 'claude',
     maker: 'Anthropic',
     protocol: 'anthropic-messages',
+    sharedBuildFrom: '2.1.358',
     byChoice: false,
     can: {
       documents: true,
@@ -57,7 +58,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], AgentRuntime>> 
     command: 'codex',
     maker: 'OpenAI',
     protocol: 'openai-responses',
-    sharedBuild: true,
+    sharedBuildFrom: '0.180.0',
     byChoice: false,
     can: {
       documents: true,

@@ -33,6 +33,8 @@ process.stdin.on('data', chunk => input += chunk).on('end', () => {
 
 export async function sharedBuilds(w) {
   await letSandboxStart({ path: SHARED_PATH, sudo: process.env.CI === 'true' })
+  const first = await w.order('first-shared-build')
+  const second = await w.order('second-shared-build')
   const member = await w.member()
   const desk = w.bench.computers.build
   desk.env.LEGAN_CODEX = fakeAgent(desk.home, 'shared-codex', ENTRY)
@@ -44,8 +46,6 @@ export async function sharedBuilds(w) {
   const { id: entry } = address
   await w.database("update machines_computers set audience = 'workspace' where id = $1", [owner.machine])
   const target = { machine: owner.machine, account: entry, source: address.data.source, model: 'gpt-5.4-mini' }
-  const first = await w.order('first-shared-build')
-  const second = await w.order('second-shared-build')
   await w.write([{ collection: 'projects', id: await w.project(), op: 'patch', data: { team: null } }])
   for (const [order, who] of [[first, w.api], [second, member.api]]) {
     const pressed = await w.press(order, target, requestId(), who)
@@ -61,6 +61,6 @@ export async function sharedBuilds(w) {
   const [pull] = pullRequests(desk.home)
   assert.match(pull.body, /from this computer’s GitHub account/)
   assert.match(pull.body, /Requested by `Alex`\./)
-  assert.doesNotMatch(pull.body, /Requested by \`[^\n]*@/)
+  assert.doesNotMatch(pull.body, /Requested by `[^\n]*@/)
   return 'Both starters built in the shared repository, each with their own files, and the second starter delivered.'
 }

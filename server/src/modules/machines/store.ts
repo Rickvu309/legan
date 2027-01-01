@@ -40,7 +40,7 @@ const ALL_ENTRIES = `with linked as (select id, replaced_by from machines_comput
   order by revoked_at is null, id for no key update`
 
 type ListedRow = ComputerRow & { id: MachineId; owner: AccountId; audience_facts?: ComputerAudienceFacts }
-type Claim = { owner: AccountId; audience: ComputerAudienceFacts; open: boolean; os: string; commands: boolean | null; runnerVersion: string | null; sharedLinux: boolean | null }
+type Claim = { owner: AccountId; audience: ComputerAudienceFacts; open: boolean; os: string; commands: boolean | null; runnerVersion: string | null; sharedLinux: boolean | null; agents: ComputerAgent[] }
 type Scope = ComputerAudienceFacts['kind']
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
@@ -429,7 +429,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
 
     async mayClaim(tx: Tx, machineId: MachineId): Promise<Claim | null> {
       const { rows } = await tx.query<Omit<Claim, 'audience'> & { audience_facts: ComputerAudienceFacts }>(
-        `select coalesce(owner_id, account_id) as owner, paused_at is null as open, os, commands, runner_version as "runnerVersion", shared_linux as "sharedLinux", ${audienceFactsSql('c')}
+        `select coalesce(owner_id, account_id) as owner, paused_at is null as open, os, commands, agents, runner_version as "runnerVersion", shared_linux as "sharedLinux", ${audienceFactsSql('c')}
          from machines_computers c where id = $1 and revoked_at is null for share`,
         [machineId],
       )

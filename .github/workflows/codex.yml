@@ -345,11 +345,12 @@ jobs:
     timeout-minutes: 15
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
       VERSION: ${{ matrix.version }}
     strategy:
       fail-fast: false
       matrix:
-        version: ['2.1.319', latest]
+        version: ['2.1.319', '2.1.358', latest]
     steps:
       - *checkout
       - *clean
@@ -359,6 +360,8 @@ jobs:
       - run: |
           mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
           LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/setup-check.mjs
+      - if: matrix.version != '2.1.319'
+        run: LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/shared-program-check.mjs --claude
 
   open-input:
     name: Claude Code ${{ matrix.version }} reads messages while it works (${{ matrix.os }})

@@ -52,16 +52,21 @@ test('a shared computer advertises and claims only builds for configured AI addr
   assert.equal((await choose('build')).chosen?.machine, machine)
   const offered = await targets()
   assert.equal(offered.computers.find(one => one.id === machine)?.accounts[source.id]?.block, null)
-  assert.deepEqual(offered.sharedSources?.map(({ host, name, machine: at }) => ({ host, name, at })), [{ host: '', name: 'Codex', at: machine }])
+  assert.deepEqual(offered.sharedSources?.map(({ host, name, machine: at }) => ({ host, name, at })), [{ host: '', name: 'Local model', at: machine }])
 
   const run = await runs.start(workspace, {
     startedBy: member.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(), message: 'Build it.', machineId: machine,
     pick, work: { action: 'build', order: 'work-order', key: 'WO-1', attempt: 1, title: 'Build', repository: REPO, account: source.id, proxy: null },
   })
+  report.version = '0.2.267'
+  assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
+  assert.equal(await blocked(), 'shared_update')
+  report.version = '0.2.268'
   report.commands = false
   assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
   assert.equal(await blocked(), 'shared_sandbox')
   assert.equal((await choose('build')).refused?.reason, 'shared_sandbox')
+  assert.match((await runs.get(workspace, run.id))?.queuedReason ?? '', /working safety sandbox/)
   report.commands = true
   const spec = await bench.next(asked => asked.id === run.id)
   assert.match(spec.work?.shared?.starter ?? '', /^[a-f0-9]{64}$/)

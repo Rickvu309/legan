@@ -185,8 +185,8 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 const FORKS_FROM = { codex: '0.177.3' }
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true, sharedBuild: true },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN, sharedBuild: { from: '2.1.358', path: '/v1/messages', source: sharedClaudeSource, env: { CLAUDE_CODE_SAFE_MODE: '1' } } },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true, sharedBuild: { from: '0.180.0', path: '/responses', source: sharedCodexSource, env: {} } },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -346,6 +346,21 @@ export const packageEnv = home => home ? {
 const WITHOUT_OWN_GIT = `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(devNull)}`
 const SHARED_KEY = '/run/legan-model-key'
 
+function sharedCodexSource(source, address) {
+  return { codex: () => source.codex({ at: address, keyAt: SHARED_KEY }) }
+}
+
+function sharedClaudeSource(source, address) {
+  return {
+    env: source.env,
+    settings: own => JSON.stringify({
+      ...own, apiKeyHelper: `cat ${SHARED_KEY}`, env: { ANTHROPIC_BASE_URL: address, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
+      permissions: { ...own.permissions, deny: [...own.permissions.deny ?? [], `Read(//${SHARED_KEY.slice(1)})`] },
+      sandbox: { ...own.sandbox, filesystem: { ...own.sandbox.filesystem, denyRead: [...own.sandbox.filesystem.denyRead, SHARED_KEY] } },
+    }),
+  }
+}
+
 export const codexBuild = ({ model, folder, profile, own }) => [
   'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
   ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, WITHOUT_OWN_GIT, ...own]), ...(model ? ['-m', model] : []), '-',
@@ -384,23 +399,24 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
     const { settings: skills = [], prompt: request = prompt, missed } = (shared ? { settings: ['skills.config=[]', 'features.multi_agent=false'] } : await AGENTS[agent].leaveSkills?.(folder, prompt, { signal })) ?? {}
     if (missed) onStderr(`Not every folder with Codex skills could be read: ${missed}\n`)
-    const buildReads = agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads
+    const buildReads = shared || agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads
     const common = { agent, model, skills, commands: sandboxed, names, packages, reads: buildReads, source, folder, temp }
     let door
     let start
     let kept
     try {
       if (shared) {
-        if (!AGENTS[agent].sharedBuild || !source?.shared || !sandboxed) throw Object.assign(new Error('A shared build needs Codex, an AI address, and the safety sandbox.'), { reason: 'shared_sandbox' })
+        const supports = AGENTS[agent].sharedBuild
+        if (!supports || !source?.shared || !sandboxed) throw Object.assign(new Error('A shared build needs a supported agent, an AI address, and the safety sandbox.'), { reason: 'shared_sandbox' })
         const program = programFile(found.file)
         if (!program) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
         const { address, keyFile } = source.shared
-        door = await sharedSourceDoor(address, temp)
+        door = await sharedSourceDoor(address, temp, supports.path)
         signal.throwIfAborted()
-        const args = buildArgs({ ...common, shared: true, source: { codex: () => source.codex({ at: door.address, keyAt: SHARED_KEY }) } })
+        const args = buildArgs({ ...common, shared: true, source: supports.source(source, door.address) })
         start = contained(`${door.start}exec "$@"`, {
           folder, temp, ownHome: sharedHome(shared.home, shared.starter), reads: [...buildReads, program, process.execPath], writes: [temp], shared: true, sharedFiles: [[keyFile, SHARED_KEY]],
-          words: [program, ...found.prefix, ...args], names, env: { ...packageEnv(packages), PATH: `${dirname(process.execPath)}:${SHARED_PATH}` },
+          words: [program, ...found.prefix, ...args], names, env: { ...packageEnv(packages), ...supports.env, PATH: `${dirname(process.execPath)}:${SHARED_PATH}` },
         })
       } else {
         const args = buildArgs(common)

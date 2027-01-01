@@ -535,7 +535,7 @@ export function createRunner({
 
   function sharedRefusal(run, unavailable = false) {
     const source = computerMode === 'shared' && run.source ? home.readSources()[run.source] : null
-    return sharedProblem(run, { mode: computerMode, blocked: unavailable, source })
+    return sharedProblem(run, { mode: computerMode, blocked: unavailable, source, version: agents?.find(one => one.id === run.agent)?.version })
   }
 
   function jobProblem(run) {
@@ -759,7 +759,7 @@ export function createRunner({
     return {
       id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
-      ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository) }),
+      ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository), sharedProgram: commands[run.agent] }),
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),

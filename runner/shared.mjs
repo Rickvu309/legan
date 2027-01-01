@@ -5,6 +5,7 @@ import { AGENTS } from './agents.mjs'
 import { holds, nameProblem, real } from './reach.mjs'
 import { checkedSource } from './source.mjs'
 import { removeReal } from './real-files.mjs'
+import { newer } from './update.mjs'
 
 const SCOPE = /^[a-f0-9]{64}$/
 const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
@@ -26,7 +27,7 @@ function usable({ agent, source, signIn, hub, job }, stored) {
   try { return !!checkedSource(stored) } catch { return false }
 }
 
-export function sharedProblem(run, { mode, platform = process.platform, blocked = false, source } = {}) {
+export function sharedProblem(run, { mode, platform = process.platform, blocked = false, source, version } = {}) {
   const { job, agent } = run
   if (mode !== 'shared') return job && Object.hasOwn(job, 'shared') ? refusal('shared_scope', SCOPE_MISSING) : null
   if (!job) return refusal('shared_work', WORK)
@@ -38,7 +39,9 @@ export function sharedProblem(run, { mode, platform = process.platform, blocked 
   if (job.action === 'checks' && job.online === false && job.install === false && (!job.shown || Array.isArray(job.shown.checks) && job.shown.checks.every(check => check?.online === false))) return null
   if (job.action !== 'build') return refusal('shared_work', WORK)
   if (!usable(run, source)) return refusal('shared_account', ACCOUNT)
-  if (!AGENTS[agent]?.sharedBuild) return refusal('shared_agent', 'Use Codex for builds on a shared computer.')
+  const from = AGENTS[agent]?.sharedBuild?.from
+  if (!from) return refusal('shared_agent', 'Use Claude Code or Codex for builds on a shared computer.')
+  if (!version || newer(from, version)) return refusal('shared_agent', `Update ${AGENTS[agent].name} to ${from} or newer on this shared computer.`)
   return null
 }
 

@@ -4463,7 +4463,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const scope = readOnce((person: AccountId) => sharedRuns.sharedScope(tx, poll.accountId, person))
       const sharedFor = async (row: RunRow): Promise<SharedRun | null> => {
         if (!sharing) return null
-        const profile = row.work?.action === 'deliver' ? await records.get(row.account_id, 'people', row.started_by === row.account_id ? 'mv' : row.started_by, { tx }) : null
+        const profile = row.work?.action === 'deliver' ? await records.get(row.account_id, 'people', records.storedPerson({ workspace: row.account_id, person: row.started_by }), { tx }) : null
         const display = profile?.data?.name?.trim() || 'a workspace member'
         return { shared: { starter: await scope(row.started_by) }, ...(row.work?.action === 'deliver' && { requestedBy: display }) }
       }
