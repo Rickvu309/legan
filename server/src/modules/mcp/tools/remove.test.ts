@@ -75,7 +75,10 @@ for (const { name, shared, delete: { collection, id }, rows, gone, changed, bin 
     const { records } = await loggedIn(b, connection)
     assert.deepEqual(inOrder(records), inOrder(movedIn(before, after).records))
     assert.deepEqual([records[0]?.id, answer['in_bin'], answer['others']], [id, !!bin, records.length - 1])
-    factOf(await use('undo', { target: 'remove' }))
+    const restored = await use('undo', { target: 'remove' })
+    const fault = b.c.platform.logs.findLast(note => note['event'] === 'mcp.failed')
+    if (fault) throw fault['error']
+    factOf(restored)
     const back = await storedRows(b.c, owner.workspace)
     for (const key of gone) assert.equal(back.get(key)?.deleted, false, key)
     for (const [key, fields] of Object.entries(changed)) {

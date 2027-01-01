@@ -101,7 +101,7 @@ type Refuses = (tx: Tx, writer: Reader, id: string, before: Readonly<Record<stri
 export type Policy = { owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>, before: Readonly<Record<string, unknown>> | null, author: Author) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; words?: Words; signs?: string; signsIn?: { list: string; text: string }; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
 
 type Options = { tx?: Tx }
-type WriteOptions = Options & { whenShared?: () => readonly Mutation[]; page?: PageAgents; agent?: Agent }
+type WriteOptions = Options & { whenShared?: () => readonly Mutation[]; page?: PageAgents; agent?: Agent; restoring?: boolean }
 type Reading = { tx?: Queryable }
 
 type IsSource = (id: string, ...as: readonly SourceKind[]) => boolean
@@ -121,7 +121,7 @@ export type WorkspaceHandle = {
   allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
-  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents; agent?: Agent }): Promise<MutationResult[]>
+  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents; agent?: Agent; restoring?: boolean }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[], page?: PageAgents): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(reader: AccountId | Reader, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
@@ -318,7 +318,7 @@ export const workspace: Module<WorkspaceHandle> = {
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
           return inTx(platform.db, options.tx, async tx => {
-            const results = await writeAs(tx, platform.clock, rules, people, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent)
+            const results = await writeAs(tx, platform.clock, rules, people, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent, options.restoring)
             note(tx, accountId, true, mutations, results)
             return results
           })
