@@ -124,7 +124,7 @@ export const Invited: Story = {
     await userEvent.type(await screen.findByLabelText('Email addresses'), 'new@example.test')
     await userEvent.click(inDialog(screen, 'Invite'))
     await waitFor(() => expect(inDialog(screen, 'Done')).toHaveFocus())
-    await expect(screen.getByText(/^Tell them to sign in at/)).toHaveTextContent(`Tell them to sign in at ${location.host} with this email.`)
+    await expect(screen.getByText(/^Tell them to sign in at/)).toHaveTextContent('Tell them to sign in at office.legan.app with this email.')
     await waitFor(() => expect(screen.getByText('Invited')).toBeVisible())
     await expect(screen.queryByLabelText('Email addresses')).toBeNull()
     await expect(within(screen.getByRole('dialog', { name: 'Invite people' })).queryByRole('button', { name: 'Invite' })).toBeNull()

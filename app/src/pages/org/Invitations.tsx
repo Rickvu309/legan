@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
+import { shownHost } from '../../lib/mode.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { canInvite } from './membership.ts'
@@ -13,9 +14,12 @@ const endDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numer
 const listeners = new Set<() => void>()
 const refresh = () => listeners.forEach(load => load())
 
-const host = <b>{location.host}</b>
-const tellOne = <p>Tell them to sign in at {host} with this email.</p>
-const tellSome = <p>Tell the people you invited to sign in at {host} with the same email.</p>
+function TellThem({ several = false }: { several?: boolean }) {
+  const host = <b>{shownHost()}</b>
+  return several
+    ? <p>Tell the people you invited to sign in at {host} with the same email.</p>
+    : <p>Tell them to sign in at {host} with this email.</p>
+}
 
 export function InvitePeople({ close, warning }: { close: () => void; warning: ReactNode }) {
   const people = useStore(s => s.people)
@@ -71,7 +75,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     setText(next.remaining)
     setBusy(false)
   }
-  const note = !allowed ? null : sent ? (done && results.length === 1 ? tellOne : tellSome) : saysWhatTheySee({ people, me, role }) && warning
+  const note = !allowed ? null : sent ? <TellThem several={!done || results.length > 1} /> : saysWhatTheySee({ people, me, role }) && warning
   return <Dialog onClose={dismiss} title="Invite people" footer={<>
     {note && <div className="invitation-note">{note}</div>}
     {done ? <Button key="done" kind="primary" autoFocus onClick={dismiss}>Done</Button>
@@ -174,7 +178,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
-    {detail && allowed && items.length > 0 && tellOne}
+    {detail && allowed && items.length > 0 && <TellThem />}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content
 }
