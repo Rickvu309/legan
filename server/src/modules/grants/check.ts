@@ -2,7 +2,7 @@ import type { Platform, Tx } from '../../platform/index.ts'
 import type { Parts } from './parts.ts'
 import { grantOf, lockGrant, readGrant, type Grant, type GrantRow } from './store.ts'
 
-export const isOpen = ({ mode, accounts }: Platform['config']['mcp'], workspace: Grant['workspace']): boolean => mode === 'on' || (mode === 'list' && accounts.has(workspace))
+export const isOpen = ({ mode, accounts }: Platform['config']['mcp'], workspace: Grant['workspace']): boolean => mode === 'on'
 
 export type Check = {
   check(token: string): Promise<Grant | null>

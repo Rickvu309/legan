@@ -53,9 +53,9 @@ const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', f
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
-export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person || !!grant.factory)
+export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => (grant.level !== 'suggest' && LEVELS[grant.level] >= LEVELS[tool.level]) && (tool.app === 'office' || grant.workspace === grant.person || !!grant.factory)
 
-export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all' || repositories.includes(repository)
+export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all'
 
 export function requireRepository(grant: Pick<Grant, 'repositories'>, repository: string): void {
   if (!mayUse(grant, repository)) throw new ToolRefused(NO_REPOSITORY)
@@ -110,7 +110,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
   const isChosen = projects !== 'all'
 
   async function lookAt({ issues, documents, projects: asked }: Record<Collection, readonly string[]>) {
-    const listed = isChosen ? projects : asked
+    const listed = isChosen ? [] : asked
     const isReadable = await records.openRunSources(tx, grant, [...new Set([...issues, ...documents, ...asked, ...listed])])
     const places = new Set(listed.filter(id => isReadable(id, 'projects')))
     const [privateIssues, privateDocuments] = [await records.closedIssues(workspace, issues, { tx }), await records.closedDocuments(workspace, documents, { tx })]

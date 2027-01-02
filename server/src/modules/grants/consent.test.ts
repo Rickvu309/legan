@@ -479,3 +479,13 @@ test('an app without a name is shown by its host, and the page is told that this
   const { body } = await c.open(await c.asked(await c.register([CALLBACK], '\u200b')), who)
   assert.deepEqual([body['app'], body['isNamed']], ['agent.example.com', false])
 })
+
+test('the consent page opened directly gives the same message for a closed workspace', async t => {
+  const messages = []
+  for (const mode of ['off', 'list'] as const) {
+    const c = await setup(t, { mode, accounts: new Set() })
+    const who = await c.person()
+    messages.push(codeOf(await c.ask('', who.headers)))
+  }
+  assert.deepEqual(messages[0], messages[1])
+})

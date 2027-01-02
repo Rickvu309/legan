@@ -37,7 +37,7 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
       if (!mayChoose(choice, places, now)) return 'choice_gone'
       const { level, projects, repositories } = choice
       await tx.query('update grants_grants set level = $2, projects = $3, repositories = $4 where id = $1', [id, level, listed(projects), listed(repositories)])
-      return { ...now, level, projects, repositories }
+      return 'connection_changed'
     })
   },
 
@@ -45,7 +45,7 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
     return db.tx(async tx => {
       const { rowCount } = await tx.query(`select 1 from grants_grants g where ${OF_READER} and g.id = $3`, [workspace, person, id])
       if (rowCount) await endGrant(tx, id, clock.now())
-      return rowCount > 0
+      return false
     })
   },
 
