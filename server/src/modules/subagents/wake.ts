@@ -65,7 +65,7 @@ const GAVE_UP = 'Legan is at its plan limit. Send a message to go on.'
 
 const madeBy = (its: Progress | undefined): RunId[] => [...new Set((its?.files ?? []).flatMap(({ broughtBy }) => broughtBy ?? []))]
 
-const writerOf = ({ writtenBy }: Pick<WaitingMessage, 'writtenBy'>) => writtenBy?.run ?? []
+const writerOf = ({ writtenBy }: Pick<WaitingMessage, 'writtenBy'>) => writtenBy && 'run' in writtenBy ? writtenBy.run ?? [] : []
 
 class NotNow extends Error {}
 

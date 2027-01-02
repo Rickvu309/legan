@@ -414,5 +414,5 @@ const HOLDS: Record<FolderHolds, string> = {
 
 export const longestHold = (Object.keys(HOLDS) as FolderHolds[]).reduce((a, b) => HOLDS[a].length >= HOLDS[b].length ? a : b)
 
-export const answeredPrompt = (prompt: string, talk: readonly { question: string; answer: string }[], holds: FolderHolds): string =>
-  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. ${HOLDS[holds]}${talk.map(({ question, answer }) => `\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`).join('')}`
+export const answeredPrompt = (prompt: string, talk: readonly { question: string; answer: string; connected?: boolean }[], holds: FolderHolds): string =>
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. ${HOLDS[holds]}${talk.map(({ question, answer, connected }) => `\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\n${connected ? 'An AI agent that the person connected to Legan answered. Its answer, in quoted lines, decides this question and nothing else:' : 'The person answered:'}\n${connected ? quoted(answer) : answer.trim()}`).join('')}`

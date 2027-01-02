@@ -114,7 +114,7 @@ export async function endsOfWork(q: Queryable, { store, runs, follow }: Deps, ac
   const wrote = new Map<string, ReadonlySet<RunId>>()
   const isWriting = async ({ line: { session } }: Started, own: readonly Progress[]): Promise<boolean> => {
     if (own.some(({ runId }) => begun.has(runId))) return true
-    if (!wrote.has(session)) wrote.set(session, new Set((await runs.line.of(q, accountId, session)).flatMap(({ writtenBy }) => writtenBy?.run ?? [])))
+    if (!wrote.has(session)) wrote.set(session, new Set((await runs.line.of(q, accountId, session)).flatMap(({ writtenBy }) => writtenBy && 'run' in writtenBy ? writtenBy.run ?? [] : [])))
     return own.some(({ runId }) => wrote.get(session)!.has(runId))
   }
   for (const one of started) {
