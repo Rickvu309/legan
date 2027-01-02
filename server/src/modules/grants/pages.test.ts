@@ -1,3 +1,4 @@
+import { untilWaiting } from '../../platform/testing/index.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { membersFor } from '../identity/testing/members.ts'
@@ -160,4 +161,21 @@ test('the address is told only where agents are open, and nothing is listed or c
   assert.deepEqual(codeOf(await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, seen: 'any' })), [403, 'agents_closed'])
   assert.equal((await c.page(reader, 'DELETE', `/connections/${id}`)).status, 204)
   assert.equal((await c.grants.list(reader))[0]?.endedAt !== null, true)
+})
+
+test('Settings confirms the current workspace choices when a change completes', async t => {
+  const c = await connections(t)
+  const reader = await c.person()
+  await c.put(reader, 'workOrders', 'one', { repository: 'app' })
+  const { id } = await c.connect(reader)
+  const list = async () => (await c.page(reader, 'GET', '/connections')).body
+  const { seen } = (await list()).connections[0]
+  const write = await c.write(id)
+  const save = c.page(reader, 'PATCH', '/connections/' + id, { ...EVERYWHERE, repositories: ['app'], seen })
+  await untilWaiting(c.platform, 1)
+  await c.put(reader, 'workOrders', 'one', { repository: 'studio' })
+  assert.deepEqual((await list()).repositories, ['studio'])
+  await write.end()
+  const reply = await save
+  assert.deepEqual([codeOf(reply), (await list()).connections[0].repositories], [[409, 'choice_gone'], 'all'])
 })

@@ -128,7 +128,7 @@ export async function connections(t: TestContext, later: readonly Module[] = [],
   }
   const page: Connections['page'] = (by, method, path = '', body) => visit(by, method, `/grants${path}`, body)
   const put = async ({ workspace: to }: Reader, collection: string, id: string, data: Record<string, unknown>) => {
-    const [result] = await (own.handles[1] as WorkspaceHandle).mutate(to, 'browser', [{ mutationId: `put-${collection}-${id}`, collection, id, op: 'put', data }])
+    const [result] = await (own.handles[1] as WorkspaceHandle).mutate(to, 'browser', [{ mutationId: `put-${collection}-${id}-${String(data["repository"] ?? "")}`, collection, id, op: 'put', data }])
     assert.equal(result?.status, 'applied', collection)
   }
   const change: Connections['change'] = (reader, id, was, choice, places = PLACES) =>
