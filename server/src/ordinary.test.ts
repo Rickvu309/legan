@@ -6,7 +6,8 @@ import { LINES, listening, twoAccounts } from './testing/addresses.ts'
 import saved from './testing/baseline.json' with { type: 'json' }
 import { standInComputer } from './testing/standInComputer.ts'
 
-const report=(...args:unknown[])=>process.stdout.write('measured '+args.join(' ')+'\n')
+const output:string[]=[]
+const report=(...args:unknown[])=>output.push(args.join(' '))
 const jobs: [number,()=>unknown][] = []
 const start = performance.now()
 const two = await twoAccounts({ mcp: {mode:'off',host:AGENTS_HOST}, every:(ms,job)=>jobs.push([ms,job]) })
@@ -19,6 +20,7 @@ const masked = (text: string) => text.replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0
 const digest = (text: string) => createHash('sha256').update(masked(text)).digest('hex').slice(0, 16)
 
 test('A8 a person alone in a workspace gets the saved answer from each address', async t => {
+  t.after(()=>{for(const line of output)t.diagnostic('Measured: '+line)})
   const answers: Record<string, string> = {}
   const keep = (name: string, status: number, text: string) => {
     answers[name] = `${status} ${text}`

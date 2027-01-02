@@ -85,7 +85,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
   after(() => platform.close())
   setPollHold(platform, 0)
   const { runs: work, computers, bot: talk, channels: mail, records, subagents: parts, direct } = opened
-  assert.ok(work && computers && talk && mail && records && parts && direct)
+  assert.ok(work && computers && talk && mail && records && parts && (direct || options.mcp?.mode === 'off'))
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -131,7 +131,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
     return { name, accountId, headers, ids, heard, ask, ok, all, put, patch, at }
   }
 
-  return { app, direct, platform, runs: work, computers, bot: talk, channels: mail, records, subagents: parts, fresh, send, person, first: await person('first'), second: await person('second') }
+  return { app, direct: direct ?? app, platform, runs: work, computers, bot: talk, channels: mail, records, subagents: parts, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>
