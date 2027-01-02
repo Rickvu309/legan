@@ -1219,3 +1219,19 @@ function retryPendingInvitations(sameAccount: boolean): Story {
 
 export const LogInPendingInviteRetry = retryPendingInvitations(true)
 export const LogInPendingInviteRetryChanged = retryPendingInvitations(false)
+
+export const LongInvitations: Story = {
+  ...offered('Invitations with long names', {
+    invitations: [
+      { ...studio, workspace: 'Công ty trách nhiệm hữu hạn tư vấn miền Trung và Tây Nguyên', inviter: 'Đặng Thị Ngọc Hân Nguyễn Hoàng Phương Thảo', factory: true },
+      { ...library, workspace: 'Q' },
+    ],
+    name: null,
+  }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const first = await c.findByRole('button', { name: /Công ty/ })
+    await expect(first).toHaveAccessibleName(/Đặng Thị Ngọc Hân Nguyễn Hoàng Phương Thảo invited you as a Member with Factory./)
+    await expect(c.getByRole('button', { name: /^Q / })).toBeVisible()
+  },
+}

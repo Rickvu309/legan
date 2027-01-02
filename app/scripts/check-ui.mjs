@@ -344,7 +344,7 @@ const narrowEditor = `(async () => {
 const narrowTable = `(() => {
   const issues = []
   const root = document.querySelector('[role=dialog][aria-modal=true]') || document
-  const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+  const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-compact-sort button, .dtable-sort:not(.dtable-compact-sort + table .dtable-sort)')
   const table = root.querySelector('.dtable-table')
   if (location.hash.endsWith('/account') ? !root.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
   if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')

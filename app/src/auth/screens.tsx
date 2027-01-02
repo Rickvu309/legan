@@ -196,8 +196,7 @@ export function WorkspaceStep({
   const ref = useFocus(focus, editing)
   return (
     <>
-      {notice && <Text role="alert" tone="error">{notice}</Text>}
-      <Head title="Name your workspace" />
+      <Head title="Name your workspace" lead={notice && <Text role="alert" tone="error">{notice}</Text>} />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={nameError} description={editing || !name.trim() ? undefined : `${shownHost()}/${address}`}>
           <Input size="lg" pill aria-label="Workspace name" readOnly={busy} ref={editing ? undefined : ref} id="workspace-name" name="workspace" autoComplete="organization"
