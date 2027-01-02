@@ -188,7 +188,6 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     )
     if (!session) {
       await tx.query('delete from subagents_brought where account_id = $1 and main_session = $2', [accountId, mainSession])
-      await tx.query('delete from subagents_asks where account_id = $1 and main_session = $2', [accountId, mainSession])
       await tx.query('delete from subagents_deleted where account_id = $1 and main_session = $2', [accountId, mainSession])
       await tx.query('delete from subagents_goes_on where account_id = $1 and session_id = $2', [accountId, mainSession])
       await tx.query("update subagents_runs set calls = '{}' where account_id = $1 and session_id = $2", [accountId, mainSession])
