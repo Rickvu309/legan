@@ -450,12 +450,21 @@ test('while the search is off nothing is written, and turning it on fills in wha
   s.runs.search.openFor(new Set())
   await s.end({ type: 'done', text: 'Answer23' })
   await s.change('patch', 'ses-1', { title: 'Renamed' })
-  assert.equal((await s.rows()).length, all.length)
-  assert.deepEqual([await s.chats('answer1'), await s.chats('prices')], [[], []])
+  assert.deepEqual([await s.chats('answer23'), await s.chats('renamed')], [['ses-23'], ['ses-1']])
+  const closed = createSearch(s.platform, s.records)
+  assert.deepEqual(await closed.look({ workspace: s.me, person: s.me }, 'answer23', null, 10), [])
+})
+
+test('a completed result becomes readable when its workspace opens and the search fills', async () => {
+  const s = await desk(new Set())
+  const { id } = await s.ask('ses-1', 'What should we bring?')
+  await s.end({ type: 'done', text: 'Bring a blanket.' })
+  const answer = async () => (await s.platform.db.tx(tx => s.runs.search.glance(tx, { workspace: s.me, person: s.me }, [{ sessionId: 'ses-1', runId: id }])))[0]?.hit?.answer
+  assert.equal(await answer(), undefined)
   s.runs.search.openFor('all')
-  assert.deepEqual([await s.chats('answer23'), await s.chats('renamed')], [[], ['ses-1']])
+  s.runs.search.openFor(new Set([newAccount()]))
   await s.fill()
-  assert.deepEqual(await s.chats('answer23'), ['ses-23'])
+  assert.equal(await answer(), 'Bring a blanket.')
 })
 
 test('a run that is tried again adds its message only once', async () => {

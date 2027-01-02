@@ -20,7 +20,7 @@ import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
 import { originOf } from './request.ts'
 import { SESSION, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
-import { dropHad, leaveOut, NOT_WOKEN, tell, toldOf, type Brought, type ToldRow } from './told.ts'
+import { dropHad, leaveOut, NOT_WOKEN, wordsIn, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { wishSays } from './consentText.ts'
 import { isNews, wishesOf, type Wish } from './wishes.ts'
 import { shared, synthetic, workItems } from './work.ts'
@@ -64,7 +64,7 @@ const GAVE_UP = 'Legan is at its plan limit. Send a message to go on.'
 
 const madeBy = (its: Progress | undefined): RunId[] => [...new Set((its?.files ?? []).flatMap(({ broughtBy }) => broughtBy ?? []))]
 
-const writerOf = ({ writtenBy }: Pick<WaitingMessage, 'writtenBy'>) => writtenBy?.run ?? []
+const writerOf = ({ writtenBy }: Pick<WaitingMessage, 'writtenBy'>) => writtenBy && 'run' in writtenBy ? writtenBy.run ?? [] : []
 
 class NotNow extends Error {}
 
@@ -338,6 +338,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       }
     },
     isSubagent: store.isSubagent,
+    wordsIn,
     mayGoOn: (tx, accountId, main, person) => isOpen(tx, { accountId, main }, person, tx),
     broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords && !isDeleted(row.run)).map(row => row.run),
     deletedIn: async (tx, accountId, main, run) => (await toldOf(tx, accountId, main)).filter(row => row.toldIn === run && row.hasWords && isDeleted(row.run)).map(row => row.run),

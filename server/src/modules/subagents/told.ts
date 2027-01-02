@@ -10,8 +10,14 @@ export async function toldOf(q: Queryable, accountId: AccountId, mainSession: st
   return rows
 }
 
+export async function wordsIn(q: Queryable, accountId: AccountId, turns: readonly RunId[]): Promise<{ run: RunId; behind: RunId }[]> {
+  const { rows } = await q.query<{ run: RunId; behind: RunId }>('select told_in as run, sub_run as behind from subagents_brought where account_id = $1 and told_in = any($2)', [accountId, turns])
+  return rows
+}
+
 export async function leaveOut(tx: Tx, accountId: AccountId, mainSession: string, toldIn: RunId, runs: readonly string[]): Promise<void> {
   await tx.query('update subagents_told set has_words = false where account_id = $1 and main_session = $2 and told_in = $3 and sub_run = any($4)', [accountId, mainSession, toldIn, runs])
+  await tx.query('delete from subagents_brought where account_id = $1 and told_in = $2 and sub_run = any($3)', [accountId, toldIn, runs])
 }
 
 export async function dropHad(tx: Tx, accountId: AccountId, mainSession: string, toldIn: readonly RunId[], runs: readonly string[] | null = null): Promise<RunId[]> {
@@ -30,4 +36,6 @@ export async function tell(tx: Tx, accountId: AccountId, mainSession: string, to
      on conflict (account_id, main_session, sub_run, what) do update set told_in = excluded.told_in, has_words = excluded.has_words, told_at = excluded.told_at, times = excluded.times`,
     [accountId, mainSession, toldIn, at, JSON.stringify(told)],
   )
+  const brought = told.flatMap(({ run, hasWords }) => (hasWords ? [run] : []))
+  if (toldIn && brought.length) await tx.query('insert into subagents_brought (account_id, main_session, told_in, sub_run) select $1, $2, $3, unnest($4::text[]) on conflict do nothing', [accountId, mainSession, toldIn, brought])
 }
