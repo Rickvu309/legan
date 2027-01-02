@@ -1,7 +1,7 @@
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import type { Blueprint, Criterion, Requirement } from '../../../../../shared/index.ts'
 import {
-  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, useHotkey, usePopover,
+  Button, Callout, Crumbs, IconButton, Menu, Panel, PropertyList, SidePane, ToolbarSelect, Tooltip, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -47,7 +47,8 @@ type DocPageProps = {
   edits: Edits
   isNew: boolean
   placeholder: string
-  primary?: ReactElement<{ variant?: 'primary' | 'secondary' }> | false | null
+  primary?: ReactElement<{ variant?: 'primary' | 'secondary'; reason?: string | null; 'aria-describedby'?: string }> | false | null
+  hint?: string | null
   note?: ReactNode
   callout?: ReactNode
   properties: ReactNode
@@ -63,7 +64,7 @@ const MODES = [{ value: 'review', label: 'Reviewing', icon: 'edit' }, { value: '
 
 const NONE: Criterion[] = []
 
-export function DocPage({ kind, record, edits, isNew, placeholder, primary: nextStep, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
+export function DocPage({ kind, record, edits, isNew, placeholder, primary: nextStep, hint, note, callout, properties, menu = [], after, relations, history }: DocPageProps) {
   const { name, plural, collection } = KINDS[kind]
   const { id, key } = record
   const project = useStore(s => s.projects.find(p => p.id === record.project))
@@ -110,11 +111,17 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && !pane
+  const hintId = useId()
+  const hintLine = primary && hint && <p className="fac-note doc-hint">{hint}</p>
+  const headerPrimary = primary && hint && !primary.props.reason
+    ? <Tooltip label={hint}><span className="doc-primary">{cloneElement(primary, { 'aria-describedby': hintId })}<span id={hintId} hidden>{hint}</span></span></Tooltip>
+    : primary
   const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={label => { setWhole(label); setPane('relations') }} /></PropertyList>
   const head = <>
     {!beside && (
       <div className="doc-facts">
         {room === 'small' && primary}
+        {room === 'small' && hintLine}
         <PropertyList className="iss-inline">{properties}</PropertyList>
         {note && <p className="fac-note">{note}</p>}
       </div>
@@ -141,7 +148,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
         after={<IconButton ref={options.ref} icon="more" label={`${name} options`} pressed={options.open} onClick={options.toggle} />} />
     )} actions={<>
       <SaveNote edits={edits} />
-      {room !== 'small' && !showsDetails && primary}
+      {room !== 'small' && !showsDetails && headerPrimary}
       <div className="doc-panes" role="group" aria-label="Beside the text">
         {paneButton('relations', 'docRelations', 'Relations')}
         {paneButton('comments', 'chat', comments.open ? `Comments, ${comments.open} open` : 'Comments', comments.open)}
@@ -178,7 +185,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
         </div>
         {showsDetails && (
           <aside className="doc-details" aria-label={`${name} details`}>
-            {(primary || note) && <div className="fac-next">{primary}{note && <p className="fac-note">{note}</p>}</div>}
+            {(primary || note) && <div className="fac-next">{primary}{hintLine}{note && <p className="fac-note">{note}</p>}</div>}
             {details}
           </aside>
         )}

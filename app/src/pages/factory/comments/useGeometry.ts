@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Span } from './anchor.ts'
 import { freeRight, passageOf, rectsOf, scrollerOf } from './passage.ts'
 import { stacked } from './stack.ts'
+import { flushSync } from 'react-dom'
+import { afterRemeasure } from '../../../design-system/index.ts'
 
 export type Box = { top: number; left: number; width: number; height: number; whole: boolean }
 export type Spot = { top: number; middle: number; bottom: number; left: number; boxes: Box[] }
@@ -72,7 +74,9 @@ export function useGeometry({ layer, column, marks, active, cards, paneOpen }: G
     const el = column(), root = layer.current
     if (!el || !root) return
     const again = () => measure.current()
-    const sizes = new ResizeObserver(again)
+    const now = () => flushSync(again)
+    const sizes = new ResizeObserver(now)
+    const forget = afterRemeasure(now)
     watch.current = sizes
     sizes.observe(el)
     sizes.observe(scrollerOf(el))
@@ -84,6 +88,7 @@ export function useGeometry({ layer, column, marks, active, cards, paneOpen }: G
     return () => {
       on = false
       sizes.disconnect()
+      forget()
       words.disconnect()
       for (const name of NAMES) CSS.highlights?.delete(name)
     }
