@@ -650,3 +650,14 @@ test('a copy that never answers is not asked again by the logout: it opens the c
   await browser.clock.run(4000)
   assert.deepEqual([factory.path?.split('?')[0], browser.left(FACTORY)], ['/login', []])
 })
+
+test('a logout ends with the stored copy at the Factory gone although a lock there is never freed, and keeps another account’s', async () => {
+  const browser = freshBrowser()
+  const page = await open(browser, TASK, LISTS['as today'])
+  const factory = browser.at(FACTORY)
+  for (const key of ['acct_1', 'acct_1~team', 'acct_2']) factory.copies.set(key, { seq: 1 })
+  factory.locks.held.push({ name: 'legan.drafts.changes.acct_1.closing', mode: 'exclusive', page, free() {}, stolen() {} })
+  const done = page.logOut()
+  await browser.clock.run(10_000)
+  assert.deepEqual([await done, page.path, [...factory.copies.keys()]], [true, '/logout', ['acct_2']])
+})
