@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { ReactNode, RefObject } from 'react'
 import type { Block as DocBlock, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, EmptyState, Icon, SegmentedControl, Spinner, toast } from '../../../design-system/index.ts'
+import { AgentMark, byline } from '../../../lib/byline/byline.tsx'
 import { api, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
@@ -272,7 +273,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
                   {row.number && <span><span className="sr-only">, </span>{row.number}</span>}
                   {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
                 </span>
-                {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author as string | undefined} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
+                {row.who && <span className="ws-vh-who"><span aria-hidden="true">{r.agent ? <AgentMark size={18} /> : <Avatar id={r.author as string | undefined} size={18} />}</span><span className="sr-only">, </span><span>{byline(r.agent && r.author === me ? 'you' : row.who, r.agent)}</span></span>}
                 {row.note && <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>}
               </HistoryRow>
             )

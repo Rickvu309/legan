@@ -1,3 +1,4 @@
+import { AgentMark, Byline } from '../../lib/byline/byline.tsx'
 import { commentKey, confirmDiscard, editUpdateKey, openUpdate, receiveUpdate, remainingDraft, savedUpdate, updateDetails, updateKey } from './activityDrafts.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
@@ -12,8 +13,9 @@ import { getState, patch, remove, uid, update, useStore } from '../../lib/store.
 import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
 import { PickButton } from './kit/pick.tsx'
+import { postUpdate, updateOf } from './projectRules.ts'
+import { newestFirst } from '../../lib/newest/newest.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
-import { available } from '../../lib/available.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { documentRole } from './documents/index.ts'
 import { whenSaved } from '../../lib/saved/saved.ts'
@@ -31,13 +33,6 @@ type UpdatesTabProps = {
   target: string
   record: UpdatesRecord
   compose?: string | null | undefined
-}
-
-export function addActivity(coll: 'projects' | 'initiatives', id: string, text: string, who?: string): void {
-  update(s => {
-    const me = who || s.session.me
-    return { [coll]: s[coll].map(x => (x.id === id ? { ...x, activity: [{ id: uid('act'), who: me, text, time: stamped('Today, ' + nowTime()) }, ...(x.activity || [])] } : x)) }
-  })
 }
 
 function BulletEditor({ lines, onChange, autoFocus, placeholder }: { lines: BulletLine[]; onChange: (lines: BulletLine[]) => void; autoFocus: boolean; placeholder: string }) {
@@ -209,7 +204,7 @@ function Posted({ u, people }: { u: Update; people: Person[] }) {
   return (
     <article className="ws-upd">
       <header>
-        <Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span className="wx-when">{u.time ? `${u.date}, ${u.time}` : time(whenText(u.date))}</span>
+        {u.agent ? <><AgentMark size={20} /><b><Byline person={who?.name ?? 'someone'} agent={u.agent} /></b></> : <><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b></>}<span className="wx-when">{u.time ? `${u.date}, ${u.time}` : time(whenText(u.date))}</span>
         <span className="wx-hl"><Health value={u.health} gap={8} /></span>
         {canDelete && <ActionMenu label="Update options" items={[
           ...(canEdit ? [{ id: 'edit', label: 'Edit update…', icon: 'edit', onSelect: () => openDialog(close => <EditProjectUpdate update={u} close={close} />) }] : []),
@@ -241,8 +236,8 @@ function Event({ a, people }: { a: ActivityNote; people: Person[] }) {
   const name = [who?.name, who?.first].find(n => n && a.text.startsWith(n + ' '))
   return (
     <div className="ws-event">
-      <Avatar person={who} id={a.who} size={16} />
-      <span>{name ? <><b>{name}</b>{a.text.slice(name.length)}</> : a.text}<span className="wx-when">{time(whenText(a.time))}</span></span>
+      {a.agent ? <AgentMark size={16} /> : <Avatar person={who} id={a.who} size={16} />}
+      <span>{a.agent ? <><b><Byline person={who?.name ?? 'someone'} agent={a.agent} /></b>{!name && ': '}</> : name && <b>{name}</b>}{a.text.slice(name?.length)}<span className="wx-when">{time(whenText(a.time))}</span></span>
     </div>
   )
 }
@@ -296,14 +291,10 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
   const beside = useStore(besideOthers)
   const pct = kind === 'project' && !(beside && prev && prev.pct == null) ? pctOf(record.counts) : null
   const post = () => {
-    const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
-    if (!lines.length) { toast('Write something first'); return }
+    const posted = updateOf({ kind, target, author, health, lines: u.lines, links: u.links, pct: beside ? null : pct })
+    if (!posted) { toast('Write something first'); return }
     whenSaved(() => {
-      update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null && !beside ? { pct } : {}) }, ...s.updates] }))
-      if (touches && (kind === 'initiative' || available('localProjectUpdates'))) {
-        patch(coll, target, { health })
-        addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
-      }
+      postUpdate(posted, health, people.find(p => p.id === author)?.first)
       discard()
     }, () => toast('Update posted'))
   }
@@ -350,7 +341,7 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
 export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)
-  const list = updates.filter(u => u.kind === kind && u.target === target)
+  const list = newestFirst(updates.filter(u => u.kind === kind && u.target === target))
   const events = (record.activity || []).filter(a => !(list.length && / posted an? (project|initiative) update$/.test(a.text)))
   const timeline = [
     ...list.map((x, i) => ({ key: 'u' + x.id, at: when(x.date, x.time), i, node: <Posted u={x} people={people} /> })),

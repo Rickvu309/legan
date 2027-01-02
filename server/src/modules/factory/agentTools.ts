@@ -2,11 +2,12 @@ import { z } from 'zod'
 import { tool, ToolRefused, type Tool, type Tx } from '../../platform/index.ts'
 import type { Block, CaseCheck, Criterion, FactoryKind, FactoryRecordKind, FactorySuggestion, KnownCases, SuggestedRecord } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
+import { editedWords, unapprovedWords, type approvalIn } from './blueprints.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { PROOFS } from './caseLinks.ts'
 import { wordsOf, type copiedFrom } from './caseWords.ts'
 import { firstPart } from './firstPart.ts'
-import { NOUN, withOpen, type OpenRecord, type Place, type Suggestions } from './suggestions.ts'
+import { NOUN, ownRecord, withOpen, type OpenRecord, type Place, type Suggestions } from './suggestions.ts'
 
 export type ToolDesk = {
   change<T>(make: (tx: Tx, place: Place) => Promise<T>): Promise<T>
@@ -18,7 +19,7 @@ export type ToolDesk = {
   version(tx: Tx, record: OpenRecord): Promise<string>
   uncovered(tx: Tx, requirement: OpenRecord): Promise<string>
   tests(tx: Tx, texts: readonly string[]): Promise<{ known: KnownCases | null; copied: ReturnType<typeof copiedFrom> }>
-  approval(tx: Tx, blueprint: OpenRecord): Promise<{ revision: number; edited: string | null } | null>
+  approval(tx: Tx, blueprint: OpenRecord): ReturnType<typeof approvalIn>
 }
 
 const KIND = { requirement: 'requirement', blueprint: 'blueprint', work_order: 'workOrder', test_case: 'testCase' } as const
@@ -169,8 +170,8 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
     return desk.change(async (tx, place) => {
       const linked = async (given: string, as: FactoryKind): Promise<string> => {
         if (given.startsWith('sug_')) {
-          const own = (await desk.suggestions.mine(tx, place)).find(item => item.id === given && item.kind === as && !item.of)
-          if (own?.state === 'open' || own?.state === 'accepted') return own.made ?? own.id
+          const own = ownRecord(await desk.suggestions.mine(tx, place), place.project, given, as)
+          if (own) return own
           throw new ToolRefused(`${given} is not an open suggestion of yours for a ${NOUN[as]}.`)
         }
         const found = await desk.byKey(tx, given)
@@ -187,8 +188,8 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         const from = await desk.byKey(tx, input.blueprint)
         if (from?.kind !== 'blueprint') throw new ToolRefused(`${input.blueprint} is not a blueprint in this project.`)
         const approval = await desk.approval(tx, from)
-        if (!approval) throw new ToolRefused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
-        if (approval.edited) throw new ToolRefused(`${approval.edited} was edited after revision ${approval.revision} of ${input.blueprint} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${input.blueprint} again first.`)
+        if (!approval) throw new ToolRefused(unapprovedWords(input.blueprint))
+        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited.key))
         blueprint = { id: from.id, revision: approval.revision }
       }
       const checked: { requirement: OpenRecord; check: CaseCheck }[] = []

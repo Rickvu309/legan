@@ -5,7 +5,7 @@ public:
   runtime: [index.ts]
   auth: [auth.ts]
   left: [leftText.ts]
-  testing: [testing/invitations.ts, testing/records.ts, testing/client.ts, testing/live.ts, testing/liveScript.ts, testing/paintedDeck.ts, testing/browser.test.ts, testing/arrives.test.ts, testing/channels.ts, testing/saveState.ts, testing/sync.ts, testing/unsent.ts]
+  testing: [testing/invitations.ts, testing/records.ts, testing/deletes.ts, testing/client.ts, testing/live.ts, testing/liveScript.ts, testing/paintedDeck.ts, testing/browser.test.ts, testing/arrives.test.ts, testing/channels.ts, testing/saveState.ts, testing/sync.ts, testing/unsent.ts]
 dependencies:
   - app/src/lib/activity
   - app/src/lib

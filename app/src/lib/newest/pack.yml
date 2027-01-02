@@ -1,0 +1,7 @@
+metadata:
+  purpose: Put dated things, such as project updates, in order with the newest first, wherever they came from.
+layer: platform
+public: [newest.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 1

@@ -11,6 +11,9 @@ import { SECTIONS } from '../docs/tree/sections.ts'
 import { useBlueprintRelations } from '../docs/useRelations.tsx'
 import { compose } from '../kit/compose.ts'
 import { blueprintSection } from '../kit/fields.ts'
+import { useNameOf } from '../kit/Step.tsx'
+import { AuthorRow } from '../docs/AuthorRow.tsx'
+import { byline } from '../../../lib/byline/byline.tsx'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
@@ -47,6 +50,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const relations = useBlueprintRelations(blueprint, state.linked)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
   const arriving = useArriving()
+  const nameOf = useNameOf()
   const left = useMemo(() => (arriving || state.state !== 'approved' ? null : leftOut({ id, approved }, everyOrder, revisions)), [arriving, state.state, id, approved, everyOrder, revisions])
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
   const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
@@ -73,7 +77,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <ReasonButton kind="primary" loading={approving} reason={blocked} onClick={run}>{label}</ReasonButton>}
       note={<>
-        {noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
+        {noteOf(blueprint, state, blocked, using, nameOf) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
         {project && newWorkOrder && <LeftOutLine left={left} start={criteria => compose.workOrder!({ project: project.id, blueprint: id, criteria })} />}
       </>}
       menu={[
@@ -89,6 +93,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={state.state} />} label="State" {...(seeRevisions && { onClick: seeRevisions })}>{state.words}</PropertyRow>
+          <AuthorRow textBy={blueprint.textBy} />
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.blueprint.find(one => one.id === blueprintSection(blueprint))?.label}</PropertyRow>
         </PropertySection>
       )}
@@ -100,8 +105,8 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   )
 }
 
-function noteOf({ approved }: Blueprint, state: BlueprintState, blocked: string | null, using: number): string {
-  if (state.state === 'approved') return `Approved revision ${approved!.revision}, ${dayText(approved!.at)}`
+function noteOf({ approved }: Blueprint, state: BlueprintState, blocked: string | null, using: number, nameOf: (id: string) => string): string {
+  if (state.state === 'approved') return `Approved revision ${approved!.revision}${approved!.agent ? ` by ${byline(nameOf(approved!.by), approved!.agent)}` : ''}, ${dayText(approved!.at)}`
   if (blocked) return blocked
   if (approved && using) return `Approved revision ${approved.revision} is still used by ${using} ${using === 1 ? 'work order' : 'work orders'}.`
   return freezesSentence(state.linked)

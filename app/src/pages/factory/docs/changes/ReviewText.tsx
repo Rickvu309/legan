@@ -6,6 +6,8 @@ import { withChanges, withCriteria, type Row } from '../../suggest/index.ts'
 import type { DocContent } from '../../kit/spec.ts'
 import { counted, textOf, wordsFor } from './steps.ts'
 import type { Review } from './useReview.ts'
+import { AGENT_ICON } from '../../../../lib/byline/byline.tsx'
+import { StepName } from '../../kit/Step.tsx'
 import '../../kit/kit.css'
 import './changes.css'
 
@@ -69,13 +71,15 @@ export function ReviewText({ review, value, children }: { review: Review; value:
 
 function Note({ review: { fitting, active } }: { review: Review }) {
   if (!active) return null
-  const whys = new Map(fitting.map(({ suggestion }) => [suggestion.id, suggestion.why]))
+  const whys = new Map(fitting.map(({ suggestion }) => [suggestion.id, suggestion]))
+  const isSigned = fitting.some(({ suggestion }) => suggestion.from)
+  const count = (id: string) => (isSigned ? fitting.filter(one => one.suggestion.id === id).length : fitting.length)
   return (
     <div className="doc-review-note">
-      <Icon name="agent" />
+      <Icon name={active.suggestion.from ? AGENT_ICON : 'agent'} />
       <div>
-        {[...whys].map(([id, why]) => (
-          <p key={id} data-off={id === active.suggestion.id ? undefined : ''}><b>The agent suggests {counted(fitting.length, 'change')}.</b> {why}</p>
+        {[...whys].map(([id, { why, from }]) => (
+          <p key={id} data-off={id === active.suggestion.id ? undefined : ''}><b>{from ? <StepName step={from} /> : 'The agent'} suggests {counted(count(id), 'change')}.</b> {why}</p>
         ))}
       </div>
     </div>

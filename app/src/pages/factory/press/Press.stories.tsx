@@ -508,6 +508,93 @@ export const InLinePage: Story = {
 }
 export const InLinePageDark: Story = { ...page('/work-order/WO-1', { setup: fill(REASONS) }), name: 'The page of a work order in line, dark', globals: { theme: 'dark' } }
 
+const ENDED = 'Claude Code is no longer connected, so this was not built. To build it, press Build again.'
+const LEFT: Made[] = [
+  ['ready', { blockedBy: ['wor-2'], lineEnded: { kind: 'refused', reason: 'connection_ended', text: ENDED } as const }],
+  ['delivered'],
+  ['ready', { blockedBy: ['wor-2'], ...waiting({ kind: 'merge', orders: ['wor-2'] }) }],
+]
+
+export const LeftLine: Story = {
+  ...list(LEFT),
+  name: 'An order that left the line is ready again and says why',
+  play: async ({ canvasElement }) => {
+    const row = await within(canvasElement).findByRole('row', { name: /WO-1/ })
+    await waitFor(() => expect(within(row).getByText(ENDED, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+    await expect(within(row).getByText('Ready')).toBeVisible()
+    await expect(within(row).queryByText('In line')).toBeNull()
+    await expect(within(await within(canvasElement).findByRole('row', { name: /WO-3/ })).getByText('In line')).toBeVisible()
+  },
+}
+export const LeftLinePage: Story = {
+  ...page('/work-order/WO-1', { setup: fill(LEFT) }),
+  name: 'The page of a work order that left the line offers Build',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await waitFor(() => expect(next.getByText(ENDED)).toBeVisible())
+    await expect(next.getByRole('button', { name: 'Build' })).toBeVisible()
+    await expect(next.queryByRole('button', { name: 'Take out of the line' })).toBeNull()
+  },
+}
+
+const NO_LINE = { lineEnded: { kind: 'refused', reason: 'connection_ended', text: ENDED } as const }
+
+export const LeftLineMenus: Story = {
+  ...list(LEFT),
+  name: 'Only the order that waits is counted by Stop all and can be taken out of the line',
+  play: async ({ canvasElement }) => {
+    const items = async (key: RegExp) => {
+      await userEvent.pointer({ keys: '[MouseRight]', target: await within(canvasElement).findByRole('row', { name: key }) })
+      const menu = within(await screen.findByRole('menu'))
+      const canLeave = !!menu.queryByRole('menuitem', { name: 'Take out of the line' })
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      return canLeave
+    }
+    await expect([await items(/WO-1/), await items(/WO-3/)]).toEqual([false, true])
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Work order list options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Stop all…' }))
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Take 1 work order out of the line?' })).toBeVisible())
+  },
+}
+
+export const LeftLineRoadmap: Story = {
+  ...list(LEFT, { show: 'roadmap' }),
+  name: 'On the roadmap an order that left the line is not started, and one that waits is in line',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getAllByText('Not started')).toHaveLength(1))
+    await expect(within(canvasElement).getAllByText('In line').length).toBeGreaterThan(0)
+  },
+}
+
+export const LeftLineDeliver: Story = {
+  ...page('/work-order/WO-1', { setup: fill([['delivery_failed', NO_LINE]]) }),
+  name: 'A work order that left the line and could not be delivered offers Deliver again, with the reason',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await waitFor(() => expect(next.getByRole('button', { name: 'Deliver again' })).toBeVisible())
+    await expect(next.getByText(ENDED)).toBeVisible()
+    await expect(next.queryByRole('button', { name: 'Take out of the line' })).toBeNull()
+  },
+}
+
+export const LeftLineReview: Story = {
+  ...page('/work-order/WO-1', { setup: () => {
+    fill([['failed', NO_LINE]])()
+    update(s => ({
+      workOrders: s.workOrders!.map(one => ({ ...one, attempts: 2, latestAttempt: `${one.id}:2` })),
+      workAttempts: s.workAttempts!.flatMap(one => [{ ...one, state: 'done' as const }, { ...one, id: `${one.order}:2`, n: 2, run: `${one.run}-2` }]),
+    }))
+  } }),
+  name: 'A work order that left the line and has a finished attempt offers its review, with the reason',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await waitFor(() => expect(next.getByRole('link', { name: 'Review attempt 1' })).toBeVisible())
+    await expect(next.getByRole('button', { name: /^Build/ })).toBeVisible()
+    await expect(next.getByText(ENDED)).toBeVisible()
+  },
+}
+
 const BOTH: Made[] = [['review'], ['review'], ['review'], ['running'], ['ready', { blockedBy: ['wor-4'], ...waiting({ kind: 'merge', orders: ['wor-4'] }) }]]
 
 export const AnywayBoth: Story = {

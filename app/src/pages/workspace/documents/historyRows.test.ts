@@ -43,6 +43,8 @@ test('a revision kept on this device reads as a version with an author and a rea
   assert.equal(legan!.time, '')
   assert.equal(historyRow(restored!, ctx).note, 'Restored version 2')
   assert.deepEqual(localVersions(undefined), [])
+  const [codex] = localVersions([{ n: 5, who: 'mv', agent: { id: 'a-1', name: 'Codex' }, date: 'Jan 13, 2027', body: [] }])
+  assert.deepEqual([codex!.author, codex!.agent, codex!.reason], ['mv', { id: 'a-1', name: 'Codex' }, 'edit'])
 })
 
 test('restore says in words what it takes out, brings back and rewrites, and says so when nothing changes', () => {
