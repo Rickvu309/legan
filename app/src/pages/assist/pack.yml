@@ -1,7 +1,7 @@
 metadata:
   purpose: The agent pages, with the inbox, work, agent panel, search and command menu.
 layer: feature
-public: { runtime: [data.ts, demo.ts, index.tsx], testing: [testing/unsent.ts] }
+public: { runtime: [data.ts, demo.ts, index.tsx], testing: [testing/runs.ts, testing/unsent.ts] }
 dependencies:
   - app/src/pages/assist/kit
   - app/src/data

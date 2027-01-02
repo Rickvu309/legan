@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { scriptRuns } from '../../assist/replies.ts'
+import { scriptRuns } from '../../assist/testing/runs.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { access } from '../api.ts'
 import { smallProject } from '../home/storyRecords.ts'
@@ -23,14 +23,14 @@ const studio = (more: Partial<Computer> = {}): Computer => ({
   id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: new Date().toISOString(), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], repos: [portal], ...more,
 })
-const signedIn: AgentAccount = { id: 'acc-studio', machine: 'mach_studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: new Date().toISOString(), checkedAt: null, expiresAt: null }
+const signedIn = (): AgentAccount => ({ id: 'acc-studio', machine: 'mach_studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: new Date().toISOString(), checkedAt: null, expiresAt: null })
 
 const project = (computers: Computer[], accounts: AgentAccount[] = []) => () => {
   smallProject()
   update({ workOrders: [], computers, agentAccounts: accounts })
 }
 
-const connect = () => update({ computers: [studio()], agentAccounts: [signedIn] })
+const connect = () => update({ computers: [studio()], agentAccounts: [signedIn()] })
 
 const noProjects = () => update({ projects: [] })
 
@@ -135,7 +135,7 @@ export const NothingConnectedOnAPhone: Story = {
 }
 
 export const NoRepository: Story = {
-  ...page(HOME, { setup: project([studio({ repos: [] })], [signedIn]) }),
+  ...page(HOME, { setup: project([studio({ repos: [] })], [signedIn()]) }),
   name: 'A computer without a repository hands out the command that adds one',
   play: async ({ canvasElement }) => {
     const part = within(await steps(canvasElement))
@@ -146,7 +146,7 @@ export const NoRepository: Story = {
 }
 
 export const BuildingNotOpen: Story = {
-  ...page(HOME, { setup: project([studio()], [signedIn]), beforeEach: closed }),
+  ...page(HOME, { setup: project([studio()], [signedIn()]), beforeEach: closed }),
   name: 'Where building isn’t open yet, Home says so and who opens it',
   play: async ({ canvasElement }) => {
     const part = within(await steps(canvasElement))
