@@ -8,16 +8,18 @@ import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, Work
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
+import type { Builder } from './actor.ts'
+import { stepOf } from './agentSteps.ts'
 import { allAnswers, answersToPass } from './answers.ts'
 import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { recordId, requestId } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import { chatOf } from './askedBy.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { copies } from './githubReviews.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
-import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { followOnto, followsPull, reading, startsOn, stillReading } from './follow.ts'
 import { pullOf } from './pulls.ts'
@@ -35,7 +37,7 @@ const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
 
-const startBody = z.object({ requestId, resolve: z.literal(true).optional(), pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
+export const startInput = z.object({ requestId, resolve: z.literal(true).optional(), pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -99,7 +101,7 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
   run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...missingIn(run), ...(run.moving && { moving: run.moving }),
 })
 
-export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'> & { moves?: true; moveCode?: MoveCode | null }
+export type StartAsk = Omit<z.output<typeof startInput>, 'requestId'> & { moves?: true; moveCode?: MoveCode | null }
 
 type Written = { bodies: Block[][]; texts: string[] }
 export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
@@ -124,10 +126,10 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; background?: boolean }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined; background?: boolean }): Promise<WorkAttempt>
 }
 
-const CHANGED = 'work_order_changed'
+export const CHANGED = 'work_order_changed'
 export const TRY_AGAIN: ReadonlySet<string> = new Set([CHANGED, 'document_not_ready'])
 
 const refusalOf = (error: unknown): HttpError => {
@@ -216,7 +218,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: chosen?.modelChosen && model ? { ...answer.target, model } : answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press, by } = {}) => {
+    await store.askFor(tx, by, id)
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves, resolve: asked.resolve })
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -274,6 +277,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const missing = previous ? { attempt: previous, how: 'summary' as const } : null
     if (onto?.resolve && (goesOn || carry) && !from && !otherPrompt) throw new HttpError(409, 'commit_missing', 'The earlier resolution couldn’t reach this computer. Choose the computer that has it.')
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
+    const chat = await chatOf(runs, tx, by)
+    await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
@@ -283,15 +288,16 @@ export function createStarts({ platform, records, files, documents, machines, ru
       },
     })
     if (asked.moveCode !== undefined) checkCode(asked.moveCode, run.work)
+    const startedBy = by && stepOf(records, by)
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(github && { github }),
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       ...(onto && { onto }),
-      builtOn, review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn, review: null, ...(startedBy && { startedBy }), startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
-    await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
+    await tx.query('insert into factory_attempts (account_id, id, body, press, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6)', [accountId, attempt.id, JSON.stringify(body), press ?? null, chat?.run, chat?.session])
     await orders.record(tx, accountId, { attempt })
     return attempt
   }
@@ -319,9 +325,7 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
   return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null
 }
 
-export function createAttempts({ requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
-  const joined = createJoined()
-
+export function createAttempts({ store, requireReader, platform, records, runs, orders, attempts, actions: { builds } }: WithActions): Lane {
   const follow = createFollow({ records, runs, orders })
 
   return {
@@ -335,21 +339,7 @@ export function createAttempts({ requireReader, platform, records, runs, store, 
     },
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const id = idIn(c)
-        const input = startBody.parse(await c.req.json())
-        const key = `attempt:${id}:${records.replayKey(reader, input.requestId)}`
-        const scope = recordScope('workOrders', id)
-        await store.forAction(reader, scope, async () => undefined)
-        const begin = async () => {
-          const prepared = await starts.prepare(accountId, id, input)
-          return store.onceFor(reader, scope, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
-        }
-        const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
-          if (error instanceof HttpError && error.code === CHANGED) return begin()
-          throw error
-        }))
+        const { attempt } = await builds.start(await requireReader(c), idIn(c), await c.req.json())
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {

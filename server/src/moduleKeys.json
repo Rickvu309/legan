@@ -68,6 +68,13 @@
   "documents/versions.ts": {
     "`documents:${randomUUID()}`": []
   },
+  "factory/actions/builds.ts": {
+    "`${name}:${id}:${records.replayKey(by, request)}`": ["request"],
+    "`attempt:${id}:${records.replayKey(by, asked.requestId)}`": ["asked.requestId"],
+    "`order-press:${records.replayKey(by, asked.requestId)}`": ["asked.requestId"],
+    "`press:${id}:${request}`": ["request"],
+    "`try:${request}`": ["request"]
+  },
   "factory/actions/plan.ts": {
     "`requirement:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`blueprint:${records.replayKey(actor, requestId)}`": ["requestId"],
@@ -83,8 +90,7 @@
     "`test:${id}:${request}`": ["request"]
   },
   "factory/attempts.ts": {
-    "`attempt:${attemptId(id, n)}`": [],
-    "`attempt:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
+    "`attempt:${attemptId(id, n)}`": []
   },
   "factory/compares.ts": {
     "newId('req', clock.now().getTime())": []
@@ -104,7 +110,8 @@
     "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
   },
   "factory/press.ts": {
-    "`press:${id}:${request}`": ["request"]
+    "`press:${id}:${request}`": ["request"],
+    "keyOf(by, `press:${id}:${request}`)": ["request"]
   },
   "factory/issues.ts": {
     "newId('req')": []
@@ -114,10 +121,7 @@
     "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]
   },
   "factory/presses.ts": {
-    "`line:${pressId}:${id}`": [],
-    "`order-press:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`stop-all:${project}:${records.replayKey(reader, request)}`": ["project", "request"],
-    "`leave-line:${id}:${records.replayKey(reader, request)}`": ["request"]
+    "`line:${pressId}:${id}`": []
   },
   "factory/results.ts": {
     "`factory:${newId('req', platform.clock.now().getTime())}`": []
@@ -144,7 +148,7 @@
   },
   "factory/tries.ts": {
     "`try:${id}:${request}`": ["request"],
-    "`try:${request}`": ["request"]
+    "keyOf(by, `try:${id}:${request}`)": ["request"]
   },
   "factory/versions.ts": {
     "`spec-restore:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]

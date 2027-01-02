@@ -1,41 +1,61 @@
-import { accessEnded, recordScope, requireFactory, workStillOpen, type Scope } from './access.ts'
-import { z } from 'zod'
-import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
-import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import { FACTORY_ACCESS_LOST } from '../runs/index.ts'
+import { accessEnded, workStillOpen } from './access.ts'
+import { z } from 'zod'
+import { HttpError, newId, ToolRefused, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentSignature, LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import { allowedOf, isRefusal, type ActAs, type AgentBuilder, type Builder } from './actor.ts'
+import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { refuseAtOnce } from './attemptWords.ts'
+import { tellLeft } from './buildEnded.ts'
 import { recordId, requestId } from './content.ts'
-import type { Factory, Lane } from './context.ts'
-import { createJoined } from './joined.ts'
-import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
+import { LOOK_TOPIC, reviewLimitOf, reviewsWait, unmergedOf, waitOf, type LookAsked } from './line.ts'
 import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
+import { stopBuilds } from './unwanted.ts'
 
 const LOOK_EVERY_MS = 10_000
 const LOOK_AGAIN_MS = 60_000
 const MOST_ORDERS = 50
+const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'waiting_input'])
 
 const COMING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
 
-const pressBody = z.object({
+export const pressInput = z.object({
   requestId,
   project: recordId,
   orders: z.array(recordId).min(1).max(MOST_ORDERS).transform(list => [...new Set(list)]),
   pick: z.unknown().optional(),
   anyway: z.literal(true).optional(),
 })
-const actionBody = z.object({ requestId })
-
 type Refused = { order: string; reason: string; text: string }
-type Pressed = { id: string; started: string[]; waiting: string[]; refused: Refused[] }
+export type Pressed = { id: string; started: string[]; waiting: string[]; refused: Refused[] }
 type Waiting = { order: string; pick: SourcePick }
-type OpenPress = { id: string; project: string; who: AccountId; waiting: Waiting[]; switchRev: number | null }
-type Stopped = { stopped: string[]; removed: string[]; runs: RunId[] }
+type OpenPress = { id: string; project: string; who: AccountId; waiting: Waiting[]; switchRev: number | null; agent: AgentSignature | null; askedRun: RunId | null }
+type Stopped = { stopped: string[]; removed: string[] }
 
 class NoLongerFree extends Error {}
+
+class Barred extends Error {
+  readonly why: LineReason & { kind: 'refused' }
+  constructor(why: Barred['why']) {
+    super(why.text)
+    this.why = why
+  }
+}
+
+const NOT_ALLOWED = 'connection_not_allowed'
+
+const hasEnded = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_ended', text: `${name} is no longer connected, so this was not built. To build it, press Build again.` })
+
+const SWITCHED_OFF = new Barred({ kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' })
+
+const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
+
+export type Connections = { act: ActAs | null }
 
 const TURNED_OFF: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
 
@@ -45,7 +65,7 @@ const ACCESS: LineReason & { kind: 'refused' } = { kind: 'refused', reason: FACT
 
 const ENDS: ReadonlyMap<string, LineReason> = new Map([TURNED_OFF, CLOSED, ACCESS].map(why => [why.reason, why]))
 
-const reviewsText = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
+const reviewsText = (count: number): string => `${reviewsWait(count)}. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
 
 const asStart = (pick: SourcePick | null) => ({ pick, model: pick?.model ?? null })
 
@@ -56,9 +76,9 @@ async function savepoint<T>(tx: Tx, run: () => Promise<T>): Promise<T | HttpErro
     await tx.query('release savepoint factory_press')
     return result
   } catch (error) {
-    if (!(error instanceof HttpError)) throw error
+    if (!(error instanceof HttpError || error instanceof ToolRefused)) throw error
     await tx.query('rollback to savepoint factory_press')
-    return error
+    return error instanceof HttpError ? error : new HttpError(403, NOT_ALLOWED, error.message)
   }
 }
 
@@ -77,12 +97,11 @@ const keptPick = async (builds: HeldBuilds, session: BuildSession, projectId: st
 }
 
 export function createOrderPresses(factory: Factory) {
-  const { requireReader, platform, records, runs, store, orders, buildGate, starts, holds } = factory
-  const { db, clock, log } = platform
-  const joined = createJoined()
+  const { platform, records, runs, store, orders, buildGate, starts } = factory
+  const { db, clock } = platform
 
   const ordersIn = async (tx: Tx, accountId: AccountId, project: string) =>
-    (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'stage', 'archivedAt', 'latestAttempt', 'line'] })).flatMap(({ id, data }) => (data?.project === project ? [{ ...data, id }] : []))
+    (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'repository', 'stage', 'archivedAt', 'latestAttempt', 'line'] })).flatMap(({ id, data }) => (data?.project === project ? [{ ...data, id }] : []))
 
   const inReview = async (tx: Tx, accountId: AccountId, project: string): Promise<{ count: number; coming: number; limit: number }> => {
     const all = await ordersIn(tx, accountId, project)
@@ -93,7 +112,7 @@ export function createOrderPresses(factory: Factory) {
     }
   }
 
-  const allow = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>): Promise<void> => {
+  const allow = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressInput>): Promise<void> => {
     await store.requireProject(tx, accountId, input.project)
     const here = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['project'] })
     if (here.length !== input.orders.length || here.some(({ data }) => data?.project !== input.project)) throw notFound()
@@ -102,7 +121,7 @@ export function createOrderPresses(factory: Factory) {
     if (count >= limit && !input.anyway) throw new HttpError(409, 'reviews_waiting', reviewsText(count))
   }
 
-  const prepareAll = async (accountId: AccountId, input: z.output<typeof pressBody>): Promise<ReadonlyMap<string, Prepared>> => {
+  const prepareAll = async (accountId: AccountId, input: z.output<typeof pressInput>): Promise<ReadonlyMap<string, Prepared>> => {
     const prepared = new Map<string, Prepared>()
     const found = await db.tx(async tx => {
       await requireOn(createSwitch(records), tx, accountId)
@@ -119,9 +138,10 @@ export function createOrderPresses(factory: Factory) {
     return prepared
   }
 
-  const press = async (tx: Tx, accountId: AccountId, person: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
+  const press = async (tx: Tx, accountId: AccountId, person: AccountId, input: z.output<typeof pressInput>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>, by?: Builder): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
+    const chat = await chatOf(runs, tx, by)
     const sessions = await runs.buildSessions(tx, accountId, person, input.orders)
     const holdAll = (): Promise<HeldBuilds> => runs.holdBuilds(tx, accountId, person, [...sessions.values()], async () => {
       const found = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['repository'] })
@@ -135,12 +155,14 @@ export function createOrderPresses(factory: Factory) {
     for (const [i, id] of input.orders.entries()) {
       const parts = together ?? factory
       const kept = await savepoint(tx, async (): Promise<Waiting | null> => {
+        await store.askFor(tx, by, id)
         const { order, repository } = await parts.orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf(parts, tx, accountId, order))
         if (!why) {
-          await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id })
+          await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id, by })
           return null
         }
+        await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
         const own = await keptPick(builds, sessions.get(id)!, input.project, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
@@ -157,16 +179,41 @@ export function createOrderPresses(factory: Factory) {
     }
     await together?.end()
     await tx.query(
-      'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at, switch_rev) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-      [accountId, pressed.id, input.project, person, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev],
+      'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at, switch_rev, agent, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)',
+      [accountId, pressed.id, input.project, person, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev, by?.agent && JSON.stringify(records.signatureOf(by.agent)), chat?.run, chat?.session],
     )
     return pressed
   }
 
+  const stopAll = async (tx: Tx, by: Builder, project: string): Promise<Stopped> => {
+    const { workspace: accountId } = by
+    await store.requireProject(tx, accountId, project)
+    const all = await ordersIn(tx, accountId, project)
+    const ids = all.flatMap(one => one.latestAttempt ?? [])
+    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state', 'repository', 'moving'] })).flatMap(({ data }) => data ?? [])
+      .filter(one => LIVE.has(one.state) || one.state === 'lost' || isOnTheMove(one))
+    const allowed = await allowedOf(by, tx, last, ({ order, repository }) => ({ order, project, repository }))
+    const live = allowed.filter(one => LIVE.has(one.state) || isOnTheMove(one))
+    const mayReturn = allowed.filter(one => one.state === 'lost')
+    await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
+    const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))
+    for (const { id } of inLine) await orders.line(tx, accountId, id, null)
+    await store.tell(tx, accountId, 'workOrders', live.map(one => one.order))
+    return { stopped: live.map(one => one.order), removed: inLine.map(one => one.id) }
+  }
+
+  return { press, prepareAll, stopAll, inReview }
+}
+
+export function createLine(factory: WithActions & { connections: Connections }): Lane {
+  const { requireReader, platform, records, store, orders, buildGate, starts, holds, connections, actions: { builds } } = factory
+  const { db, clock, log } = platform
+  const { inReview } = createOrderPresses(factory)
+
   const inLineOf = async (tx: Tx, accountId: AccountId, pressId: string, id: string): Promise<WorkOrder | null> => {
     const order = (await store.read(accountId, 'workOrders', id, tx))?.data as WorkOrder | undefined
     if (order?.line?.press !== pressId) return null
-    const { rowCount } = await tx.query('select 1 from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, pressId])
+    const { rowCount } = await tx.query('select 1 from factory_presses where account_id = $1 and id = $2 and ended_at is null and waiting @> $3', [accountId, pressId, JSON.stringify([{ order: id }])])
     return rowCount ? order : null
   }
 
@@ -191,32 +238,51 @@ export function createOrderPresses(factory: Factory) {
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   }
 
-  const take = async (accountId: AccountId, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
+  const leave = (accountId: AccountId, pressId: string, id: string, why: LineReason): Promise<void> => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const order = await inLineOf(tx, accountId, pressId, id)
+    if (order?.line) await orders.line(tx, accountId, id, null, why)
+  })
+
+  const takeFor = async (by: Builder, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
     const { id: pressId, switchRev } = open
+    const accountId = by.workspace
     const free = await db.tx(async tx => {
+      await by.still?.(tx, { workOrders: [id] })
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
-      const why = order && await heldBy(tx, accountId, order)
+      if (!order) {
+        await tellLeft(platform, tx, accountId, id, pressId)
+        return false
+      }
+      if (order.repository) await by.mayBuild?.(tx, { order: id, project: order.project, repository: order.repository })
+      const why = await heldBy(tx, accountId, order)
       if (why) await say(tx, accountId, order, why)
-      if (!order || why) return false
+      if (why) return false
       if (await workStillOpen(records, tx, accountId, open.who, open.project, open.id)) return true
       await end(tx, accountId, open, ACCESS)
       return false
     })
     if (!free) return
     const prepared = await starts.prepare(accountId, id)
+    let isWritten = false
     try {
-      await store.once(accountId, `line:${pressId}:${id}`, async tx => {
+      const key = `line:${pressId}:${id}`
+      const start = async (tx: Tx) => {
         if (!await workStillOpen(records, tx, accountId, open.who, open.project, open.id)) throw accessEnded()
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId, background: true })
+        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId, by, background: true })
         if (!await workStillOpen(records, tx, accountId, open.who, open.project, open.id, true)) throw accessEnded()
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
+        isWritten = true
         return attempt.id
-      })
+      }
+      if (by.agent) await store.onceFor(by, { about: { workOrders: [id] } }, key, start)
+      else await store.once(accountId, key, start)
     } catch (error) {
       if (error instanceof NoLongerFree) return
+      if (by.agent && isWritten && isRefusal(error)) throw mayNot(by.agent)
       if (!(error instanceof HttpError)) throw error
       if (TRY_AGAIN.has(error.code)) return
       await db.tx(async tx => {
@@ -226,6 +292,41 @@ export function createOrderPresses(factory: Factory) {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (order) await say(tx, accountId, order, { kind: 'refused', reason: error.code, text: error.message })
       })
+    }
+  }
+
+  const heldTo = (by: AgentBuilder): AgentBuilder => {
+    const orBarred = async (ask: Promise<void>): Promise<void> => {
+      try {
+        await ask
+      } catch (error) {
+        throw isRefusal(error) ? mayNot(records.signatureOf(by.agent)) : error
+      }
+    }
+    return {
+      ...by,
+      still: (tx, about) => orBarred(by.still(tx, about).then(() => store.letIn(tx, by))),
+      mayBuild: (tx, build) => orBarred(by.mayBuild(tx, build)),
+    }
+  }
+
+  const take = async (accountId: AccountId, open: OpenPress, waiting: Waiting): Promise<void> => {
+    const { who, agent, askedRun } = open
+    const asked = askedRun && { askedBy: askedRun }
+    if (!agent) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
+    if (!connections.act) return
+    let isKnown = false
+    try {
+      await connections.act({ workspace: accountId, person: who, agent }, waiting.order, async by => {
+        if (by === 'switched_off') throw SWITCHED_OFF
+        if (!by) throw hasEnded(agent)
+        isKnown = true
+        await takeFor({ ...heldTo(by), ...asked }, open, waiting)
+      })
+    } catch (error) {
+      if (!(error instanceof Barred || isRefusal(error))) throw error
+      const { why } = error instanceof Barred ? error : (isKnown ? mayNot : hasEnded)(agent)
+      await leave(accountId, open.id, waiting.order, why)
     }
   }
 
@@ -273,7 +374,7 @@ export function createOrderPresses(factory: Factory) {
   const rests = (key: string): boolean => clock.now().getTime() - (lookedAt.get(key) ?? -Infinity) < LOOK_AGAIN_MS
 
   const look = async (accountId: AccountId, timed = false): Promise<void> => {
-    const { rows } = await db.query<OpenPress>('select id, project, who, waiting, switch_rev::float8 as "switchRev" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
+    const { rows } = await db.query<OpenPress>('select id, project, who, waiting, switch_rev::float8 as "switchRev", agent, asked_run as "askedRun" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
     if (!rows.length || platform.shutdown.aborted) return
     const on = await switchedOnAt(records, accountId)
     const known = on !== null && platform.config.factoryBuilders.has(accountId) && rows.every(row => row.switchRev === on)
@@ -292,7 +393,7 @@ export function createOrderPresses(factory: Factory) {
           log.warn('factory.line_failed', { accountId, order: one.order, error })
         }
       }
-      if (due.length) await endIfEmpty(accountId, open)
+      if (due.length || !open.waiting.length) await endIfEmpty(accountId, open)
     }
   }
 
@@ -340,54 +441,18 @@ export function createOrderPresses(factory: Factory) {
     }
   }, { atOnce: true })
 
-  const stopAll = async (tx: Tx, accountId: AccountId, project: string): Promise<Stopped> => {
-    await store.requireProject(tx, accountId, project)
-    const all = await ordersIn(tx, accountId, project)
-    const inLine = all.filter(one => one.line)
-    for (const { id } of inLine) await orders.line(tx, accountId, id, null)
-    const ids = all.flatMap(one => one.latestAttempt ?? [])
-    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'state', 'run', 'moving'] })).flatMap(({ data }) => data ?? [])
-    const live = last.filter(one => one.state === 'queued' || one.state === 'running' || one.state === 'waiting_input' || isOnTheMove(one))
-    const mayReturn = last.filter(one => one.state === 'lost')
-    return { stopped: live.map(one => one.order), removed: inLine.map(one => one.id), runs: [...live, ...mayReturn].flatMap(one => parseId('run', one.run) ?? []) }
-  }
-
   return {
-    press, prepareAll,
-    routes(app: Parameters<Lane['routes']>[0]) {
-      app.post('/factory/presses', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const input = pressBody.parse(await c.req.json())
-        const scope: Scope = { projects: [input.project], records: input.orders.map(id => ['workOrders', id]) }
-        await store.forAction(reader, scope, async () => undefined)
-        const pick = runs.readPick(input.pick)
-        const key = `order-press:${records.replayKey(reader, input.requestId)}`
-        return c.json({
-          press: await joined(accountId, key, async () => {
-            const prepared = await prepareAll(accountId, input)
-            return store.onceFor(reader, scope, key, tx => press(tx, accountId, reader.person, input, pick, prepared))
-          }),
-        })
-      })
+    routes(app) {
+      app.post('/factory/presses', async c => c.json({ press: (await builds.startMany(await requireReader(c), await c.req.json())).press }))
 
       app.post('/factory/projects/:id/stop-all', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const project = idIn(c)
-        const { requestId: request } = actionBody.parse(await c.req.json())
-        const { stopped, removed, runs: stopping } = await store.onceFor(reader, { projects: [project] }, `stop-all:${project}:${records.replayKey(reader, request)}`, tx => stopAll(tx, accountId, project), { whileOff: true })
-        for (const run of stopping) await runs.stop(accountId, run, { still: tx => requireFactory(records, tx, reader, [project]) })
+        const { stopped, removed } = await builds.stopAll(await requireReader(c), idIn(c), await c.req.json())
         return c.json({ stopped, removed })
       })
 
-      app.post('/factory/work-orders/:id/leave-line', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const id = idIn(c)
-        const { requestId: request } = actionBody.parse(await c.req.json())
-        return c.json({ workOrder: await store.onceFor(reader, recordScope('workOrders', id), `leave-line:${id}:${records.replayKey(reader, request)}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
-      })
+      app.post('/factory/holds/:id/go-on', async c => c.json({ hold: (await builds.goOn(await requireReader(c), idIn(c), await c.req.json())).hold }))
+
+      app.post('/factory/work-orders/:id/leave-line', async c => c.json({ workOrder: (await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())).workOrder }))
     },
   }
 }

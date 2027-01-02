@@ -1,0 +1,49 @@
+import { newId, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { RunState, WorkAttempt, WorkLine } from '../../../../shared/index.ts'
+
+export const BUILD_ENDED_TOPIC = 'factory.build_ended'
+
+export type BuildEnded = { accountId: AccountId; workOrder: string; attempt: string | null; askedBy: RunId; state: 'done' | 'failed' | 'stopped' | 'lost' | 'refused'; reason: string | null }
+
+const ENDS: ReadonlySet<RunState> = new Set<BuildEnded['state'] & RunState>(['done', 'failed', 'stopped', 'lost'])
+
+const isEnd = (state: RunState): state is BuildEnded['state'] & RunState => ENDS.has(state)
+
+const tell = ({ outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, ended: BuildEnded): Promise<void> => outbox.add(tx, BUILD_ENDED_TOPIC, newId('bend', clock.now().getTime()), ended)
+
+export async function tellAttempt(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, before: Pick<WorkAttempt, 'state'>, { id, order, state, reason }: WorkAttempt): Promise<void> {
+  if (before.state === state || !isEnd(state)) return
+  const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>('select asked_run from factory_attempts where account_id = $1 and id = $2', [accountId, id])
+  if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: id, askedBy: row.asked_run, state, reason })
+}
+
+export async function takeOut(tx: Tx, accountId: AccountId, press: string, order: string): Promise<RunId | null> {
+  const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>(
+    `update factory_presses set waiting = (select coalesce(jsonb_agg(one order by place), '[]') from jsonb_array_elements(waiting) with ordinality as listed(one, place) where one->>'order' <> $3)
+     where account_id = $1 and id = $2 and ended_at is null and waiting @> $4 returning asked_run`,
+    [accountId, press, order, JSON.stringify([{ order }])],
+  )
+  return row?.asked_run ?? null
+}
+
+export async function tellLeft(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, order: string, press: string): Promise<void> {
+  const askedBy = await takeOut(tx, accountId, press, order)
+  if (askedBy) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy, state: 'stopped', reason: 'left_line' })
+}
+
+export async function tellLine(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, order: string, before: WorkLine, now: WorkLine | null, attempt: string | null, ended?: WorkLine['why'] | null): Promise<void> {
+  if (now?.press !== before.press) {
+    const { rowCount } = await tx.query('select 1 from factory_attempts where account_id = $1 and id = $2 and press = $3', [accountId, attempt, before.press])
+    if (rowCount) await takeOut(tx, accountId, before.press, order)
+    else if (ended?.kind === 'refused') {
+      const askedBy = await takeOut(tx, accountId, before.press, order)
+      if (askedBy) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy, state: 'refused', reason: ended.reason })
+    }
+    else await tellLeft(platform, tx, accountId, order, before.press)
+    return
+  }
+  const { why } = now
+  if (why.kind !== 'refused' || (before.why.kind === 'refused' && before.why.reason === why.reason)) return
+  const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>('select asked_run from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, before.press])
+  if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy: row.asked_run, state: 'refused', reason: why.reason })
+}
