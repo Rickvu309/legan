@@ -1,7 +1,7 @@
 import { extractImages, getDocumentProxy } from 'unpdf'
 import type { ExportableDocument } from './docx.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
-import type { Block, Deck } from './model.ts'
+import type { Block, Deck, DocumentBody } from './model.ts'
 
 export const SAMPLE: Deck = {
   slides: [
@@ -95,3 +95,37 @@ export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
   const outline = ((await pdf.getOutline()) ?? []) as { title: string }[]
   return { pages, text: pages.join(' '), links, items, info: (await pdf.getMetadata()).info as Record<string, unknown>, outline: outline.map(o => o.title) }
 }
+
+export const EDITOR: DocumentBody = [
+  { id: 'b1', type: 'h', level: 1, text: 'Báo cáo thẩm định' },
+  { id: 'b2', type: 'h', text: 'I. Tóm tắt' },
+  { id: 'b3', type: 'h', level: 3, text: 'Chi tiết' },
+  { id: 'b4', type: 'p', text: 'Doanh thu đạt 1.250 tỷ đồng, tăng 18%.' },
+  { id: 'b5', type: 'p', text: 'Đậm, nghiêng, gạch, gạch chân, mã và liên kết.', html: '<b>Đậm</b>, <i>nghiêng</i>, <s>gạch</s>, <u>gạch chân</u>, <code>mã</code> và <a href="https://legan.app/a?b=1&amp;c=2">liên kết</a>.' },
+  { id: 'b6', type: 'p', text: 'Dòng một\nDòng hai' },
+  { id: 'b7', type: 'p', text: '' },
+  { id: 'b8', type: 'li', text: 'Ý thứ nhất' },
+  { id: 'b9', type: 'li', text: 'Ý thứ hai', html: '<b>Ý</b> thứ hai' },
+  { id: 'b10', type: 'check', done: true, text: 'Đã rà soát' },
+  { id: 'b11', type: 'check', done: false, text: '' },
+  { id: 'b12', type: 'ol', text: 'Bước một' },
+  { id: 'b13', type: 'ol', text: 'Bước hai' },
+  { id: 'b14', type: 'quote', text: 'Bảo mật, đặc quyền luật sư và khách hàng.' },
+  { id: 'b15', type: 'callout', text: 'Cần đối chiếu bản gốc.' },
+  { id: 'b16', type: 'code', text: 'const a = `x`\n  return **a**' },
+  { id: 'b17', type: 'table', text: '', rows: [['Rủi ro', 'Mức độ'], ['Mất quyền | gia hạn', 'Cao'], ['', 'Dòng 1\nDòng 2']] },
+  { id: 'b18', type: 'issue', ref: 'MKT-1' },
+  { id: 'b19', type: 'doc', ref: 'q1 brief/2026' },
+  { id: 'b20', type: 'ol', text: 'Danh sách mới' },
+]
+
+export const EVERY_BLOCK: DocumentBody = [
+  { type: 'h', id: 'a', level: 1, text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b', text: 'Giá * và _ và [x]', html: 'Giá <b>*</b> và _ và [x]' },
+  { type: 'li', id: 'c', text: 'Một' }, { type: 'ol', id: 'd', text: 'Hai' }, { type: 'check', id: 'e', done: true, text: 'Ba' }, { type: 'quote', id: 'f', text: 'Trích\ndẫn' }, { type: 'callout', id: 'g', text: 'Lưu ý' },
+  { type: 'code', id: 'h', text: 'a = 1\n  b' }, { type: 'table', id: 'i', rows: [['Quý', 'Số | tiền'], ['Q1', '1.250']], cellHtml: [[null, null], ['<i>Q1</i>', null]] }, { type: 'issue', id: 'j', ref: 'MKT-1' }, { type: 'doc', id: 'k', ref: 'doc-1' },
+]
+
+export const STEPS: DocumentBody = [
+  { type: 'ol', id: 'a', text: 'Lock the door.' }, { type: 'p', id: 'b', text: 'The spare key is at the front desk.' },
+  { type: 'ol', id: 'c', text: 'Water the plants.' }, { type: 'ol', id: 'd', text: 'Turn off the lights.' },
+]
