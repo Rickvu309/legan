@@ -79,6 +79,7 @@ export interface SettingsRowProps extends Omit<HTMLAttributes<HTMLElement>, 'onC
   locked?: boolean | ReactNode
   disabled?: boolean
   tone?: 'neutral' | 'danger'
+  field?: boolean
   size?: 'sm' | 'md'
   htmlFor?: string
   href?: string
@@ -88,7 +89,7 @@ export interface SettingsRowProps extends Omit<HTMLAttributes<HTMLElement>, 'onC
 }
 
 export function SettingsRow({
-  label, description, control, children, icon, locked, disabled = false, tone = 'neutral', size = 'md',
+  label, description, control, children, icon, locked, disabled = false, tone = 'neutral', field = false, size = 'md',
   htmlFor, href: hrefProp, to, onClick, className = '', ...props
 }: SettingsRowProps) {
   const { routeHref } = useDesignSystem()
@@ -99,7 +100,7 @@ export function SettingsRow({
   const right = locked
     ? <span className="setlist-locked">{locked === true ? 'Available on Enterprise' : locked}</span>
     : (control ?? children)
-  const classes = ['setlist-row', off && 'is-disabled', tone === 'danger' && 'is-danger', size === 'sm' && 'is-compact', className]
+  const classes = ['setlist-row', off && 'is-disabled', tone === 'danger' && 'is-danger', size === 'sm' && 'is-compact', field && 'is-field', className]
   return (
     <Tag {...props} className={classes.filter(Boolean).join(' ')} aria-disabled={off || undefined}
       type={Tag === 'button' ? 'button' : undefined} disabled={Tag === 'button' && off || undefined}

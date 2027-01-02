@@ -69,6 +69,34 @@
   --composer-edge: inset 0 0 0 1px var(--field);
   --composer-edge-focus: inset 0 0 0 1px var(--accent-text);
   --composer-type: var(--weight-regular) var(--text-sm)/1 var(--font-sans);
+  --settings-box: border-box;
+  --settings-gutter: auto;
+  --settings-width: 700px;
+  --settings-most: calc(100% - 2 * var(--space-4));
+  --settings-top: var(--space-10);
+  --settings-end: var(--space-12);
+  --settings-inset: 0;
+  --settings-first: 28px;
+  --settings-between: 28px;
+  --settings-tight: var(--space-2);
+  --settings-head-end: 0;
+  --settings-row: 54px;
+  --settings-row-pad: var(--space-3);
+  --settings-compact: 44px;
+  --settings-compact-pad: var(--space-2);
+  --settings-label: 18px;
+  --settings-control-shrink: 1;
+  --settings-control-most: 50%;
+  --settings-control-align: end;
+}
+@media (width <= 760px) {
+  :root[data-look="factory"] {
+    --settings-top: var(--space-5);
+    --settings-end: var(--space-10);
+    --settings-first: var(--space-5);
+    --settings-between: var(--space-5);
+    --settings-head-text: 100%;
+  }
 }
 :root[data-look="factory"] del { --caption: var(--muted); }
 @media (width >= 900px) {

@@ -1,29 +1,16 @@
-.fac-set.setlist-page, .fac-off.setlist-page, .fac-computers .s-page.setlist-page { box-sizing: border-box; width: 700px; max-width: calc(100% - 2 * var(--space-4)); padding: var(--space-10) 0 var(--space-12); }
+.fac-off.setlist-page { --settings-width: 480px; --settings-top: 18vh; --settings-end: var(--space-12); --settings-first: 28px; --settings-tight: var(--space-3); --settings-compact: 54px; --settings-compact-pad: var(--space-3); }
+.fac-computers .setlist-page { --settings-label: 16px; }
 .fac-computers .s-page.setlist-page:has(> .s-backlink) { padding-top: var(--space-6); }
-:is(.fac-set, .fac-off, .fac-computers) :is(.setlist-page-head, .setlist-page-head.has-icon, .setlist-head) { padding-inline: 0; }
-.fac-computers .s-page .s-backlink { margin-inline-start: 0; }
-:is(.fac-set, .fac-off) .setlist-page-head + :is(.setlist-section, .setlist-card, .fac-set-labels), .fac-computers .setlist-page-head + :is(.setlist-section, .setlist-card) { margin-top: 28px; }
-:is(.fac-set, .fac-computers) :is(.setlist-section, .setlist-card) + :is(.setlist-section, .setlist-card) { margin-top: 28px; }
-:is(.fac-set, .fac-computers) .setlist-section { gap: var(--space-2); }
-:is(.fac-set, .fac-computers) .setlist-section > .setlist-card + .setlist-card { margin-top: 0; }
-:is(.fac-set, .fac-computers) .setlist-head { margin-bottom: 0; }
-:is(.fac-set, .fac-off, .fac-computers) .setlist-card.is-flush > .setlist-row { min-height: 54px; padding-block: var(--space-3); }
-:is(.fac-set, .fac-computers) .setlist-card.is-flush > .setlist-row.is-compact { min-height: 44px; padding-block: var(--space-2); }
+.fac-set .setlist-page-head + .fac-set-labels { margin-top: 28px; }
 
-.fac-set-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .fac-set-out { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
 .fac-set-out p { max-width: 220px; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); line-height: 16px; color: var(--caption); }
 .fac-set-leaves { margin-inline-start: auto; color: var(--caption); }
 .fac-set-labels { display: flex; flex-direction: column; gap: var(--space-2); }
-.fac-set .fac-set-detail .setlist-text { flex: 0 1 224px; }
-.fac-set .fac-set-detail .setlist-control { flex: 1; max-width: none; }
-.fac-off.setlist-page { width: 480px; padding-top: 18vh; }
 
 .fac-set :is(.setlist-desc, .setlist-page-desc) { overflow-wrap: anywhere; }
 .fac-set .setlist-page-title { font-weight: var(--weight-semibold); }
 .fac-set .fac-set-wrap { min-width: 0; overflow-wrap: anywhere; }
-.fac-set .setlist-label { line-height: 18px; }
-.fac-set .setlist-control { flex-shrink: 1; max-width: 50%; text-align: end; }
 .fac-set-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
 .fac-set-go { flex: none; color: var(--caption); }
 .fac-set-part { display: block; overflow-wrap: anywhere; }
@@ -87,16 +74,11 @@
   .fac-set-moves-by { min-width: 0; text-align: start; }
 }
 @container settings-card (max-width: 400px) {
-  .fac-set .setlist-control { max-width: 100%; text-align: start; }
   .fac-set-go { display: none; }
 }
 @media (max-width: 760px) {
-  .fac-set.setlist-page, .fac-computers .s-page.setlist-page { padding: var(--space-5) 0 var(--space-10); }
-  .fac-off.setlist-page { padding-top: 12vh; }
-  :is(.fac-set, .fac-computers) :is(.setlist-page-head, .setlist-section, .setlist-card) + :is(.setlist-section, .setlist-card, .fac-set-labels) { margin-top: var(--space-5); }
-  :is(.fac-set, .fac-computers) .setlist-page-head:not(.has-icon) .setlist-page-text { flex-basis: 100%; }
-  .fac-set .fac-set-detail { flex-wrap: wrap; gap: var(--space-2); }
-  .fac-set .fac-set-detail :is(.setlist-text, .setlist-control) { flex: 1 0 100%; }
+  .fac-off.setlist-page { --settings-top: 12vh; }
+  .fac-set .setlist-page-head + .fac-set-labels { margin-top: var(--space-5); }
 }
 @media (pointer: coarse) {
   .btn.fac-set-field, .icon-btn.fac-set-grip { min-height: var(--control-touch); }

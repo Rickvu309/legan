@@ -297,8 +297,8 @@ const fits = (id: string, width: number, row: string): Story => ({
 
 export const At390 = fits('pages-factory-settings--worst', 390, '.fac-set-phase')
 export const At320 = fits('pages-factory-settings--worst', 320, '.fac-set-phase')
-export const GeneralAt390 = fits('pages-factory-settings--worst-general', 390, '.fac-set-detail')
-export const GeneralAt320 = fits('pages-factory-settings--worst-general', 320, '.fac-set-detail')
+export const GeneralAt390 = fits('pages-factory-settings--worst-general', 390, '.is-field')
+export const GeneralAt320 = fits('pages-factory-settings--worst-general', 320, '.is-field')
 export const LabelsAt390 = fits('pages-factory-settings--worst-labels', 390, '.fac-set-dot')
 export const LabelsAt320 = fits('pages-factory-settings--worst-labels', 320, '.fac-set-dot')
 
