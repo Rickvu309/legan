@@ -43,7 +43,7 @@ const moved = (now: number, read: number) => new ToolRefused(`This document has 
 
 function fitting(text: string): string {
   const bytes = Buffer.byteLength(text)
-  if (bytes > MOST_BYTES * 1000) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. An agent can save at most ${MOST_BYTES / 1_000} KB of Markdown in one text, so nothing was saved. Split it in two.`)
+  if (bytes > MOST_BYTES) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. An agent can save at most ${MOST_BYTES / 1_000} KB of Markdown in one text, so nothing was saved. Split it in two.`)
   return text
 }
 
@@ -87,7 +87,7 @@ export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Cl
       const doc = await store.read(reader.workspace, id, { tx })
       if (!doc) throw notFound()
       if (!('body' in doc.content)) throw new ToolRefused('This is a deck. Only the text of a document can be changed here, so nothing was saved.')
-      if (doc.rev !== revision && revision < 0) throw moved(doc.rev, revision)
+      if (doc.rev !== revision) throw moved(doc.rev, revision)
       const { body } = doc.content
       const links = body.filter(isLink)
       const open = new Set<object>(links.length ? await keepOpen(links) : [])
