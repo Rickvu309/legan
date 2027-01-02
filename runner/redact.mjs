@@ -32,7 +32,6 @@ const inWords = token => token.length <= MOST_WORDS && WORDS.test(token)
 const longestFirst = secrets => secrets.filter(Boolean).sort((a, b) => b.length - a.length)
 const URL_LOGIN = /\b([a-z][a-z0-9+.-]{0,60}:\/\/)[^\s/@:"'`;()]*:[^\s/@"'`;()]{1,200}@/gi
 
-export const keyPatterns = [...WHOLE, SIGNED, BEARER, WORDS, URL_LOGIN].map(({ source, flags }) => ({ source, flags }))
 
 export function redact(text, secrets = []) {
   let clean = String(text)
