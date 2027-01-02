@@ -276,7 +276,7 @@ test('every row of the shared table of document rights holds for a call of a too
     await b.put(owner.workspace, [
       ['teams', 'listed', doors('open', person)], ['teams', 'open', doors('open')], ['teams', 'private', doors('invite')], ['teams', 'joined', doors('private', person)],
       ...Object.entries({
-        mine: place('private', person), shared: place('open'), closed: place('private'), solo: place(null, person), mineOpen: place('open', person), mineJoined: place('joined', person),
+        mine: place('private', person), shared: place('open'), closed: place('private'), solo: place(null, person), soloToo: place(null), mineOpen: place('open', person), mineJoined: place('joined', person),
         inner: place('joined'), lost: place('gone', person), lostToo: place('gone'), unset: place(undefined, person), unsetToo: place(undefined),
       }).map(([id, data]) => ['projects', id, data] as const),
     ])

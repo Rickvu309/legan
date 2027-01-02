@@ -145,9 +145,9 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
         async also(tx, run) {
           const going = await goingOn(tx, actor, issue, sessionId)
           if (going) throw new AtWork(going)
+          if (program && model) await requireModel(tx, actor, { model, machine, source: run.choice?.source ?? null }, program)
           if (run.state === 'queued' && run.queuedCause && run.queuedCause !== FULL) throw new ToolRefused(`${run.queuedReason ?? 'No computer can do this now.'} Nothing was started.`)
           await requireNew(runs, tx, actor, run.id)
-          if (program && model) await requireModel(tx, actor, { model, machine, source: run.choice?.source ?? null }, program)
         },
       })
     } catch (error) {
