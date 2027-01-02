@@ -5,8 +5,8 @@ import { clients } from './clients.ts'
 import { consent } from './consent.ts'
 import { discovery } from './discovery.ts'
 import { pages } from './pages.ts'
-import type { Parts } from './parts.ts'
-import { createStore, type Grant, type Level } from './store.ts'
+import { createParts } from './parts.ts'
+import type { Grant, Level } from './store.ts'
 import { tokens } from './tokens.ts'
 
 export type { Grant, Level }
@@ -21,10 +21,9 @@ export const grants: Module<GrantsHandle> = {
   name: 'grants',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
-    const { host } = platform.config.mcp
-    const store = createStore(platform)
-    const parts: Parts = { platform, identity: use(identity), records: use(workspace), store, address: host && `https://${host}/mcp` }
-    platform.every(SWEEP_EVERY_MS, store.sweep)
+    const parts = createParts({ platform, identity: use(identity), records: use(workspace) })
+    const { store, apps } = parts
+    platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep()]))
     return {
       hold: async () => null,
       routes(app) {
