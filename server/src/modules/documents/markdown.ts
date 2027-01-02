@@ -9,6 +9,7 @@ import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { nextNumber } from './docxText.ts'
+import { inOrder, type InOrder } from './inOrder.ts'
 import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
 import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
@@ -21,6 +22,7 @@ type Paragraph = Extract<RootContent, { type: 'paragraph' }>
 type PhrasingContent = Paragraph['children'][number]
 type Table = Extract<RootContent, { type: 'table' }>
 type Definition = Extract<RootContent, { type: 'definition' }>
+type List = Extract<RootContent, { type: 'list' }>
 type BlockContent = RootContent
 
 type Draft = Block extends infer B ? (B extends Block ? Omit<B, 'id' | 'by'> : never) : never
@@ -149,7 +151,13 @@ function guard(markdown: string): Problem | null {
   return null
 }
 
-type Walk = { src: string; defs: Map<string, string>; out: Draft[]; misplaced?: string }
+export const DROPPED = ['image', 'rule', 'note', 'html', 'link', 'language', 'cells'] as const
+export type Dropped = (typeof DROPPED)[number]
+export type ReadBody = { ok: true; value: DocumentBody; dropped?: Dropped[]; lost?: string[] } | Extract<Result<DocumentBody>, { ok: false }>
+
+type Walk = { src: string; defs: Map<string, string>; out: Draft[]; dropped: Set<Dropped>; used: Set<string>; notes: string[]; inCell?: boolean; misplaced?: string }
+
+const walkOf = (src: string, defs = new Map<string, string>()): Walk => ({ src, defs, out: [], dropped: new Set(), used: new Set(), notes: [] })
 
 function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
@@ -159,7 +167,8 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
     switch (node.type) {
       case 'text': {
         const text = node.value.replace(/(?:(?<![ \t])[ \t]+)?\n[ \t]*/g, ' ')
-        pushRun(runs, runs.at(-1)?.text.endsWith('\n') ? text.trimStart() : text, withHtml())
+        const isMeant = walk.src[node.position?.start.offset ?? -1] === '&'
+        pushRun(runs, runs.at(-1)?.text.endsWith('\n') && !isMeant ? text.replace(/^[ \t]+/, '') : text, withHtml())
         return
       }
       case 'break': pushRun(runs, '\n', withHtml()); return
@@ -169,24 +178,33 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
       case 'delete': for (const c of node.children) visit(c, { ...marks, s: 1 }); return
       case 'link': {
         const href = safeHref(node.url)
+        if (!href) walk.dropped.add('link')
         for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
         return
       }
       case 'linkReference': {
         const href = safeHref(walk.defs.get(node.identifier.toLowerCase()))
+        if (!href) walk.dropped.add('link')
+        walk.used.add(node.identifier.toLowerCase())
         for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
         return
       }
-      case 'image': case 'imageReference': if (node.type === 'image' && pictureOf(node)) walk.misplaced ??= node.url; pushRun(runs, node.alt ?? '', withHtml()); return
+      case 'image': case 'imageReference':
+        if (node.type === 'image' && pictureOf(node)) walk.misplaced ??= node.url
+        else walk.dropped.add('image')
+        if (node.type === 'imageReference') walk.used.add(node.identifier.toLowerCase())
+        pushRun(runs, node.alt ?? '', withHtml())
+        return
       case 'html': {
-        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9])([^>]*)>$/.exec(node.value.trim())
-        if (!m) return
+        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9])([^>]*)>$/.exec((walk.inCell ? node.value.replace(/\\\|/g, '|') : node.value).trim())
+        if (!m) { walk.dropped.add('html'); return }
         const [, close, rawTag, attrs] = m
         const tag = (rawTag as string).toLowerCase()
         if (tag === 'br') { if (!close) pushRun(runs, '\n', withHtml()); return }
         if (close) { html.close(tag); return }
-        if (/\/\s*$/.test(attrs ?? '') || !markOfTag(tag)) return
+        if (/\/\s*$/.test(attrs ?? '') || !markOfTag(tag)) { walk.dropped.add('html'); return }
         html.open(tag, attrs ?? '')
+        if (markOfTag(tag) === 'href' && !html.marks().href) walk.dropped.add('link')
         return
       }
       default: return
@@ -225,8 +243,11 @@ function legan(node: Paragraph): Draft | null {
 }
 
 function tableCells(node: Table, walk: Walk): Run[][][] {
+  walk.inCell = true
   const rows = node.children.map(row => row.children.map(cell => phrasing(cell.children, walk)))
+  walk.inCell = false
   const width = Math.max(1, rows[0]?.length ?? 1)
+  if (rows.some(row => row.slice(width).some(runs => textOf(runs).trim()))) walk.dropped.add('cells')
   return rows.map(r => Array.from({ length: width }, (_, c) => r[c] ?? []))
 }
 
@@ -263,13 +284,17 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
     }
     case 'html': {
       if (/^<br\s*\/?>$/i.test(node.value.trim())) { push({ type: as?.type ?? 'p', text: '' }); return }
+      walk.dropped.add('html')
       const tagsEnd = node.value.lastIndexOf('>') + 1
       const words = node.value.slice(0, tagsEnd).replace(/<[^>]*>/g, ' ') + node.value.slice(tagsEnd)
       const runs = phrasing([{ type: 'text', value: words.replace(/\s+/g, ' ').trim() }], walk)
       if (textOf(runs)) push({ type: as?.type ?? 'p', ...inlineFields(runs) })
       return
     }
-    case 'code': push({ type: 'code', text: node.value }); return
+    case 'code':
+      if (node.lang && node.lang !== REPORT_CHART) walk.dropped.add('language')
+      push({ type: 'code', text: node.value })
+      return
     case 'table': push({ type: 'table', ...tableFields(tableCells(node, walk)) }); return
     case 'blockquote': {
       if (!node.children.length) { push({ type: as?.type ?? 'quote', text: '' }); return }
@@ -291,36 +316,40 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
       })
       return
     }
-    case 'list': {
-      node.children.forEach((item, at) => {
-        const number = (node.start ?? 1) + at
-        const [first, ...rest] = item.children
-        let checked = item.checked
-        let lead: Run[] = []
-        let tail = rest
-        if (first?.type === 'paragraph') {
-          const only = first.children.length === 1 ? first.children[0] : undefined
-          if ((checked === null || checked === undefined) && only?.type === 'text' && /^\[( |x|X)\]$/.test(only.value) && startsUnescaped(first, walk, '[')) checked = only.value !== '[ ]'
-          else lead = phrasing(first.children, walk)
-        } else if (first) tail = item.children
-        const extra: (BlockContent | RootContent)[] = []
-        for (const child of tail) {
-          if (child.type === 'paragraph' && !extra.length) {
-            const more = phrasing(child.children, walk)
-            if (lead.length) for (const run of [{ text: '\n' }, ...more]) pushRun(lead, run.text, run)
-            else lead = more
-          } else extra.push(child)
-        }
-        const fields = inlineFields(lead)
-        if (checked !== null && checked !== undefined) push({ type: 'check', done: checked, ...fields })
-        else if (!node.ordered) push({ type: 'li', ...fields })
-        else push({ type: 'ol', ...(walk.out.at(-1)?.type !== 'ol' && number > 1 && number <= LIMITS.listStart && { start: number }), ...fields })
-        for (const child of extra) flow(child, walk, null)
-      })
-      return
-    }
+    case 'list': node.children.forEach((_, at) => listItem(node, at, walk)); return
+    case 'thematicBreak': walk.dropped.add('rule'); return
+    case 'definition': walk.notes.push(node.identifier.toLowerCase()); return
     default: return
   }
+}
+
+function listItem(node: List, at: number, walk: Walk) {
+  const item = node.children[at]
+  if (!item) return
+  const push = (d: Draft) => walk.out.push(d)
+  const number = (node.start ?? 1) + at
+  const [first, ...rest] = item.children
+  let checked = item.checked
+  let lead: Run[] = []
+  let tail = rest
+  if (first?.type === 'paragraph') {
+    const only = first.children.length === 1 ? first.children[0] : undefined
+    if ((checked === null || checked === undefined) && only?.type === 'text' && /^\[( |x|X)\]$/.test(only.value) && startsUnescaped(first, walk, '[')) checked = only.value !== '[ ]'
+    else lead = phrasing(first.children, walk)
+  } else if (first) tail = item.children
+  const extra: (BlockContent | RootContent)[] = []
+  for (const child of tail) {
+    if (child.type === 'paragraph' && !extra.length) {
+      const more = phrasing(child.children, walk)
+      if (lead.length) for (const run of [{ text: '\n' }, ...more]) pushRun(lead, run.text, run)
+      else lead = more
+    } else extra.push(child)
+  }
+  const fields = inlineFields(lead)
+  if (checked !== null && checked !== undefined) push({ type: 'check', done: checked, ...fields })
+  else if (!node.ordered) push({ type: 'li', ...fields })
+  else push({ type: 'ol', ...(walk.out.at(-1)?.type !== 'ol' && number > 1 && number <= LIMITS.listStart && { start: number }), ...fields })
+  for (const child of extra) flow(child, walk, null)
 }
 
 function contentKey(b: Block | Draft): string {
@@ -328,7 +357,74 @@ function contentKey(b: Block | Draft): string {
   return nfc(JSON.stringify(canonical(rest as Draft)))
 }
 
-export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOptions = {}): Result<DocumentBody> {
+type Segment = { node: RootContent; at: number; text: string; number: number }
+
+function segmentsOf(tree: Root, source: string): Segment[] {
+  const textOfNode = ({ position }: RootContent | List['children'][number]) => source.slice(position?.start.offset, position?.end.offset).trimEnd()
+  return tree.children.flatMap((node): Segment[] => {
+    if (node.type !== 'list') return [{ node, at: 0, text: textOfNode(node), number: 0 }]
+    return node.children.map((item, at) => ({ node, at, text: textOfNode(item), number: node.ordered ? (node.start ?? 1) + at : 0 }))
+  })
+}
+
+const stepText = (text: string) => `\0step${text.replace(/^\d+[.)]/, '')}`
+const pictureText = ({ file, alt }: { file: string; alt: string }) => `\0picture:${file}\0${oneLine(alt)}`
+
+function cameAs({ node, text, number }: Segment): string {
+  if (number || (node.type === 'list' && node.ordered)) return stepText(text)
+  const [only, ...rest] = node.type === 'paragraph' ? node.children : []
+  const picture = only && !rest.length ? pictureOf(only) : null
+  return picture ? pictureText(picture) : text
+}
+
+function wasGivenAs({ block, text }: Piece, charts: boolean): string {
+  if (block.type === 'picture') return pictureText(block)
+  if (block.type === 'table' && reportChartIn(block) && !charts) return '\0chart'
+  return block.type === 'ol' ? stepText(nfc(text).trimEnd()) : nfc(text).trimEnd()
+}
+
+function formattedFirst(given: readonly Piece[], texts: readonly string[], { same, instead }: InOrder): Map<number, number> {
+  const kept = new Map(same)
+  const segmentOf = new Map([...same].map(([segment, from]) => [from, segment]))
+  const changed = new Set(instead.values())
+  const rank = (from: number) => (given[from]?.isWhole ? 2 : 0) + (segmentOf.has(from) ? 0 : 1)
+  let open = new Map<string, number[]>()
+  const settle = (equal: readonly number[]) => {
+    const segments = equal.flatMap(from => segmentOf.get(from) ?? [])
+    const chosen = equal.toSorted((a, b) => rank(a) - rank(b)).slice(0, segments.length).toSorted((a, b) => a - b)
+    for (const [at, segment] of segments.entries()) kept.set(segment, chosen[at] ?? 0)
+  }
+  for (const [from, text] of texts.entries()) {
+    const equal = open.get(text) ?? []
+    if (segmentOf.has(from) || changed.has(from)) {
+      for (const [other, all] of open) if (other !== text || changed.has(from)) settle(all)
+      open = new Map()
+    }
+    if (changed.has(from)) continue
+    equal.push(from)
+    open.set(text, equal)
+  }
+  for (const equal of open.values()) settle(equal)
+  return kept
+}
+
+function sameContent(left: ReadonlySet<number>, previous: DocumentBody): (key: string) => number | undefined {
+  const pool = Map.groupBy(left, from => contentKey(previous[from] as Block))
+  return key => {
+    const all = pool.get(key)
+    let next = all?.shift()
+    while (next !== undefined && !left.has(next)) next = all?.shift()
+    return next
+  }
+}
+
+function startingAt(block: Extract<Block, { type: 'ol' }>, number: number, given: number): Block {
+  if (number === (block.start ?? 1) || (block.start !== undefined && number === given)) return block
+  const { start: _start, ...rest } = block
+  return { ...rest, ...(number > 1 && number <= LIMITS.listStart && { start: number }) }
+}
+
+export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOptions = {}): ReadBody {
   if (typeof markdown !== 'string') return { ok: false, problems: [problem('report.md', 'must be text')] }
   const source = nfc(withoutControls(markdown.replace(/\r\n?/g, '\n')))
   const refused = guard(source)
@@ -336,29 +432,48 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const tree = parseTree(source)
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
-  const walk: Walk = { src: source, defs, out: [] }
-  for (const node of tree.children) {
-    if (!options.reportCharts || node.type !== 'code' || node.lang !== REPORT_CHART) { flow(node, walk, null); continue }
-    const chart = readReportChart(node.value)
-    walk.out.push(chart.success ? { type: 'table', ...reportChartTable(chart.data) } : { type: 'code', text: node.value })
-  }
-
-  if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
 
   const previous = options.previous ?? []
-  const pictures = previous.filter(b => b.type === 'picture')
+  const given = piecesOf(previous)
+  const segments = segmentsOf(tree, source)
+  const texts = given.map(piece => wasGivenAs(piece, options.reportCharts === true))
+  const order = inOrder(texts, segments.map(cameAs))
+  const { instead } = order
+  const same = formattedFirst(given, texts, order)
+  const left = new Set(previous.keys())
+  for (const from of same.values()) left.delete(from)
+
+  const walk = walkOf(source, defs)
+  const found: { segment: number; from: number | undefined }[] = []
+  for (const [segment, { node, at }] of segments.entries()) {
+    const from = same.get(segment)
+    const block = from === undefined ? undefined : previous[from]
+    const chart = !block && options.reportCharts && node.type === 'code' && node.lang === REPORT_CHART ? readReportChart(node.value) : null
+    if (block) walk.out.push(block)
+    else if (chart) walk.out.push(chart.success ? { type: 'table', ...reportChartTable(chart.data) } : { type: 'code', text: node.type === 'code' ? node.value : '' })
+    else if (node.type === 'list') listItem(node, at, walk)
+    else flow(node, walk, null)
+    while (found.length < walk.out.length) found.push({ segment, from })
+  }
+  if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
+
+  const pictures = [...left].flatMap(from => (previous[from]?.type === 'picture' ? [previous[from]] : []))
+  const contents = sameContent(left, previous)
   for (const [at, draft] of walk.out.entries()) {
-    if (draft.type !== 'picture') continue
-    const known = pictures.findIndex(b => b.file === draft.file)
-    const [kept] = known < 0 ? [] : pictures.splice(known, 1)
-    if (!kept) return { ok: false, problems: [problem(`picture:${draft.file}`, 'is not in the text you were given, or is there fewer times. You can keep, move or remove a picture that is there, but only a person can add one')] }
-    walk.out[at] = { ...draft, width: kept.width, height: kept.height }
+    const one = found[at]
+    if (!one || one.from !== undefined) continue
+    if (draft.type === 'picture') {
+      const known = pictures.findIndex(b => b.file === draft.file)
+      const [kept] = known < 0 ? [] : pictures.splice(known, 1)
+      if (!kept) return { ok: false, problems: [problem(`picture:${draft.file}`, 'is not in the text you were given, or is there fewer times. You can keep, move or remove a picture that is there, but only a person can add one')] }
+      walk.out[at] = { ...draft, width: kept.width, height: kept.height }
+    }
+    const key = contentKey(draft)
+    const beside = instead.get(one.segment)
+    one.from = beside !== undefined && left.has(beside) && contentKey(previous[beside] as Block) === key ? beside : contents(key)
+    if (one.from !== undefined) left.delete(one.from)
   }
-  const pool = new Map<string, Block[]>()
-  for (const b of previous) {
-    const key = contentKey(b)
-    pool.set(key, [...(pool.get(key) ?? []), b])
-  }
+
   const taken = new Set(previous.map(b => b.id))
   let seq = 0
   const fresh = options.newBlockId ?? (() => {
@@ -366,19 +481,23 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
     while (taken.has(candidate)) candidate = `md${++seq}`
     return candidate
   })
-  const blocks = walk.out.map(draft => {
-    const match = pool.get(contentKey(draft))?.shift()
-    if (match?.type === 'ol' && draft.type === 'ol') {
-      const { start: _start, ...kept } = match
-      return { ...kept, ...(draft.start && { start: draft.start }) }
-    }
-    if (match) return match
+  const blocks = walk.out.map((draft, at) => {
+    const { segment = 0, from } = found[at] ?? {}
+    const isFirst = walk.out[at - 1]?.type !== 'ol'
+    const kept = from === undefined ? undefined : previous[from]
+    if (kept?.type === 'ol' && draft.type === 'ol' && isFirst) return startingAt(kept, draft === kept ? segments[segment]?.number ?? 1 : draft.start ?? 1, given[from ?? 0]?.number ?? 1)
+    if (kept) return kept
     const id = fresh()
     taken.add(id)
-    return { id, ...draft, ...(options.by !== undefined ? { by: options.by } : {}) } as Block
+    const before = previous[instead.get(segment) ?? -1]
+    const start = draft.type === 'ol' && !isFirst && before?.type === 'ol' ? before.start : undefined
+    return { id, ...draft, ...(start !== undefined && { start }), ...(options.by !== undefined ? { by: options.by } : {}) } as Block
   })
   const parsed = DocumentBodySchema.safeParse(blocks)
-  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, problems: problemsOf(parsed.error, 'block') }
+  if (!parsed.success) return { ok: false, problems: problemsOf(parsed.error, 'block') }
+  if (walk.notes.some(name => name.startsWith('^') || !walk.used.has(name))) walk.dropped.add('note')
+  const lost = [...left].flatMap(from => { const piece = given[from]; return piece && !piece.isWhole ? [piece.text] : [] })
+  return { ok: true, value: parsed.data, ...(walk.dropped.size && { dropped: [...walk.dropped] }), ...(lost.length && { lost }) }
 }
 
 function canonical(b: Draft): Draft {
@@ -424,9 +543,13 @@ const MD_OPEN: Record<Exclude<Mark, 'href' | 'code'>, string> = { b: '**', i: '*
 const MD_CLOSE: Record<Exclude<Mark, 'href' | 'code'>, string> = { b: '**', i: '*', s: '~~', u: '</u>' }
 const MD_ORDER: Exclude<Mark, 'code'>[] = ['href', 'b', 'i', 's', 'u']
 
-function splitBreaks(text: string, at: { start: boolean; end: boolean }, encode: (part: string, at: { start: boolean; end: boolean }) => string): string {
-  const parts = text.split('\n')
-  return parts.map((part, i) => encode(part, { start: at.start && i === 0, end: at.end && i === parts.length - 1 })).join('<br>')
+function splitBreaks(runs: readonly Run[], n: number): string {
+  const parts = (runs[n]?.text ?? '').split('\n')
+  const isAfterBreak = runs[n - 1]?.text.endsWith('\n')
+  return parts.map((part, i) => {
+    const text = escapeText(part, { start: n === 0 && i === 0, end: n === runs.length - 1 && i === parts.length - 1 })
+    return i || isAfterBreak ? text.replace(/^[ \t]/, c => SPACE_ENTITY[c] as string) : text
+  }).join('<br>')
 }
 
 const closeMarkdown = (frame: [Exclude<Mark, 'code'>, string | 1]) => (frame[0] === 'href' ? `](${destination(String(frame[1]))})` : MD_CLOSE[frame[0]])
@@ -445,14 +568,13 @@ function inlineMarkdown(runs: Run[]): string {
       out += k === 'href' ? '[' : MD_OPEN[k]
     }
     open = want
-    const at = { start: n === 0, end: n === runs.length - 1 }
-    out += r.code ? r.text.split('\n').map(codeSpan).join('<br>') : splitBreaks(r.text, at, escapeText)
+    out += r.code ? r.text.split('\n').map(codeSpan).join('<br>') : splitBreaks(runs, n)
   })
   for (let i = open.length - 1; i >= 0; i--) out += closeMarkdown(open[i] as [Exclude<Mark, 'code'>, string | 1])
   return out
 }
 
-const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '&#124;')
 
 const closeHtml = ([k]: [Mark, string | 1]) => (k === 'href' ? '</a>' : `</${k}>`)
 
@@ -470,7 +592,7 @@ function inlineHtml(runs: Run[]): string {
       out += k === 'href' ? `<a href="${escapeAttr(String(v))}">` : `<${k}>`
     }
     open = want
-    out += splitBreaks(r.text, { start: n === 0, end: n === runs.length - 1 }, escapeText)
+    out += splitBreaks(runs, n)
   })
   for (let i = open.length - 1; i >= 0; i--) out += closeHtml(open[i] as [Mark, string | 1])
   return out
@@ -513,7 +635,7 @@ function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): s
 
 function roundTrips(md: string, want: Draft): boolean {
   const tree = parseTree(md)
-  const walk: Walk = { src: md, defs: new Map(), out: [] }
+  const walk = walkOf(md)
   for (const node of tree.children) flow(node, walk, null)
   return walk.out.length === 1 && JSON.stringify(canonical(walk.out[0] as Draft)) === JSON.stringify(want)
 }
@@ -537,17 +659,33 @@ function cleanDraft(b: Draft): Draft {
 
 const bullet = (t: string | undefined) => t === 'li' || t === 'check'
 
-export function blocksToMarkdown(body: DocumentBody): string {
-  const out: string[] = []
+const BESIDE_MARKDOWN = /<(?!(?:\/?(?:b|strong|i|em|u|ins|s|strike|del|code|kbd|tt|samp|br)\s*\/?|a\s+href="[^"]*"\s*|\/a\s*)>)/i
+
+const holdsMore = (block: Block): boolean => {
+  const html = block.type === 'table' ? block.cellHtml?.flat() ?? [] : 'html' in block ? [block.html] : []
+  return html.some(one => !!one && BESIDE_MARKDOWN.test(one))
+}
+
+type Piece = { block: Block; text: string; number: number; isWhole: boolean }
+
+function piecesOf(body: DocumentBody): Piece[] {
   let number = 0
-  body.forEach((block, i) => {
-    const prev = body[i - 1]
+  return body.map(block => {
     number = nextNumber(number, block)
     const want = canonical(cleanDraft(block as Draft))
-    let md = serialize(want, number, inlineMarkdown)
-    if (!(want.type === 'table' && want.chartKind) && !roundTrips(md, want)) md = serialize(want, number, inlineHtml)
+    const isChart = want.type === 'table' && !!want.chartKind
+    const markdown = serialize(want, number, inlineMarkdown)
+    if (isChart || roundTrips(markdown, want)) return { block, text: markdown, number, isWhole: !holdsMore(block) }
+    const text = serialize(want, number, inlineHtml)
+    return { block, text, number, isWhole: !holdsMore(block) && roundTrips(text, want) }
+  })
+}
+
+export function blocksToMarkdown(body: DocumentBody): string {
+  const out = piecesOf(body).map(({ block, text }, i) => {
+    const prev = body[i - 1]
     const sameList = prev && ((bullet(prev.type) && bullet(block.type)) || (prev.type === 'ol' && block.type === 'ol'))
-    out.push(i === 0 ? md : (sameList ? '\n' : '\n\n') + md)
+    return i === 0 ? text : (sameList ? '\n' : '\n\n') + text
   })
   return out.length ? nfc(out.join('')) + '\n' : ''
 }
