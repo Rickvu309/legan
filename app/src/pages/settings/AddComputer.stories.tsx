@@ -209,7 +209,6 @@ export const AddComputerKeepsLayout: Story = {
     join(UBUNTU)
     const line = await dialog.findByRole('listitem', { name: 'Claude Code: Ready' })
     await waitFor(() => expect(line.closest('.collapse')).toHaveAttribute('data-open'))
-    await expect(line.closest('.collapse')).not.toHaveAttribute('data-at-rest')
     await waitFor(() => expect(line).toBeVisible())
     await expect(dialog.getByRole('button', { name: COPY })).toBe(command)
     await expect(dialog.getByRole('button', { name: 'Done' })).toBe(footerButton)

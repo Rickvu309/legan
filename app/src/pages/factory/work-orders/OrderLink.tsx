@@ -13,7 +13,7 @@ export function OrderLink({ to, button = false, name: title, meta, icon, end, re
   </>
   return (
     <li className="wo-link">
-      {button ? <Button kind="ghost" className="wo-link-open" title={name} onClick={() => navigate(to)}>{inside}</Button> : <a className="wo-link-open" href={hrefTo(to)} title={name}>{inside}</a>}
+      {button ? <Button kind="ghost" className="wo-link-open press-row" title={name} onClick={() => navigate(to)}>{inside}</Button> : <a className="wo-link-open press-row" href={hrefTo(to)} title={name}>{inside}</a>}
       {remove && <IconButton size="sm" icon="close" className="wo-link-x" label={remove.label} onClick={remove.onClick} />}
     </li>
   )

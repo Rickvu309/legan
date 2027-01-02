@@ -7,6 +7,7 @@ import { isViaKey, reduced } from '../overlays/modality.ts'
 import { SegmentedControl } from '../components/navigation/SegmentedControl/SegmentedControl.tsx'
 import { useFlip } from '../hooks/useFlip.ts'
 import { Collapse } from '../components/disclosure/Collapse/Collapse.tsx'
+import { ShimmerSheen } from './Shimmer.tsx'
 import { Icon } from '../icons/Icon.tsx'
 import '../overlays/Dialog/Dialog.css'
 import '../overlays/Tooltip/Tooltip.css'
@@ -39,7 +40,7 @@ export const PATTERNS: MotionPattern[] = [
   { name: 'Fade in', use: 'A part that appears in place', demo: 'fade-in' },
   { name: 'Pop in', use: 'A small mark that appears', demo: 'pop-in' },
   { name: 'Shimmer', use: 'Live status text', demo: 'shimmer' },
-  { name: 'Collapse', use: 'Disclosure, then unclip', demo: 'collapse' },
+  { name: 'Collapse', use: 'Disclosure, content eases in', demo: 'collapse' },
 ]
 
 function CurvePlot({ value }: { value: string | undefined }) {
@@ -147,7 +148,7 @@ function CollapseDemo({ timed }: { timed: Timed }) {
 
 function PatternDemo({ demo, timed }: { demo: string; timed: Timed }) {
   if (demo === 'collapse') return <CollapseDemo timed={timed} />
-  if (demo === 'shimmer') return <span ref={timed} className="mlab-demo-text shimmer-text">Legan is thinking…</span>
+  if (demo === 'shimmer') return <span className="mlab-demo-text shimmer" ref={el => timed(el?.querySelector('.shimmer-sheen'))}>Legan is thinking…<ShimmerSheen text="Legan is thinking…" /></span>
   if (demo === 'tooltip') return <span ref={timed} className="tooltip">Copy link</span>
   if (demo === 'popover' || demo === 'dialog') return <span ref={timed} className={demo + ' mlab-demo-surface'}><span className="mlab-demo-line" /><span className="mlab-demo-line short" /></span>
   return <span ref={timed} className={'mlab-demo-card ' + demo} />

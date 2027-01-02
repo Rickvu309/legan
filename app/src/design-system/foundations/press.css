@@ -1,5 +1,12 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.btn, .icon-btn, .tab, button.chip, .pressable):enabled:active { transform: scale(.96); }
 }
+:is(.press-row:not(.btn), .row:has(.title:is(a, button)), .dtable-row.interactive, .wsess-item-box, .nav-item, :is(a, button).setlist-row, .board-card.interactive, .doccard.is-link):active:not(:has(:is(button, input, label, a, [role=button]):not(.title, .board-card-open, .wsess-item-link, .wob-road-open):active), [data-held] *),
+.rtable.opens .rt-row:active:not(:has(:is(button, input, label, a, [role=button]):active), [data-lifted])::before { background-image: linear-gradient(var(--press), var(--press)); }
+.btn.press-row:enabled:active { transform: none; }
+:where(a[href]:not([class]), .press-link):active { opacity: .7; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.board-card.interactive, .doccard.is-link):active:not(:has(:is(button, a):not(.board-card-open):active), [data-held] *) { transform: scale(.98); }
+}
 :where(.icon-btn.sm, .composer-send, .as-circle, .reslink-remove) { position: var(--touch-anchor, static); }
 :where(.icon-btn.sm, .composer-send, .as-circle, .reslink-remove)::after { content: var(--touch-target, none); position: absolute; inset: -8px; }

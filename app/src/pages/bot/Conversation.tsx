@@ -154,7 +154,7 @@ function Waiting({ message, outbox, edit }: { message: Unsent; outbox: Outbox; e
 function Answering({ run, source }: { run: string | null; source: Source }) {
   const [text, setText] = useState('')
   useEffect(() => (run ? source.write(run, setText) : undefined), [run, source])
-  return <article className="as-msg agent" aria-label="Legan">{text && <Said text={text} />}<Shimmer className="shimmer-text">Writing…</Shimmer></article>
+  return <article className="as-msg agent" aria-label="Legan">{text && <Said text={text} />}<Shimmer>Writing…</Shimmer></article>
 }
 
 function Break({ entry, before, needs, now, remove }: { entry: Pick<BotEntry, 'at'>; before: BotEntry | undefined; needs: readonly Need[] | null; now: Date; remove?: () => void }) {
