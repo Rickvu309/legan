@@ -13,7 +13,7 @@ Each level includes the ones above it. A tool is one action the app can ask Lega
 
 | Level | What it adds | Tools |
 | --- | --- | --- |
-| **Read** | Check access, find and read work, and wait for changes | `status`, `find`, `read`, `wait` |
+| **Read** | Check access, find and read work, and wait for changes | `status`, `find`, `read`, `wait`, `wait_v1` |
 | **Suggest** | Comment, add issues to triage and make or withdraw Factory suggestions. You decide whether to accept them | `comment`, `save_issue`, `suggest_text`, `suggest_record`, `take_back` |
 | **Act** | Create and edit issues, projects, documents and Factory records. Get orders ready, start and stop work or builds, answer questions, run checks and undo eligible changes | `save_project`, `save_document`, `save_record`, `set_order`, `start_work`, `answer_question`, `stop_work`, `run_checks`, `go_on`, `undo` |
 | **Full control** | Approve blueprints, review builds and accept work with proof, open pull requests and delete issues, projects or documents you can restore | `approve_blueprint`, `review_work`, `deliver_work`, `delete` |
@@ -39,7 +39,7 @@ When you [disconnect](/connect-an-agent#change-or-end-access), the app loses acc
 
 ## If the app makes too many calls
 
-In 5 minutes Legan takes up to 300 calls per connection and 600 across your connections. One connection can make 4 calls at once, including 1 change. The limit across your connections is 8 calls at once. Waits have a separate limit of 4 per connection and 12 across your connections. Each wait lasts up to 45 seconds.
+In 5 minutes Legan takes up to 301 calls per connection and 600 across your connections. One connection can make 4 calls at once, including 1 change. The limit across your connections is 8 calls at once. Waits have a separate limit of 4 per connection and 12 across your connections. Each wait lasts up to 45 seconds.
 
 If Legan asks the app to wait, let it finish other calls and try again after the time shown. For a change, the app should repeat the same request with the same `request_id` so the change happens once.
 
