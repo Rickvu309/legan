@@ -45,6 +45,7 @@ const LEFT_BEHIND = work({ pausedAt: null, atOnce: 1, ...sharing({ audience: { k
 const BLOCK = { code: 'shared_account', text: 'A shared computer needs an AI address with a key or a local model. The person who connected it can run ~/.legan/bin/legan source add on this computer.' }
 
 const NEEDS_ADDRESS = 'The person who connected this computer needs to add an AI address with a key or a local model.'
+const ADD_ADDRESS = 'Add an AI address with a key or a local model. Run this on the computer.'
 const LONG_TEAM = 'Client advisory and cross-border regulatory compliance working group'
 const LONG_COMPUTER = 'Máy trạm của Phòng Thiết kế và Truyền thông Nguyễn Thị Phương Thảo, tầng mười bốn'
 const manyTeams = (): Team[] => Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, name: i === 7 ? LONG_TEAM : `Team ${String(i + 1).padStart(2, '0')}`, key: `T${i}`, icon: 'teamClient', description: '', lead: null, members: ['mv'], joined: true, pinned: false, created: 'Nov 4' }))
@@ -224,7 +225,7 @@ export const FixFirst: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
     const d = await dialog()
-    await expect(d.getByText(NEEDS_ADDRESS)).toBeVisible()
+    await expect(d.getByText(ADD_ADDRESS)).toBeVisible()
     await expect(d.getByRole('button', { name: /^Copy/ })).toBeVisible()
     await expect(d.getByRole('button', { name: 'Share' })).toHaveAttribute('aria-disabled', 'true')
   },

@@ -40,11 +40,11 @@ export const askedLine = (request: Request, workspace: string): string => `You a
 
 export const commandIn = (text: string): string | null => /(\S*legan(?: [a-z][a-z-]*)+?)(?= on |\.|$)/.exec(text)?.[1] ?? null
 
-export function shareFix({ code, text }: SharingText) {
+export function shareFix({ code, text }: SharingText, mine: boolean) {
   const command = code === 'shared_account' || code === 'shared_update' ? commandIn(text) : null
   if (!command) return { text, command }
   return {
-    text: code === 'shared_account' ? 'The person who connected this computer needs to add an AI address with a key or a local model.' : 'Update Legan on this computer first.',
+    text: code !== 'shared_account' ? 'Update Legan on this computer first.' : mine ? 'Add an AI address with a key or a local model. Run this on the computer.' : 'The person who connected this computer needs to add an AI address with a key or a local model.',
     command,
   }
 }

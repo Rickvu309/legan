@@ -14,8 +14,8 @@ const usePersonName = (id: string | null | undefined) => useStore(s => id ? s.pe
 
 const refused = (error: unknown) => failureOf(error)?.message ?? 'Legan couldn’t do that. Try again.'
 
-function FixFirst({ block }: { block: SharingText }) {
-  const { text, command } = shareFix(block)
+function FixFirst({ block, mine }: { block: SharingText; mine: boolean }) {
+  const { text, command } = shareFix(block, mine)
   return (
     <Callout tone="pending" size="sm" className="share-fix" data-part={`share-block:${block.code}`}>
       <p>{text}</p>
@@ -65,8 +65,8 @@ const label = (kind: ComputerAudienceKind, workspace: string) => kind === 'perso
 
 const MEANING: Record<ComputerAudienceKind, string> = {
   person: 'Keep it for your own work.',
-  team: 'Only this team can build here.',
-  workspace: 'All members can build here.',
+  team: 'People on the team can build here.',
+  workspace: 'Anyone in the workspace can build here.',
 }
 
 function ShareDialog({ computer, close }: { computer: Computer; close: () => void }) {
@@ -125,7 +125,7 @@ function ShareDialog({ computer, close }: { computer: Computer; close: () => voi
           })}
         </Stack>
         {sharing ? <>
-          {block && <FixFirst block={block} />}
+          {block && <FixFirst block={block} mine={detailsMine(computer)} />}
           <Risks title="People you share with can run builds here." buildsOnly={buildsOnlyNews(computer.audience)} />
           {computer.shareMode === 'request' && <Text as="p" weight="normal">It stays only yours until the Owner or an Admin says yes.</Text>}
         </> : now !== 'person' && endsWork}
@@ -191,7 +191,7 @@ export function RequestRow({ computer, inList = false }: { computer: Computer; i
         <Button size="sm" kind="primary" disabled={busy} disabledReason={computer.shareBlock ? 'Fix this first.' : undefined} aria-label={`Allow: ${computer.name}`} onClick={() => { void allow(computer, workspace) }}>Allow</Button>
       </Inline>}
     </SettingsRow>
-    {!mine && computer.shareBlock && <div className="share-row-fix"><FixFirst block={computer.shareBlock} /></div>}
+    {!mine && computer.shareBlock && <div className="share-row-fix"><FixFirst block={computer.shareBlock} mine={false} /></div>}
   </>
 }
 

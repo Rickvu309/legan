@@ -42,8 +42,8 @@ export function RouterSidebar() {
   const setup = useMySetup()
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
-  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string, className = '') => (
-    <SidebarItem className={className} key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
+    <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
   return (
     <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">
@@ -68,7 +68,7 @@ export function RouterSidebar() {
         {asked.length + shared.length > 0 && (
           <Group title="Shared computers">
             {asked.map(computer => link(computerPath(computer.id), 'clock', String(computer.name), <State tone="pending" label="Request" />))}
-            {shared.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />, undefined, 'router-shared'))}
+            {shared.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>

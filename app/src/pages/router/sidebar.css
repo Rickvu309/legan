@@ -4,7 +4,7 @@
 .router-rows { --scroll-fade-bg: var(--side-bg, var(--shell)); flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
 .router-rows .nav-item > .txt-trunc { flex: 1; }
 .router-rows .pc-state { flex: none; }
-.router-rows .nav-item:not(.router-shared) .pc-state:is([data-tone=review], [data-tone=neutral]) > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.router-rows .pc-state:is([data-tone=review], [data-tone=neutral]) > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .router-models { margin-top: var(--space-4); }
 .router-below { flex: none; padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
 .app:not(.is-narrow) > .router-side.side-hidden ~ .panel { margin-left: var(--panel-gutter); }

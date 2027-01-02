@@ -98,8 +98,9 @@ test('the Owner or an Admin reads the same risk before allowing a request', () =
 
 test('only split commands from known sharing instructions, including older servers', () => {
   const text = 'A shared computer needs an AI address with a key or a local model. The person who connected it can run ~/.legan/bin/legan source add on this computer.'
-  assert.deepEqual(facts.shareFix({ code: 'shared_account', text }), { text: 'The person who connected this computer needs to add an AI address with a key or a local model.', command: '~/.legan/bin/legan source add' })
-  assert.deepEqual(facts.shareFix({ code: 'shared_update', text: 'Run legan update.' }), { text: 'Update Legan on this computer first.', command: 'legan update' })
+  assert.deepEqual(facts.shareFix({ code: 'shared_account', text }, false), { text: 'The person who connected this computer needs to add an AI address with a key or a local model.', command: '~/.legan/bin/legan source add' })
+  assert.deepEqual(facts.shareFix({ code: 'shared_account', text }, true), { text: 'Add an AI address with a key or a local model. Run this on the computer.', command: '~/.legan/bin/legan source add' })
+  assert.deepEqual(facts.shareFix({ code: 'shared_update', text: 'Run legan update.' }, true), { text: 'Update Legan on this computer first.', command: 'legan update' })
   for (const [code, message] of [
     ['shared_platform', 'Only Linux computers can be shared.'],
     ['shared_update', 'Update Legan on this computer first.'],
@@ -108,5 +109,5 @@ test('only split commands from known sharing instructions, including older serve
     ['shared_agent', 'Use Claude Code or Codex for builds on a shared computer.'],
     ['shared_agent', 'Update Codex to 0.177.3 or newer on this shared computer.'],
     ['unknown', text],
-  ] as const) assert.deepEqual(facts.shareFix({ code, text: message }), { text: message, command: null })
+  ] as const) assert.deepEqual(facts.shareFix({ code, text: message }, true), { text: message, command: null })
 })
