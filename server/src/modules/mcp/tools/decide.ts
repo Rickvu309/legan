@@ -158,7 +158,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
     } catch (error) {
       if (!(error instanceof HttpError && error.code === 'unproved')) throw error
       const slug = (await identity.account(workspace))?.workspace?.slug
-      const link = `${config.apps['factory'] ?? config.taskOrigin}${slug ? '/' + slug : ''}/work-order/${encodeURIComponent(current.order)}/review?attempt=${n}`
+      const link = `review-only/${slug}/work-order/${encodeURIComponent(current.order)}/review?attempt=${n}`
       throw new ToolRefused(`Ask the person to review at ${link}\nNot proved: ${error.message}`)
     }
   }
