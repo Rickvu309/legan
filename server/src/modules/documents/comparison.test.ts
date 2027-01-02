@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import * as a from './earlier.ts'
-import * as b from './markdown.ts'
+import * as b from './current.ts'
 import * as old from './earlierPictures.ts'
 import * as now from './pictureWords.ts'
 import { parseDocumentBody } from './model.ts'
