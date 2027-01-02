@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
+import { own } from './testing/ownLine.ts'
 
 const ALLOWED = ['outside', true]
 const HELD = ['outside', false]
@@ -140,4 +141,30 @@ test('a chat about a document loses the web of that document with text from outs
   assert.deepEqual((await s.says('And now?', { documentId: 'B' })).reach, HELD)
   await s.allow()
   assert.deepEqual((await s.says('Go on', { documentId: 'B' })).reach, ALLOWED)
+})
+
+async function changeIssue(s: Pick<Awaited<ReturnType<typeof bench>>, 'records' | 'me'>, id: string) {
+  const issue = await s.records.get(s.me, 'issues', id)
+  const [answer] = await s.records.mutate(s.me, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id, op: 'patch', baseRev: issue!.rev, data: { title: 'New words' } }], { agent: { id: 'grant', name: 'Writer' } })
+  assert.equal(answer?.status, 'applied')
+}
+
+test('a waiting message counts an agent edit to its source before it starts', async () => {
+  const s = await own()
+  await s.write('issues', 'PLAN', { title: 'Plan', project: null })
+  await s.working()
+  await s.waits('Read it', { sources: ['PLAN'] })
+  await changeIssue(s, 'PLAN')
+  await s.ends()
+  const spec = await s.newest()
+  assert.deepEqual([spec.mode, spec.web], HELD)
+})
+
+test('a chat counts new words of an agent on the issue its sub-agent read', async () => {
+  const s = await withMail()
+  await s.asksPart({ sources: ['OTHER'] }, 'Words from the plan.')
+  assert.match((await s.says('What did it say?')).prompt, /Words from the plan/)
+  await s.allow()
+  await changeIssue(s, 'OTHER')
+  assert.deepEqual((await s.says('And now?')).reach, HELD)
 })

@@ -5932,7 +5932,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
     const barred = rows.some(run => run.quote?.some(place => place.carried))
-    const isAllowed = () => mayUseWeb({ reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: refs.map(({ id }) => id), arrived: [] }, tx)
+    const isAllowed = () => (!row.issue_id || now.web.has(row.issue_id)) && mayUseWeb({ reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: [], arrived: [] }, tx)
     const web = row.web && (!outside || await isAllowed())
     const isOutdated = !web && advisesNewChat(row.prompt) && !(await isAllowedInNewChat(reader, row.document_id, tx))
     if (!isRead && !removed.size && !goneRuns.length && without === row.without && !marked && web === row.web && !isOutdated) {

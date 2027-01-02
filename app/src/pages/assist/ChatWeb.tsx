@@ -1,5 +1,5 @@
 import type { AgentSession } from '../../../../shared/index.ts'
-import { api } from '../../lib/remote/index.ts'
+import { webAnswerFor } from './sessions.ts'
 import { useStore } from '../../lib/store.ts'
 import { WebAccess } from '../web-access/WebAccess.tsx'
 
@@ -25,6 +25,6 @@ export function ChatWeb({ chat }: { chat: Chat }) {
       says="Legan treats text or files here as from someone else, so it works without the web" title="Allow the web in this chat?"
       until="From your next message here, Legan can search the web and open pages, until something new from someone else arrives in this chat."
       reads={['what is already in this chat, with its files and documents', ...(around ? [`the text of ${around.name} and every file and note of ${around.name} that Legan may use, also those from someone else`] : [])]}
-      onAnswer={allowed => api().runs.allowWeb(chat.id, allowed)} />
+      onAnswer={webAnswerFor(chat.id)} />
   )
 }
