@@ -22,4 +22,6 @@ registerIcons({
   asBranch: '<svg viewBox="0 0 14 14"><circle cx="4" cy="3.2" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="4" cy="10.8" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="10.2" cy="5" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M4 4.6v4.8M10.2 6.4c0 2-2 2.6-6.2 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
   asEnv: '<svg viewBox="0 0 14 14"><path d="M7 1.8a5.2 5.2 0 1 1 0 10.4A5.2 5.2 0 0 1 7 1.8z" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.6 1.7" fill="none"/></svg>',
   asSideRight: '<svg viewBox="0 0 14 14"><rect x="1.8" y="2.4" width="10.4" height="9.2" rx="2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8.6 2.6v8.8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
+  asDictate: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><rect x="5" y="1.5" width="4" height="7" rx="2"/><path d="M2.4 6.1a4.6 4.6 0 0 0 9.2 0M7 10.7v2"/></svg>',
+  asDemoPlay: '<svg viewBox="0 0 14 14"><path fill="currentColor" d="M4 2.8q0-1.1 1-.6l6.6 4.2q.9.6 0 1.2L5 11.8q-1 .5-1-.6Z"/></svg>',
 })

@@ -183,6 +183,8 @@ export const WorkFoldCounts: Story = {
   name: 'Work, the Done fold says how many chats it holds',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
+    await expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(doneHead(canvasElement))
     const done = within(canvasElement).getByRole('region', { name: 'Done' })
     const real = done.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link').length
     await expect(real).toBeGreaterThan(0)

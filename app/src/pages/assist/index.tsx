@@ -27,7 +27,7 @@ import { SessionBody } from './SessionView.tsx'
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
   { path: '/inbox/:id', area: 'inbox', layout: 'rail', Component: Inbox },
-  { path: '/work', area: 'work', layout: 'home', Component: Work },
+  { path: '/work', area: 'work', layout: 'rail', Component: Work },
   { path: '/work/:id', area: 'work', layout: 'rail', Component: Work },
   { path: '/agent', area: 'agent', layout: 'home', Component: Agent },
   { path: '/search', area: 'search', layout: 'rail', Component: Search },

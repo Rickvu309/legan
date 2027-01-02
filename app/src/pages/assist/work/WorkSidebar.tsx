@@ -21,6 +21,7 @@ import { computerList } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
 import { openRename, workItemMenu } from './rowMenu.tsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.ts'
+import { HomeShelf } from './HomeShelf.tsx'
 import { WorkPreview } from './WorkPreview.tsx'
 import './sidebar.css'
 
@@ -140,7 +141,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const autoArchive = view.autoArchive ?? 'never'
   const hidden = view.hidden ?? ['time']
   const closed = view.closedGroups ?? []
-  const doneOpen = view.doneOpen !== false
+  const doneOpen = view.doneOpen ?? false
   const subagentsHere = useSubagentsHere()
   const now = useMinute()
   const [q, setQ] = useState('')
@@ -250,6 +251,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
       {more.open && (
         <Menu anchor={more.anchor} onClose={more.close} width={249}
           items={[
+            { id: 'demo', label: 'Show demo', icon: 'asDemoPlay', onSelect: () => { setView({ tip: true }); openNewChat() } },
             { id: 'profile', label: 'Agent personalization', icon: 'agent', onSelect: () => navigate('/agent') },
             { id: 'computer', label: available('localRunner') ? 'Settings for this computer' : 'Computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
             { separator: true },
@@ -275,12 +277,13 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
       {list.running.length > 0 && (
         <WorkSessionFold label="Running" count={chatCount(list.running)} open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
       )}
-      {list.done.length > 0 && (
-        <WorkSessionFold label="Done" count={chatCount(list.done)} open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
+      {!archived && (
+        <WorkSessionFold label="Done" count={chatCount(list.done) || undefined} open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
           size={view.doneSize ?? DONE_SIZE} onResize={px => setView({ doneSize: px })}>
-          {tree(list.done)}
+          {list.done.length ? tree(list.done) : <p className="as-side-empty">{q ? 'No matches' : 'No completed chats'}</p>}
         </WorkSessionFold>
       )}
+      {!archived && <HomeShelf />}
     </Sidebar>
   )
 }

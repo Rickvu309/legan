@@ -13,5 +13,5 @@ export const data = () => ({
 }) satisfies Partial<AppState>
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: true }, recents: [], agentPanel: null, workDraft: null } satisfies Partial<AppState>
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: false }, recents: [], agentPanel: null, workDraft: null } satisfies Partial<AppState>
 }
