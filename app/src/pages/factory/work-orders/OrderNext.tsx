@@ -36,9 +36,10 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const delivery = slots.useDelivery(order, attempts, edits.saved)
   if (order.stage === 'delivered' && build && delivery) return { step: { primary: <>{build.primary}{delivery.primary}</>, note: build.note }, buildAgain: undefined }
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
-  const ended = saved.lineEnded && row.why ? { primary: build?.primary, note: row.why } : null
   const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
-  return { step: ownStep(order, action, edits.edit) ?? line ?? ended ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
+  const next = ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build
+  const hasLeft = saved.lineEnded
+  return { step: hasLeft ? { primary: next?.primary, note: <><p>{row.why}</p>{next?.note}</> } : next, buildAgain: build?.buildAgain }
 }
 
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {

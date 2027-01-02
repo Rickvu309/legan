@@ -40,23 +40,29 @@ const GAP_CHECK = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t
 const GAP_VERDICT = { unmet: 'Not met', unclear: 'Unclear' } as const
 
 type PublicGap = Exclude<ReviewGap, { kind: 'redacted' }>
+type Write = (text: string) => string
 
 const isPublic = (gap: ReviewGap): gap is PublicGap => gap.kind !== 'redacted'
 
 const countOf = ({ files, more = 0 }: { files: readonly string[]; more?: number }): number => files.length + more
 
-function gapText(gap: PublicGap): string {
+function gapText(gap: PublicGap, write: Write): string {
   switch (gap.kind) {
     case 'evidence': return 'The attempt sent no evidence.'
     case 'checks': return 'No check ran in this build.'
-    case 'check': return `The check ${line(gap.name)} ${GAP_CHECK[gap.status]}.`
-    case 'check_doubt': return `${line(gap.name)} passed, but its result needed a look.`
+    case 'check': return `The check ${write(gap.name)} ${GAP_CHECK[gap.status]}.`
+    case 'check_doubt': return `${write(gap.name)} passed, but its result needed a look.`
     case 'weak_tests': return 'The checks also passed without this change, so the new tests don’t show that it works.'
     case 'unseen': return `${countOf(gap) === 1 ? '1 changed file' : `${countOf(gap)} changed files`} had no text to show in the review.`
     case 'unread_tests': return `Legan couldn’t read ${countOf(gap) === 1 ? '1 changed test' : `${countOf(gap)} changed tests`} to see if any test was switched off.`
     case 'changes': return 'Part of the diff was missing when this was reviewed.'
-    case 'criterion': return `${gap.verdict ? GAP_VERDICT[gap.verdict] : 'Not judged'}: ${line(gap.text)}`
+    case 'criterion': return `${gap.verdict ? GAP_VERDICT[gap.verdict] : 'Not judged'}: ${write(gap.text)}`
   }
+}
+
+export function gapWords(gap: ReviewGap): string {
+  if (gap.kind === 'redacted') return 'The change holds what looks like a key.'
+  return gap.kind === 'changes' ? 'Legan doesn’t hold the whole change.' : gapText(gap, text => text)
 }
 
 const traced = (name: string, { key, revision, title }: TracedRevision): string => `- ${name} \`${key}\`, revision ${revision}: ${line(title)}`
@@ -108,7 +114,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
   const issue = facts.source && facts.repository?.toLowerCase() === facts.source.repository.toLowerCase() && Number.isSafeInteger(facts.source.number) && facts.source.number > 0 ? facts.source : null
   const before = [
     ...(issue ? [`${issue.closes ? 'Closes' : 'For'} #${issue.number}`] : []),
-    ...section('Accepted without proof', said.map(gap => `- ${gapText(gap)}`).join('\n')),
+    ...section('Accepted without proof', said.map(gap => `- ${gapText(gap, line)}`).join('\n')),
     ...section('Acceptance criteria', criteria.length ? criteria.map((criterion, i) => `${i + 1}. ${line(criterion.text)} **${judged(criterion)}**`).join('\n') : 'The work order has no criteria.'),
   ]
   const after = [

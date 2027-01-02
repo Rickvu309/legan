@@ -3,21 +3,22 @@ import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
-import type { Reader } from '../workspace/index.ts'
+import type { AgentStep, Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SpecKind, SpecVersion, SuggestedChange, SuggestedRecord, SuggestionState, TextAuthor } from '../../../../shared/index.ts'
+import type { About, Actor } from './actor.ts'
+import { stepOf, versionTextOf } from './agentSteps.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
-import type { Factory, Lane } from './context.ts'
-import { diffItems, fewestChanges, type ItemChange } from './diff.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
+import { diffItems, fewestChanges, isReplaced, type ItemChange } from './diff.ts'
 import { lastingId, type CriterionSource } from './lasting.ts'
 import { contentMark } from './mark.ts'
 import { namedFiles, type NamedFile } from './namedFiles.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound, type Draft } from './store.ts'
 import { createTestCaseIn } from './tests.ts'
-import { versionTextOf, writeVersions } from './versions.ts'
+import { writeVersions } from './versions.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' } as const satisfies Record<FactoryRecordKind, string>
@@ -32,14 +33,16 @@ const SUGGESTIONS = 'factorySuggestions'
 
 export type SpecText = { title: string; body: Block[]; criteria: Criterion[] }
 export type Written = { title: string; body: Block[]; criteria: string[] | null }
-export type Place = { accountId: AccountId; project: string; session: string; run: string }
+type Ground = { accountId: AccountId; project: string }
+export type ThreadPlace = Ground & { session: string; run: string; from?: never }
+export type Place = ThreadPlace | (Ground & { from: AgentStep; session?: never; run?: never })
 export type OpenRecord = SpecText & { id: string; kind: FactoryRecordKind; key: string; archived: boolean; data: Record<string, unknown> }
 
 type NameToFind = Pick<NamedFile, 'path' | 'isNew'>
 
 export type Suggestions = {
   mine(tx: Tx, place: Place): Promise<FactorySuggestion[]>
-  record(tx: Tx, place: Pick<Place, 'accountId' | 'project'>, id: string): Promise<OpenRecord | null>
+  record(tx: Tx, place: Ground, id: string): Promise<OpenRecord | null>
   suggestText(tx: Tx, place: Place, record: OpenRecord & { kind: FactoryKind }, written: Written, why: string): Promise<FactorySuggestion | null>
   suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null, tests?: KnownCases | null): Promise<FactorySuggestion>
   takeBack(tx: Tx, place: Place, id: string): Promise<boolean>
@@ -47,22 +50,23 @@ export type Suggestions = {
   heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
 }
 
-const decideBody = z.object({
+const pageInput = z.object({
   requestId,
   decision: z.enum(['accept', 'reject']),
   items: z.array(z.object({ suggestion: recordId, changes: z.array(z.string().min(1).max(64)).max(MAX_OPEN_CHANGES * 2).optional(), seen: z.string().min(1).max(64).optional() })).min(1).max(200),
 })
+export const decideInput = pageInput.omit({ decision: true })
 
 const requirementSection = z.enum(['overview', 'features']).catch('features')
 const blueprintSection = z.enum(['containers', 'components', 'features']).catch('features')
 
-const undoBody = z.object({ requestId, decision: requestId })
+export const undoInput = z.object({ requestId, decision: requestId })
 
 const UNREAD = { read: undefined }
 
 const isOpen = (item: { state: SuggestionState }) => item.state === 'open'
 const acceptedIn = ({ made, of, changes }: FactorySuggestion): string | null => made ?? (changes.some(change => change.state === 'accepted') ? of : null)
-const isSuggestionId = (id: string) => id.startsWith('sug_')
+export const isSuggestionId = (id: string) => id.startsWith('sug_')
 const quoted = (text: string) => `“${text}”`
 
 export const textOf = (data: Record<string, unknown>): SpecText => ({
@@ -73,6 +77,13 @@ export const textOf = (data: Record<string, unknown>): SpecText => ({
 
 export const withOpen = (text: SpecText, suggestion: Pick<FactorySuggestion, 'changes'> | null): SpecText =>
   (suggestion?.changes ?? []).filter(isOpen).reduce((value, change) => applyChange(value, change, suggestion?.changes).value, text)
+
+export const openRecord = (kind: FactoryRecordKind, id: string, key: string, data: Record<string, unknown>): OpenRecord => ({ ...textOf(data), id, kind, key, archived: !!data['archivedAt'], data })
+
+export function ownRecord(mine: readonly FactorySuggestion[], project: string, id: string, kind: FactoryKind): string | null {
+  const own = mine.find(item => item.id === id && item.kind === kind && item.project === project && !item.of)
+  return own?.state === 'open' || own?.state === 'accepted' ? own.made ?? own.id : null
+}
 
 function settledState(changes: readonly SuggestedChange[]): SuggestionState {
   if (changes.some(isOpen)) return 'open'
@@ -128,18 +139,26 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
   const now = () => platform.clock.now().toISOString()
 
   const save = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
-    await store.put(tx, accountId, SUGGESTIONS, suggestion.id, suggestion)
+    await store.put(tx, accountId, SUGGESTIONS, suggestion.id, suggestion, 'suggestion')
     return suggestion
   }
 
-  const listed = async (tx: Tx, accountId: AccountId): Promise<FactorySuggestion[]> =>
-    (await records.list(accountId, SUGGESTIONS, { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id } as FactorySuggestion] : []))
+  const create = async (tx: Tx, { accountId, from }: Place, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
+    if (from) await tx.query('insert into factory_suggestion_owners (account_id, suggestion, connection_id) values ($1, $2, $3)', [accountId, suggestion.id, from.agent.id])
+    return save(tx, accountId, suggestion)
+  }
 
-  const mine: Suggestions['mine'] = async (tx, { accountId, project, session }) =>
-    (await listed(tx, accountId)).filter(item => item.session === session && item.project === project)
+  const listed = async (tx: Tx, accountId: AccountId, ids?: readonly string[]): Promise<FactorySuggestion[]> =>
+    (await records.list(accountId, SUGGESTIONS, { tx, ...(ids && { ids }) })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id } as FactorySuggestion] : []))
+
+  const mine: Suggestions['mine'] = async (tx, { accountId, project, session, from }) => {
+    if (!from) return (await listed(tx, accountId)).filter(item => item.session === session && item.project === project)
+    const { rows } = await tx.query<{ suggestion: string }>('select suggestion from factory_suggestion_owners where account_id = $1 and connection_id = $2', [accountId, from.agent.id])
+    return rows.length ? listed(tx, accountId, rows.map(row => row.suggestion)) : []
+  }
 
   const fresh = (place: Place, kind: FactoryKind, why: string): FactorySuggestion => ({
-    id: newId('sug', platform.clock.now().getTime()), project: place.project, session: place.session, run: place.run, kind, of: null, why, state: 'open',
+    id: newId('sug', platform.clock.now().getTime()), project: place.project, session: place.session ?? null, run: place.run ?? null, ...(place.from && { from: place.from }), kind, of: null, why, state: 'open',
     changes: [], record: null, made: null, at: now(), updatedAt: now(), decidedAt: null,
   })
 
@@ -190,7 +209,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
         const read: FilesRead = { repository, commit, files: marked }
         await save(tx, accountId, { ...suggestion, read })
         const accepted = acceptedIn(suggestion)
-        if (accepted && !all.some(item => item.read && item.run > run && acceptedIn(item) === accepted)) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
+        if (accepted && !all.some(item => item.read && item.run && item.run > run && acceptedIn(item) === accepted)) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
       }
     },
 
@@ -199,7 +218,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
         const found = await store.read(accountId, collection, id, tx)
         if (!found) continue
         const data = found.data as unknown as Record<string, unknown>
-        return data['project'] === project ? { ...textOf(data), id, kind, key: found.data.key, archived: !!data['archivedAt'], data } : null
+        return data['project'] === project ? openRecord(kind, id, found.data.key, data) : null
       }
       return null
     },
@@ -213,19 +232,21 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       if (!open && !changes.length) return null
       const all = [...decided, ...changes]
       const state = settledState(all)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, record.kind, why)), run: place.run, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() })
+      const next = { ...(open ?? fresh(place, record.kind, why)), run: place.run ?? null, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() }
+      return open ? save(tx, place.accountId, next) : create(tx, place, next)
     },
 
     async suggestRecord(tx, place, kind, record, why, replaces, tests = null) {
-      const all = await mine(tx, place)
+      const all = (await mine(tx, place)).filter(item => item.project === place.project)
       const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
-      const named = open ? [] : all.filter(item => item.run === place.run && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
+      const named = open ? [] : all.filter(item => item.run === (place.run ?? null) && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
       const sent = named.length ? contentMark([record, tests]) : null
       const same = named.find(item => contentMark([item.record, item.tests]) === sent)
       if (same) return same
       if (!open && all.filter(item => !item.of && isOpen(item)).length >= MAX_NEW) throw new HttpError(422, 'too_many_suggestions', `There are already ${MAX_NEW} new records waiting for the person. Stop here and let them decide.`)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() })
+      const next = { ...(open ?? fresh(place, kind, why)), run: place.run ?? null, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() }
+      return open ? save(tx, place.accountId, next) : create(tx, place, next)
     },
 
     async takeBack(tx, place, id) {
@@ -247,16 +268,31 @@ const answer = (suggestion: string, outcome: DecideResult['outcome'], more: Part
 const refuse = (message: string) => new HttpError(409, 'undo_too_late', message)
 
 type Done = {
-  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText; session?: string }[]
+  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText; session?: string | null; textBefore?: TextAuthor }[]
   made: { kind: FactoryKind; id: string; rev: number }[]
   settled: { id: string; changes: string[] | null }[]
 }
 
 type Seen = { found: Draft<(typeof COLLECTION)[FactoryKind]> | null; record: DecideResult['record']; before: SpecText; stale: Set<SuggestedChange> }
 
-type Kept = { suggestions: Map<string, FactorySuggestion>; texts: Map<string, Seen> }
+const textByOf = (data: object): TextAuthor | undefined => ('textBy' in data ? (data.textBy as TextAuthor | undefined) : undefined)
 
-const decisionOf = async (tx: Tx, { workspace, person }: Reader, id: string) => {
+type Accepted = Pick<SpecVersion, 'session' | 'revision'> & { id: string; kind: SpecKind; from: AgentStep | undefined; before: SpecText; after: SpecText; textBefore: TextAuthor | undefined; textBy: TextAuthor | undefined }
+
+type Kept = { suggestions: Map<string, FactorySuggestion>; texts: Map<string, Seen>; accepted: Accepted[] }
+
+const isSpecKind = (kind: FactoryKind): kind is SpecKind => kind === 'requirement' || kind === 'blueprint'
+
+const sameConnection = (a: AgentStep | undefined, b: AgentStep | undefined): boolean => a?.agent.id === b?.agent.id && a?.by === b?.by
+
+type SuggestionSteps = {
+  about(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<About>
+  aboutDecision(tx: Tx, accountId: AccountId, decision: string): Promise<About>
+  decide(tx: Tx, actor: Actor, decision: 'accept' | 'reject', asked: Pick<z.infer<typeof decideInput>, 'requestId' | 'items'>): Promise<DecideResult[]>
+  undo(tx: Tx, actor: Actor, decision: string): Promise<void>
+}
+
+const decisionOf = async (tx: Tx, { workspace, person }: Actor, id: string) => {
   const { rows: [row] } = await tx.query<{ undo: Done; undone_at: Date | null }>(
     'select undo, undone_at from factory_decisions where account_id = $1 and id = $2 and coalesce(person, account_id) = $3',
     [workspace, id, person],
@@ -266,13 +302,59 @@ const decisionOf = async (tx: Tx, { workspace, person }: Reader, id: string) => 
 }
 
 
-export function createSuggestionLane(factory: Factory): Lane {
-  const { requireReader, platform, records, store, revisions } = factory
+export function createSuggestionSteps(factory: Factory): SuggestionSteps {
+  const { platform, records, store, revisions } = factory
   const now = () => platform.clock.now().toISOString()
 
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<FactorySuggestion | null> => {
     const found = await records.get(accountId, SUGGESTIONS, id, { tx })
     return found?.data && !found.deleted ? ({ ...found.data, id } as FactorySuggestion) : null
+  }
+
+  const projectsOfSuggestions = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> => {
+    const waiting = new Set(ids)
+    const seen = new Set<string>()
+    const projects = new Set<string>()
+    for (const candidate of waiting) {
+      seen.add(candidate)
+      const suggestion = await read(tx, accountId, candidate)
+      if (!suggestion) continue
+      const { kind, of, made, record, tests, project } = suggestion
+      if (!project) throw notFound()
+      projects.add(project)
+      const references = [
+        [COLLECTION[kind], of], [COLLECTION[kind], made], [COLLECTION[kind], record?.parent], ['blueprints', record?.blueprint],
+        ...(record?.requirements ?? []).map(id => ['requirements', id]),
+        ...(record?.blockedBy ?? []).map(id => ['workOrders', id]),
+        ...(record?.checks ?? []).map(({ requirement }) => ['requirements', requirement]),
+        ...(tests?.cases ?? []).map(id => ['testCases', id]),
+      ] as const
+      const linked = references.flatMap(([collection, id]) => {
+        if (!id) return []
+        if (isSuggestionId(id)) {
+          if (!seen.has(id)) waiting.add(id)
+          return []
+        }
+        return [[collection!, id] as const]
+      })
+      for (const linkedProject of await projectsOf(records, tx, accountId, { linked })) projects.add(linkedProject)
+    }
+    return [...projects]
+  }
+
+  const about: SuggestionSteps['about'] = async (tx, accountId, ids) => {
+    const found = await records.list(accountId, SUGGESTIONS, { tx, ids: [...ids], fields: ['kind', 'of', 'made'] })
+    const named: Record<string, readonly string[]> = { [SUGGESTIONS]: ids, projects: await projectsOfSuggestions(tx, accountId, ids) }
+    for (const [kind, collection] of KINDS) {
+      const linked = found.flatMap(({ data }) => (data?.kind === kind ? [data.of, data.made].filter(id => typeof id === 'string') : []))
+      if (linked.length) named[collection] = (await records.list(accountId, collection, { tx, ids: linked, fields: ['project'] })).flatMap(({ id, data, deleted }) => (data && !deleted ? [id] : []))
+    }
+    return named
+  }
+
+  const aboutDecision: SuggestionSteps['aboutDecision'] = async (tx, accountId, decision) => {
+    const { rows } = await tx.query<{ undo: Done }>('select undo from factory_decisions where account_id = $1 and id = $2', [accountId, decision])
+    return about(tx, accountId, rows[0]?.undo.settled.map(({ id }) => id) ?? [decision])
   }
 
   const refOf = async (tx: Tx, accountId: AccountId, kind: FactoryKind, id: string | null): Promise<DecideResult['record']> => {
@@ -326,16 +408,26 @@ export function createSuggestionLane(factory: Factory): Lane {
       results.push(answer(suggestion.id, 'accepted', { change: change.id, record }))
     }
     if (value !== before && found) {
-      const text = { title: title.parse(value.title), body: body.parse(value.body), ...(suggestion.kind !== 'blueprint' && { criteria: criteria.parse(value.criteria) }) }
-      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), updatedAt: now() })
-      const known = done.texts.find(item => item.id === of)
+      const { kind, from } = suggestion
+      const text = { title: title.parse(value.title), body: body.parse(value.body), ...(kind !== 'blueprint' && { criteria: criteria.parse(value.criteria) }) }
       const after = { ...value, ...text }
+      const original = isSpecKind(kind) ? versionTextOf(found.data) : before
+      const last = kept.accepted.findLast(item => item.id === of)
+      const own = last && sameConnection(last.from, from) ? last : undefined
+      const isWhole = isSpecKind(kind) && isReplaced((own?.before ?? original).body, after.body)
+      const { data } = await store.wordsOf(tx, from?.agent, () => store.patch(tx, accountId, COLLECTION[kind], of, { ...text, ...(kind === 'blueprint' && suggestion.read && { read: suggestion.read }), ...(isWhole && { textBy: from }), updatedAt: now() }))
+      if (own) Object.assign(own, { after, textBy: textByOf(data), session: suggestion.session ?? null })
+      else if (isSpecKind(kind)) {
+        kept.accepted.push({
+          id: of, kind, from, before: original, after, textBefore: textByOf(found.data), textBy: textByOf(data), session: suggestion.session ?? null, revision: 'revision' in data ? data.revision : null,
+        })
+      }
+      const known = done.texts.find(item => item.id === of)
       if (known) {
         known.after = after
         known.session = suggestion.session
       } else {
-        const original = suggestion.kind === 'requirement' || suggestion.kind === 'blueprint' ? versionTextOf(found.data) : before
-        done.texts.push({ kind: suggestion.kind, id: of, before: original, after, session: suggestion.session })
+        done.texts.push({ kind, id: of, before: original, after, session: suggestion.session, textBefore: textByOf(found.data) })
       }
     }
     if (decided.size) {
@@ -363,11 +455,11 @@ export function createSuggestionLane(factory: Factory): Lane {
     return { ids: kept, waiting: null }
   }
 
-  const approvedCriteria = async (tx: Tx, accountId: AccountId, { blueprint: id, blueprintRevision: writtenFrom }: SuggestedRecord): Promise<CriterionSource[]> => {
+  const approvedCriteria = async (tx: Tx, accountId: AccountId, { blueprint: id, blueprintRevision: writtenFrom }: SuggestedRecord, writer: string): Promise<CriterionSource[]> => {
     const blueprint = id ? await store.read(accountId, 'blueprints', id, tx) : null
     const approved = blueprint?.data.approved
     if (!approved) return []
-    if (writtenFrom !== undefined && writtenFrom !== approved.revision) throw new HttpError(409, 'revision_changed', `This was written from revision ${writtenFrom} of ${blueprint.data.key}, and revision ${approved.revision} is approved now. Ask Legan to write it again.`)
+    if (writtenFrom !== undefined && writtenFrom !== approved.revision) throw new HttpError(409, 'revision_changed', `This was written from revision ${writtenFrom} of ${blueprint.data.key}, and revision ${approved.revision} is approved now. Ask ${writer} to write it again.`)
     const sources: CriterionSource[] = []
     for (const pin of approved.requirements) for (const criterion of (await revisions.one(accountId, pin.id, pin.revision, tx))?.criteria ?? []) sources.push({ requirement: pin.id, criterion })
     return sources
@@ -391,12 +483,13 @@ export function createSuggestionLane(factory: Factory): Lane {
     return [...new Set(made)]
   }
 
-  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
+  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests, from }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
     const text = { project, title: record.title, body: record.body }
-    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
-    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
+    const made = from ? { textBy: from } : {}
+    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) }, made)
+    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) }, made)
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
+    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record, from?.agent.name ?? 'Legan')), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
   const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
@@ -418,7 +511,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     const waiting = [parent, requirements, blockedBy].find(item => item.waiting)?.waiting
     if (waiting) return answer(id, 'blocked', { message: `Accept ${quoted(waiting.record?.title ?? '')} first.` })
     try {
-      const made = await make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids })
+      const made = await store.wordsOf(tx, suggestion.from?.agent, () => make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids }))
       if (kind === 'blueprint' && suggestion.read) await store.patch(tx, accountId, 'blueprints', made.id, { read: suggestion.read })
       await settle('accepted', made.id)
       done.made.push({ kind, id: made.id, rev: (await store.require(accountId, COLLECTION[kind], made.id, tx)).rev })
@@ -429,13 +522,16 @@ export function createSuggestionLane(factory: Factory): Lane {
     }
   }
 
-  const decide = async (tx: Tx, { workspace: accountId, person }: Reader, decision: 'accept' | 'reject', items: readonly DecideAsk[], id: string): Promise<DecideResult[]> => {
+  const decide: SuggestionSteps['decide'] = async (tx, actor, decision, asked) => {
+    const accountId = actor.workspace
+    const id = actor.agent || actor.person !== accountId ? newId('dcs', platform.clock.now().getTime()) : asked.requestId
+    const items = asked.items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
     const done: Done = { texts: [], made: [], settled: [] }
     await records.mutate(accountId, ORIGIN, [], { tx })
     const { rowCount } = await tx.query('select 1 from factory_decisions where account_id = $1 and id = $2', [accountId, id])
     if (rowCount) throw new HttpError(409, 'decision_exists', 'Another decision already uses this id. Try again.')
     const results = new Map<DecideAsk, Answer[]>()
-    const kept: Kept = { suggestions: new Map(), texts: new Map() }
+    const kept: Kept = { suggestions: new Map(), texts: new Map(), accepted: [] }
     let left = [...items]
     while (left.length) {
       const blocked: DecideAsk[] = []
@@ -451,13 +547,9 @@ export function createSuggestionLane(factory: Factory): Lane {
       if (blocked.length === left.length) break
       left = blocked
     }
-    for (const { kind, id: of, before, after, session } of done.texts) {
-      if (kind !== 'requirement' && kind !== 'blueprint') continue
-      const { data } = await store.require(accountId, COLLECTION[kind], of, tx)
-      await writeVersions(factory, tx, accountId, { id: of, kind, before, after, reason: 'suggestion', by: 'legan', session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
-    }
+    for (const { from, ...change } of kept.accepted) await writeVersions(factory, tx, accountId, { ...change, reason: 'suggestion', by: from?.by ?? 'legan', agent: from?.agent, acceptedBy: actor.person, restoredFrom: null })
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
-    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at, person) values ($1, $2, $3, $4, $5)', [accountId, id, JSON.stringify(done), platform.clock.now(), person])
+    if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at, person) values ($1, $2, $3, $4, $5)', [accountId, id, JSON.stringify(done), platform.clock.now(), actor.person])
     return items.flatMap(item => results.get(item) ?? []).map(result => ({ decision: id, ...result }))
   }
 
@@ -475,51 +567,17 @@ export function createSuggestionLane(factory: Factory): Lane {
     return false
   }
 
-
-  const projectsOfSuggestions = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> => {
-    const waiting = new Set(ids)
-    const seen = new Set<string>()
-    const projects = new Set<string>()
-    for (const candidate of waiting) {
-      seen.add(candidate)
-      const suggestion = await read(tx, accountId, candidate)
-      if (!suggestion) {
-        if (ids.includes(candidate)) throw notFound()
-        continue
-      }
-      const { kind, of, made, record, tests, project } = suggestion
-      if (!project) throw notFound()
-      projects.add(project)
-      const references = [
-        [COLLECTION[kind], of], [COLLECTION[kind], made], [COLLECTION[kind], record?.parent], ['blueprints', record?.blueprint],
-        ...(record?.requirements ?? []).map(id => ['requirements', id]),
-        ...(record?.blockedBy ?? []).map(id => ['workOrders', id]),
-        ...(record?.checks ?? []).map(({ requirement }) => ['requirements', requirement]),
-        ...(tests?.cases ?? []).map(id => ['testCases', id]),
-      ] as const
-      const linked = references.flatMap(([collection, id]) => {
-        if (!id) return []
-        if (isSuggestionId(id)) {
-          if (!seen.has(id)) waiting.add(id)
-          return []
-        }
-        return [[collection!, id] as const]
-      })
-      for (const linkedProject of await projectsOf(records, tx, accountId, { linked })) projects.add(linkedProject)
-    }
-    return [...projects]
-  }
-
-  const undo = async (tx: Tx, reader: Reader, id: string): Promise<void> => {
-    const { workspace: accountId, person } = reader
+  const undo: SuggestionSteps['undo'] = async (tx, actor, id) => {
+    const accountId = actor.workspace
+    const agent = stepOf(records, actor)?.agent
     await records.mutate(accountId, ORIGIN, [], { tx })
-    const row = await decisionOf(tx, reader, id)
+    const row = await decisionOf(tx, actor, id)
     if (row.undone_at) return
     const { texts, made, settled } = row.undo
     for (const { kind, id: of, after } of texts) {
       const found = await store.read(accountId, COLLECTION[kind], of, tx)
       if (!found) throw refuse('This can’t be undone, because the record was deleted.')
-      const current = kind === 'requirement' || kind === 'blueprint' ? versionTextOf(found.data) : textOf(found.data as unknown as Record<string, unknown>)
+      const current = isSpecKind(kind) ? versionTextOf(found.data) : textOf(found.data as unknown as Record<string, unknown>)
       if (contentMark(current) !== contentMark(after)) throw refuse(`This can’t be undone, because ${found.data.key} changed since. Your newer text is kept.`)
     }
     for (const { kind, id: one, rev } of made) {
@@ -529,20 +587,22 @@ export function createSuggestionLane(factory: Factory): Lane {
     }
     if (await usedElsewhere(tx, accountId, new Set(made.map(item => item.id)))) throw refuse('This can’t be undone, because a record it made is used elsewhere now.')
     const reopened = new Map<string, FactorySuggestion>()
-    const open = (await records.list(accountId, SUGGESTIONS, { tx })).flatMap(({ id: one, data }) => (data?.state === 'open' && data.of ? [{ id: one, session: data.session, of: data.of }] : []))
+    const open = (await records.list(accountId, SUGGESTIONS, { tx })).flatMap(({ id: one, data }) => (data?.state === 'open' && data.of ? [{ id: one, session: data.session, of: data.of, from: data.from }] : []))
     for (const { id: one, changes } of settled) {
       const suggestion = reopened.get(one) ?? await read(tx, accountId, one)
       if (!suggestion) throw refuse('This can’t be undone, because the suggestion is gone.')
-      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session)) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
+      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session && sameConnection(item.from, suggestion.from))) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
       reopened.set(one, {
         ...suggestion, state: 'open', made: null, updatedAt: now(), decidedAt: null,
         changes: changes ? suggestion.changes.map(change => (changes.includes(change.id) ? { ...change, state: 'open' as const, decidedAt: null } : change)) : suggestion.changes,
       })
     }
-    for (const { kind, id: of, before, after, session } of texts) {
-      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
-      if (kind === 'requirement' || kind === 'blueprint') {
-        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+    for (const { kind, id: of, before, after, session, textBefore } of texts) {
+      const isSpec = isSpecKind(kind)
+      const textAfter = isSpec ? textByOf((await store.require(accountId, COLLECTION[kind], of, tx)).data) : undefined
+      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), ...(isSpec && { textBy: textBefore }), updatedAt: now() })
+      if (isSpec) {
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: actor.person, agent, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
     }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)
@@ -550,35 +610,22 @@ export function createSuggestionLane(factory: Factory): Lane {
     await tx.query('update factory_decisions set undone_at = $3 where account_id = $1 and id = $2', [accountId, id, platform.clock.now()])
   }
 
+  return { about, aboutDecision, decide, undo }
+}
+
+export function createSuggestionLane({ requireReader, actions: { suggest } }: WithActions): Lane {
   return {
     routes(app) {
       app.post('/factory/suggestions/decide', takesUpTo(MAX_DECIDE_REQUEST), async c => {
         const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const { requestId: request, decision, items } = decideBody.parse(await c.req.json())
-        const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
-        const scope = { resolve: (tx: Tx) => projectsOfSuggestions(tx, accountId, asked.map(item => item.suggestion)) }
-        const id = reader.person === accountId ? request : newId('dec', platform.clock.now().getTime())
-        const results = await store.onceFor(reader, scope, `suggestions:${records.replayKey(reader, request)}`, tx => decide(tx, reader, decision, asked, id))
-        return c.json({ results })
+        const { decision, ...input } = pageInput.parse(await c.req.json())
+        return c.json({ results: await suggest[decision](reader, input) })
       })
 
       app.post('/factory/suggestions/undo', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const { requestId: request, decision } = undoBody.parse(await c.req.json())
-        const scope = { resolve: async (tx: Tx) => {
-          const { undo: { texts, made, settled } } = await decisionOf(tx, reader, decision)
-          const projects = await projectsOfSuggestions(tx, accountId, settled.map(({ id }) => id))
-          return projectsOf(records, tx, accountId, { projects, linked: [...texts, ...made].map(({ kind, id }) => [COLLECTION[kind], id]) })
-        } }
-        await store.onceFor(reader, scope, `suggestions-undo:${records.replayKey(reader, request)}`, async tx => {
-          await undo(tx, reader, decision)
-          return {}
-        })
+        await suggest.undo(await requireReader(c), await c.req.json())
         return c.json({})
       })
     },
   }
 }
-

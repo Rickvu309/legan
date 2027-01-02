@@ -306,8 +306,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   return { place, read, write, prepare, start }
 }
 
-export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' | 'runs' | 'orders'>) => async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
-  const { canceledAt } = await orders.lock(tx, accountId, order)
+export async function buildNow({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, order: string, n: number): Promise<{ attempt: WorkAttempt; run: RunView } | null> {
   const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
   const run = await runs.buildOf(tx, accountId, { order, attempt: n })
   if (!attempt || !run) return null
@@ -322,8 +321,15 @@ export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' 
     })
   }
   const builtOn = builtOnNow(attempt.builtOn, run)
-  await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
-  return canceledAt && (run.state === 'running' || run.state === 'queued' || isOnTheMove(run)) ? run : null
+  return { run, attempt: { ...facts, builtOn, ...outcomeOf({ ...run, state: runs.shownState(run) }, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } }
+}
+
+export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' | 'runs' | 'orders'>) => async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
+  const { canceledAt } = await orders.lock(tx, accountId, order)
+  const now = await buildNow({ records, runs }, tx, accountId, order, n)
+  if (!now) return null
+  await orders.record(tx, accountId, { attempt: now.attempt })
+  return canceledAt && (now.run.state === 'running' || now.run.state === 'queued' || isOnTheMove(now.run)) ? now.run : null
 }
 
 export function createAttempts({ store, requireReader, platform, records, runs, orders, attempts, actions: { builds } }: WithActions): Lane {

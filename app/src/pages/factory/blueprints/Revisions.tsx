@@ -9,26 +9,29 @@ import type { RestorePlace } from '../calls.ts'
 import { factoryApi } from '../api.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
+import { approvalStepOf } from '../kit/steps.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
-import { newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
+import { actorOf, authorWords, newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
 
 type Entry = { n: number; at: string; note: string }
 
 type Facts = { person: (id: string) => string | undefined; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
 
-function noteOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
-  if (revision.kind === 'blueprint' && revision.cause === 'approved') {
-    const by = person(revision.by)
-    return by ? `Approved by ${by}` : 'Approved'
-  }
-  if (revision.cause === 'proposal') return 'From a review'
+function causeOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
+  const approval = revision.kind === 'blueprint' ? approvalStepOf(revision) : undefined
+  const by = approval && actorOf(approval, person)
+  const approved = approval && (by ? `Approved by ${by}` : 'Approved')
+  if (revision.cause === 'proposal') return approved ? `From a review. ${approved}` : 'From a review'
+  if (approved) return approved
   const has = (pins: readonly SpecPin[]) => pins.some(pin => pin.id === revision.of && pin.revision === revision.n)
   const user = revision.cause === 'approved'
     ? revisions.filter(r => r.kind === 'blueprint' && has(r.requirements)).toSorted((a, b) => a.at.localeCompare(b.at))[0]
     : orders.find(o => o.pins && has([o.pins.blueprint, ...o.pins.requirements]))
   return user ? `Frozen for ${user.key}` : 'Frozen'
 }
+
+const noteOf = (revision: SpecRevision, facts: Facts): string => `${revision.textBy ? `${authorWords(revision.textBy, facts.person)}. ` : ''}${causeOf(revision, facts)}`
 
 export const entriesOf = (id: string, facts: Facts): Entry[] =>
   facts.revisions.filter(r => r.of === id).toSorted((a, b) => b.n - a.n).map(r => ({ n: r.n, at: r.at, note: noteOf(r, facts) }))

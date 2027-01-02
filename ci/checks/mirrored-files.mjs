@@ -12,6 +12,7 @@ export const MIRRORS = [
   ['app/src/pages/factory/lasting.ts', 'server/src/modules/factory/lasting.ts'],
   ['app/src/pages/factory/mark.ts', 'server/src/modules/factory/mark.ts'],
   ['app/src/pages/factory/namedFiles.ts', 'server/src/modules/factory/namedFiles.ts'],
+  ['app/src/pages/factory/orderLocks.ts', 'server/src/modules/factory/orderLocks.ts'],
   ['app/src/pages/factory/standing.ts', 'server/src/modules/factory/standing.ts'],
   ['app/src/pages/web-access/webCases.json', 'server/src/modules/documents/testing/webCases.json'],
   ['app/src/pages/web-access/webRule.ts', 'server/src/modules/workspace/webRule.ts'],

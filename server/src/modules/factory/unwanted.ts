@@ -1,11 +1,20 @@
-import { parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
-import type { WorkAttempt } from '../../../../shared/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { WorkAttempt, WorkOrder } from '../../../../shared/index.ts'
+import type { Actor } from './actor.ts'
 import type { Factory } from './context.ts'
 import { attemptsOf } from './feedback.ts'
+import { isOnTheMove } from './moving.ts'
 
 type Check = (tx: Tx) => Promise<void>
 
 type Stops = Pick<Factory, 'platform' | 'records' | 'runs' | 'orders'>
+
+export const UNWANTED_TOPIC = 'factory.unwanted'
+
+export type UnwantedAsked = { accountId: AccountId; workOrder: string }
+
+export const askToStop = ({ outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, workOrder: string): Promise<void> =>
+  outbox.add(tx, UNWANTED_TOPIC, newId('unw', clock.now().getTime()), { accountId, workOrder } satisfies UnwantedAsked)
 
 const ENDED_EMPTY: ReadonlySet<WorkAttempt['state']> = new Set(['failed', 'stopped', 'lost'])
 
@@ -31,6 +40,11 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
   return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
 }
 
+export async function stopLatest({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, { latestAttempt }: Pick<WorkOrder, 'latestAttempt'>): Promise<Built | null> {
+  const latest = latestAttempt ? (await records.get(accountId, 'workAttempts', latestAttempt, { tx }))?.data : null
+  return latest && (MAY_RETURN.has(latest.state) || isOnTheMove(latest)) ? (await stopBuilds({ runs }, tx, accountId, [latest]))[0] ?? null : null
+}
+
 export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId: string, still?: Check): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
   await still?.(tx)
   const order = await factory.orders.lock(tx, accountId, orderId)
@@ -54,3 +68,18 @@ export const stopLater = async (factory: Stops, accountId: AccountId, attempt: P
   const accepted = all.find(one => one.id === attempt.id)
   return accepted ? laterThan(accepted, all).filter(one => MAY_RETURN.has(one.state)).map(one => one.run) : []
 }), still)
+
+export async function stopUnwanted(factory: Stops, accountId: AccountId, orderId: string): Promise<void> {
+  try {
+    const { acceptedAttempt } = await factory.platform.db.tx(tx => factory.orders.lock(tx, accountId, orderId))
+    if (acceptedAttempt) await stopLater(factory, accountId, { id: acceptedAttempt, order: orderId })
+    await stopDelivery(factory, accountId, orderId)
+    await stopPresses(factory, accountId, orderId)
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error
+  }
+}
+
+export const stopAtOnce = async (factory: Stops, { workspace, agent }: Actor, orderId: string): Promise<void> => {
+  if (!agent) await stopUnwanted(factory, workspace, orderId)
+}

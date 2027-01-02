@@ -88,6 +88,13 @@ test('an automation uses stable source IDs, excludes private imports and opens t
   assert.equal(empty.automationRuns['weekly']![0]!.items, 0)
 })
 
+test('a digest opens with the newest update, in whatever order they came', () => {
+  const posted = (summary: string, date: string) => ({ kind: 'project' as const, target: 'launch', summary, date })
+  const digest = sample({ team: 'mkt', sources: ['updates'], name: 'Weekly' }, { ...state, updates: [posted('Older', '2026-12-01T10:00:00.000Z'), posted('Newest', '2026-12-02T10:00:00.000Z')] })
+  assert.match(JSON.stringify(digest), /Newest/)
+  assert.doesNotMatch(JSON.stringify(digest), /Older/)
+})
+
 test('the overdue and this-month view rules count from the calendar day', () => {
   const rows = [{ id: 'late', dueSort: 6, status: 'todo' }, { id: 'late-done', dueSort: 6, status: 'done' }, { id: 'soon', dueSort: 20, status: 'todo' }, { id: 'feb', dueSort: 33, status: 'todo' }, { id: 'dec', dueSort: -11, status: 'todo' }]
   assert.deepEqual(matchingRows(rows, ['due:overdue'], 'me').map(r => r.id), ['late', 'dec'])

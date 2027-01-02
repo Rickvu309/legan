@@ -33,5 +33,5 @@ export function blueprintStep(blueprints: readonly Spec[]): Step | null {
   if (!first) return null
   const open = blueprints.filter(one => one.state !== 'approved').length
   if (blueprints.length > 1) return { key: first.key, words: `${blueprints.length} blueprints, ${open ? `${open} to approve` : 'all approved'}` }
-  return { key: first.key, words: `${first.title || 'Its blueprint'}, ${{ draft: 'not approved yet', edited: 'edited since you approved it', approved: 'approved' }[first.state]}` }
+  return { key: first.key, words: `${first.title || 'Its blueprint'}, ${{ draft: 'not approved yet', edited: 'edited since it was approved', approved: 'approved' }[first.state]}` }
 }

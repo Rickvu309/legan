@@ -16,7 +16,9 @@ dependencies:
   - server/src/modules/decks
   - server/src/modules/documents
   - shared
-public: [index.ts]
+public:
+  runtime: [index.ts]
+  testing: [testing/builtFrom.ts]
 enforce_public_types: true
 max_public_names: 4
-owns_tables: [factory_counters, factory_requests, factory_revisions, factory_attempts, factory_agent_runs, factory_cases_read, factory_test_jobs, factory_decisions, factory_pulls, factory_presses, factory_compares, factory_holds, factory_versions, factory_github_reviews]
+owns_tables: [factory_counters, factory_requests, factory_revisions, factory_attempts, factory_agent_runs, factory_cases_read, factory_test_jobs, factory_decisions, factory_pulls, factory_presses, factory_compares, factory_holds, factory_versions, factory_github_reviews, factory_suggestion_owners]
