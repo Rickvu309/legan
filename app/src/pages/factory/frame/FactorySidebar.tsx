@@ -77,7 +77,6 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
     setFiltering(false)
   }, [project.id, module])
   const counts = useMemo(() => waitingIn(waiting), [waiting])
-  const start = visible.filter(one => one.group === 'start')
   const work = visible.filter(one => one.group === 'work')
   const link = (item: FactoryModule) => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={item.id === 'agents' ? undefined : counts[item.id]} running={item.id === 'agents' ? running : undefined} onLink={onLink} />
   return (
@@ -93,13 +92,13 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       <div className="fac-above">
         {visible.filter(one => one.group === 'top').map(link)}
         <NeedsYou project={project.id} rows={waiting} nameOf={id => modules.find(one => one.id === id)?.label} />
+        {visible.filter(one => one.group === 'start').map(link)}
       </div>
       {drilled && active && <ModuleMenu modules={visible} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
       {specs && filtering && <SpecFilter view={view} onChange={setView} onClose={closeFilter} />}
       <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} data-escape-passes={drilled || undefined} onKeyDownCapture={leaveByArrow}>
         {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
-            {start.length > 0 && <div className="fac-nav">{start.map(link)}</div>}
             {work.length > 0 && <div className="fac-nav">{work.map(link)}</div>}
           </nav>
         )}

@@ -52,6 +52,23 @@ export const RecordKeepsTheSidebar: Story = {
   },
 }
 
+export const DocumentsStays: Story = {
+  ...page('/factory/invoices', { setup: smallProject }),
+  name: 'Documents keeps its place in the sidebar when Agents or Requirements opens',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const top = () => side.getByRole('link', { name: 'Documents' }).getBoundingClientRect().top
+    const before = top()
+    for (const name of ['Requirements', 'Agents']) {
+      await userEvent.click(side.getByRole('link', { name: new RegExp(`^${name}`) }))
+      const back = await side.findByRole('button', { name: `${name}, back to the main menu` })
+      await expect(side.getByRole('link', { name: 'Documents' })).toBeVisible()
+      await expect(top()).toBe(before)
+      if (name === 'Requirements') await userEvent.click(back)
+    }
+  },
+}
+
 export const FirstRow: Story = {
   ...page('/factory/invoices/work-orders', { setup: smallProject }),
   name: 'Going into a module puts focus on its first row, also when its record is already open',
