@@ -6,7 +6,7 @@ import { hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { personRole, teamRights, teamVisibility } from '../../lib/teamState.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
-import { FactoryCell, memberItems, revisionOf, roleItems, showsFactory } from './MemberActions.tsx'
+import { FactoryCell, memberItems, revisionOf, roleItems, roleNote, showsFactory } from './MemberActions.tsx'
 import { memberAction, memberContact, roleWords } from './membership.ts'
 import { personFacts } from './personFacts.ts'
 import { PlaceCrumbs } from './PlaceCrumbs.tsx'
@@ -19,7 +19,7 @@ function RoleChoice({ person, role }: { person: Person; role: string }) {
   const items = roleItems(person)
   return (
     <Select variant="field" align="end" width={200} ariaLabel={`Role of ${person.name}`} value={role} options={items.map(item => item.id)}
-      note={person.role === 'Admin' ? 'Changing to Member withdraws their invitations.' : 'Admins can invite and remove people.'}
+      note={roleNote(person)}
       onChange={next => void items.find(item => item.id === next)?.onSelect()} />
   )
 }

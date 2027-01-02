@@ -73,6 +73,7 @@ export const Profile: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(getRoute().path).toBe('/settings/account'))
     await expect(document.documentElement.dataset['look']).toBe('factory')
+    await expect(document.title).toBe('Legan Factory')
     const menu = await side(canvasElement)
     await expect(menu.getAllByRole('heading').map(one => one.textContent)).toEqual(['Account', 'Workspace', 'Factory'])
     await expect(menu.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')

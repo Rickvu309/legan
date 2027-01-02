@@ -6,7 +6,7 @@ import { shownHost } from '../../lib/mode.ts'
 import { slugFromName, slugShaped, workspaceAddress } from '../../lib/address.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen, productShown } from '../../lib/available.ts'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
 import { remote, saveWorkspace, signOut } from '../../lib/remote/index.ts'
@@ -22,6 +22,10 @@ export function switchProduct() {
   const address = toProducts()
   if (address) location.assign(address)
 }
+
+const shown = () => productShown(getState(), getRoute().path)
+
+const picksTheme = () => inFactory() || (!officeOpen(getState()) && shown()?.key === 'factory')
 
 const inFactory = () => !!actions.finding?.(getState(), getRoute().path)?.project
 
@@ -199,8 +203,8 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const theme = useStore(s => s.settings.preferences.theme)
   const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
   const items = [
-    ...(toProducts() ? [{ id: 'products', label: 'Switch product', trail: <Text size="xs" tone="muted">{productOf(getRoute().path)?.name}</Text>, shortcut: 'O then A', onSelect: switchProduct }, { separator: true }] : []),
-    ...(inFactory() ? [{ id: 'theme', label: 'Theme', submenuWidth: 160, submenu: (['System', 'Light', 'Dark'] as const).map(one => ({ id: one, label: one, radio: true, checked: theme === one, onSelect: () => setTheme(one) })) }] : []),
+    ...(toProducts() ? [{ id: 'products', label: 'Switch product', trail: <Text size="xs" tone="muted">{shown()?.name}</Text>, shortcut: 'O then A', onSelect: switchProduct }, { separator: true }] : []),
+    ...(picksTheme() ? [{ id: 'theme', label: 'Theme', submenuWidth: 160, submenu: (['System', 'Light', 'Dark'] as const).map(one => ({ id: one, label: one, radio: true, checked: theme === one, onSelect: () => setTheme(one) })) }] : []),
     { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },

@@ -9,7 +9,7 @@ import { useStore } from '../../lib/store.ts'
 import { personRole } from '../../lib/teamState.ts'
 import { downloadCsv } from './common.tsx'
 import { copyInstructions, endDate, usePendingInvitations, withdrawInvitation } from './Invitations.tsx'
-import { FactoryCell, memberItems, revisionOf, roleItems, roleNotice, showsFactory } from './MemberActions.tsx'
+import { FactoryCell, memberItems, revisionOf, roleItems, roleNote, showsFactory } from './MemberActions.tsx'
 import { arrangeMembers, factoryOf, FIRST_VIEW, hasFactory, type MemberRow, type MemberView } from './memberRows.ts'
 import { canInvite, memberAction, memberContact } from './membership.ts'
 import { joinedDate } from './personFacts.ts'
@@ -91,7 +91,7 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
     {
       key: 'role', label: 'Role', sortable: true, width: 140, foldBelow: PHONE, render: row => row.role === 'Owner' || row.role === 'Admin' ? <Badge tone="accent">{row.role}</Badge> : <CellText>{row.role}</CellText>,
       menu: ({ person, role }) => person && role !== 'Owner' && memberAction(viewer, me, person.id) === 'manage'
-        ? { label: `Role of ${person.name}`, items: [{ header: roleNotice(person) }, ...roleItems(person)] } : null,
+        ? { label: `Role of ${person.name}`, items: [{ header: roleNote(person) }, ...roleItems(person)] } : null,
     },
     ...(factory ? [{ key: 'factory', label: 'Factory', sortable: true, width: 128, minWidth: 84, render: row => <FactorySwitch row={row} /> } satisfies RecordTableColumn<MemberRow>] : []),
     { key: 'teams', label: 'Teams', sortable: true, width: 80, foldBelow: 700, render: row => teamsText(row.teams) },

@@ -10,11 +10,9 @@ const changing = new Set<string>()
 
 export const revisionOf = (person: Person) => remote()?.copy('people', person.id)?.rev
 
-export function roleNotice(person: Person) {
-  return <p className="member-role-notice">{person.role === 'Admin'
-    ? 'Changing to Member withdraws their invitations.'
-    : 'Admins can invite and remove people.'}</p>
-}
+export const roleNote = (person: Person): string => person.role === 'Admin' ? 'Changing to Member withdraws their invitations.' : 'Admins can invite and remove people.'
+
+export const roleNotice = (person: Person) => <p className="member-role-notice">{roleNote(person)}</p>
 
 export function roleItems(person: Person) {
   const revision = revisionOf(person)

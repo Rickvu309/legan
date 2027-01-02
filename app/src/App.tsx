@@ -1,5 +1,5 @@
 import { homePath } from './shell/sidebarItems.ts'
-import { hiddenPath, mayShow, officeOpen } from './lib/available.ts'
+import { hiddenPath, mayShow, officeOpen, productShown } from './lib/available.ts'
 import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
@@ -123,7 +123,7 @@ function Shown() {
   const isSystem = path === '/design-system'
   const office = useStore(officeOpen)
   const closed = useStore(s => !mayShow(s, path))
-  const title = (signedIn && productOf(path)?.title) || 'Legan'
+  const title = useStore(s => (signedIn && productShown(s, path)?.title) || 'Legan')
   useLayoutEffect(() => { document.title = title }, [title])
   const hit = resolve(path)
   const modal = hit?.route.layout === 'modal'

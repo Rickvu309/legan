@@ -11,6 +11,7 @@
 .fac-scroll { flex: 1; min-height: calc(4 * var(--control-md)); overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
 .fac-scroll { --scroll-fade-bg: var(--shell); }
 .fac-above { flex: none; }
+[data-focus=key] .fac-scroll .nav-item.nav-item.nav-item:focus-visible { --focus-offset: -2px; }
 .fac-below { flex: none; }
 .fac-alone { margin-top: auto; }
 .fac-chats { margin-top: var(--space-2); }
