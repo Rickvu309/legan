@@ -157,6 +157,7 @@ export const StoppedTogether: Story = {
   ...open({ orders: ['WO-9', 'WO-11'], state: 'stopped', withChat: true, change: () => {
     patch('workOrders', 'wor-11', { line: null })
     patch('workAttempts', orderOf('WO-9')!.latestAttempt!, { state: 'stopped' })
+    patch('workOrders', 'wor-9', { stage: 'failed' })
   } }),
   name: 'After a stop the chat says how many builds ended with it',
   play: async ({ canvasElement }) => {
