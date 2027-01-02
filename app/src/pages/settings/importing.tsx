@@ -183,6 +183,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
   const running = useStore(s => s.importJob?.status === 'running')
+  const office = useStore(officeOpen)
   const [map, setMap] = useState<string[]>(() => guessAll(draft.headers))
   useEffect(() => { setMap(guessAll(draft.headers)) }, [draft])
   const open = useMemo(() => teams.filter(availableTeam), [teams])
@@ -212,7 +213,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
 
   return (
     <Page crumbs={CRUMBS} title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {teamLabel(teams, destination)}</>}>
-      <div className="s-maphead s-mapgrid"><div>CSV column</div><div>First value</div><div>Issue field</div></div>
+      <div className="s-maphead s-mapgrid"><div>CSV column</div><div>First value</div><div>{office ? 'Issue field' : 'Field'}</div></div>
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
           <div>{h}</div>

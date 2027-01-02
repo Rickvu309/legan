@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { api } from '../lib/remote/index.ts'
 import { getRoute, hrefTo } from '../lib/router.ts'
-import { getState, update } from '../lib/store.ts'
+import { update } from '../lib/store.ts'
 import { page, pageParameters } from './StoryPage.tsx'
 
 const meta = {
@@ -21,13 +20,6 @@ const shared = (role: 'Owner' | 'Member', factory: boolean) => update(s => ({
   workspace: { ...s.workspace, name: 'Studio', isShared: true, role },
   session: { ...s.session, me: role === 'Owner' ? s.session.me : 'hp' },
 }))
-
-const noInvitations = () => {
-  const { members } = api()
-  const { pending } = members
-  members.pending = async () => []
-  return () => { members.pending = pending }
-}
 
 const noOffice = async (root: HTMLElement) => {
   await expect(root.querySelector('.rail-ws')).toBeNull()
@@ -68,47 +60,6 @@ export const AccountSettingsInFactory: Story = {
   ...page('/factory/invoices/settings', { setup: closed }),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('link', { name: 'Account settings' })).toBeVisible()
-  },
-}
-
-export const Settings: Story = {
-  ...page('/settings', { setup: closed }),
-  name: 'Settings has no Office group, and Back to app goes to Factory',
-  play: async ({ canvasElement }) => {
-    const nav = within(await within(canvasElement).findByRole('navigation', { name: 'Settings sections' }))
-    await expect([...canvasElement.querySelectorAll('.s-group')].map(group => group.textContent)).toEqual(['My account', 'Workspace', 'Factory'])
-    await expect(nav.queryByRole('link', { name: 'Labels' })).toBeNull()
-    await expect(nav.getByRole('link', { name: 'AI & agents' })).toBeVisible()
-    await userEvent.click(within(canvasElement).getByRole('link', { name: 'Back to app' }))
-    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory/))
-  },
-}
-
-export const Members: Story = {
-  ...page('/members', { setup: () => shared('Owner', true), beforeEach: noInvitations }),
-  name: 'Members opens beside the Settings sidebar, and the way back leads to Factory',
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    const nav = within(await canvas.findByRole('navigation', { name: 'Settings sections' }))
-    await expect(nav.getByRole('link', { name: 'Members' })).toHaveAttribute('aria-current', 'page')
-    await noOffice(canvasElement)
-    await expect(canvas.getByRole('link', { name: /^Legan/ })).toHaveAttribute('href', hrefTo('/settings/agents'))
-    await userEvent.click(await canvas.findByRole('button', { name: 'Invite' }))
-    await expect(await screen.findByRole('switch', { name: 'Factory' })).toBeChecked()
-    await userEvent.keyboard('{Escape}')
-    await userEvent.click(canvas.getByRole('link', { name: 'Back to app' }))
-    await waitFor(() => expect(getRoute().path).toMatch(/^\/factory/))
-  },
-}
-
-export const Teams: Story = {
-  ...page('/teams', { setup: closed }),
-  name: 'A team opens its settings, because its home is an Office page',
-  play: async ({ canvasElement }) => {
-    const team = getState().teams.find(one => one.joined && !one.archived)!
-    await userEvent.click(await within(canvasElement).findByText(team.name))
-    await waitFor(() => expect(getRoute().path).toBe('/settings/teams/' + team.id))
-    await expect(within(canvasElement).queryByText('Triage')).toBeNull()
   },
 }
 

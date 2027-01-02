@@ -51,6 +51,7 @@ actions.FeedingChannels = FeedingChannels
 function parentOf(section: string | undefined, id: string | undefined): string | null {
   if (!section) return null
   if (section === 'audit') return '/settings/security'
+  if (section === 'teams') return '/teams'
   if (id) return '/settings/' + section
   return null
 }
@@ -66,6 +67,8 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
   const factory = useStore(s => mayOpen('factory', s))
+  const office = useStore(officeOpen)
+  if (section === 'import' && !imports && !office) return <NotYours text="Only the workspace owner can import." />
   switch (section === 'import' && !imports ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
@@ -118,7 +121,7 @@ function Settings({ params, query, path }: RouteProps) {
   const at = path + '?' + new URLSearchParams(query).toString()
   const body = first ? null : <Body key={at} section={section} id={id} query={query} />
   return (
-    <Panel className={office ? 's-main' : undefined} bodyClassName="s-panel" bodyRef={panel}
+    <Panel className={office ? 's-main' : 'account-page'} bodyClassName="s-panel" bodyRef={panel}
       title={office ? <a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a> : <Title path={path} section={section} id={id} />}>
       {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
     </Panel>

@@ -125,7 +125,7 @@ export function Notifications() {
   const T = (k: Exclude<keyof NotificationSettings, 'digest'>, label: string, help: string) => <SettingsRow key={k} label={label} description={help} control={<Toggle checked={n[k]} onChange={v => set(k, v)} label={label} />} />
   return (
     <Page title="Notifications" about="When Legan tells you about your agents.">
-      <SettingsSection title={office && available('reviews') ? 'Drafts and agents' : 'Agents'}>
+      <SettingsSection title={!office ? undefined : available('reviews') ? 'Drafts and agents' : 'Agents'}>
         <Card>
           {T('draftReady', 'Work finished', 'When an agent finishes a task.')}
           {T('agentInput', 'Agent needs you', 'An agent asked a question, couldn’t finish or lost contact with your computer.')}
