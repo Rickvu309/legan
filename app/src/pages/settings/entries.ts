@@ -1,9 +1,15 @@
 import { may } from '../../lib/rights/rights.ts'
 import { hiddenPath, mayShow, officeOpen } from '../../lib/available.ts'
 import type { AppState } from '../../lib/store.ts'
+import { sourceOf } from '../../lib/triage.ts'
 import { channelPath } from './moved.ts'
 
 type Entry = { label: string; beside?: string; icon: string; to: string; words?: string }
+
+const channel = (kind: 'email' | 'telegram'): Entry => {
+  const { label, icon } = sourceOf(kind)
+  return { label, icon, to: channelPath(kind) }
+}
 
 const ENTRIES = {
   overview: { label: 'Overview', icon: 'sOverview', to: '/settings' },
@@ -30,8 +36,8 @@ const ENTRIES = {
   work: { label: 'Work', icon: 'railWork', to: '/settings/work' },
   connections: { label: 'Integrations', icon: 'sConn', to: '/settings/connections' },
   gmail: { label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail' },
-  email: { label: 'Email', icon: 'mail', to: channelPath('email') },
-  telegram: { label: 'Telegram', icon: 'telegram', to: channelPath('telegram') },
+  email: channel('email'),
+  telegram: channel('telegram'),
   factory: { label: 'Software factory', icon: 'gear', to: '/settings/factory' },
 } satisfies Record<string, Entry>
 

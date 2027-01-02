@@ -143,7 +143,7 @@ export const MembersWorstCase: Story = {
   name: '200 members with names that hardly fit',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('200 members, 1 invited')).toBeVisible()
-    await expect(await within(canvasElement).findByText(LONG, { selector: '.rt-text' })).toBeVisible()
+    await expect(await within(canvasElement).findByText(LONG, { selector: '.rt-text bdi' })).toBeVisible()
   },
 }
 export const MembersWorstCaseAt320: Story = phone('members-worst-case', 320)
@@ -313,6 +313,6 @@ export const SeveralWorkspaces: Story = {
   name: 'A person with several workspaces switches from the name on top',
   play: async ({ canvasElement }) => {
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: /Switch workspace$/ }))
-    await expect(await screen.findByRole('dialog', { name: 'Switch workspace' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Switch workspace' })).toBeVisible())
   },
 }

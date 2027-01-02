@@ -64,13 +64,13 @@
 .mem-copy { margin-inline-end: calc(-1 * var(--space-2)); }
 .mem-list:not(.narrow) .mem-face { margin-inline-end: var(--space-2); }
 .mem-fold { display: none; }
-.mem-list.narrow .mem-fold { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
+.mem-list.narrow .mem-fold { display: block; color: var(--muted); font-size: var(--text-xs); line-height: 1.3; }
 .mem-list .mem-factory .toggle { position: relative; }
 .mem-list .mem-factory .toggle::before { content: ""; position: absolute; inset: -12px -8px; }
 @media (pointer: coarse), (width < 768px) { .mem-list .mem-factory .toggle::before { inset: -16px -12px; } }
 .mem-line { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
 .mem-line > .rt-text { flex: 0 1 auto; }
-.mem-mail { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.mem-mail { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; color: var(--muted); font-size: var(--text-xs); }
 .mem-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--error-text); }
 .mem-list .rt-footer { flex-wrap: wrap; gap: 0 var(--space-3); padding-block: var(--space-1); }
 .mem-failed:empty { display: none; }

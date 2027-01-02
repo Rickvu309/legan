@@ -1,5 +1,5 @@
 import type { Person, Team } from '../../../../shared/index.ts'
-import { Avatar, Button, copyWithToast, EmptyState, IconButton, Menu, Panel, Select, SettingsCard, SettingsPage, SettingsRow, SettingsSection, Icon, Toggle, useHotkey, usePopover } from '../../design-system/index.ts'
+import { ActionMenu, Avatar, Button, copyWithToast, EmptyState, IconButton, Panel, Select, SettingsCard, SettingsPage, SettingsRow, SettingsSection, Icon, Toggle, useHotkey } from '../../design-system/index.ts'
 import { available } from '../../lib/available.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
@@ -54,7 +54,6 @@ export function PersonSettings({ id, onTeam }: { id: string; onTeam: SwitchTeam 
   const workspace = useStore(s => s.workspace.name)
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const factory = useStore(showsFactory)
-  const menu = usePopover<HTMLButtonElement>()
   useHotkey('escape', () => navigate('/members'))
   const wait = useWait(id, !!person)
   if (!person) return wait ?? (
@@ -65,15 +64,11 @@ export function PersonSettings({ id, onTeam }: { id: string; onTeam: SwitchTeam 
   const role = personRole(person, shared)
   const { email } = memberContact(person)
   const { joined } = personFacts(person, meta?.[person.id], people)
-  const more = [
-    { id: 'link', label: 'Copy link', icon: 'copy', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
-    ...shared ? memberItems(person) : [],
-  ]
   return (
-    <Panel className="account-page" title={<PlaceCrumbs below={person.name} />} actions={<>
-      <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={more} />}
-    </>}>
+    <Panel className="account-page" title={<PlaceCrumbs below={person.name} />} actions={<ActionMenu size="md" label="More" items={() => [
+      { id: 'link', label: 'Copy link', icon: 'copy', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
+      ...shared ? memberItems(person) : [],
+    ]} />}>
       <SettingsPage icon={<Avatar person={person} size={48} />} title={person.name} description={joined ? `Joined ${workspace} ${joined.includes(',') ? 'on' : 'in'} ${joined}.` : `Belongs to ${workspace}.`}>
         <SettingsCard flush>
           {email && <SettingsRow label="Email"><span className="mem-value">{email}</span><IconButton icon="copy" className="mem-copy" label="Copy email" onClick={() => copyWithToast(email, 'Email copied')} /></SettingsRow>}
