@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ALL, doorway, heard } from './testing/doorway.ts'
+import { finalOf } from './tools/undo.ts'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const folder = '../../../../docs-site/content/docs/connect-an-agent/'
@@ -27,6 +28,18 @@ test('the guide lists each tool at the first level that offers it', async t => {
     assert.ok(Array.isArray(tools))
     assert.deepEqual(tools.map(tool => tool.name).toSorted(), names.toSorted(), label)
   }
+})
+
+test('every tool that changes something can be undone or has a name of its own in Settings', async t => {
+  const d = await doorway(t)
+  const { token } = await d.connect(await d.person(), ALL)
+  const { result } = await heard(await d.post(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' }))
+  const tools = result?.['tools'] as { name: string; annotations: { readOnlyHint: boolean } }[]
+  const unnamed = finalOf('no_such_tool')?.label
+  const labels = tools.flatMap(({ name, annotations }) => annotations.readOnlyHint ? [] : finalOf(name)?.label ?? [])
+  assert.ok(labels.length > 10)
+  assert.ok(!labels.includes(unnamed!))
+  assert.equal(new Set(labels).size, labels.length)
 })
 
 test('the guide and Privacy give the limits the server applies', () => {
