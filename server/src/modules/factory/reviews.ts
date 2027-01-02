@@ -11,7 +11,6 @@ import { isReplaced } from './diff.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { keepPicks, picks } from './githubReviews.ts'
 import { gapsOf } from './gaps.ts'
-import { gapWords } from './pullRequest.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
 import { isLastFinished } from './unwanted.ts'
@@ -122,14 +121,6 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const findings = findingsOf(input)
     if (input.decision === 'changes_requested' && !findings.some(finding => finding !== 'lesson')) throw new HttpError(422, 'change_required', 'Say what should change, or mark a criterion that isn’t met.')
     const unproved = gapsOf(attempt, input.criteria, input.changesShown)
-    if (false) {
-      const missing = unproved.map(gap => {
-        if (gap.kind === 'criterion') return gapWords({ ...gap, text: `criterion ${attempt.criteria.findIndex(one => one.id === gap.id) + 1}` })
-        if (gap.kind === 'check' || gap.kind === 'check_doubt') return gapWords({ ...gap, name: 'on this attempt' })
-        return gapWords(gap)
-      })
-      throw new HttpError(422, 'unproved', missing.join(' '))
-    }
     if (input.decision === 'accepted' && unproved.length && !input.acceptUnproved) throw new HttpError(422, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
 
     const at = now()
