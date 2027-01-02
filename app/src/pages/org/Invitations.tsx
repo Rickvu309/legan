@@ -3,7 +3,7 @@ import { Avatar, Badge, Button, Callout, copyWithToast, Crumbs, Dialog, EmptySta
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { canInvite, roleWords } from './membership.ts'
 import { addresses, canListInvitations, sendInvitations } from './invitationAnswers.ts'
 import { invitationName, needsName, ownerAlone, saysWhatTheySee } from './firstInvite.ts'
@@ -119,16 +119,17 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   </Dialog>
 }
 
-const instructions = (address: string) => `Open ${shownHost()} and sign in with ${address}.`
+const instructions = (workspace: string, address: string) => `Join ${workspace} on Legan. Open ${shownHost()} and sign in with ${address}.`
 
 function ShareInstructions({ address }: { address?: string | undefined }) {
+  const workspace = useStore(s => s.workspace.name)
   return <Callout size="sm" title="Legan doesn’t email invitations.">
-    {address ? <Stack gap={2}>Send them this message.<Text as="p" tone="heading">{instructions(address)}</Text></Stack>
+    {address ? <Stack gap={2}>Send them this message.<Text as="p" tone="heading">{instructions(workspace, address)}</Text></Stack>
       : <>Send each person their own instructions to sign in at {shownHost()}.</>}
   </Callout>
 }
 
-const copyInstructions = (address: string) => copyWithToast(instructions(address), 'Instructions copied')
+const copyInstructions = (address: string) => copyWithToast(instructions(getState().workspace.name, address), 'Instructions copied')
 
 function CopyInstructions({ address, compact, autoFocus }: { address: string; compact?: boolean; autoFocus?: boolean }) {
   const copy = () => copyInstructions(address)
@@ -201,10 +202,10 @@ const InvitationRow = memo(function InvitationRow({ item, detail, factory }: { i
       <Text as="h1" variant="title" tone="heading">{item.address}</Text>
     </Stack>
     <SettingsCard>
-      <SettingsRow label="Role" control={item.role} />
-      {factory && <SettingsRow label="Factory" control={access} />}
+      <SettingsRow label="Role" control={<Text>{item.role}</Text>} />
+      {factory && <SettingsRow label="Factory" control={<Text>{access}</Text>} />}
       <SettingsRow label="Invited by" control={<Text>{item.inviter || 'Unknown'}</Text>} />
-      <SettingsRow label="Expires" control={expires} />
+      <SettingsRow label="Expires" control={<Text>{expires}</Text>} />
     </SettingsCard>
     <ShareInstructions address={item.address} />
     <InvitationActions item={item} detail />

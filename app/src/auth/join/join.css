@@ -1,10 +1,8 @@
 .join-form, .join-account { overflow-wrap: anywhere; text-align: center; }
 .join-form h1 { text-wrap: balance; line-height: var(--leading-normal); }
 .join-form p { text-wrap: pretty; }
-.join-form .setlist-row { text-align: start; --focus-offset: -2px; }
+.join-form :is(.setlist-row, .fld-msg) { text-align: start; }
 .join-form .fld-msg:empty { display: none; }
+.auth-content .join-form .fld-msg { margin-inline-start: var(--space-4); }
 .join-account { margin-top: var(--space-4); }
 .join-form .join-account { margin-top: 0; padding-top: var(--space-4); border-top: 1px solid var(--separator); }
-@media (hover: hover) {
-  .join-form .setlist-row:hover { background: var(--hover-row); }
-}

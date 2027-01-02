@@ -61,7 +61,7 @@ const setup = () => update(s => ({
 }))
 
 const nameLabel = /^Your name\*?$/
-const canJoin = 'Open office.legan.app and sign in with new@example.test.'
+const canJoin = 'Join Kestrel Co on Legan. Open office.legan.app and sign in with new@example.test.'
 const inDialog = (screen: ReturnType<typeof within>, name: string) => within(screen.getByRole('dialog', { name: /^(Invite people|Invitations? ready)$/ })).getByRole('button', { name })
 
 function first(name: string) {
@@ -627,7 +627,7 @@ export const CopyInvitation: Story = {
       await expect(await navigator.clipboard.readText()).toBe(canJoin)
       await user.click(inDialog(screen, 'Done'))
       await user.click(await screen.findByRole('button', { name: 'Copy instructions for design@example.test' }))
-      await expect(await navigator.clipboard.readText()).toBe('Open office.legan.app and sign in with design@example.test.')
+      await expect(await navigator.clipboard.readText()).toBe('Join Kestrel Co on Legan. Open office.legan.app and sign in with design@example.test.')
     } finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
       else Reflect.deleteProperty(navigator, 'clipboard')
