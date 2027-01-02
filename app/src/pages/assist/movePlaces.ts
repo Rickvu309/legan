@@ -54,7 +54,7 @@ export function movePlaces(run: Moves | undefined, accounts: readonly Account[],
       const local = aiSources.some(one => one.source === value && one.kind === 'local')
       const charge = costs ? (local ? null : account.cost) ?? 'Legan can’t see whether it costs money per use' : ''
       const reset = until && untilText(until, limits.at)
-      const details = [charge === 'Charged per use' ? 'charged per use' : charge, reset && `limit until ${reset}`].filter(Boolean).join(', ')
+      const details = [charge === 'Charged per use' || charge === 'May be charged per use' ? charge.toLowerCase() : charge, reset && `limit until ${reset}`].filter(Boolean).join(', ')
       const name = details ? `${label} (${details})` : label
       const lacks = lacksModel(run, account.agent, one, aiSources.find(address => address.machine === one.id && address.source === value))
       const wanted = lacks && run.requestedModel ? modelName(run.requestedModel, account.agent) ?? run.requestedModel : null

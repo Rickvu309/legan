@@ -41,7 +41,7 @@ function SourceRow({ source, computer, addresses }: { source: AiSource; computer
         <>
           <span className="pc-line">{[host, model, said(`works with ${AGENTS[agent].label}`)].filter(Boolean).join(', ')}</span>
           {agent === 'codex' && <span className="pc-line">The address must speak OpenAI’s Responses API.</span>}
-          <span className="pc-line">{kind === 'key' ? 'Costs money per use. Legan uses it only when you choose it.' : `Runs on ${computer.name}. Good for drafts and small jobs. Legan uses it only when you choose it.`}</span>
+          <span className="pc-line">{kind === 'key' ? 'Can cost money for each use. Legan uses it only when you choose it.' : `Runs on ${computer.name}. Good for drafts and small jobs. Legan uses it only when you choose it.`}</span>
           {address && <AddressLines name={name} state={address} onCheck={() => addresses.check(source.id)} />}
           {state === 'company_settings' && <span className="pc-line">{said(`Company settings on this computer decide which AI ${AGENTS[agent].label} uses, so Legan sends no work here.`)}</span>}
           {state === 'key_refused' && <span className="pc-line">To give it a new key, add it again with the same name.</span>}
@@ -59,12 +59,12 @@ export function OwnSources({ computer }: { computer: Computer }) {
   const addresses = useAddresses(computer.id, own.length ? JSON.stringify([computer.status, own.map(({ id, host, source }) => [id, host, source])]) : '')
   if (!own.length) return null
   const paid = own.some(source => source.kind === 'key')
-  const says = `${paid ? 'The keys are kept on this computer. Legan can’t show what an address costs you, and an address that keeps no cache costs the full price every turn. ' : ''}Searching the web may not work. Whoever runs an address can read what the work sends to it.`
+  const says = `${paid ? 'The keys are kept on this computer. Legan can’t show what an address costs you, and you may pay the full price every turn if the address keeps no cache. ' : ''}Searching the web may not work. Whoever runs an address can read what the work sends to it.`
   return (
     <DetailSection computer={computer} title="AI addresses you added" description={says}>
       <SettingsCard flush>
         {own.map(source => <SourceRow key={source.id} source={source} computer={computer} addresses={addresses} />)}
-        <SettingsRow className="pc-row" data-part="source" label="Add, change or remove" description={<span className="pc-run"><CopyChip text={leganCommand('source', computer.os)} /></span>} />
+        <SettingsRow className="pc-row" data-part="source" label="Add an address or change one" description={<span className="pc-run"><CopyChip text={leganCommand('source add', computer.os)} /></span>} />
       </SettingsCard>
     </DetailSection>
   )
