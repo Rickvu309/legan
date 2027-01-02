@@ -462,6 +462,11 @@ const beside = (path: string, officeClosed: boolean, open: boolean): Story => {
     ...page(path, { setup: () => update({ officeClosed }), beforeEach: calling({ address }) }),
     play: async ({ canvasElement }) => {
       const c = within(canvasElement)
+      if (!officeClosed) {
+        await c.findByRole("heading", { name: path === "/members" ? "Members" : "Teams" })
+        expect(c.queryByRole("navigation", { name: "Settings sections" })).toBeNull()
+        return
+      }
       await waitFor(() => expect(address).toHaveBeenCalled())
       const item = { name: 'Connected agents' }
       if (open) {
@@ -481,3 +486,4 @@ export const BesideMembersClosed = beside('/members', true, true)
 export const BesideTeamsClosed = beside('/teams', true, true)
 export const BesideMembersOff = beside('/members', false, false)
 export const BesideTeamsOff = beside('/teams', true, false)
+export const BesideMembersHidden = beside('/members', true, false)
