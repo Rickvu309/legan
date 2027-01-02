@@ -78,7 +78,7 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
     {
       key: 'name', label: 'Name', sortable: true, fit: row => [`${row.name}  ${row.invited ? '' : row.email}`, 48], render: row => (
         <>
-          <Avatar person={row.person ?? { name: row.name, initials: row.name.charAt(0).toUpperCase() }} size={22} />
+          <span className="mem-face" aria-hidden="true"><Avatar person={row.person ?? { name: row.name, initials: row.name.charAt(0).toUpperCase() }} size={22} /></span>
           <span className="mem-line"><CellText>{row.name}</CellText>{row.email && !row.invited && <CutText className="mem-mail">{row.email}</CutText>}<span className="mem-fold">{row.role}</span></span>
         </>
       ),

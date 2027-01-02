@@ -138,7 +138,7 @@ function Shown() {
   const goesHome = signedIn && (isAuth || path === '/' || (!closed && hiddenPath(path)))
   const page = !signedIn || isSystem || goesHome || closed ? null
     : { path, query, raw, hit, modal, under, underlay }
-  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(office ? [] : ['settings'])])] : [], raw)
+  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(office || ownFrame(hit?.route) ? [] : ['settings'])])] : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
   const shown = ready ? page : failed ? null : lastReady.current
