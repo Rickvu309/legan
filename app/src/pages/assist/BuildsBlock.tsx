@@ -13,7 +13,7 @@ import { useReadSubagents, useSubagentsRead } from './subagentsRead.ts'
 type BuildRows = NonNullable<typeof actions.factoryAgent>['BuildRows']
 type BuildLine = ComponentProps<ComponentProps<BuildRows>['Row']>
 
-const MOST_READ = 10
+const MOST_ENDED_READ = 10
 
 function Row({ status, done, name, to, agent, model, run, facts, stop }: BuildLine) {
   const ran = useStore(s => modelRan(agent ? { agent, ...(model && { model }) } : null, s.agentRuns?.find(one => one.id === run)))
@@ -46,6 +46,6 @@ function Read({ id }: { id: string }) {
 }
 
 export function BuildReads() {
-  const ids = useStore(s => chatsToRead(s, MOST_READ).join(' '))
+  const ids = useStore(s => chatsToRead(s, MOST_ENDED_READ).join(' '))
   return <>{ids && ids.split(' ').map(id => <Read key={id} id={id} />)}</>
 }

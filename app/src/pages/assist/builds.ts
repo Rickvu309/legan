@@ -65,9 +65,12 @@ export function alsoStops(chat: Chat, state: AppState): string | null {
 
 const lastAt = ({ activities }: Pick<AgentSession, 'activities'>): string => activities.at(-1)?.at ?? ''
 
-export const chatsToRead = (state: Pick<AppState, 'subagentsHere' | 'agentSessions'> & Records, most: number): string[] =>
-  (state.subagentsHere ? state.agentSessions : []).filter(one => buildsSign(one.project, state) && !one.archivedAt && (isLive(latestRun(one)) || sessionState(one) === 'complete') && startedBuilds(one))
-    .toSorted((a, b) => lastAt(b).localeCompare(lastAt(a))).slice(0, most).map(({ id }) => id)
+export function chatsToRead(state: Pick<AppState, 'subagentsHere' | 'agentSessions'> & Records, mostEnded: number): string[] {
+  const all = (state.subagentsHere ? state.agentSessions : []).filter(one => buildsSign(one.project, state) && !one.archivedAt && startedBuilds(one))
+  const works = all.filter(one => isLive(latestRun(one)))
+  const ended = all.filter(one => !isLive(latestRun(one)) && sessionState(one) === 'complete').toSorted((a, b) => lastAt(b).localeCompare(lastAt(a)))
+  return [...works, ...ended.slice(0, mostEnded)].map(({ id }) => id)
+}
 
 let signs: { of: Records; byProject: Map<string, string> } | null = null
 
