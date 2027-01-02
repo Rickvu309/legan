@@ -29,6 +29,7 @@ import { leftEnded } from './left-programs.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { LONGEST_MESSAGE, byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
+import { waitTidying } from './place.mjs'
 import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
@@ -772,7 +773,7 @@ export function createRunner({
     const repos = home.readRepos()
     const starter = sharedStarter(run.job)
     return {
-      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, transfers, checkMs: buildCheckMs, compareFetchMs, contained: starter ? (command, options) => contained(command, { ...options, shared: true }) : sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
       ...(starter && { shared: starter, sharedCode: sharedCode(home, starter, run.job.repository), sharedProgram: commands[run.agent] }),
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
@@ -1956,7 +1957,7 @@ export function createRunner({
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
       await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs), within(leftEnded(commands.codex), codexEndsMs)])
-      await Promise.all([...copies.values(), ...leftovers.working()])
+      await Promise.all([...copies.values(), ...leftovers.working(), within(waitTidying(), 5000)])
       if (saveTimer) saveAll()
       journals.closeAll()
       clearOwnRuns()
