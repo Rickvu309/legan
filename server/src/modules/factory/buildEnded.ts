@@ -1,5 +1,6 @@
 import { newId, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunState, WorkAttempt, WorkLine } from '../../../../shared/index.ts'
+import { goesOnElsewhere } from './moving.ts'
 
 export const BUILD_ENDED_TOPIC = 'factory.build_ended'
 
@@ -11,8 +12,9 @@ const isEnd = (state: RunState): state is BuildEnded['state'] & RunState => ENDS
 
 const tell = ({ outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, ended: BuildEnded): Promise<void> => outbox.add(tx, BUILD_ENDED_TOPIC, newId('bend', clock.now().getTime()), ended)
 
-export async function tellAttempt(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, before: Pick<WorkAttempt, 'state'>, { id, order, state, reason }: WorkAttempt): Promise<void> {
-  if (before.state === state || !isEnd(state)) return
+export async function tellAttempt(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, before: Pick<WorkAttempt, 'state' | 'moving'>, now: WorkAttempt): Promise<void> {
+  const { id, order, state, reason } = now
+  if (!isEnd(state) || goesOnElsewhere(now) || (before.state === state && !goesOnElsewhere(before))) return
   const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>('select asked_run from factory_attempts where account_id = $1 and id = $2', [accountId, id])
   if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: id, askedBy: row.asked_run, state, reason })
 }

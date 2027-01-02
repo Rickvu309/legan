@@ -1,4 +1,5 @@
 import type { AccountId, Module, Queryable, RunId, Tx } from '../../platform/index.ts'
+import { BUILD_ENDED_TOPIC, factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -9,6 +10,8 @@ import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
 import { createAskFiles } from './askFiles.ts'
+import { createBuilding } from './building.ts'
+import { buildTools } from './buildTools.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
@@ -53,7 +56,7 @@ export const subagents: Module<SubagentsHandle> = {
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, ai, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
-    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat), mayRead: (...asked) => next.mayRead(...asked) })
+    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat), mayRead: (...asked) => next.mayRead(...asked), building: () => building })
     const lookLater: typeof wakeUp.later.add = async (tx, accountId, main, at) => {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
@@ -62,11 +65,17 @@ export const subagents: Module<SubagentsHandle> = {
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater, follow: wakeUp.follow })
+    const plans = use(factory)
+    const building = createBuilding({ platform, store, records, machines: use(machines), runs: work, factory: plans, lookLater: wakeUp.later.add })
+    platform.outbox.on<{ accountId: AccountId; askedBy: RunId }>(BUILD_ENDED_TOPIC, async ({ payload: { accountId, askedBy } }) => {
+      const main = await work.chats.asker(platform.db, accountId, askedBy)
+      if (main) await wakeUp.look(accountId, main.sessionId)
+    })
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
     work.onSettings(talks.settingsWritten)
-    const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, records, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
+    const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, records, runs: work, next, others: [asking, giving], builds: building, keepIfWaited: wakeUp.keepIfWaited })
     work.brings({
       ...wakeUp.brings,
       atTake,
@@ -92,6 +101,7 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
       await asking.removed(payload.accountId, payload.sessionId)
+      await building.removed(payload.accountId, payload.sessionId)
       await afterDeletion(payload)
       await moves.removed(payload.accountId, payload.sessionId)
       await wishes.removed(payload.accountId, payload.sessionId)
@@ -120,15 +130,15 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, inTurn: createInTurn({ platform, store, runs: work, wakeUp }), subagents: handle, questionFor: (held, session) => questionFor(platform.db, held.workspace, held.session, session) })
-    const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks, askFiles, follow: wakeUp.follow }), stops: { stop, stopAll, stopTalk } })
+    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, inTurn: createInTurn({ platform, store, runs: work, wakeUp }), subagents: handle, builds: { isOpen: building.isOpen, tools: chat => buildTools({ platform, runs: work, machines: use(machines), building }, chat) }, questionFor: (held, session) => questionFor(platform.db, held.workspace, held.session, session) })
+    const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, builds: building, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks, askFiles, follow: wakeUp.follow }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,
       routes(app) {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_move_suggestions: { person: 'person_id' }, subagents_wishes: { person: 'person_id' }, subagents_deleted: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_builds: { person: 'started_by' }, subagents_asks: { person: 'started_by' }, subagents_move_suggestions: { person: 'person_id' }, subagents_wishes: { person: 'person_id' }, subagents_deleted: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
     }
   },
 }

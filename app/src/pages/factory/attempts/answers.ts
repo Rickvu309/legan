@@ -1,8 +1,11 @@
 import { saveDraft } from '../../../lib/drafts.ts'
 import { pendingUndos } from '../../../lib/undo/index.ts'
 import { getState } from '../../../lib/store.ts'
+import { recordPath } from '../kit/kinds.ts'
 
 export const answerKey = (attempt: string) => `attempt:${attempt}:answer` as const
+
+export const answerPath = (order: string, n: number): string => `${recordPath('workOrder', order)}?attempt=${n}&answer=1`
 
 const discarded = pendingUndos<{ attempt: string; text: string }>()
 

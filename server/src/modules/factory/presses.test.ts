@@ -522,6 +522,18 @@ test('a press without a pick keeps what the rule chose then, also when another s
   assert.equal((await s.attemptOf(id))?.target.machineName, 'Desk')
 })
 
+test('leaving the line of an order whose build has started is refused with why, and the build goes on', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.see(await s.open(), 'merged')
+  assert.equal(await s.stage(id), 'queued')
+  const refused = await s.post<{ error: { message: string } }>(`/factory/work-orders/${id}/leave-line`)
+  const { key } = (await s.orderOf(id)).data
+  assert.deepEqual([...codeOf(refused), refused.body.error.message], [409, 'work_order_building', `${key} is already being built, so it’s no longer in line. To end it, stop the build.`])
+  assert.deepEqual([await s.stage(id), (await s.attemptOf(id))?.state], ['queued', 'queued'])
+})
+
 test('canceling, archiving, going back to draft and leaving take an order out of the line for good', async () => {
   const s = await setupPresses()
   const ids = [await s.add([s.id]), await s.add([s.id]), await s.add([s.id]), await s.add([s.id])] as const

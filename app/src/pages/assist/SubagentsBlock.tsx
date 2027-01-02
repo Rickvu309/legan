@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
 import type { AgentSession, SubagentWaiting } from '../../../../shared/index.ts'
 import { Button, WorkSessionMark } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
@@ -25,6 +25,36 @@ export function StopButton({ label, name, of, isStopping = false, stop }: { labe
   return <span ref={place}><Button size="sm" aria-label={name} disabledReason={isStopping || (of !== undefined && asked === of) ? `${STATE_LABEL.stopping}…` : undefined} onClick={press}>{label}</Button></span>
 }
 
+type Mark = Parameters<typeof WorkSessionMark>[0]['status']
+
+export function WorkRow({ status, done, name, to, facts, children }: { status: Mark; done: boolean; name: string; to: string; facts: readonly (string | null | undefined | false)[]; children?: ReactNode }) {
+  return (
+    <li className="ses-sub">
+      <span className="ses-sub-mark"><WorkSessionMark status={status} done={done} icon="server" /></span>
+      <span className="ses-sub-text">
+        <a className="ses-sub-name" href={hrefTo(to)}>{name}</a>
+        <span className="ses-sub-facts">{facts.map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
+      </span>
+      {children}
+    </li>
+  )
+}
+
+export function WorkBlock({ label, stop, line, used, said, children }: { label: string; stop?: ReactNode; line: { lead?: string; text: string } | null; used?: string; said: string | undefined; children: ReactNode }) {
+  return (
+    <section className="ses-subs" aria-label={label}>
+      <div className="ses-subs-head">
+        <h2 className="ses-label">{label}</h2>
+        {stop}
+      </div>
+      <ul className="ses-subs-list">{children}</ul>
+      {line && <p className="ses-note">{line.lead && <strong>{line.lead}</strong>}{line.lead && line.text && ' '}{line.text}</p>}
+      {used && <p className="ses-why">{used}</p>}
+      <p className="sr-only" role="status">{said}</p>
+    </section>
+  )
+}
+
 function Row({ session: stored, read, canStop }: { session: AgentSession; read: SubagentWaiting | undefined; canStop: boolean }) {
   const facts = useStore(runFacts)
   const session = withConfirmation(stored, facts)
@@ -39,14 +69,9 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const status = waiting ? 'waiting' : isLive(run) && state !== 'stopping' ? 'running' : SESSION_MARK[state]
   return (
-    <li className="ses-sub">
-      <span className="ses-sub-mark"><WorkSessionMark status={status as Parameters<typeof WorkSessionMark>[0]['status']} done={state === 'complete'} icon="server" /></span>
-      <span className="ses-sub-text">
-        <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
-        <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
-      </span>
+    <WorkRow status={status as Mark} done={state === 'complete'} name={name} to={'/work/' + session.id} facts={[agent, computer, stateWords(session, waiting, read)]}>
       {canStop && isStoppable && <StopButton label="Stop" name={`Stop “${name}”`} of={run?.id} isStopping={run?.state === 'stopping'} stop={() => stopSubagents(session.id, 'stop')} />}
-    </li>
+    </WorkRow>
   )
 }
 
@@ -69,15 +94,9 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
   const said = asking.length ? line?.lead : waits ? `${waitsLabel(waits)}.` : isGoing ? '' : 'All sub-agents have ended.'
   const used = read ? usedLine(read.used, isOver) : ''
   return (
-    <section className="ses-subs" aria-label="Sub-agents">
-      <div className="ses-subs-head">
-        <h2 className="ses-label">Sub-agents</h2>
-        {canStop && !isWorking && going > 1 && <StopButton label="Stop all" name="Stop all sub-agents" of={going} stop={() => stopSubagents(session.id, 'stopAll')} />}
-      </div>
-      <ul className="ses-subs-list">{rows.map(one => <Row key={one.id} session={one} read={order.get(one.id)?.one} canStop={canStop} />)}</ul>
-      {line && <p className="ses-note">{line.lead && <strong>{line.lead}</strong>}{line.lead && line.text && ' '}{line.text}</p>}
-      {used && <p className="ses-why">{used}</p>}
-      <p className="sr-only" role="status">{said}</p>
-    </section>
+    <WorkBlock label="Sub-agents" line={line} used={used} said={said}
+      stop={canStop && !isWorking && going > 1 && <StopButton label="Stop all" name="Stop all sub-agents" of={going} stop={() => stopSubagents(session.id, 'stopAll')} />}>
+      {rows.map(one => <Row key={one.id} session={one} read={order.get(one.id)?.one} canStop={canStop} />)}
+    </WorkBlock>
   )
 }

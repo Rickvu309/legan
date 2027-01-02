@@ -162,7 +162,7 @@ export function createOrderPresses(factory: Factory) {
           await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id, by })
           return null
         }
-        await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+        await by?.mayBuild?.(tx, { order: id, project: order.project, repository, press: pressed.id })
         const own = await keptPick(builds, sessions.get(id)!, input.project, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }

@@ -8,6 +8,7 @@ import { recordSaved } from '../kit/useEdits.ts'
 import { MODULES } from '../frame/modules.ts'
 import { offered } from '../frame/offered.ts'
 import { agentPath, modulePath, type ModuleId } from '../frame/paths.ts'
+import { BuildRows } from './BuildRows.tsx'
 import { ICON } from './recordIcon.ts'
 import { SuggestionBox } from './SuggestionBox.tsx'
 
@@ -102,4 +103,5 @@ export const factoryAgent: FactoryAgent = {
     return collection && recordSaved(collection, id)
   },
   Suggestions: SuggestionBox,
+  BuildRows,
 }

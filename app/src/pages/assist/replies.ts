@@ -18,6 +18,7 @@ import { joinChoices } from './joinChoices.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { filesKey, putBackFiles } from './keptUploads.ts'
 import { isLive, latestRun, opensTurn } from '../../lib/agent/agentSession.ts'
+import { startedBuilds } from './builds.ts'
 import { subagentsOf } from './subagents.ts'
 import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
@@ -237,7 +238,7 @@ export function settleReply(id: string, requestId: string, reason: 'waits' | 'st
 function isOverOwnTurn(id: string, requestId: string): boolean {
   const { agentSessions = [] } = getState()
   const session = agentSessions.find(one => one.id === id)
-  if (!session || !subagentsOf(agentSessions, id).length) return false
+  if (!session || (!subagentsOf(agentSessions, id).length && !startedBuilds(session))) return false
   const run = latestRun(session)
   if (!isLive(run)) waitForTurnAfter(requestId, run?.id)
   return true

@@ -37,6 +37,11 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
+export type Access = { enabled: boolean; mayBuild: boolean }
+
+export const accessIn = async ({ records, buildGate }: Pick<Factory, 'records' | 'buildGate'>, tx: Tx, accountId: AccountId): Promise<Access> =>
+  ({ enabled: await isOn(records, accountId, { tx }), mayBuild: (await buildGate(tx, accountId)) === null })
+
 export function createSwitchState({ platform, requireReader, membershipIn, records, buildGate }: Factory & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
   return {
     routes(app) {

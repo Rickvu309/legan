@@ -165,7 +165,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       }
       if (first) {
         await finish()
-        await actor.done?.(tx, first.touched)
+        await actor.done?.(tx, first.touched, false)
         return first.response
       }
       const seen = actor.agent && new Map<string, Touched>()
@@ -178,7 +178,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       if (actor.agent) await finish()
       else if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
       await tx.query('insert into factory_requests (account_id, key, response, created_at, projects, touched) values ($1, $2, $3, $4, $5, $6)', [accountId, key, JSON.stringify(response, (field, value: unknown) => field === 'githubIssue' ? issueLink(value) : value), clock.now(), projects, touched && JSON.stringify(touched)])
-      await actor.done?.(tx, touched)
+      await actor.done?.(tx, touched, true)
       return response
     })
   }

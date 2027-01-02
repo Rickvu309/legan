@@ -5,7 +5,7 @@ import type { Reader } from '../../workspace/index.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
 import { attemptFor, CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
-import { buildsOfChat, stopChatBuilds, type ChatBuilds } from '../chatBuilds.ts'
+import { buildsOfChat, stopChatBuilds, type ChatBuilds, type Only } from '../chatBuilds.ts'
 import { recordId, requestId } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
@@ -30,7 +30,7 @@ export type BuildActions = {
   tryChecks(by: Builder, input: z.input<typeof tryInput>): Said<{ tried: CheckTry }>
   stop(by: Builder, attempt: string, input: Action): Said<{ stopped: boolean }>
   stopAll(by: Builder, project: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
-  stopChat(by: Builder, chat: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
+  stopChat(by: Builder, chat: string, input: Action & Only): Said<{ stopped: string[]; removed: string[] }>
   leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder }>
   goOn(by: Builder, hold: string, input: z.input<typeof goOnInput>): Said<{ hold: string }>
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
@@ -134,14 +134,14 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const { answer, isNew } = await act(by, 'stop-all', project, input, id => ({ projects: [id] }), (tx, id) => stopAll(tx, by, id))
       return { ...answer, isNew }
     },
-    stopChat: async (by, chat, input) => {
-      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id))
+    stopChat: async (by, chat, { runs: asked, orders: only, ...input }) => {
+      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id, { ...(asked && { runs: asked }), ...(only && { orders: only }) }))
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
       const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
         await store.askFor(tx, by, id)
-        return orders.line(tx, by.workspace, id, null)
+        return orders.leaveLine(tx, by.workspace, id)
       })
       return { workOrder, isNew }
     },

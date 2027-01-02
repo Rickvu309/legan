@@ -1,12 +1,13 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { AgentSession, SubagentsChat, SubagentsEarlierTalks, SubagentsTalkText, SubagentsWishAnswer } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
-import { api } from '../../lib/remote/index.ts'
+import { ApiError, api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { getState, useStore } from '../../lib/store.ts'
+import { getState, update, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
 import { moveSign } from './seesSubagents.ts'
 import { asksFirst } from './askFirst.ts'
+import { buildsSign, startedBuilds } from './builds.ts'
 import { wroteToChats } from './messagesUsed.ts'
 import { nextLost, subagentsOf } from './subagents.ts'
 import { talkSigns } from './talks.ts'
@@ -39,34 +40,47 @@ export const readAgain = async (id: string): Promise<void> => keep(id, await sub
 
 export const useSubagentsRead = (id: string): SubagentsChat | null => useSyncExternalStore(listen, () => reads.get(id) ?? null)
 
+const keepBuilds = (id: string, answer: SubagentsChat | null) =>
+  update(s => ({ chatBuilds: { ...s.chatBuilds, [id]: (answer && 'main' in answer && answer.main.builds) || [] } }))
+
 const stateKey = (session: Pick<AgentSession, 'id' | 'runs'>): string => {
   const run = latestRun(session)
   return `${session.id}:${run?.id}:${run?.state}`
 }
 
-export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes' | 'moveSuggestion' | 'talks'> & { mine?: unknown }): void {
+export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes' | 'moveSuggestion' | 'talks'> & { project?: string | null; mine?: unknown } | null): void {
   const isHere = useSubagentsHere()
-  const { id } = session
+  const id = session?.id ?? ''
   const subagents = useStore(s => subagentsOf(s.agentSessions, id))
-  const isSubagent = startedByChat(session) !== null
-  const wishes = useStore(() => asksFirst(session)) ? session.wishes!.join(' ') : ''
-  const move = useStore(() => moveSign(session))
-  const talks = useStore(() => talkSigns(session))
-  const wrote = useStore(() => wroteToChats(session))
-  const key = !isHere ? '' : isSubagent ? (talks || latestRun(session)?.state === 'stopped' ? [talks, stateKey(session)].join(' ') : '') : subagents.length || wishes || talks || move || wrote ? [wishes, talks, move, ...[session, ...subagents].map(stateKey)].join(' ') : ''
+  const isSubagent = !!session && startedByChat(session) !== null
+  const wishes = useStore(() => !!session && asksFirst(session)) ? session!.wishes!.join(' ') : ''
+  const move = useStore(() => session && moveSign(session))
+  const talks = useStore(() => (session ? talkSigns(session) : ''))
+  const wrote = useStore(() => !!session && wroteToChats(session))
+  const builds = useStore(s => (session && startedBuilds(session) ? `builds:${buildsSign(session.project, s)}` : ''))
+  const key = !isHere || !session ? '' : isSubagent ? (talks || latestRun(session)?.state === 'stopped' ? [talks, stateKey(session)].join(' ') : '') : subagents.length || wishes || talks || move || wrote || builds ? [wishes, talks, move, builds, ...[session, ...subagents].map(stateKey)].join(' ') : ''
   useEffect(() => {
     if (!key) return
     let isCurrent = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const read = () => {
-      const lost = nextLost(subagentsOf(getState().agentSessions, id), Date.now())
+    const readWhenLost = () => {
+      const { agentSessions, chatBuilds } = getState()
+      const lost = nextLost(subagentsOf(agentSessions, id), Date.now(), builds ? chatBuilds?.[id] : [])
       clearTimeout(timer)
       if (lost !== null) timer = setTimeout(read, lost + 1000)
+    }
+    const read = () => {
+      readWhenLost()
       subagentCalls.read(id).then(answer => {
         if (!isCurrent) return
         keep(id, answer)
+        if (!builds) return
+        keepBuilds(id, answer)
+        readWhenLost()
       }, (error: { status?: number }) => {
-        if (!isCurrent || !(wishes || talks || move)) return
+        if (!isCurrent) return
+        if (builds && error?.status === 404) keepBuilds(id, null)
+        else if (!(wishes || talks || move || builds)) return
         if (move && error?.status === 404) {
           if (reads.delete(id)) tell()
           if (!wishes && !talks) return
@@ -80,7 +94,7 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
       isCurrent = false
       clearTimeout(timer)
     }
-  }, [id, key, wishes, talks, move])
+  }, [id, key, wishes, talks, move, builds])
 }
 
 const notStopped = (): false => {

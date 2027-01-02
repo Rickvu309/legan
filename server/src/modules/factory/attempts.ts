@@ -26,7 +26,7 @@ import { pullOf } from './pulls.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, withGithub, type Earlier } from './prompt.ts'
 import { idIn, notFound } from './store.ts'
 import { checkCode, type MoveCode } from './moveCode.ts'
-import { isOnTheMove } from './moving.ts'
+import { isOnTheMove, staysOfChat } from './moving.ts'
 import { goesOnFrom, unfinishedFor } from './unfinished.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -126,7 +126,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves' | 'resolve'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined; background?: boolean }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined; background?: boolean; moved?: string }): Promise<WorkAttempt>
 }
 
 export const CHANGED = 'work_order_changed'
@@ -218,7 +218,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: chosen?.modelChosen && model ? { ...answer.target, model } : answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press, by } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { background = false, builds = oneBuild({ runs, machines }, tx, accountId, person, background), press, by, moved } = {}) => {
     await store.askFor(tx, by, id)
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves, resolve: asked.resolve })
     await requireOn(buildGate, tx, accountId)
@@ -278,7 +278,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (onto?.resolve && (goesOn || carry) && !from && !otherPrompt) throw new HttpError(409, 'commit_missing', 'The earlier resolution couldn’t reach this computer. Choose the computer that has it.')
     const builtOn = following ? missing : goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport })
     const chat = await chatOf(runs, tx, by)
-    await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+    await by?.mayBuild?.(tx, { order: id, project: order.project, repository, ...(press && { press }) })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
@@ -298,6 +298,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6)', [accountId, attempt.id, JSON.stringify(body), press ?? null, chat?.run, chat?.session])
+    if (moved) await staysOfChat(tx, accountId, moved, attempt.id)
     await orders.record(tx, accountId, { attempt })
     return attempt
   }

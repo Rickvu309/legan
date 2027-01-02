@@ -13,6 +13,7 @@ import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
 import { useTitledText } from '../kit/RecordText.tsx'
+import { useKnownBuilds } from '../builds.ts'
 import { chatCount, foldOf, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
 import { useSubagentsHere } from '../../../lib/subagents/subagents.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
@@ -150,9 +151,10 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const more = usePopover<HTMLButtonElement>()
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId!), { enabled: !!selectedId })
+  const builds = useKnownBuilds()
   const fresh = useMemo(
-    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now, subagentsHere], // eslint-disable-line react-hooks/exhaustive-deps
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, builds, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, builds, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now, subagentsHere], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))

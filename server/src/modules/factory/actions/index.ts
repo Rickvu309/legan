@@ -1,5 +1,5 @@
 import type { Need } from '../../../../../shared/index.ts'
-import type { AccountId } from '../../../platform/index.ts'
+import type { AccountId, Tx } from '../../../platform/index.ts'
 import type { Reader } from '../../workspace/index.ts'
 import type { Factory } from '../context.ts'
 import { createNeeds, type Known } from '../needs.ts'
@@ -13,6 +13,7 @@ import { createSuggestActions, type SuggestActions } from './suggest.ts'
 
 export type FactoryHandle = {
   needs(accountId: AccountId, known: Known, reader?: Reader): Promise<Need[]>
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   read: ReadActions
   plan: PlanActions
   builds: BuildActions
@@ -22,6 +23,7 @@ export type FactoryHandle = {
 
 export const createActions = (factory: Factory, connections: Connections): FactoryHandle => ({
   needs: createNeeds(factory.platform, factory.records),
+  lock: factory.store.lock,
   read: guarded(factory.store, createReadActions(factory)),
   plan: createPlanActions(factory),
   builds: createBuildActions(factory, connections),

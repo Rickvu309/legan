@@ -3,6 +3,7 @@ import { HttpError, type AccountId, type Platform, type Queryable, type RunId, t
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { BUILD, type Building } from './building.ts'
 import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, type Told, type What } from './decide.ts'
 import type { BringHow, Brings, BroughtPart, BroughtRow, Progress, WaitingMessage } from './fromRuns.ts'
 import { AFTER_A_RESTART, createGoesOn, endedBefore, endedByItsComputer, type Family } from './goesOn.ts'
@@ -23,16 +24,16 @@ import { closedTo, openTitle } from './titles.ts'
 import { dropHad, leaveOut, NOT_WOKEN, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { wishSays } from './consentText.ts'
 import { isNews, wishesOf, type Wish } from './wishes.ts'
-import { shared, synthetic, workItems } from './work.ts'
+import { shared, synthetic, workItems, type WorkItem } from './work.ts'
 import { createFollow, isEnd, joined, type Follow } from './workEnds.ts'
 import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, type Part } from './words.ts'
 
-type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line' | 'get'>; ai: Pick<Ai, 'check'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>; endOver: Next['endOver']; mayRead: Next['mayRead'] }
+type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line' | 'get'>; ai: Pick<Ai, 'check'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>; endOver: Next['endOver']; mayRead: Next['mayRead']; building: () => Pick<Building, 'items' | 'textOf'> }
 type Chat = { accountId: AccountId; main: string }
-type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true; isDeleted?: true; waitsForOwn?: true }
+type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true; isDeleted?: true; isBuild?: true; waitsForOwn?: true }
 const KEPT = new Set<ToldRow['what']>(['had_text', NOT_WOKEN])
 type Said = ToldRow & { what: Exclude<ToldRow['what'], 'had_text' | typeof NOT_WOKEN> }
-export type Seen = Family & { from: ReadonlyMap<RunId, readonly RunId[]>; lines: ReadonlyMap<RunId, readonly string[]>; tasks: ReadonlyMap<RunId, readonly string[]>; isNotWoken: boolean; wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (Said & { isRead: boolean })[]; had: (ToldRow & { toldIn: RunId })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; decision: Decision }
+export type Seen = Family & { from: ReadonlyMap<RunId, readonly RunId[]>; lines: ReadonlyMap<RunId, readonly string[]>; tasks: ReadonlyMap<RunId, readonly string[]>; isNotWoken: boolean; wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (Said & { isRead: boolean })[]; had: (ToldRow & { toldIn: RunId })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; attempts: ReadonlyMap<string, string>; decision: Decision }
 
 const IN_LINE = 'wait_'
 export const isInLine = (run: string): boolean => run.startsWith(IN_LINE)
@@ -111,7 +112,7 @@ export function askedLast({ subs }: Pick<Seen, 'subs'>, session: string): SubRun
 
 function isEarlier(seen: Seen, { runId, sessionId }: Progress): boolean {
   const named = seen.names.get(sessionId)
-  if (!named || named.isAsked || named.isDeleted || isInLine(runId)) return false
+  if (!named || named.isAsked || named.isDeleted || named.isBuild || isInLine(runId)) return false
   const last = askedLast(seen, sessionId)
   return !!last && seen.subs.findIndex(({ run }) => run === runId) < seen.subs.indexOf(last)
 }
@@ -139,7 +140,7 @@ function hadBefore({ names, subs }: Seen, had: readonly RunId[]): BroughtPart[] 
 export const rowsFor = (seen: Seen, items: readonly { run: RunId; what: What; hears: Part['hears'] }[], brought: ReadonlySet<RunId>): BroughtRow[] =>
   items.map(({ run, what, hears: some }) => ({ run, what: some === 'later' ? 'held' : what, hasWords: brought.has(run), times: what === 'lost' ? seen.subs.find(sub => sub.run === run)!.losses + 1 : 1, ...(some !== 'later' && { from: seen.from.get(run) ?? [] }), ...(isEnd(what) && seen.lines.has(run) && { lines: seen.lines.get(run)! }) }))
 
-export function createWakeUp({ platform, store, records, machines, runs, askAgain, endNotTaken, endOver, mayRead, ai }: Deps) {
+export function createWakeUp({ platform, store, records, machines, runs, askAgain, endNotTaken, endOver, mayRead, ai, building }: Deps) {
   const { db, clock, outbox, log } = platform
   const later = createLater(platform)
 
@@ -162,16 +163,17 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
 
   async function read(q: Queryable, chat: Chat, { tx, repeats = null, alsoAlone = false, isOwn = false, again = null, worksOf = null }: { tx?: Tx; isOwn?: boolean; repeats?: RunId | null; alsoAlone?: boolean; again?: RunId | null; worksOf?: ReadonlySet<RunId> | null } = {}): Promise<Seen | null> {
     const { accountId, main } = chat
-    const { starts, hasAsked, hasWished, hasDeleted } = await store.every(q, accountId, main)
+    const { starts, hasAsked, hasWished, hasDeleted, hasBuilt } = await store.every(q, accountId, main)
     const [first] = starts
     const asks = hasAsked ? await store.asks(q, accountId, main) : []
     const given = hasAsked ? await store.works(q, accountId, main) : []
     const rowOf = new Map(given.map(row => [row.run as string, row]))
     const wishes = hasWished ? await wishesOf(q, accountId, main) : []
+    const built = hasBuilt ? await building().items(accountId, main, tx) : []
     const answered = wishes.filter(isNews).map(wish => ({ wish, progress: progressOf(wish) }))
     const deleted = hasDeleted ? await deletedOf(q, accountId, main) : []
     const gone = deleted.map(row => ({ row, progress: deletedProgress(row) }))
-    if (!first && !asks.length && !given.length && !wishes.length && !deleted.length && !alsoAlone) return null
+    if (!first && !asks.length && !given.length && !wishes.length && !deleted.length && !built.length && !alsoAlone) return null
     const askByRun = new Map(asks.map(one => [one.run, one]))
     const firsts = [...new Map(starts.toReversed().map(start => [start.session, start])).values()].toReversed()
     const loaded = await runs.chats.progress(q, accountId, [main, ...firsts.map(({ session }) => session), ...asks.map(({ talk }) => talk)])
@@ -195,6 +197,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       ...works.map(({ progress: { sessionId: asked } }) => [asked, { name: runs.search.nameOf(asked), title: '', isOwnTitle: false, from: [], isAsked: true, isWork: true, ...(works.some(one => one.waitsForOwn && one.progress.sessionId === asked) && { waitsForOwn: true }) }] as const),
       ...answered.map(({ wish: { id, asked } }) => [id, { name: runs.search.nameOf(asked), title: '', isOwnTitle: false, from: [], isAsked: true, isWish: true }] as const),
       ...deleted.map(({ session, number, title, mainRun: from }) => [session, { name: `A${number}`, title: title ?? '', isOwnTitle: true, from: [from], isDeleted: true }] as const),
+      ...built.map(({ order, key, title, run }) => [`${BUILD}${order}`, { name: key, title, isOwnTitle: false, from: run ? [run] : [], isBuild: true }] as const),
     ])
     const turns = all.filter(({ sessionId }) => sessionId === main)
     const order = [...names.keys()]
@@ -213,15 +216,15 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const starting = parts.flatMap(run => (newest.get(run.sessionId) === run.runId && ENDED.has(run.state) ? messages?.goes.get(run.sessionId)?.slice(0, 1) ?? [] : [])).map(waitsNow)
     const startsNext = new Set(starting.map(({ sub }) => sub.session))
     const isFollowed = (run: Progress, i: number) => !!messages?.goes.has(run.sessionId) || parts.slice(i + 1).some(next => next.sessionId === run.sessionId && asked.has(next.runId))
-    const workOf = new Map(works.map(one => [one.progress.runId, one]))
-    const subs = [...parts, ...works.map(({ progress }) => progress)].map((run, i, every): SubRun => {
+    const workOf = new Map<RunId, Pick<WorkItem, 'isNewest' | 'isTold' | 'dueAt' | 'heldSince' | 'stoppedBy'> & { isBuild: boolean }>([...works.map(one => [one.progress.runId, { ...one, isBuild: false }] as const), ...built.map(one => [one.progress.runId, { ...one, isTold: true, isBuild: true }] as const)])
+    const subs = [...parts, ...[...works, ...built].map(({ progress }) => progress)].map((run, i, every): SubRun => {
       const work = workOf.get(run.runId)
       const mine = told.filter(one => one.run === run.runId && !(work?.isNewest && !work.isTold && isEnd(one.what)))
       const own = mine.filter(one => !(run.lostAt && one.at < run.lostAt && (one.what === 'lost' || one.what === 'reported')) && !(work?.heldSince && one.at < work.heldSince && one.what === 'cant_start'))
       const lost = mine.find(({ what }) => what === 'lost')
       const askRow = askByRun.get(run.runId)
       const start = byRun.get(run.runId) ?? byRun.get(endedBefore(run)!)
-      const from = askRow ? { each: true } : work ? { each: false } : asked.get(run.runId)
+      const from = askRow ? { each: true } : work ? { each: work.isBuild } : asked.get(run.runId)
       const isByMain = !!run.writtenBy?.chat
       const earlier = every.slice(0, i).flatMap(({ sessionId, question }) => (sessionId === run.sessionId && question ? [question] : []))
       return {
@@ -230,7 +233,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
         waitsSince: own.find(({ what }) => what === 'waits')?.at ?? null,
         stoppedBy: askRow ? askRow.stoppedBy ?? (run.reason === 'ask_too_late' ? 'main_agent' : null) : work?.stoppedBy ?? start?.stoppedBy ?? null,
         question: run.state !== 'waiting_input' ? null : isByMain && !work ? hears({ question: run.question ?? '', isByLegan: run.asksWhat, earlier }) : 'person',
-        ...(work && { tellsQuestion: true }), askedPerson: !isByMain || own.some(({ what }) => what === 'asked_person'),
+        ...(work && !work.isBuild && { tellsQuestion: true }), askedPerson: !isByMain || own.some(({ what }) => what === 'asked_person'),
         endedAt: run.endedAt,
         isReported: own.some(({ what }) => what === 'reported'),
         isHeld: own.some(({ what }) => what === 'held'),
@@ -240,9 +243,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     for (const { progress } of answered) subs.push(newsOf(progress, told))
     for (const { row, progress } of gone) subs.push({ ...newsOf(progress, told, 'stopped'), session: row.session, each: row.each, stoppedBy: 'person', isReported: told.some(({ run, what }) => run === progress.runId && what === 'reported') })
     subs.push(...[...starting, ...unread].map(({ sub }) => sub))
-    const family = { main: await mainRun(q, chat, turns, told, { ...(tx && { tx }), isOwn }), turns, subs, next: new Map((messages?.over ?? []).flatMap(({ session, messages: waiting, isRestart }) => (isRestart ? [[session, waiting.at(-1)!] as const] : []))), at: new Map([...all, ...[...works, ...answered, ...gone, ...starting, ...unread].map(({ progress }) => progress)].map(run => [run.runId, run])), asked }
+    const family = { main: await mainRun(q, chat, turns, told, { ...(tx && { tx }), isOwn }), turns, subs, next: new Map((messages?.over ?? []).flatMap(({ session, messages: waiting, isRestart }) => (isRestart ? [[session, waiting.at(-1)!] as const] : []))), at: new Map([...all, ...[...works, ...answered, ...gone, ...built, ...starting, ...unread].map(({ progress }) => progress)].map(run => [run.runId, run])), asked }
     const decision = decide(family.main, subs, clock.now())
-    const person = first?.startedBy ?? asks[0]?.startedBy ?? given[0]?.startedBy ?? wishes[0]?.person ?? deleted[0]?.person ?? turns.at(-1)?.person
+    const person = first?.startedBy ?? asks[0]?.startedBy ?? given[0]?.startedBy ?? built[0]?.progress.person ?? wishes[0]?.person ?? deleted[0]?.person ?? turns.at(-1)?.person
     if (!person) return null
     const [notes, rounds] = worksOf ? [new Map<RunId, string>(), new Map<RunId, string>()] : [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { db, records, runs, store }, accountId, main, asks, tx)]
     for (const { note, progress } of works) if (note) notes.set(progress.runId, note)
@@ -252,10 +255,11 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       ...works.map(({ lines, progress }) => [progress.runId, lines.map(line => rowOf.get(line)!.mainRun)] as const),
       ...wishes.map(({ id, run }) => [id as RunId, [run]] as const),
       ...gone.map(({ row, progress }) => [progress.runId, [row.mainRun]] as const),
+      ...built.map(({ mainRun: from, progress }) => [progress.runId, [from]] as const),
       ...[...messages?.goes.values() ?? [], ...(messages?.ended ?? []).map(({ last }) => [last])].flat().map(message => [message.id as RunId, [writerOf(message)].flat()] as const),
     ])
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
-    return { from, tasks: new Map(works.flatMap(({ tasks, progress }) => (tasks?.length ? [[progress.runId, tasks] as const] : []))), lines: new Map(works.flatMap(({ lines, isNewest, progress }) => (isNewest ? [[progress.runId, lines] as const] : []))), isNotWoken: rows.some(({ run, what }) => what === NOT_WOKEN && run === turns.at(-1)?.runId), wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, had: rows.flatMap(({ toldIn, ...row }) => (row.what === 'had_text' && toldIn ? [{ ...row, toldIn }] : [])), resumed, unclear: new Map([...Map.groupBy([...messages?.inside.values() ?? []].flat().filter(({ state }) => state === 'unclear'), ({ run }) => run)].map(([run, unknown]) => [run, unknown.length])), gone: new Set((messages?.ended ?? []).flatMap(({ last, reason }) => (reason === CHAT_GONE && last.state === 'refused' && last.run === null ? [last.session] : []))), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
+    return { from, tasks: new Map(works.flatMap(({ tasks, progress }) => (tasks?.length ? [[progress.runId, tasks] as const] : []))), lines: new Map(works.flatMap(({ lines, isNewest, progress }) => (isNewest ? [[progress.runId, lines] as const] : []))), isNotWoken: rows.some(({ run, what }) => what === NOT_WOKEN && run === turns.at(-1)?.runId), wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, had: rows.flatMap(({ toldIn, ...row }) => (row.what === 'had_text' && toldIn ? [{ ...row, toldIn }] : [])), resumed, unclear: new Map([...Map.groupBy([...messages?.inside.values() ?? []].flat().filter(({ state }) => state === 'unclear'), ({ run }) => run)].map(([run, unknown]) => [run, unknown.length])), gone: new Set((messages?.ended ?? []).flatMap(({ last, reason }) => (reason === CHAT_GONE && last.state === 'refused' && last.run === null ? [last.session] : []))), attempts: new Map(built.flatMap(({ progress, attempt }) => (attempt ? [[progress.runId, attempt] as const] : []))), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }
 
   const follow: Follow = createFollow({ clock, runs, read })
@@ -278,6 +282,13 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       if (!bringsAny({ what, run: its })) return 'words'
       if (closed.has(run)) return 'closed'
       return how === 'all' || (its.isClean && !isOutside(run)) ? 'words' : how === 'keep_the_web' ? 'later' : 'never'
+    }
+    for (const run of words) {
+      const attempt = seen.attempts.get(run)
+      const its = attempt && !closed.has(run) ? at.get(run) : undefined
+      if (!attempt || !its || (its.state !== 'done' && its.state !== 'failed')) continue
+      const text = await building().textOf(accountId, attempt, tx)
+      at.set(run, { ...its, text, error: text })
     }
     return { seen: { ...seen, names, at }, closed, hears: hearsOf }
   }
@@ -363,11 +374,11 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const { person } = seen
     const { run: requestRun, last: request, isWhole } = await originOf(db, runs.chats, accountId, last.runId)
     const isOwn = isWhole && request?.sessionId === main && request.person === person
-    const { hears: words } = await readable(seen, seen.decision.ready.map(({ run }) => run), { accountId, person, documentId: base.documentId })
+    const { hears: words, seen: { at } } = await readable(seen, seen.decision.ready.map(({ run }) => run), { accountId, person, documentId: base.documentId })
     const ready = seen.decision.ready.map(({ run, what }) => {
-      const { text, files } = seen.at.get(run)!
-      const { isAsked = false, isWork = false, isWish = false, isDeleted: isGone = false } = seen.names.get(seen.at.get(run)!.sessionId) ?? {}
-      return { what, isAsked, isWork, isWish, isDeleted: isGone, hasFound: what === 'done' && words(run, what, 'all') === 'words' && !!(text?.trim() || files.length) }
+      const { text, files, sessionId } = at.get(run)!
+      const { isAsked = false, isWork = false, isWish = false, isBuild = false, isDeleted: isGone = false } = seen.names.get(sessionId) ?? {}
+      return { what, isAsked, isWork, isWish, isBuild, isDeleted: isGone, hasFound: what === 'done' && words(run, what, 'all') === 'words' && !!(text?.trim() || files.length) }
     })
     const chosen: string[] = []
     for (const id of isOwn ? request.chosen : []) if ((await records.get(accountId, 'documents', id))?.data) chosen.push(id)
@@ -479,12 +490,12 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const seen = await read(db, { accountId, main })
     if (!seen || seen.person !== person) return null
     const { decision: { ready, goesOn, until } } = seen
-    const all = seen.subs.filter(sub => sub.isNewest && !seen.names.get(sub.session)?.isWish && !isDeleted(sub.run)).map((sub): Waiting => {
+    const all = seen.subs.filter(sub => sub.isNewest && !seen.names.get(sub.session)?.isWish && !seen.names.get(sub.session)?.isBuild && !isDeleted(sub.run)).map((sub): Waiting => {
       const stoppedBy = sub.stoppedBy === 'with_main' && sub.mainStop && sub.mainStop !== seen.turns.at(-1)?.runId ? null : sub.stoppedBy
       const { state, waits: why, resetsAt, person: its } = seen.at.get(sub.run)!
       return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && its === person && { until: resetsAt }), ...(stoppedBy && { stoppedBy }) }
     })
-    if (!all.length) return null
+    if (!all.length && !seen.subs.some(sub => seen.names.get(sub.session)?.isBuild)) return null
     const isAsked = ({ session }: Waiting) => !!seen.names.get(session)?.isAsked
     const asked = all.filter(isAsked)
     return { subagents: all.filter(one => !isAsked(one)), ...(asked.length > 0 && { asked }), ready: ready.filter(({ run, what, session }) => !isUnread(seen.at.get(run)!) && !seen.names.get(session)?.isWish && (what === 'done' || what === 'failed')).length, goesOn, until: until?.toISOString() ?? null }

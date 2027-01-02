@@ -21,6 +21,7 @@ import { IssueResults } from './IssueResults.tsx'
 import { issueResults } from './issueResults.ts'
 import { BuildSends } from './SentWith.tsx'
 import { assigneeInputs } from './buildInputs.ts'
+import { BuildReads } from './BuildsBlock.tsx'
 import { SessionBody } from './SessionView.tsx'
 
 export const routes = [
@@ -67,6 +68,7 @@ export function Host() {
   return (
     <>
       <AgentPanel path={path} />
+      <BuildReads />
       {cmd && <CommandMenu onClose={() => setCmd(false)} />}
     </>
   )

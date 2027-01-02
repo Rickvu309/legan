@@ -82,7 +82,7 @@ const PICKS: Record<string, number> = {
   'runs/setting.ts': 2,
 }
 
-const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1, 'runs/hubMove.ts': 1 }
+const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1, 'runs/hubMove.ts': 1, 'subagents/buildTools.ts': 1 }
 
 function counted(pattern: RegExp): Record<string, number> {
   const files = readdirSync(MODULES, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.includes('testing/')).toSorted()
