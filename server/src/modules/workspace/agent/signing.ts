@@ -16,7 +16,7 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800\s]+/gu
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 
-const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(nfc(name).replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
+export const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(nfc(name).replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
 
 const isSigned = (item: Data): boolean => item['agent'] !== undefined || LISTS.some(list => itemsOf(item[list]).some(inner => isData(inner) && isSigned(inner)))
 

@@ -25,7 +25,7 @@ import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type Sou
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
-import { AGENT_WORDS, wordsSaid, type Agent } from './agent/signing.ts'
+import { AGENT_WORDS, signatureOf, wordsSaid, type Agent } from './agent/signing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, readsOutside, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
@@ -113,6 +113,7 @@ export type WorkspaceHandle = {
   isAlone(tx: Tx, reader: Reader): Promise<boolean>
   mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[], options?: { settled?: boolean; order?: string }): Promise<boolean>
   replayKey(reader: Reader, id: string): string
+  signatureOf(agent: Agent): Agent
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
   allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
@@ -320,6 +321,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       forAgents: agentWrites({ platform, people: signedIn, records: () => handle }),
       replayKey: (reader, id) => replayKey(reader, id).key,
+      signatureOf,
       async canReadProposedIssue(tx, reader, data) {
         const member = await signedIn.membershipIn(tx, reader)
         if (!member) return false
