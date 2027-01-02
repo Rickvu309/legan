@@ -184,3 +184,10 @@ test('the guide gives the computer requirements for Codex to work with text from
     assert.match(text, /macOS or Linux/, name)
   }
 })
+
+test('the published guide explains how to use and remove an AI address without a provider login', () => {
+  const guide = published('your-computer/claude-code-and-codex')
+  for (const words of ['legan source add', 'Anthropic Messages', 'Responses', 'hidden prompt', 'legan source remove', 'AI addresses you added', 'do not need to sign in']) assert.ok(guide.includes(words), words)
+  assert.match(published('product/sub-agents'), /In our tests/)
+  assert.match(published('resources/changelog'), /AI address of your own/)
+})

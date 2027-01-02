@@ -4,11 +4,11 @@ description: Choose which agent does your work, which model it uses, and what ea
 icon: bot
 ---
 
-Legan does not run its own model. Your work runs with Claude Code, Codex or Grok Build, installed on your computer and signed in with your own account. You choose which one Legan uses, and which model.
+Legan does not run its own model. Your work runs with Claude Code, Codex or Grok Build, installed on your computer. You choose which one Legan uses, and which model.
 
 ## What each agent needs
 
-Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal.
+Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal or [use an AI address of your own](#use-an-ai-address-of-your-own).
 
 | | Claude Code | Codex | Grok Build |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ You can install more than one. Legan then uses the one you choose, and you can s
 
 ## Sign in on each computer
 
-Each computer keeps its own sign-in, so sign in once on every computer that should do work. Use the agent's own command, in a terminal on that computer.
+If you use a provider account, sign in once on each computer that uses it. Use the agent's own command, in a terminal on that computer.
 
 If the computer has no screen, connect to it over SSH and sign in with a browser on another device:
 
@@ -36,6 +36,27 @@ If the computer has no screen, connect to it over SSH and sign in with a browser
 | Grok Build | `grok login --device-auth` | Enter the code it shows on another device. |
 
 For Codex, first turn on device code login in the security settings of your ChatGPT account. In a shared ChatGPT workspace, an admin turns it on. If a sign-in doesn't work, see the guides from [Anthropic](https://code.claude.com/docs/en/authentication) and [OpenAI](https://learn.chatgpt.com/docs/auth).
+
+<When open="ownSources">
+
+## Use an AI address of your own
+
+Connect a Mac or Linux computer with a current [Legan runner](/your-computer/install). Install Claude Code or Codex there. You do not need to sign in to Anthropic or OpenAI. Company settings can block other addresses.
+
+**Check who runs the address.** They can read what the agent sends. They may charge for each use. Legan shows no price. Without a cache, you may pay for the whole conversation on each turn.
+
+1. On that computer, open a terminal and run `~/.legan/bin/legan source add`.
+2. Give the address a name, then enter its base URL. Use HTTPS outside this computer. Leave out passwords and anything starting with `?` or `#`. For Claude Code the service must support Anthropic Messages. For Codex it must support OpenAI Responses. Chat Completions alone won’t work.
+3. Enter the key at the hidden prompt. Never put it in the command or the address. Use at least eight characters. Leave it blank only for a service on this computer that needs no key, such as Ollama on `localhost`.
+4. Enter a model the service offers. Choose `claude` or `codex`.
+5. Open **Settings**, then **Router**. Under **What goes where**, choose the name you gave the address next to the kind of work you want it to do. Open chats keep their account.
+6. For [sub-agents](/product/sub-agents), turn on **Let agents start sub-agents** in **Settings**, **AI & agents**. Then choose the address next to **Sub-agents** in **Router**.
+
+On the computer’s page in **Router**, find **AI addresses you added**. Open the menu next to the name and choose **Turn off** or **Turn on**. Turning it off leaves the key in place. For an address on your network, **Check address** checks for a reply without testing the key or model.
+
+To change the key, run the add command again with the same name. Run `~/.legan/bin/legan source list` to see the names. To remove an address and its key from Legan on this computer, run `~/.legan/bin/legan source remove NAME` with the name you chose.
+
+</When>
 
 ## See the accounts Legan can use
 
@@ -54,7 +75,7 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 | **Installed**, with **Documents and chats don’t start** | Claude Code's own settings on that computer add a folder. Run `~/.legan/bin/legan status` there to see which, and remove it from those settings. |
 | **Installed**, with **Its sign-in doesn’t work now** | See **Accounts** on the same page. |
 | **Not installed** | Install it, using **How to install**. The line updates by itself once it is installed. |
-| **Not signed in** | On that computer, run the command shown, such as `claude`, `codex login` or `grok login`, and sign in. |
+| **Not signed in** | For a provider account, run the command shown on that computer, such as `claude`, `codex login` or `grok login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
 | **Can't start** | The agent's safety sandbox does not work on that computer, so Legan gives it no work there. Use another agent, or see [Troubleshooting](/your-computer/troubleshooting). |
 | **Wrong folder** | The line names a folder setting: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `LEGAN_HOME`. Set it to a folder of its own. The steps are under **An agent is not ready** in [Troubleshooting](/your-computer/troubleshooting). |
@@ -84,7 +105,7 @@ New work uses these unless you pick others when you start it, or choose an accou
 
 ## Choose an account for each kind of work
 
-With two or more AI accounts, **Router** shows **What goes where**. Two agents on one computer are two accounts.
+With an AI address you added or two or more AI accounts, **Router** shows **What goes where**. Two agents on one computer are two accounts.
 
 <Steps>
 <Step title="Open Router">
