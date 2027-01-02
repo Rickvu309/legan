@@ -71,8 +71,17 @@
 .mem-line { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
 .mem-line > .rt-text { flex: 0 1 auto; }
 .mem-mail { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.mem-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--error-text); }
+.mem-list .rt-footer { flex-wrap: wrap; gap: 0 var(--space-3); padding-block: var(--space-1); }
+.mem-failed:empty { display: none; }
+.mem-list .rt-cell { font-variant-numeric: tabular-nums; }
+@container record-table (480px < width < 700px) {
+  .mem-list .mem-line { flex-direction: column; align-items: stretch; gap: 0; line-height: 1.25; }
+}
 .mem-list.narrow .mem-line { flex-direction: column; align-items: stretch; gap: var(--space-0-5); padding-block: var(--space-2); }
 .mem-list.narrow .mem-mail { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .mem-value { min-width: 0; color: var(--heading); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mem-team { position: relative; }
+.mem-team::after { content: ""; position: absolute; inset: -12px -8px; }
 .mem-team:hover { text-decoration: underline; text-underline-offset: 2px; }
 .mem-share { display: grid; gap: var(--space-4); margin-top: var(--settings-between, var(--space-8)); overflow-wrap: anywhere; }

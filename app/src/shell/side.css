@@ -21,6 +21,8 @@
   .account-page .panel-title .crumb .crumb-parent { --crumb-parent-min: auto; }
   .account-page .crumb-item:first-child:nth-last-child(n + 3), .account-page .crumb-item:first-child:nth-last-child(n + 3) + .crumb-item > .sep { display: none; }
 }
+.account-page .setlist-page-title { text-wrap: balance; }
+.account-page .setlist-control .s-learn { display: inline-block; padding-block: var(--space-1-5); font-size: var(--text-sm); }
 .nav-item.fac-name:hover { background: none; }
 .nav-item.fac-search-field { cursor: text; }
 .fac-search-field:focus-within { border-color: var(--accent-text); color: var(--heading); }

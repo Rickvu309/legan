@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  Avatar, Badge, Button, CellText, copyWithToast, CutText, Filtered, FilterPanel, findsIn, IconButton, listCount, ListTools, NothingFound, Panel, RecordTable, Tooltip, toast, useHotkey, useRowStop,
+  Avatar, Badge, Button, CellText, copyWithToast, Filtered, FilterPanel, findsIn, IconButton, listCount, ListTools, NothingFound, Panel, RecordTable, Tooltip, toast, useHotkey, useRowStop,
   type FilterPanelChecks, type ListNoun, type RecordTableColumn,
 } from '../../design-system/index.ts'
 import { available } from '../../lib/available.ts'
@@ -24,6 +24,11 @@ const SORTS = [['name', 'Name'], ['role', 'Role'], ['teams', 'Teams'], ['joined'
 const teamsText = (count: number | null) => count === null ? '' : `${count} ${count === 1 ? 'team' : 'teams'}`
 
 const PHONE = 481
+
+function breakable(email: string) {
+  const [name, ...domain] = email.split('@')
+  return domain.length ? <>{name}@<wbr />{domain.join('@')}</> : email
+}
 
 const joinedText = (row: MemberRow) => row.invited ? `Expires ${endDate.format(new Date(row.invited.ends))}` : joinedDate(row.joined)
 
@@ -64,7 +69,7 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
   const viewer = useStore(s => s.workspace.role)
   const me = useStore(s => s.session.me)
   const [view, setView] = useState<MemberView>(FIRST_VIEW)
-  const [closed, setClosed] = useState<string[]>([])
+  const [open, setOpen] = useState(true)
   const set = (next: Partial<MemberView>) => setView(now => ({ ...now, ...next }))
   useHotkey('c', onInvite, { enabled: invites })
 
@@ -76,10 +81,10 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
 
   const columns = useMemo((): RecordTableColumn<MemberRow>[] => [
     {
-      key: 'name', label: 'Name', sortable: true, fit: row => [`${row.name}  ${row.invited ? '' : row.email}`, 48], render: row => (
+      key: 'name', label: 'Name', sortable: true, render: row => (
         <>
           <span className="mem-face" aria-hidden="true"><Avatar person={row.person ?? { name: row.name, initials: row.name.charAt(0).toUpperCase() }} size={22} /></span>
-          <span className="mem-line"><CellText>{row.name}</CellText>{row.email && !row.invited && <CutText className="mem-mail">{row.email}</CutText>}<span className="mem-fold">{row.role}</span></span>
+          <span className="mem-line"><CellText><bdi>{row.name}</bdi></CellText>{row.email && !row.invited && <span className="mem-mail" title={row.email}>{breakable(row.email)}</span>}<span className="mem-fold">{row.role}</span></span>
         </>
       ),
     },
@@ -90,7 +95,7 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
     },
     ...(factory ? [{ key: 'factory', label: 'Factory', sortable: true, width: 128, minWidth: 84, render: row => <FactorySwitch row={row} /> } satisfies RecordTableColumn<MemberRow>] : []),
     { key: 'teams', label: 'Teams', sortable: true, width: 80, foldBelow: 700, render: row => teamsText(row.teams) },
-    { key: 'joined', label: 'Joined', sortable: true, width: 130, foldBelow: 820, fit: row => [joinedText(row)], render: joinedText },
+    { key: 'joined', label: 'Joined', sortable: true, width: 128, foldBelow: 820, render: joinedText },
   ], [factory, viewer, me])
 
   const counted = (field: (row: MemberRow) => string, id: string) => all.filter(row => field(row) === id).length
@@ -118,8 +123,7 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
     ...row.person ? memberItems(row.person) : [],
   ]
 
-  const group = (id: string, label: string, rows: MemberRow[]) => ({ id, label, rows, open: !closed.includes(id), onToggle: () => setClosed(now => now.includes(id) ? now.filter(one => one !== id) : [...now, id]) })
-  const groups = invited.length ? [group('members', 'Members', shown), group('invited', 'Invited', waiting)] : null
+  const groups = invited.length ? [{ id: 'members', rows: shown }, { id: 'invited', label: 'Invited', rows: waiting, open, onToggle: () => setOpen(!open) }] : null
 
   return (
     <Panel title={<PlaceCrumbs />} className="account-page" bodyClassName="org-list-body">
@@ -133,10 +137,12 @@ export function MemberList({ onInvite }: { onInvite: () => void }) {
           {invites && <Tooltip label="Invite people" keys="C"><Button kind="primary" icon="plus" className="list-create" aria-label="Invite" onClick={onInvite}><span className="list-create-label">Invite</span></Button></Tooltip>}
         </>} />
       <Filtered count={count} total={all.length} search={view.search} filters={filters} onClear={clear} />
-      {failed && <div className="list-filtered" role="alert"><span>Couldn’t load the invitations.</span><Button kind="ghost" size="sm" onClick={retry}>Try again</Button></div>}
       <RecordTable<MemberRow> ruled fill growOnPhone label="Members" className="mem-list" columns={columns} rows={shown} groups={groups} rowKey="id" sort={view.sort} onSort={sort => set({ sort })} onSortClear={() => set({ sort: FIRST_VIEW.sort })}
         onRowClick={row => navigate(pathOf(row))} rowActions={menuOf} empty={<NothingFound noun={MEMBERS} onClear={clear} />}
-        footer={[listCount(shown.length, members.length, MEMBERS), invited.length > 0 && `${invited.length} invited`].filter(Boolean).join(', ')} />
+        footer={<>
+          {[listCount(shown.length, members.length, MEMBERS), invited.length > 0 && `${invited.length} invited`].filter(Boolean).join(', ')}
+          <span role="alert" className="mem-failed">{failed && <>Couldn’t load the invitations. <Button kind="ghost" size="sm" onClick={retry}>Try again</Button></>}</span>
+        </>} />
     </Panel>
   )
 }

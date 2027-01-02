@@ -102,7 +102,7 @@ export function Account() {
         </Card>
       </SettingsSection>
 
-      <Sessions />
+      {office && <Sessions />}
 
       <SettingsSection>
         <Card>
@@ -112,6 +112,8 @@ export function Account() {
             control={<a className="s-learn" href={LICENCES} target="_blank" rel="noreferrer">View licenses</a>} />}
         </Card>
       </SettingsSection>
+
+      {!office && <Sessions />}
     </Page>
   )
 }

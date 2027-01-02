@@ -59,7 +59,7 @@ export function TeamList({ menuOf, onJoin, onNew }: TeamListProps) {
   }, [offered, search, member, visibility, sort])
 
   const columns = useMemo((): RecordTableColumn<Team>[] => [
-    { key: 'name', label: 'Name', sortable: true, fit: team => [team.name, 84], render: team => <><Icon name={team.icon} color="var(--muted)" /><CellText trail={team.key}>{team.name}</CellText></> },
+    { key: 'name', label: 'Name', sortable: true, render: team => <><Icon name={team.icon} color="var(--muted)" /><CellText trail={team.key}>{team.name}</CellText></> },
     { key: 'description', label: 'Description', width: 260, foldBelow: 860, render: team => <CellText>{teamRights(team, me, role).joinNotice ?? team.description}</CellText> },
     { key: 'visibility', label: 'Visibility', sortable: true, width: 116, foldBelow: 620, render: team => teamVisibility(team) },
     { key: 'members', label: 'Members', sortable: true, width: 100, foldBelow: 481, align: 'right', render: team => team.members?.length ?? '' },

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeviceSession } from '../../../../shared/index.ts'
-import { getState, update } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { getState, update, useStore } from '../../lib/store.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { api } from '../../lib/remote/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
@@ -33,6 +33,7 @@ type SessionListProps = {
 
 function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: SessionListProps) {
   const time = useTime()
+  const office = useStore(officeOpen)
   const section = useRef<HTMLDivElement>(null)
   const others = sessions.filter(s => !s.current).length
   const loggedIn = (s: DeviceSession) => `Logged in ${time(whenText(s.signedInAt, { mid: true }))}`
@@ -58,7 +59,7 @@ function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: Sess
   }
   return (
     <SettingsSection className="s-sessions" title="Where you’re logged in"
-      description={load !== 'ready' ? undefined : others ? 'Log out any browser you don’t recognize.' : 'You’re not logged in anywhere else.'}
+      description={load === 'loading' && !office ? 'Log out any browser you don’t recognize.' : load !== 'ready' ? undefined : others ? 'Log out any browser you don’t recognize.' : 'You’re not logged in anywhere else.'}
       actions={load === 'ready' && others > 1 && <Button onClick={() => void askOthers()}>Log out all others</Button>}>
       {load === 'failed' ? (
         <Callout tone="error" title="Couldn’t load this list">

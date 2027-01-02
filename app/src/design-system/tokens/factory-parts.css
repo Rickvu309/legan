@@ -88,6 +88,7 @@
   --settings-marked-size: var(--text-2xl);
   --settings-marked-leading: 30px;
   --settings-marked-text: var(--text-sm);
+  --settings-marked-note: 20px;
   --settings-marked-top: 0;
   --settings-control-shrink: 1;
   --settings-control-most: 50%;
