@@ -434,21 +434,21 @@ test('a running build and an order in line across mode changes',async t=>{
  const run=await s.claimed()
  for(const mode of ['off','list','on','off']){
    Object.assign(s.platform.config.mcp,{mode,accounts:new Set([s.person.accountId])})
-   console.log('BUILD',mode,JSON.stringify(await s.runOf(build)),(await s.orderOf(id)).data.line?.why.kind)
-   assert.equal((await s.runOf(build)).state,'running')
+   t.diagnostic(JSON.stringify(['BUILD',mode,JSON.stringify(await s.runOf(build)),(await s.orderOf(id)).data.line?.why.kind]))
+   assert.equal((await s.runOf(build))?.state,'running')
  }
  await freed(s,id)
  assert.equal(await s.built(run),200)
  Object.assign(s.platform.config.mcp,{mode:'on'})
  await s.platform.outbox.drain()
- console.log('AFTER',await s.stage(build),(await s.orderOf(id)).data.lineEnded?.reason)
+ t.diagnostic(JSON.stringify(['AFTER',await s.stage(build),(await s.orderOf(id)).data.lineEnded]))
  assert.equal((await s.orderOf(id)).data.attempts,0)
 })
 
 for(const reverse of [true,false]) for(const scenario of ['approve','accept','deliver']) test('concurrent '+scenario+' '+reverse,{timeout:30000},async t=>{
  const s=await studio(t)
  const peer=await s.connect()
- let a,b,id
+ let a,b,id:string
  if(scenario==='approve'){
    id=s.blueprint.id
    const named={blueprints:[id]}
@@ -463,7 +463,7 @@ for(const reverse of [true,false]) for(const scenario of ['approve','accept','de
    const named={workAttempts:[attempt]}
    if(scenario==='deliver'){
      await s.twice('accept',attempt,named)
-     const after=(await s.factOf('workAttempts',attempt)).review
+     const after=(await s.factOf('workAttempts',attempt))['review']
      a=()=>s.use('deliver',{id:attempt,named,more:{}})
      b=()=>peer.use('request_changes',{id:attempt,named,more:{after}})
    }else{
@@ -473,7 +473,7 @@ for(const reverse of [true,false]) for(const scenario of ['approve','accept','de
  }
  const sent=await Promise.all((reverse?[b,a]:[a,b]).map(fn=>fn()))
  const state=await s.factOf(scenario==='approve'?'blueprints':'workOrders',id)
- console.log('PAIR',scenario,reverse,sent.map(r=>r.isError?r.content[0].text:'ok').join('|'),state.title,state.stage,state.attempts,!!state.approved)
+ t.diagnostic(JSON.stringify(['PAIR',scenario,reverse,sent.map(r=>r.isError?r.content[0].text:'ok').join('|'),state['title'],state['stage'],state['attempts'],!!state['approved']]))
  assert.ok(sent.some(r=>!r.isError))
  assert.ok(sent.some(r=>r.isError))
 })

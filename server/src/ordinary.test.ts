@@ -5,10 +5,11 @@ import { LINES, listening, twoAccounts } from './testing/addresses.ts'
 import saved from './testing/baseline.json' with { type: 'json' }
 import { standInComputer } from './testing/standInComputer.ts'
 
-const jobs = []
+const report=(...args:unknown[])=>process.stdout.write(args.join(' ')+'\n')
+const jobs: [number,()=>unknown][] = []
 const start = performance.now()
 const two = await twoAccounts({ mcp: {mode:'off'}, every:(ms,job)=>jobs.push([ms,job]) })
-console.log('BOOT',Math.round(performance.now()-start),jobs.map(x=>x[0]).join(','))
+report('BOOT',Math.round(performance.now()-start),jobs.map(x=>x[0]).join(','))
 const { platform, channels, first: person, fresh } = two
 
 const QUERIES: Readonly<Record<string, string>> = { '/runs/tokens': '?from=2026-12-10&days=7&zone=UTC', '/sync/project-history': '?zone=UTC' }
@@ -74,18 +75,18 @@ test('A8 a person alone in a workspace gets the saved answer from each address',
   const digests = Object.fromEntries(Object.entries(answers).map(([name, text]) => [name, digest(text)]))
   for(const path of ['/grants','/grants/connections']) {
     const result=await person.ask('GET',{path})
-    console.log('PAGE',path,result.status,digest(result.text))
+    report('PAGE',path,result.status,digest(result.text))
     delete digests['GET '+path]
     delete answers['GET '+path]
   }
   for(const [,job] of jobs) await job()
   const counts=[]
-  for(const {tablename} of (await platform.db.query("select tablename from pg_tables where schemaname=current_schema() order by 1")).rows){
-    const n=(await platform.db.query('select count(*) from "'+tablename+'"')).rows[0].count
+  for(const {tablename} of (await platform.db.query<{tablename:string}>("select tablename from pg_tables where schemaname=current_schema() order by 1")).rows){
+    const n=(await platform.db.query<{count:string}>('select count(*) from "'+tablename+'"')).rows[0]!.count
     if(+n || /^(grants|mcp)/.test(tablename)) counts.push(tablename+'='+n)
   }
-  console.log('ROWS',counts.join(','))
-  console.log('ANSWERS',Object.keys(digests).length)
+  report('ROWS',counts.join(','))
+  report('ANSWERS',Object.keys(digests).length)
   const known: Readonly<Record<string, string>> = saved
   for (const [name, text] of Object.entries(answers)) if (known[name] !== digests[name]) t.diagnostic(`${name} answered ${masked(text)}`)
   assert.deepEqual(digests, known, 'server/src/testing/baseline.json keeps one digest for each answer. Change a line only when the answer to a person alone is meant to change.')

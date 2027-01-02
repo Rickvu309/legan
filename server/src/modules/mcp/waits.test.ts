@@ -185,17 +185,17 @@ test('mode changes with a pending wait and undo',{timeout:30000},async t=>{
  const sent=asked(says(one,token,'wait',{id,cursor}))
  await listeners(one,1)
  const at=performance.now()
- const cycle=async(d,mode,include=true)=>{
+ const cycle=async(d:Door,mode:string,include=true)=>{
    Object.assign(d.platform.config.mcp,{mode,accounts:new Set(include?[who.accountId]:[])})
    const res=await d.post(token,LIST)
    const page=await d.app.request('/api/grants/connections',{headers:who.headers})
-   console.log('CYCLE',mode,include,res.status,page.status)
+   t.diagnostic(JSON.stringify(['CYCLE',mode,include,res.status,page.status]))
    await res.text()
    assert.equal(res.status===200,mode==='on'||mode==='list'&&include)
  }
  await cycle(one,'off')
  const result=await sent
- console.log('HELD',Math.round(performance.now()-at),result.content[0].text)
+ t.diagnostic(JSON.stringify(['HELD',Math.round(performance.now()-at),result.content[0].text]))
  await listeners(one,0)
  await cycle(one,'list',false)
  await cycle(one,'list')
@@ -208,5 +208,5 @@ test('mode changes with a pending wait and undo',{timeout:30000},async t=>{
  await cycle(next,'on')
  const undone=await says(next,token,'undo',{request_id:'back',target:'edit'})
  assert.ok(!undone.isError,undone.content[0].text)
- assert.equal((await next.records.get(who.accountId,'issues','ONE')).data.title,'Initial')
+ assert.equal((await next.records.get(who.accountId,'issues','ONE'))?.data?.['title'],'Initial')
 })
