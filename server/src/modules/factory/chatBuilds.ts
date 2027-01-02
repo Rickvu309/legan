@@ -2,6 +2,7 @@ import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { RunState } from '../../../../shared/index.ts'
 import { allowedOf, type Builder } from './actor.ts'
 import type { Factory } from './context.ts'
+import { isOnTheMove } from './moving.ts'
 import { tellLeft } from './buildEnded.ts'
 import { stopBuilds } from './unwanted.ts'
 
@@ -14,9 +15,9 @@ const MAY_WORK: ReadonlySet<RunState> = new Set([...AT_WORK, 'lost'])
 
 export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, chat: string): Promise<ChatBuilds> {
   const asked = new Map((await tx.query<{ id: string; run: RunId }>('select id, asked_run as run from factory_attempts where account_id = $1 and asked_chat = $2', [accountId, chat])).rows.map(row => [row.id, row.run]))
-  const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt'] }) : []
+  const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt', 'moving'] }) : []
   const builds = attempts.flatMap(({ id, data }) => (data ? [{ ...data, id }] : [])).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
-    .map(({ id, order, n, state }): ChatBuild => ({ attempt: id, order, n, askedBy: asked.get(id)!, state }))
+    .map(({ id, order, n, state, moving }): ChatBuild => ({ attempt: id, order, n, askedBy: asked.get(id)!, state: isOnTheMove({ moving }) ? 'stopping' : state }))
   const { rows: waiting } = await tx.query<ChatWait>(
     `select one->>'order' as "order", id as press, asked_run as "askedBy" from factory_presses, jsonb_array_elements(waiting) as one
      where account_id = $1 and asked_chat = $2 and ended_at is null order by created_at, id`,

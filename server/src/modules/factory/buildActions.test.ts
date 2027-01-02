@@ -384,8 +384,8 @@ test('a chat lists the builds it asked for, counts those at work, and stops thos
   assert.deepEqual(await s.builds.stopChat(s.page, 'chat', { requestId: 'stop' }), { stopped: [`${mine}:1`, `${more}:1`], removed: [waits], isNew: true })
   assert.deepEqual(await Promise.all([mine, more, theirs, own].map(async id => (await s.runOf(id))?.stopRequested)), [true, true, false, false])
   assert.deepEqual((await s.events()).toSorted((a, b) => String(a.attempt).localeCompare(String(b.attempt))), [
-    ...[`${mine}:1`, `${more}:1`].toSorted().map(attempt => ({ workOrder: attempt.slice(0, -2), attempt, askedBy: run, state: 'stopped', reason: null })),
-    { workOrder: waits, attempt: null, askedBy: run, state: 'stopped', reason: 'left_line' },
+    ...[`${mine}:1`, `${more}:1`].toSorted().map(attempt => ({ workOrder: attempt.slice(0, -2), attempt, askedBy: run, state: 'stopped', reason: null, isFinal: true })),
+    { workOrder: waits, attempt: null, askedBy: run, state: 'stopped', reason: 'left_line', isFinal: true },
   ].toSorted((a, b) => String(a.attempt).localeCompare(String(b.attempt))))
   assert.deepEqual([(await inChat('chat')).atWork, (await inChat('chat')).waiting], [0, []])
   await s.builds.stopAll(s.page, 'portal', { requestId: 'rest' })
@@ -413,10 +413,10 @@ test('the end of a build a chat asked for is told once, with ids and no text', a
   }
   const done = await begin()
   await s.done(done.run)
-  assert.deepEqual(await s.events(), [{ workOrder: done.id, attempt: `${done.id}:1`, askedBy, state: 'done', reason: null }])
+  assert.deepEqual(await s.events(), [{ workOrder: done.id, attempt: `${done.id}:1`, askedBy, state: 'done', reason: null, isFinal: true }])
   const fails = await begin()
   await s.desk.report(fails.run, [{ seq: 1, type: 'failed', error: 'A private sentence.', reason: 'model' }])
-  assert.deepEqual(await s.events(), [{ workOrder: fails.id, attempt: `${fails.id}:1`, askedBy, state: 'failed', reason: 'model' }])
+  assert.deepEqual(await s.events(), [{ workOrder: fails.id, attempt: `${fails.id}:1`, askedBy, state: 'failed', reason: 'model', isFinal: true }])
   const page = await begin(s.page as Parameters<typeof begin>[0])
   await s.done(page.run)
   assert.deepEqual(await s.events(), [])
@@ -432,12 +432,13 @@ test('the end of a build is not told when the change that ends it breaks off', a
   const id = await s.add()
   await s.builds.start({ ...s.page, askedBy }, id, { requestId: 'go', pick: s.pick })
   await s.events()
-  await s.stop((await s.attemptOf(id))!.run)
   const attempt = (await s.attemptOf(id))!
   await assert.rejects(s.inTx(async tx => {
-    await s.orders.record(tx, s.accountId, { attempt: { ...attempt, state: 'lost' } })
+    await s.orders.record(tx, s.accountId, { attempt: { ...attempt, state: 'failed' } })
     throw new Error('breaks off')
   }), /breaks off/)
+  assert.deepEqual(await s.events(), [])
+  await s.stop(attempt.run)
   assert.deepEqual((await s.events()).map(one => one.state), ['stopped'])
 })
 

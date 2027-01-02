@@ -89,7 +89,7 @@ test('a build that was answered has a new run, and the read, the stop and the ev
   assert.deepEqual(await s.builds.stop({ ...s.page, askedBy }, `${id}:1`, { requestId: 'stop' }), { stopped: true, isNew: true })
   assert.equal((await s.runs.get(s.accountId, next.id))?.state, 'stopping')
   await s.desk.report(next, [{ seq: 2, type: 'stopped' }])
-  assert.deepEqual([await read(), await s.events()], [['stopped', 0], [{ workOrder: id, attempt: `${id}:1`, askedBy, state: 'stopped', reason: null }]])
+  assert.deepEqual([await read(), await s.events()], [['stopped', 0], [{ workOrder: id, attempt: `${id}:1`, askedBy, state: 'stopped', reason: null, isFinal: true }]])
 })
 
 test('a stop at the moment a build is answered stops the run that the answer started', async t => {

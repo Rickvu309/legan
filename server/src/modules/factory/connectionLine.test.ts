@@ -23,7 +23,7 @@ async function waiting(t: TestContext, { registered = true } = {}) {
   }
   const builtOnce = async (id: string) => (await s.orderOf(id)).data.attempts === 1
   const ended = async () => (await s.pressRows()).map(row => !!row.ended_at).toSorted()
-  const refused = (workOrder: string, reason: string) => ({ workOrder, attempt: null, askedBy, state: 'refused', reason })
+  const refused = (workOrder: string, reason: string) => ({ workOrder, attempt: null, askedBy, state: 'refused', reason, isFinal: true })
   return { ...s, orders, askedBy, delivery, merge: () => s.see(delivery, 'merged'), later, builtOnce, ended, refused }
 }
 
@@ -201,7 +201,7 @@ test('an order that is refused for another reason stays in line, and its chat he
   const s = await waiting(t)
   const [slow] = s.orders
   await s.builds.leaveLine(s.agent, s.orders[1], { requestId: 'leave' })
-  assert.deepEqual(await s.events(), [{ workOrder: s.orders[1], attempt: null, askedBy: s.askedBy, state: 'stopped', reason: 'left_line' }])
+  assert.deepEqual(await s.events(), [{ workOrder: s.orders[1], attempt: null, askedBy: s.askedBy, state: 'stopped', reason: 'left_line', isFinal: true }])
   const { markdown } = s.documents
   s.documents.markdown = async () => {
     throw new HttpError(503, 'document_open_timeout', 'Document timeout.')
@@ -209,10 +209,28 @@ test('an order that is refused for another reason stays in line, and its chat he
   await s.merge()
   await s.later()
   await s.later()
-  assert.deepEqual(await s.events(), [s.refused(slow, 'document_open_timeout')])
+  assert.deepEqual(await s.events(), [{ ...s.refused(slow, 'document_open_timeout'), isFinal: false }])
   s.documents.markdown = markdown
   await s.later()
   assert.deepEqual([await s.builtOnce(slow), await s.events()], [true, []])
+  const run = (await s.desk.claim()).find(one => orderIn(one) === slow)
+  assert.ok(run)
+  await s.done(run)
+  assert.deepEqual((await s.events()).map(({ state, isFinal }) => [state, isFinal]), [['done', true]])
+})
+
+test('when building is closed the order stays in line but is not tried again, and its chat hears one final end', async t => {
+  const s = await waiting(t)
+  s.mayBuild(s.person, false)
+  await s.merge()
+  for (let i = 0; i < 2; i++) await s.later()
+  const ends = await s.events()
+  assert.ok(ends.length)
+  assert.deepEqual(ends.map(({ workOrder, state, isFinal }) => [workOrder, state, isFinal]).toSorted(), s.orders.map(id => [id, 'refused', true]).toSorted())
+  assert.deepEqual(await s.ended(), [true])
+  s.mayBuild(s.person, true)
+  await s.later()
+  assert.deepEqual([await s.builtOnce(s.orders[0]), await s.events()], [false, []])
 })
 
 test('an order that was archived in line, or that somebody else built, is told to its chat as gone from the line', async t => {
@@ -221,6 +239,6 @@ test('an order that was archived in line, or that somebody else built, is told t
   await s.sync(s.person, { mutationId: 'away', collection: 'workOrders', id: archived, op: 'patch', data: { archivedAt: '2026-01-01T00:00:00.000Z' } })
   assert.equal((await s.post(`/factory/work-orders/${built}/attempts`, { pick: s.pick, anyway: true })).status, 200)
   await s.later()
-  assert.deepEqual((await s.events()).toSorted((a, b) => a.workOrder.localeCompare(b.workOrder)), [archived, built].toSorted().map(workOrder => ({ workOrder, attempt: null, askedBy: s.askedBy, state: 'stopped', reason: 'left_line' })))
+  assert.deepEqual((await s.events()).toSorted((a, b) => a.workOrder.localeCompare(b.workOrder)), [archived, built].toSorted().map(workOrder => ({ workOrder, attempt: null, askedBy: s.askedBy, state: 'stopped', reason: 'left_line', isFinal: true })))
   assert.deepEqual(await s.ended(), [true])
 })

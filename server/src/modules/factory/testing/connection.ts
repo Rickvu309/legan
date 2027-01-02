@@ -46,7 +46,7 @@ export async function setupConnection(t: TestContext, options: Pick<TestPlatform
   outbox.on<BuildEnded>(BUILD_ENDED_TOPIC, async ({ payload }) => void ended.push(payload))
   const events = async () => {
     await outbox.drain()
-    return ended.splice(0).map(({ workOrder, attempt, askedBy, state, reason }) => ({ workOrder, attempt, askedBy, state, reason }))
+    return ended.splice(0).map(({ workOrder, attempt, askedBy, state, reason, isFinal }) => ({ workOrder, attempt, askedBy, state, reason, isFinal }))
   }
   const doneWith = (spec: RunSpec, more: Partial<WorkEvidence>) => s.desk.report(spec, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: spec.work?.action === 'build' ? spec.work.branch ?? '' : '', ...more }) }])
   const runOf = async (order: string, n = 1) => s.runs.get(accountId, (await s.attemptOf(order, n))!.run as RunId)
