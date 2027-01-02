@@ -58,7 +58,7 @@ function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   return (
     <span onClick={e => e.stopPropagation()}>
       {team.joined && !rights.membership(me.id) ? (
-        <span className="ojoined" title={rights.leaveReason ?? undefined} style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
+        <span className="ojoined" title={rights.leaveReason ?? undefined}><Icon name="orgJoined" size={10} />Joined</span>
       ) : team.joined ? (
         <>
           <button ref={p.ref} className="ojoined" aria-haspopup="menu" aria-expanded={p.open} aria-label={`Joined, membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
@@ -125,7 +125,7 @@ export function Teams() {
   const columns = ([
     { key: 'name', label: 'Name', width: 312, render: team => (
       <span className="who">
-        <Icon name={team.icon} style={{ color: 'var(--muted)' }} />
+        <Icon name={team.icon} color="var(--muted)" />
         <CutText className="name ocut">{team.name}</CutText><span className="key">{team.key}</span>
         <MembershipPill team={team} me={me} />
       </span>
@@ -136,7 +136,7 @@ export function Teams() {
       : visibility(team) },
     { key: 'members', label: 'Members', width: 92, render: team => team.members?.length ?? '-' },
     { key: 'issues', label: 'Issues', width: 82, render: team => team.members && counts[team.id] || '-' },
-    { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
+    { key: 'created', label: 'Created', width: 108, render: team => whenText(team.created, { day: true }) || '-' },
   ] satisfies TeamColumn[]).map((column): TeamColumn => ({ ...column, sortable: true }))
   const exportCsv = () => {
     downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
@@ -162,7 +162,7 @@ export function Teams() {
           <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
         {shown.length ? (
-          <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
+          <DataTable stackOnNarrow compactSort showActions label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
             groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member)!.label, rows: shown,
               open: !closed, onToggle: () => setClosed(c => !c) }]}
             rowActions={team => teamMenu(team, me.id, role, privacy)}
@@ -182,9 +182,7 @@ export function Teams() {
             <Button onClick={() => setMember('any')}>Show all teams</Button>
           </EmptyState>
         ) : (
-          <EmptyState title="No teams yet">
-            <Button kind="primary" onClick={openNewTeam}>Create team</Button>
-          </EmptyState>
+          <EmptyState title="No teams yet" text="Create a team to organize issues and projects." />
         )}
       </div>
     </Panel>

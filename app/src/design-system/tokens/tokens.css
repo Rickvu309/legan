@@ -201,7 +201,7 @@
   --hub-shut: #ECEDEB;
   --hub-spill: rgba(70, 200, 135, .3);
   --hub-late: #A86400;
-  --shadow-hub: drop-shadow(0 0 .5px rgba(14, 74, 46, .08)) drop-shadow(0 12px 0 #DCE0DB) drop-shadow(0 20px 18px rgba(20, 40, 30, .2));
+  --shadow-hub: 0 0 0 .5px rgba(14, 74, 46, .08), 0 12px 0 #DCE0DB, 0 20px 28px rgba(20, 40, 30, .2);
 }
 
 [data-theme="dark"] {
@@ -310,7 +310,7 @@
   --hub-shut: #0B0C0B;
   --hub-spill: rgba(91, 227, 154, .3);
   --hub-late: #F2C94C;
-  --shadow-hub: drop-shadow(0 0 .5px rgba(255, 255, 255, .1)) drop-shadow(0 12px 0 #0A0C0B) drop-shadow(0 20px 18px rgba(0, 0, 0, .6));
+  --shadow-hub: 0 0 0 .5px rgba(255, 255, 255, .1), 0 12px 0 #0A0C0B, 0 20px 28px rgba(0, 0, 0, .6);
 }
 :root {
   --control-sm: var(--space-6);

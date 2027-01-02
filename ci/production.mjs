@@ -3,11 +3,12 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installAssets, verifyAssets } from './ops/release/assets.mjs'
+import { settleDocs } from './ops/release/docs.mjs'
 import { withReleaseKey } from './ops/release/identity.mjs'
 import { toolEnv } from './ops/release/run.mjs'
 import { checkedBackup, planRelease, release, reviewProblem } from './ops/release/automatic.mjs'
 import { CLOUDFLARE, tooLittleLeft, usedToday } from './ops/release/budget.mjs'
-import { DEFAULT_SITE, RAILWAY_PROJECT, RAILWAY_TARGET, ask, readLive, siteConfig, sleep } from './ops/release/platform.mjs'
+import { DEFAULT_SITE, RAILWAY_PROJECT, RAILWAY_TARGET, ask, readLive, siteConfig } from './ops/release/platform.mjs'
 import { sourceProblem } from './ops/release/source.mjs'
 import { gitIn } from './ops/release/state.mjs'
 import { releaseStore } from './ops/release/store.mjs'
@@ -40,14 +41,7 @@ async function read() {
 
 async function publishDocs() {
   worker('npx', '--yes', siteConfig(root).wrangler, 'deploy')
-  for (let i = 0; i < 24; i++) {
-    await sleep(5000)
-    if ((await ask(guide, '/version.json')).json?.commit !== head) continue
-    const page = await ask(guide, '/')
-    const markdown = await ask(guide, '/', { init: { headers: { accept: 'text/markdown' } } })
-    if (page.status === 200 && page.type.includes('text/html') && markdown.status === 200 && markdown.type.includes('text/markdown')) return
-  }
-  throw new Error('Docs did not settle')
+  if (!(await settleDocs({ site: guide, sha: head, io: { out: say } }))) throw new Error('Docs did not settle')
 }
 
 function railway(args) {

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Field, Input, Stack, Text } from '../../design-system/signin.ts'
+import { Button, Field, Icon, Inline, Input, Stack, Text } from '../../design-system/signin.ts'
 import { workspaceAddress } from '../../lib/address.ts'
 import type { createAuthApi } from '../../lib/remote/auth.ts'
 import { decision } from './decision.ts'
@@ -18,10 +18,13 @@ type Props = Account & {
   onCreate?: (notice: string) => void
 }
 
-export function SignedInAs({ email, onChangeEmail, busy, only = false }: Account) {
-  return <Stack gap={only ? 4 : 1} align="center" className={only ? undefined : 'join-account'}>
+export function SignedInAs({ email, onChangeEmail, busy, only = false, onCreate }: Account & { onCreate?: Props['onCreate'] }) {
+  return <Stack gap={only ? 4 : 1} align="center" className="join-account" style={only ? undefined : { marginTop: 'var(--space-4)' }}>
     {email && <Text as="p" tone="muted">Signed in as <bdi>{email}</bdi></Text>}
-    <Button kind={only ? 'secondary' : 'ghost'} disabled={busy} onClick={onChangeEmail}>Use another email</Button>
+    <Inline justify="center" gap={1} wrap>
+      {onCreate && <Button kind="ghost" disabled={busy} onClick={() => onCreate('')}>Create a workspace</Button>}
+      <Button kind={only ? 'secondary' : 'ghost'} disabled={busy} onClick={onChangeEmail}>Use another email</Button>
+    </Inline>
   </Stack>
 }
 
@@ -125,25 +128,27 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
   }
   const size = onCreate ? 'lg' : 'md'
   return <Stack gap={4} fullWidth className="join-form" onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}>
-    {notice && <Text role="alert" tone="error">{notice}</Text>}
     <Stack gap={2}>
       <Text as="h1" variant="title" tone="heading" tabIndex={-1} ref={heading}>{selected ? <>Join <bdi>{selected.workspace}</bdi></> : items.length ? 'Invitations' : 'No invitations'}</Text>
       {selected && <Text as="p" size="md" tone="muted">{description(selected)}</Text>}
+      {notice && <Text role="alert" tone="error">{notice}</Text>}
     </Stack>
     {selected ? <Stack as="form" gap={3} noValidate onSubmit={event => { event.preventDefault(); void respond(true) }}>
-      <Field error={error}>
-        <Input size={size} pill={!!onCreate} ref={input} name="name" autoComplete="name" aria-label="Your name" placeholder="Your name"
+      <Field label="Your name" error={error}>
+        <Input size={size} pill={!!onCreate} ref={input} name="name" autoComplete="name"
           readOnly={!!busy} value={name} onChange={event => { setName(event.target.value); setError('') }} />
       </Field>
       <Button kind="primary" size={size} type="submit" disabled={!!busy} loading={busy === 'join'}
         onClick={event => { if (event.detail > 1) event.preventDefault() }}>{busy === 'join' ? 'Joining…' : 'Join'}</Button>
-      <Button ref={decline} size={size} disabled={!!busy} loading={busy === 'decline'}
-        onClick={event => { if (event.detail <= 1) void respond(false) }}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
-      {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
+      <Inline justify="center" wrap gap={1}>
+        <Button kind="ghost" ref={decline} disabled={!!busy} loading={busy === 'decline'}
+          onClick={event => { if (event.detail <= 1) void respond(false) }}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
+        {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
+      </Inline>
     </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>
-      <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
+      <Stack as="span" gap={1} fullWidth><Text size="md" tone="heading"><bdi>{item.workspace}</bdi></Text><Text weight="normal" tone="muted">{description(item)}</Text></Stack>
+      <Icon name="chevronRight" color="var(--muted)" />
     </Button>)}
-    {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create a workspace</Button>}
-    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} only={!items.length} />
+    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} only={!items.length} onCreate={onCreate} />
   </Stack>
 }

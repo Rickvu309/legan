@@ -37,7 +37,9 @@ see Plans and builds in the projects they can open.
 click switch Factory
 click button Invite
 click button Done
-see Member with Factory
+find link colleague@verify-legan.test
+find button Copy instructions for colleague@verify-legan.test
+find group colleague@verify-legan.test, Member with Factory
 shot invite-with-factory
 tab A
 open /app/invitations
@@ -113,7 +115,7 @@ tab B
 go /members
 click switch Factory for Alex Birch
 see Their waiting and running Factory work stops.
-in alertdialog Turn off Factory for Alex Birch?: click button Turn off
+in alertdialog Turn off Factory for Alex Birch?: click button Turn off Factory
 find-no alertdialog Turn off Factory for Alex Birch?
 tab A
 see-later You don’t have Factory

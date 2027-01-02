@@ -1503,3 +1503,51 @@ test('nothing else under /oauth is a page', async () => {
     for (const origin of [TASK, FACTORY]) assert.deepEqual([(await ask(origin + path, { env: settings('split') })).status, path], [404, path])
   }
 })
+
+test('a person in more than one workspace opens Router and every other app at / without a redirect loop', async () => {
+  const opens = products => (officeOpens(products), Object.assign(products.find(product => product.key === 'router'), { open: true, ready: undefined }))
+  await withList(opens, async () => {
+    const baseFetch = globalThis.fetch
+    live.set('multi-router', ROUTER)
+    live.set('multi-site', SITE)
+    globalThis.fetch = async (target, init) => {
+      const url = new URL(target)
+      const headers = new Headers(init.headers)
+      const token = /__Host-legan_session=([\w-]+)/.exec(headers.get('cookie') ?? '')?.[1]
+      if (token?.startsWith('multi-')) {
+        if (url.pathname === '/api/auth/session') return Response.json({ error: { code: 'workspace_needed', message: 'Choose a workspace.' } }, { status: 409 })
+        if (url.pathname === '/api/auth/workspaces') {
+          return Response.json({
+            person: 'acct_multi',
+            workspaces: [
+              { id: 'acct_studio', slug: 'studio', name: 'Studio', role: 'Member' },
+              { id: 'acct_multi', slug: 'mine', name: 'Mine', role: 'Owner', own: true, oldSlugs: ['old-mine'] },
+            ],
+          })
+        }
+      }
+      return baseFetch(target, init)
+    }
+    const env = settings('split')
+    const jar = { [ROUTER]: 'multi-router', [SITE]: 'multi-site' }
+    assert.equal((await follow(ROUTER + '/', { jar: { ...jar }, env })).at, ROUTER + '/mine/router')
+    assert.equal((await follow(ROUTER + '/login', { jar: { ...jar }, env })).at, ROUTER + '/mine/router')
+    assert.equal((await follow(ROUTER + loginFor('/studio/router'), { jar: { ...jar }, env })).at, ROUTER + '/studio/router')
+    assert.equal((await follow(ROUTER + loginFor('/old-mine/router'), { jar: { ...jar }, env })).at, ROUTER + '/old-mine/router')
+    assert.equal((await follow(SITE + '/', { jar: { ...jar }, env })).at, SITE + '/mine')
+    assert.equal((await follow(SITE + '/login?app=router', { jar: { ...jar }, env })).at, ROUTER + '/mine/router')
+  })
+})
+
+test('a signed-in account with no workspace yet on an app goes to legan.app/login instead of looping through handover', async () => {
+  const opens = products => (officeOpens(products), Object.assign(products.find(product => product.key === 'router'), { open: true, ready: undefined }))
+  await withList(opens, async () => {
+    live.set('new-router', ROUTER)
+    live.set('new-site', SITE)
+    const env = settings('split')
+    for (const path of ['/', '/login']) {
+      const end = await follow(ROUTER + path, { jar: { [ROUTER]: 'new-router', [SITE]: 'new-site' }, env })
+      assert.deepEqual([end.at, kindOf(end.body)], [SITE + '/login?app=router', 'login'], path)
+    }
+  })
+})

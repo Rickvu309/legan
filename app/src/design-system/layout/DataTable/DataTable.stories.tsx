@@ -107,7 +107,8 @@ const meta = {
     label: { control: 'text', description: 'Accessible name for the table.' },
     minWidth: { control: 'number', description: 'Minimum table width. Smaller containers scroll horizontally.' },
     groups: { control: false, table: { type: { summary: 'RowGroup[]' } }, description: 'Sections with a label, rows and an optional toggle.' },
-    stackOnNarrow: { control: 'boolean', description: 'Below 600px, show each record with its column labels and a reachable action menu.' },
+    stackOnNarrow: { control: 'boolean', description: 'At 680px and below, show each record with its column labels and a reachable action menu.' },
+    compactSort: { control: 'boolean', description: 'On a stacked table, replace the row of sort buttons with a single menu for the column and direction.' },
     showActions: { control: 'boolean', description: 'Also reveal the row menu on hover and keyboard focus.' },
     rowActions: { control: false, table: { type: { summary: '(row) => MenuItem[]' } } },
     columns: { control: false, description: 'Column specs: { key, label, width, align: left | right, sortable, render(row, index) }.' },
@@ -311,5 +312,25 @@ export const Narrow: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Mark on track' }))
     await expect(c.getByRole('row', { name: /Invoice follow-ups/ })).toHaveTextContent(healthLabel('on-track'))
     await waitFor(() => expect(more).toHaveFocus())
+  },
+}
+
+export const CompactSort: Story = {
+  ...Narrow,
+  args: { ...Narrow.args, compactSort: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const trigger = c.getByRole('button', { name: 'Sort by column' })
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Issues' }))
+    await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'ascending')
+    await expect(c.queryByRole('button', { name: 'Issues' })).toBeNull()
+    await expect(c.getAllByRole('row')[1]).toHaveTextContent('Client onboarding guide')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Descending' }))
+    await expect(c.getAllByRole('row')[1]).toHaveTextContent('House style refresh')
+    await expect(c.getAllByRole('row').at(-1)).toHaveTextContent('Client onboarding guide')
+    await expect(trigger).toHaveAccessibleName('Sort by Issues Descending')
   },
 }

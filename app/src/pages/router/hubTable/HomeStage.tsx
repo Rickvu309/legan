@@ -19,7 +19,7 @@ const PICTURED: readonly Shape[] = ['laptop', 'display']
 const PICTURED_ACCOUNTS = SUBSCRIPTIONS.slice(0, 3)
 const ACTION = 34
 
-const isPlaced = (place: Place): boolean => place !== 'none'
+const isPlaced = (place: Place): boolean => place === 'invites' || place === 'goes_on'
 
 export function homePlaces({ computers, accounts, place }: HomeTable, room: Room, news: boolean) {
   const cut = cutToFit(computers)
@@ -69,7 +69,7 @@ function HubPlace({ goesOn, main, layout: { hub, hubDrop, hubLabel } }: { goesOn
 
 export type StageDoes = { computers: () => void; accounts: () => void }
 
-export function HomeStage({ table, room, news, goesOn, does }: { table: HomeTable; room: Room; news: boolean; goesOn: GoesOn; does: StageDoes }) {
+export function HomeStage({ table, room, news, goesOn, does, hubPrimary = !news }: { table: HomeTable; room: Room; news: boolean; goesOn: GoesOn; does: StageDoes; hubPrimary?: boolean }) {
   const { main, others, more, accounts, moreAccounts, layout } = homePlaces(table, room, news)
   const { small, hub, slab, tiles, drop, label, height, caption } = layout
   const { width } = room
@@ -88,8 +88,8 @@ export function HomeStage({ table, room, news, goesOn, does }: { table: HomeTabl
         {main && <Mine key={main.id} computer={main} spot={hub} layout={layout} main />}
         {more > 0 && <li><MoreComputers count={more} spot={layout.computers[others.length]!} drop={drop} label={label} onOpen={does.computers} /></li>}
       </ul>
-      {(table.place === 'invites' || table.place === 'goes_on') && <HubPlace goesOn={goesOn} main={!news} layout={layout} />}
-      {!small && <Caption x={tiles[0]!.x - 33 * tiles[0]!.k} y={caption} icon="shield">Sign-ins stay on your computers</Caption>}
+      {(table.place === 'invites' || table.place === 'goes_on') && <HubPlace goesOn={goesOn} main={hubPrimary} layout={layout} />}
+      {!small && <Caption x={Math.min(tiles[0]!.x - 33 * tiles[0]!.k, width - 220)} y={caption} icon="shield">Sign-ins stay on your computers</Caption>}
       <ul className="hubt-list" aria-label="Your AI accounts">
         {accounts.map((account, i) => <Account key={account.id} account={account} lights={lights} spot={tiles[i]!} layout={layout} on />)}
         <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} does={{ more: does.accounts, add: does.accounts }} />
