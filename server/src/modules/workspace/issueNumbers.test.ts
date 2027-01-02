@@ -61,3 +61,27 @@ test('while one issue is being made, the next number is asked for only after it 
   })
   assert.equal(await other, 'ISS-2')
 })
+
+test('numbers requested together are distinct', async t => {
+  const { platform, records, accountId } = await setup(t)
+  await platform.db.tx(async tx => {
+    const ids = await Promise.all([1, 2].map(() => records.nextIssueId(tx, accountId, null)))
+    assert.deepEqual(ids, ['ISS-1', 'ISS-2'])
+  })
+})
+
+test('a check for later work looks at a bounded number of records', async t => {
+  const { platform, records, accountId } = await setup(t)
+  await platform.db.tx(async tx => {
+    await tx.query(`insert into workspace_records (account_id, collection, id, rev, data, deleted)
+      select $1, 'issues', 'id-' || n, 1, '{}', false from generate_series(1, 20000) n`, [accountId])
+    await tx.query('analyze workspace_records')
+    const real = tx.query
+    const explain = { ...tx, query: async (sql: string, args: unknown[]) => {
+      const plan = await real('explain analyze ' + sql, args)
+      assert.doesNotMatch(JSON.stringify(plan.rows), /Rows Removed by Filter: 20000/)
+      return real(sql, args)
+    } } as Tx
+    await records.forAgents.hasWork(explain, accountId, 'projects', 'missing')
+  })
+})
