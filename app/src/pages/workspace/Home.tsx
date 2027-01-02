@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system/index.ts'
+import { AgentMark, Byline } from '../../lib/byline/byline.tsx'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { besideOthers, may } from '../../lib/rights/rights.ts'
@@ -14,20 +15,20 @@ import { Today } from './home/Today.tsx'
 import { useNeeds } from './home/useNeeds.ts'
 import { actions } from '../../shell/actions.ts'
 import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.tsx'
-import { whenSort, whenText } from '../../lib/when.ts'
+import { newestFirst } from '../../lib/newest/newest.ts'
+import { whenText } from '../../lib/when.ts'
 
 function ProjectUpdates() {
   const projects = useStore(s => s.projects)
   const updates = useStore(s => s.updates)
   const people = useDisplayPeople()
-  const latest = new Map()
-  for (const entry of updates) {
-    if (entry.kind !== 'project') continue
-    const previous = latest.get(entry.target)
-    if (!previous || whenSort(entry.date) > whenSort(previous.date)) latest.set(entry.target, entry)
-  }
-  const feed = projects.filter(p => latest.has(p.id)).map(project => ({ project, post: latest.get(project.id) }))
-    .sort((a, b) => whenSort(b.post.date) - whenSort(a.post.date)).slice(0, 5)
+  const waiting = new Map(projects.map(project => [project.id, project]))
+  const feed = newestFirst(updates.filter(({ kind }) => kind === 'project')).flatMap(post => {
+    const project = waiting.get(post.target)
+    waiting.delete(post.target)
+    return project ? [{ project, post }] : []
+  }).slice(0, 5)
+  const nameOf = (id: string) => people.find(p => p.id === id)?.name
   if (!feed.length) return (
     <HomeSection title="Project updates">
       <EmptyState variant="inline" title="No project updates yet"
@@ -42,7 +43,7 @@ function ProjectUpdates() {
             <a href={hrefTo('/project/' + project.id + '?tab=activity')}>
               <strong>{project.name}</strong>
               <Health value={post.health} gap={6} />
-              <span className="home-author"><Avatar id={post.who} size={16} /><span>{people.find(p => p.id === post.who)?.name}</span></span>
+              <span className="home-author">{post.agent ? <><AgentMark size={16} /><span><Byline person={nameOf(post.who) ?? 'someone'} agent={post.agent} /></span></> : <><Avatar id={post.who} size={16} /><span>{nameOf(post.who)}</span></>}</span>
               <span className="home-date">{whenText(post.date, { day: true })}</span>
               <span className="home-summary">{post.summary}</span>
             </a>

@@ -406,7 +406,7 @@ for (const [name, end] of [
   })
 }
 
-test('a review that was saved before the answer failed comes back for the same request, and the delivery is stopped then', async context => {
+test('a review that was saved before the answer failed comes back for the same request, and the delivery is stopped without a repeat', async context => {
   const t = await lostDelivery()
   context.mock.method(t.runs, 'stop', async () => { throw new Error('No connection.') }, { times: 1 })
   assert.equal((await t.again()).status, 500)
@@ -414,8 +414,11 @@ test('a review that was saved before the answer failed comes back for the same r
   const wanted = async () => (await t.runs.get(t.person.accountId, t.run.id as Parameters<typeof t.runs.get>[1]))?.lostWhile === 'running'
   assert.notEqual(saved, 'review-1')
   const other = await t.settle(t.call<{ error?: { code: string } }>(t.person, 'POST', `/factory/attempts/${t.attemptId}/review`, { requestId: 'other', after: 'review-1', decision: 'changes_requested', changesShown: true, acceptUnproved: true, note: 'One more thing' }))
-  assert.deepEqual([other.status, other.body.error?.code, await wanted()], [409, 'review_changed', true])
-  const { status, body } = await t.again()
+  assert.deepEqual([other.status, other.body.error?.code, await wanted()], [409, 'review_changed', false])
+  const run = () => t.runs.get(t.person.accountId, t.run.id as Parameters<typeof t.runs.get>[1])
+  const stopped = await run()
+  const { status, body } = await t.settle(t.again())
+  assert.deepEqual(await run(), stopped)
   assert.deepEqual([status, (body as { review?: { id: string } }).review?.id, (await t.saved('workAttempts', t.attemptId))?.['review'], await wanted()], [200, saved, saved, false])
 })
 

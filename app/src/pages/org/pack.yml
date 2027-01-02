@@ -12,6 +12,7 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/names
   - app/src/lib/places
+  - app/src/lib/newest
   - app/src/lib/remote
   - app/src/lib/rights
   - app/src/lib/saved

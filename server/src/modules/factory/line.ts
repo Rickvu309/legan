@@ -45,9 +45,8 @@ export async function unmergedOf({ records, store }: Pick<Factory, 'records' | '
 
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
-const named = (list: readonly Unmerged[]): string => listed.format(list.map(one => one.key ?? 'a deleted work order'))
-
-export function waitsText(key: string, unmerged: readonly Unmerged[]): string {
+export function waitsText(key: string, unmerged: readonly Unmerged[], nameless = 'a deleted work order'): string {
+  const named = (list: readonly Unmerged[]): string => listed.format(list.map(one => one.key ?? nameless))
   const ended = unmerged.filter(one => one.ended && !one.target)
   const unseen = unmerged.filter(one => one.unseen && !one.ended)
   const coming = unmerged.filter(one => !one.ended && !one.unseen)
@@ -60,6 +59,12 @@ export function waitsText(key: string, unmerged: readonly Unmerged[]): string {
 }
 
 export const reviewsWait = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review`
+
+export function lineText(why: LineReason, blocked: string | null): string | null {
+  if (why.kind === 'refused') return why.text
+  if (why.kind === 'reviews') return why.count ? `${reviewsWait(why.count)}.` : 'Starts when a build of this project is reviewed.'
+  return blocked
+}
 
 export function waitOf(unmerged: readonly Unmerged[]): LineReason | null {
   const ended = unmerged.find(one => one.ended)

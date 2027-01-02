@@ -23,7 +23,7 @@ import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
 import { oldNames, pathsOf } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { builtBy } from './words.ts'
+import { askedWords, builtBy } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
@@ -39,7 +39,7 @@ function Intro({ review }: { review: ReviewState }) {
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
       <p className="fac-rv-by">{order.key}, attempt {attempt.n}. {builtBy(attempt.target.agent)} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
-        <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || (before.review.githubCount ? 'See the GitHub items below.' : 'See the criteria you marked below.')}</p></Callout>
+        <Callout tone="pending" size="sm" icon="reply" title={askedWords(before.n, before.review.agent)}><p className="fac-rv-pre">{before.review.note || (before.review.githubCount ? 'See the GitHub items below.' : 'See the criteria you marked below.')}</p></Callout>
       )}
     </header>
   )

@@ -2,43 +2,40 @@ import { specScope } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
-import type { SpecKind, SpecRestored, SpecTextPlace, SpecVersion, SpecVersionContent, SpecVersionPage } from '../../../../shared/index.ts'
+import type { AgentSignature, SpecKind, SpecRestored, SpecTextPlace, SpecVersion, SpecVersionContent, SpecVersionPage, TextAuthor } from '../../../../shared/index.ts'
 import type { Policy } from '../workspace/index.ts'
+import { storedJson, versionTextOf } from './agentSteps.ts'
 import { body as bodySchema, criteria as criteriaSchema, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
 import type { SpecText } from './suggestions.ts'
 
-type TextFields = { title?: string; body?: SpecText['body']; criteria?: SpecText['criteria'] }
+type Row = Omit<SpecVersion, 'openedAt' | 'at' | 'restoredFrom' | 'agent' | 'textBy' | 'acceptedBy'> & { agent: AgentSignature | null; text_by: TextAuthor | null; accepted_by: string | null; opened_at: Date; at: Date; restored_from: SpecTextPlace | null }
 
-export const versionTextOf = (data: TextFields): SpecText => ({
-  title: typeof data.title === 'string' ? data.title : '',
-  body: data.body ?? [],
-  criteria: data.criteria ?? [],
-})
-
-type Row = Omit<SpecVersion, 'openedAt' | 'at' | 'restoredFrom'> & { opened_at: Date; at: Date; restored_from: SpecTextPlace | null }
-
-const SUMMARY = 'n, title, mark, reason, by, session, restored_from, revision, opened_at, at'
+const SUMMARY = 'n, title, mark, reason, by, agent, text_by, accepted_by, session, restored_from, revision, opened_at, at'
 const PAGE = 50
 const SAVED_GROUP_MS = 10 * 60_000
 
-const view = ({ opened_at, at, restored_from, ...fields }: Row): SpecVersion =>
-  ({ ...fields, openedAt: opened_at.toISOString(), at: at.toISOString(), restoredFrom: restored_from })
+const view = ({ opened_at, at, restored_from, agent, text_by, accepted_by, ...fields }: Row): SpecVersion =>
+  ({ ...fields, ...(agent && { agent }), ...(text_by && { textBy: text_by }), ...(accepted_by && { acceptedBy: accepted_by }), openedAt: opened_at.toISOString(), at: at.toISOString(), restoredFrom: restored_from })
 
 type Change = Pick<SpecVersion, 'reason' | 'by' | 'session' | 'restoredFrom' | 'revision'> & {
   id: string
   kind: 'requirement' | 'blueprint'
   before: SpecText
   after: SpecText
+  agent?: AgentSignature | undefined
+  acceptedBy?: string
+  textBefore?: TextAuthor | undefined
+  textBy?: TextAuthor | undefined
 }
 
 export async function writeVersions({ platform, revisions }: Pick<Factory, 'platform' | 'revisions'>, tx: Tx, accountId: AccountId, change: Change): Promise<SpecVersion | null> {
-  const { id, kind, before, after, reason, by, session, restoredFrom, revision } = change
+  const { id, kind, before, after, reason, by, agent, acceptedBy = null, textBefore, textBy, session, restoredFrom, revision } = change
   const beforeMark = markOf(before)
-  const { rows: [latest] } = await tx.query<Pick<Row, 'n' | 'title' | 'mark' | 'reason' | 'by' | 'revision' | 'opened_at'>>(
-    'select n, title, mark, reason, by, revision, opened_at from factory_versions where account_id = $1 and object_id = $2 order by n desc limit 1',
+  const { rows: [latest] } = await tx.query<Pick<Row, 'n' | 'title' | 'mark' | 'reason' | 'by' | 'agent' | 'revision' | 'opened_at'>>(
+    'select n, title, mark, reason, by, agent, revision, opened_at from factory_versions where account_id = $1 and object_id = $2 order by n desc limit 1',
     [accountId, id],
   )
   let n = latest?.n ?? 0
@@ -46,12 +43,12 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
   const write = async (text: SpecText, mark: string, how: SpecVersion['reason'], from: SpecTextPlace | null, chat: string | null, replace = false): Promise<SpecVersion> => {
     const { title: heading, body, criteria } = text
     const { rows: [row] } = await tx.query<Row>(
-      `insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, session, restored_from, revision, opened_at, at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
-       ${replace ? 'on conflict (account_id, object_id, n) do update set title = excluded.title, body = excluded.body, criteria = excluded.criteria, mark = excluded.mark, bytes = excluded.bytes, at = excluded.at' : ''}
+      `insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, agent, text_by, accepted_by, session, restored_from, revision, opened_at, at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+       ${replace ? 'on conflict (account_id, object_id, n) do update set title = excluded.title, body = excluded.body, criteria = excluded.criteria, mark = excluded.mark, bytes = excluded.bytes, text_by = excluded.text_by, at = excluded.at' : ''}
        returning ${SUMMARY}`,
       [accountId, id, replace ? n : ++n, kind, heading, JSON.stringify(body), JSON.stringify(criteria), mark,
-        Buffer.byteLength(JSON.stringify(text)), how, how === 'before' ? accountId : by, chat, from, revision, at],
+        Buffer.byteLength(JSON.stringify(text)), how, ...(how === 'before' ? [accountId, null, storedJson(textBefore), null] : [by, storedJson(agent), storedJson(textBy), acceptedBy]), chat, from, revision, at],
     )
     if (!row) throw new Error('A version was not written.')
     return view(row)
@@ -61,20 +58,21 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
     const lastRevision = await revisions.latest(tx, accountId, id)
     if (!lastRevision || !isDeepStrictEqual(before, versionTextOf(lastRevision))) await write(before, beforeMark, 'before', null, null)
   }
-  const grouped = alreadySaved && reason === 'saved' && latest.reason === 'saved' && latest.by === by &&
+  const grouped = alreadySaved && reason === 'saved' && latest.reason === 'saved' && latest.by === by && !latest.agent && !agent &&
     latest.revision === revision && at.getTime() - latest.opened_at.getTime() < SAVED_GROUP_MS
   return isDeepStrictEqual(before, after) ? null : write(after, markOf(after), reason, restoredFrom, session, grouped)
 }
 
 export function savedVersions(factory: Pick<Factory, 'platform' | 'revisions'>, kind: SpecKind): NonNullable<Policy['written']> {
-  return async (tx, { workspace, person }, records) => {
+  return async (tx, { workspace, person, agent }, records) => {
     for (const { id, before, after } of records) {
       if (!before) continue
       const previous = versionTextOf(before)
       const next = versionTextOf(after)
       if (isDeepStrictEqual(previous, next)) continue
       await writeVersions(factory, tx, workspace, {
-        id, kind, before: previous, after: next, reason: 'saved', by: person, session: null, restoredFrom: null,
+        id, kind, before: previous, after: next, reason: 'saved', by: person, agent, session: null, restoredFrom: null,
+        textBefore: before['textBy'] as TextAuthor | undefined, textBy: after['textBy'] as TextAuthor | undefined,
         revision: typeof after['revision'] === 'number' ? after['revision'] : null,
       })
     }
@@ -117,9 +115,9 @@ export function createVersions(factory: Factory): Lane {
     if (isDeepStrictEqual(before, after)) return { status: 'unchanged', version: null }
     const checked = restorable.safeParse({ ...after, title: restoredTitle })
     if (!checked.success) throw new HttpError(422, 'invalid_spec_text', `This earlier text no longer fits today’s rules. ${checked.error.issues[0]?.message ?? ''}`.trim())
-    await store.patch(tx, accountId, collection, id, { title: after.title, body: after.body, ...(requirement && { criteria: after.criteria }), updatedAt: platform.clock.now().toISOString() })
+    await store.patch(tx, accountId, collection, id, { title: after.title, body: after.body, ...(requirement && { criteria: after.criteria }), textBy: chosen.textBy, updatedAt: platform.clock.now().toISOString() })
     const version = await writeVersions(factory, tx, accountId, {
-      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: person, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
+      id, kind: requirement ? 'requirement' : 'blueprint', before, after, textBefore: spec.data.textBy, textBy: chosen.textBy, reason: 'restore', by: person, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
     })
     return { status: 'restored', version }
   }

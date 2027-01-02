@@ -189,7 +189,7 @@ const feed = (issueId: string, ...entries: Omit<NewActivityItem, 'issue'>[]): vo
 const STARTED = 'in-progress'
 const UNSTARTED = ['triage', 'backlog', 'todo']
 
-function delegate(issue: Issue, sessionId: string): void {
+export function delegate(issue: Issue, sessionId: string): void {
   const s = getState()
   const changes = {
     ...(issue.delegate !== 'legan' && { delegate: 'legan' }),

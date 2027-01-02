@@ -103,6 +103,25 @@ export const NotApplied: Story = {
   },
 }
 
+const CODEX = { id: 'agent-codex', name: 'Codex' }
+
+export const AgentVersions: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([
+    { n: 4, agent: CODEX, date: 'Jan 15, 2027', time: '9:40 AM' },
+    { n: 3, who: 'long', agent: CODEX, date: 'Jan 15, 2027', time: '9:25 AM' },
+    { n: 2, who: 'legan', date: 'Jan 15, 2027', time: '9:20 AM' },
+    { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' },
+  ]) }),
+  name: 'Versions an agent saved for a person',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(d.getAllByRole('option').map(row => row.querySelector('.ws-vh-who > span:last-child')!.textContent)).toEqual(['Codex for you', `Codex for ${LONG_NAME}`, 'Legan', 'You'])
+    for (const el of d.getAllByText(/^Codex for /)) await expect(cut(el)).toBe(false)
+    await userEvent.click(option(d, 1))
+    await waitFor(() => expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled())
+  },
+}
+
 export const RestoredRow: Story = {
   ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 2, date: 'Jan 15, 2027', time: '9:40 AM' }, { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }]) }),
   name: 'A restored version',
