@@ -1,10 +1,12 @@
+import { join } from 'node:path'
+import { finishIssue, inspectBuild, losingAnswers, missingRecord, outsideAgent, press, reached, tryEveryTool } from './outsideAgent.mjs'
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
 import { request } from 'node:http'
 import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
-import { requestId, sleep, until } from './world.mjs'
+import { createWorld, requestId, sleep, until } from './world.mjs'
 import { FEEDBACK, HALF as HALF_PATH, LIST, fakeSecrets } from './work.mjs'
 import { sharedBuilds } from './shared-builds.mjs'
 
@@ -1019,3 +1021,293 @@ export const SCENARIOS = {
   },
 }
 
+
+const settings = (page, w) => page.go(`${w.state.site}/${w.person.slug}/settings/connected-agents`)
+
+async function disconnect(page, agent) {
+  await press(page, `~Disconnect ${agent.name}.`)
+  const at = performance.now()
+  await press(page, 'Disconnect')
+  await until(async () => {
+    const words = await page.text()
+    assert.doesNotMatch(words, /Couldn’t disconnect it/, 'Settings could not disconnect the agent')
+    return words.includes('Disconnected')
+  }, 'the connection to end', 8000)
+  return at
+}
+
+const buildWith = ids => ({ kind: 'work_order', ids, agent: 'claude', model: 'haiku' })
+
+async function startedBy(agent, order) {
+  const result = await agent.use('start_work', buildWith([order]))
+  assert.deepEqual(result.started, [order + ':1'])
+  return result.started[0]
+}
+
+async function changeAccess(page, w, agent, choice) {
+  await settings(page, w)
+  await press(page, `~Change ${agent.name}.`)
+  await press(page, choice, 'radio')
+  if (choice === 'Only chosen projects') await press(page, 'Other shelf', 'checkbox')
+  await press(page, 'Save changes')
+  await until(async () => !(await page.find('button', 'Save changes', 0)), 'the new access to be saved')
+}
+
+async function pendingWaits(agent, id) {
+  const { cursor } = await agent.use('wait', { id })
+  const calls = Array.from({ length: 5 }, (_, index) => agent.call('wait', { id, cursor }).then(result => ({
+    index, at: performance.now(), result,
+  })))
+  const full = await Promise.race(calls)
+  assert.equal(full.result.isError, true)
+  assert.match(full.result.content[0].text, /^Four waits of this connection/)
+  const pending = calls.filter((_, index) => index !== full.index)
+  return async (message, since) => {
+    for (const { at, result } of await Promise.all(pending)) {
+      assert.equal(result.isError, true)
+      assert.equal(result.content[0].text, message)
+      if (since !== undefined) assert.ok(at >= since && at - since < 2000, `Wait answered after ${Math.round(at - since)} ms`)
+    }
+  }
+}
+
+async function oneBuildAtOnce(w) {
+  const { id: machine } = await w.computer('build')
+  await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
+  await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
+}
+
+async function heldBuild(agent, order) {
+  const batch = [await order('limit'), await order('good'), await order('good')]
+  const { started } = await agent.use('start_work', buildWith(batch))
+  assert.deepEqual(started, batch.map(order => order + ':1'))
+  const third = started[2]
+  let cursor
+  for (;;) {
+    const { status, waits, cursor: next } = await agent.use('wait', { id: third, cursor })
+    assert.equal(status, 'queued', 'The third build must still be in line')
+    if ((waits?.text ?? waits)?.includes('Select Go on to start.')) return third
+    cursor = next
+  }
+}
+
+const OUTSIDE = {
+  async repeat({ w, agent: client }) {
+    const agent = losingAnswers(client)
+    const { id: project } = await agent.use('save_project', { name: 'Inventory' })
+    const { id: issue } = await agent.use('save_issue', { project, title: 'Show low stock' })
+    const document = await agent.use('save_document', { project, title: 'Stock report', text: 'Check the stock every morning.' })
+    const target = requestId()
+    await agent.use('delete', { kind: 'document', id: document.id, revision: document.rev, request_id: target })
+    await agent.use('undo', { target })
+    assert.equal((await agent.read(document.id)).title, document.title)
+    const why = 'Keep shelves full.'
+    const suggestion = await agent.use('suggest_record', { kind: 'requirement', project, title: 'Reorder', text: 'Order more stock.', why })
+    await agent.use('take_back', { id: suggestion.id })
+    await finishIssue(agent, issue, w.bench.key)
+    assert.equal(pulls(w).length, 1)
+    const { items: [requirement] } = await agent.use('find', { project, kind: 'requirement' })
+    const { id, mark } = await agent.read(requirement.id)
+    await agent.use('suggest_text', { id, mark, title: 'Restock each morning', why })
+    const stop = await startedBy(agent, await w.order('stall'))
+    await reached(agent, stop, 'running')
+    await agent.use('stop_work', { id: stop, kind: 'work_order' })
+    await reached(agent, stop, 'stopped')
+    await oneBuildAtOnce(w)
+    const third = await heldBuild(agent, w.order)
+    await agent.use('go_on', { id: third })
+    await reached(agent, third, 'done')
+    const checks = await startedBy(agent, await w.order('good'))
+    await reached(agent, checks, 'done')
+    await agent.use('run_checks', { id: checks })
+    await until(async () => (await agent.read(checks)).parts.some(part => part.part === 'check' && part.status === 'passed'), 'the check to pass')
+    agent.covered()
+  },
+  async scope({ agent, page, w }) {
+    await tryEveryTool(agent, w.bench.key, {
+      async prepare(order) {
+        await oneBuildAtOnce(w)
+        const checks = await startedBy(agent, await order('good'))
+        await reached(agent, checks, 'done')
+        return { checks, held: await heldBuild(agent, order) }
+      },
+      narrow: () => changeAccess(page, w, agent, 'Only chosen projects'),
+    })
+  },
+  async race({ agent, connect, issue }) {
+    const other = await connect('Osprey')
+    const agents = [agent, other]
+    const before = await Promise.all(agents.map(one => one.read(issue)))
+    assert.deepEqual(before[0], before[1])
+    const edits = await Promise.all(agents.map((one, i) => one.call('save_issue', { id: issue, expected: before[i].rev, title: one.name })))
+    assert.equal(edits.filter(edit => edit.isError).length, 1)
+    assert.match(edits.find(edit => edit.isError).content[0].text, /Since revision .*changed: title/)
+    const after = await agent.read(issue)
+    assert.equal(after.rev, before[0].rev + 1)
+    assert.equal(after.title, agents[edits.findIndex(edit => !edit.isError)].name)
+  },
+  async offline({ w, agent }) {
+    const order = await w.order('stall,good')
+    const id = await startedBy(agent, order)
+    await agentStarted(w, 'build')
+    await w.lose('build')
+    await reached(agent, id, 'lost', 150000)
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.equal(refused.isError, true)
+    assert.match(refused.content[0].text, /offline|not online/i)
+    await w.start('build')
+    await reached(agent, id, 'failed')
+    const again = await agent.use('start_work', buildWith([order]))
+    assert.deepEqual(again.started, [order + ':2'])
+    await reached(agent, again.started[0], 'done')
+  },
+  async level({ page, w, agent, issue }) {
+    const before = await agent.read(issue)
+    await changeAccess(page, w, agent, 'Read')
+    assert.equal((await agent.use('status')).level, 'read')
+    const refused = await agent.call('comment', { issue, text: 'Waiting on stock' })
+    assert.equal(refused.isError, true)
+    assert.equal(refused.content[0].text, 'There is no such tool.')
+    assert.deepEqual(await agent.read(issue), before)
+  },
+  async project({ page, w, agent }) {
+    const order = await w.order('good')
+    await agent.use('save_project', { name: 'Other shelf' })
+    assert.equal((await agent.read(order)).status, 'ready')
+    await changeAccess(page, w, agent, 'Only chosen projects')
+    assert.deepEqual((await agent.use('read', { ids: [order] })).records, [{ id: order, missing: true }])
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.equal(refused.isError, true)
+    assert.equal(refused.content[0].text, missingRecord)
+    assert.equal(await w.stage(order), 'ready')
+  },
+  async repository({ page, w, agent }) {
+    const order = await w.order('good')
+    assert.equal((await agent.read(order)).status, 'ready')
+    await changeAccess(page, w, agent, 'Only chosen repositories')
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.ok(refused.isError)
+    assert.match(refused.content[0].text, /may not use this repository/i)
+    assert.equal(await w.stage(order), 'ready')
+  },
+  async restart({ w, agent }) {
+    const id = await w.order('good')
+    const expectWaits = await pendingWaits(agent, id)
+    const restarted = await w.server('/server/restart', { downMs: 100 })
+    assert.equal(restarted.exitCode, 0)
+    await expectWaits('Legan is restarting. Call again in a minute.')
+    assert.equal((await agent.use('wait', { id })).status, 'ready')
+  },
+  async failed({ w, agent, page }) {
+    const order = await w.order('ask,fail,bad')
+    const { key } = await w.read('workOrders', order)
+    const first = await startedBy(agent, order)
+    await reached(agent, first, 'waiting_input')
+    await agent.use('answer_question', { kind: 'work_order', id: first, text: 'Leave it out.' })
+    await reached(agent, first, 'failed')
+    const { started: [id] } = await agent.use('start_work', buildWith([order]))
+    assert.equal(id, order + ':2')
+    await reached(agent, id, 'done')
+    const refused = await agent.call('review_work', await inspectBuild(agent, id, 'failed'))
+    assert.ok(refused.isError)
+    const message = refused.content[0].text
+    const [, address] = message.match(/^Ask the person to review at (\S+)\nNot proved: The check on this attempt failed\./) ?? []
+    assert.equal(address, `${w.state.site}/${w.person.slug}/work-order/${key}/review?attempt=2`, message)
+    assert.equal(await w.stage(order), 'review')
+    assert.deepEqual(pulls(w), [])
+    await page.go(`${w.state.site}/${w.person.slug}/work-order/${key}`)
+    await press(page, 'See what it was given')
+    await until(async () => (await page.text()).includes('Kestrel answered for you'), 'the answer and its author', 8000)
+    await page.go(address)
+    await press(page, 'Met', 'radio')
+    await press(page, '~Accept')
+    await press(page, '~Accept anyway')
+    await until(async () => (await w.stage(order)) === 'accepted', 'the person to accept attempt 2')
+  },
+  async line({ w, page, agent }) {
+    const first = await w.order('stall')
+    const second = await w.order('good')
+    const order = await agent.read(second)
+    await agent.use('set_order', { id: second, revision: order.rev, action: 'link', blocked_by: [first] })
+    const result = await agent.use('start_work', buildWith([first, second]))
+    assert.deepEqual(result.waiting, [second])
+    await agentStarted(w, 'build')
+    await settings(page, w)
+    const expectWaits = await pendingWaits(agent, result.started[0])
+    const at = await disconnect(page, agent)
+    await expectWaits('This connection has ended.', at)
+    await agent.disconnected()
+    await until(async () => (await w.read('workOrders', second)).lineEnded?.reason === "connection_ended", 'the blocked order to leave the line', 90000)
+    assert.equal(await w.attempt(second), null)
+    assert.equal((await w.attempt(first)).state, 'running')
+  },
+  async finish({ w, page, agent, issue, shot }) {
+    const main = git(w.bench.remote, 'rev-parse', 'main')
+    const { requirement, blueprint, order, delivered, url, commit } = await finishIssue(agent, issue, w.bench.key)
+    const [pull, ...others] = pulls(w)
+    assert.deepEqual(others, [])
+    assert.deepEqual([pull.state, pull.url, pull.headRefOid], ['OPEN', url, delivered.commit])
+    assert.equal(pull.headRefOid, commit)
+    assert.equal(git(w.bench.remote, 'rev-parse', 'main'), main)
+    const open = path => page.go(`${w.state.site}/${w.person.slug}/${path}`)
+    const words = async () => (await page.text()).replace(/\s+/g, ' ')
+    await open('work-order/' + order.key)
+    const account = await until(async () => (await page.nodesNamed('button', '~Account:'))[0], 'the signed-in person', 8000)
+    const by = account.name.value.slice('Account: '.length)
+    assert.ok(by)
+    const signature = `${agent.name} for ${by}`
+    const missing = []
+    const checkHistory = async (label, actions) => {
+      await page.quiet()
+      const text = await words()
+      for (const action of actions) if (!text.includes(`${signature} ${action}`)) missing.push(`${label}: ${signature} ${action}`)
+      if (label !== 'order') {
+        const author = `${agent.name} for you`
+        if (!text.includes('Text by ' + author)) missing.push(label + ': Text by ' + author)
+        if (label === 'blueprint' && !text.includes('Approved by ' + author)) missing.push(label + ': Approved by ' + author)
+      }
+      await shot(label)
+    }
+    await checkHistory('order', ['created the work order', 'made the work order ready', 'started attempt 1', 'accepted attempt 1', 'delivered attempt 1'])
+    for (const name of [agent.name, by, w.person.email]) assert.ok(!`${pull.title} ${pull.body}`.includes(name))
+    for (const [kind, record] of [['requirement', requirement], ['blueprint', blueprint]]) {
+      await open(kind + '/' + record.key)
+      await press(page, 'History')
+      await checkHistory(kind, kind === 'requirement' ? ['created the requirement'] : ['created the blueprint', 'approved revision 1'])
+    }
+    await open('issue/' + issue)
+    await shot('completed-issue')
+    if (!(await page.find('article', 'Comment by ' + signature, 1000))) missing.push('comment by ' + signature)
+    const comment = await page.js(`document.querySelector('article[aria-label="Comment by ${signature}"]')?.innerText`)
+    assert.ok(comment?.replace(/\s+/g, ' ').includes(signature), comment)
+    if (!(await words()).split(signature).slice(1).some(line => /^ [^.!?]{0,100}Done/.test(line))) missing.push('Done by ' + signature)
+    await settings(page, w)
+    await press(page, `~Actions by ${agent.name}.`)
+    await until(async () => (await page.text()).includes('Recent actions'), 'the recent actions')
+    const history = await page.text()
+    for (const action of ['Approved a blueprint', 'Changed a work order', 'Started work', 'Answered a question', 'Reviewed a build', 'Delivered a pull request', 'Added a comment', 'Changed an issue']) assert.ok(history.includes(action), action)
+    await disconnect(page, agent)
+    await agent.disconnected()
+    assert.deepEqual(missing, [], 'Missing entries in the history')
+  },
+}
+
+export async function outsideScenario(name, state, page, account, shot) {
+  const signedIn = { email: account.email, slug: account.slug, token: account.session }
+  const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], factory: false, signedIn })
+  const clients = []
+  const connect = async name => {
+    const agent = await outsideAgent(page, state, name)
+    clients.push(agent)
+    return agent
+  }
+  try {
+    const issue = (await w.all('issues')).find(row => row.data.title === 'Show what to reorder')?.id
+    await w.connect('build')
+    const agent = await connect('Kestrel')
+    assert.equal((await agent.use('status')).level, 'full')
+    await OUTSIDE[name]({ w, page, issue, agent, connect, shot })
+  } finally {
+    await Promise.all([w.close(), ...clients.map(agent => agent.close())])
+  }
+}

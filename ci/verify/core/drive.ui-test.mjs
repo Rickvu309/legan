@@ -18,7 +18,7 @@ const PAGE = `<!doctype html><html><head><title>Fake Legan</title></head><body>
 <main><h1>Notes</h1>
 <label>Title <input id="title"></label>
 <button id="save">Save version</button><button>Cancel</button><button id="run">Start run</button>
-<p id="said"></p></main>
+<p id="said"></p><a href="mailto:support@legan.app">support@legan.app</a></main>
 <script>
 document.getElementById('save').addEventListener('click', async () => {
   const title = document.getElementById('title').value
@@ -224,7 +224,10 @@ test('the live form drives a site with the cookie from a file, and never prints 
   assert.ok(results.every(r => r.ok))
   assert.ok(results.find(r => r.step === 'click button Save version').calls.includes('POST /api/notes 201'))
   assert.ok(existsSync(join(dir, '01-saved.png')) && existsSync(join(dir, '01-saved.aria.txt')))
-  assert.match(readFileSync(join(dir, '01-saved.aria.txt'), 'utf8'), /button "Save version"/)
+  const aria = readFileSync(join(dir, '01-saved.aria.txt'), 'utf8')
+  assert.match(aria, /button "Save version"/)
+  assert.match(aria, /link "\[support email\]"/)
+  assert.doesNotMatch(aria, /support@legan\.app/)
   assert.doesNotMatch(done.text, new RegExp(SECRET))
   for (const file of filesUnder(out).filter(f => !f.includes('cookie'))) assert.doesNotMatch(readFileSync(file).toString('latin1'), new RegExp(SECRET), file)
 })

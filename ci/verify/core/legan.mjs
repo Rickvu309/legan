@@ -2,7 +2,7 @@ import { freePort, SECRETS, serverProcess, startPostgres, startTelegram } from '
 import { settingOf } from '../../products.mjs'
 import { startSite } from './site.mjs'
 
-export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB', grok: 'GROK_BUILD', subagents: 'SUBAGENTS', addresses: 'OWN_SOURCES', 'messages-now': 'MESSAGES_NOW', 'office-closed': 'OFFICE' }
+export const SWITCHES = { mcp: 'MCP', bot: 'BOT_THREAD', hub: 'HUB', grok: 'GROK_BUILD', subagents: 'SUBAGENTS', addresses: 'OWN_SOURCES', 'messages-now': 'MESSAGES_NOW', 'office-closed': 'OFFICE' }
 
 const NOT_JUST_ON = { grok: { GROK_BUILD: 'on', GROK_BUILD_OPENS: '2020-01-01T00:00:00Z' }, 'office-closed': { OFFICE: 'off' } }
 
@@ -15,6 +15,7 @@ export const serverSettings = ({ builders = '', bots = '', invitations = false, 
   ...(invitations ? { INVITES_OPEN_FOR: 'all', FACTORY_MEMBERS_FOR: 'all' } : {}),
   ...(bots ? { BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: bots } : {}),
   ...switchedOn(switches),
+  ...(switches.includes('mcp') && { MCP_HOST: 'mcp.localhost', FACTORY_LIMIT_HOLD: builders, BACKEND_ORIGIN: 'http://127.0.0.1' }),
   ...(apps ? { ...Object.fromEntries(Object.entries(apps).map(([key, address]) => [settingOf(key), address])), EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' }),
 })
 

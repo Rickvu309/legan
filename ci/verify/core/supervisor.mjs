@@ -166,7 +166,7 @@ async function main() {
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
   const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), ...startOptions(options), say })
   const mail = mailbox(server.mailLog)
-  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents'), grok: !!options.switches?.includes('grok') })
+  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents'), grok: !!options.switches?.includes('grok'), real: !!options.claude })
   const computer = bench.computers.build
   const calls = join(work, 'agent-calls.jsonl')
   const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })

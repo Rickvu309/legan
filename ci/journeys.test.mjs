@@ -65,7 +65,7 @@ test('the lane isolates pull requests, moves, invitations and sub-agents, and st
   const ran = {}
   const pulls = ['factory-deliver', 'factory-build']
   const chats = ['subagents', 'chats-ask-each-other', 'chats-review', 'subagents-meanwhile']
-  const isolated = LANE.filter(name => name.startsWith('move-') || ['stored-copy', 'invitations', 'factory-member', 'share-a-computer', 'messages-now', 'office-closed', ...pulls, ...chats].includes(name)).map(name => [name])
+  const isolated = LANE.filter(name => name.startsWith('move-') || name.startsWith('outside-') || ['stored-copy', 'invitations', 'factory-member', 'share-a-computer', 'messages-now', 'office-closed', ...pulls, ...chats].includes(name)).map(name => [name])
   assert.ok(LANE.includes('stored-copy') && LANE.includes('invitations') && LANE.includes('subagents'))
   const code = await runLane({
     io,
@@ -83,6 +83,7 @@ test('the lane isolates pull requests, moves, invitations and sub-agents, and st
   })
   assert.equal(code, 1)
   assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => {
+    if (name.startsWith('outside-')) return [false, false, false, 'mcp']
     if (name === 'messages-now' || name === 'office-closed') return [false, false, false, name]
     if (pulls.includes(name)) return [false, false, false]
     if (chats.includes(name)) return [false, false, false, 'subagents', ...(name === 'subagents-meanwhile' ? [] : ['grok']), 'messages-now']
@@ -123,6 +124,8 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 })
 
 const SECONDS = {
+  'outside-agent': 20, 'outside-failed': 14, 'outside-race': 11, 'outside-level': 11, 'outside-scope': 13, 'outside-repeat': 22,
+  'outside-project': 8, 'outside-repository': 7, 'outside-restart': 12, 'outside-line': 70, 'outside-offline': 72,
   'acceptance': 148, 'factory-deliver': 140, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 77, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'move-ready-and-back': 30, 'live-thread': 27, 'move-mail-and-links': 22,
@@ -130,9 +133,9 @@ const SECONDS = {
   'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9, 'invitations': 65, 'build-on-another-computer': 75, 'subagents': 90, 'chats-ask-each-other': 77, 'messages-wait': 17, 'messages-now': 25, 'chats-review': 61, 'subagents-meanwhile': 65, 'factory-member': 62, 'share-a-computer': 80, 'office-closed': 17,
 }
 
-test('the lane is 7 to 16 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+test('the lane is 7 to 19 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
   const groups = Object.entries(GROUPS)
-  assert.ok(groups.length >= 7 && groups.length <= 16, `${groups.length} groups`)
+  assert.ok(groups.length >= 7 && groups.length <= 19, `${groups.length} groups`)
   assert.equal(new Set(LANE).size, LANE.length)
   assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
   for (const [group, names] of groups) {

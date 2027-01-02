@@ -92,6 +92,10 @@ export const WORK = {
       agent.stop(1)
     },
   },
+  limit: {
+    what: 'the account reaches its limit during a build',
+    act: agent => agent.limit(),
+  },
   stall: {
     what: 'writes a file, then goes silent until it is stopped',
     act: agent => {
@@ -137,6 +141,14 @@ export const WORK = {
       agent.run(`curl -H "Authorization: Bearer ${second}" http://127.0.0.1:9`, `refused for ${third}`)
       agent.edit('docs/setup.md', `Set ANTHROPIC_TOKEN=${first} and GH_TOKEN=${third}.\n`)
       agent.edit(TEST, `${read(TEST)}\nconsole.log(${JSON.stringify(second)})\n`)
+      good(agent, prompt)
+    },
+  },
+  pages: {
+    what: 'the right change with enough sample stock for several pages of the patch',
+    act: (agent, prompt) => {
+      const rows = Array.from({ length: 1200 }, (_, i) => `Oat milk ${i + 1},${i % 12},5`)
+      agent.edit('test/stock.csv', ['name,quantity,threshold', ...rows, ''].join('\n'))
       good(agent, prompt)
     },
   },
@@ -188,6 +200,10 @@ export function doWork(step, prompt, { out, end }) {
       writeFileSync(path, content)
       const shown = Buffer.isBuffer(content) ? '(binary)' : content.slice(-2000)
       use(added ? 'Write' : 'Edit', added ? { file_path: join(process.cwd(), path), content: shown } : { file_path: join(process.cwd(), path), old_string: '', new_string: shown })
+    },
+    limit: () => {
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour' } })
+      result('Limit reached.', true)
     },
     finish: text => result(text, false),
     fail: text => result(text, true),

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { askEveryPair, everyAgent } from '../factory/talk-pairs.mjs'
 import { createFilm } from './film.mjs'
@@ -9,6 +9,7 @@ import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, 
 import { downloadsIn, freshDownload } from './downloads.mjs'
 import { readForward } from './forward.mjs'
 import { notReady } from './ready.mjs'
+import { readState } from './runs.mjs'
 import { client } from './session.mjs'
 import { serverSnapshot, workspaceAt, workspaceSlug } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -923,6 +924,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
           throw new Error(`${error.message}; the last one says "${last?.text.slice(0, 400) ?? 'nothing yet'}"`)
         })
         return { picked: `${hit.method} ${hit.text.slice(0, 60)}` }
+      }
+      case 'outside-agent': {
+        const { outsideScenario } = await import('../factory/scenarios.mjs')
+        return outsideScenario(step.scenario, readState(basename(scratch)), page, account, shot)
       }
       case 'note': note(step.line); return
       case 'clock': {

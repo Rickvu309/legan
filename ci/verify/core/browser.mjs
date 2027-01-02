@@ -324,7 +324,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
       for (const child of node.childIds ?? []) if (byId.has(child)) walk(byId.get(child), shown ? depth + 1 : depth)
     }
     if (nodes[0]) walk(nodes[0], 0)
-    return lines.join('\n').replace(/LEGAN_CODE='?[A-Za-z0-9]+'?/g, 'LEGAN_CODE=<code>') + '\n'
+    return lines.join('\n').replaceAll('link "support@legan.app"', 'link "[support email]"').replace(/LEGAN_CODE='?[A-Za-z0-9]+'?/g, 'LEGAN_CODE=<code>') + '\n'
   }
 
   const screenshot = async (file, clip) => {
