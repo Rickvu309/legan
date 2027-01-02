@@ -30,7 +30,7 @@ export function actingFor(parts: Building): Parameters<FactoryHandle['builds']['
         if (!namesNothing(named) && !(await readScope(parts, tx, grant).keep([named], one => one)).length) throw new ToolRefused(MISSING)
       },
       async mayBuild(tx, { repository }) {
-        requireRepository(await held(tx), repository)
+        requireRepository({ ...await held(tx), repositories: 'all' }, repository)
       },
     })
   }
