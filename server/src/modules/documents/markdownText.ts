@@ -19,7 +19,7 @@ export async function readBack(markdown: string, previous: DocumentBody, readIn:
     const before = known.get(block.id)
     return block.type === 'ol' && before?.type === 'ol' && block.start !== before.start
   }
-  return { ok: true, body: read.value.map(block => (false ? block : known.get(block.id) ?? back(block))), dropped: read.dropped ?? [], lost: read.lost ?? [] }
+  return { ok: true, body: read.value.map(block => (startsAnew(block) && !block.id ? block : known.get(block.id) ?? back(block))), dropped: read.dropped ?? [], lost: read.lost ?? [] }
 }
 
 export async function blocksIn(markdown: string, previous: DocumentBody, turn: ConvertTurn, charts = false): Promise<ReadText> {

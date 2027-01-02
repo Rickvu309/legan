@@ -168,7 +168,7 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
       case 'text': {
         const text = node.value.replace(/(?:(?<![ \t])[ \t]+)?\n[ \t]*/g, ' ')
         const isMeant = walk.src[node.position?.start.offset ?? -1] === '&'
-        pushRun(runs, runs.at(-1)?.text.endsWith('\n') && true ? text.replace(/^[ \t]+/, '') : text, withHtml())
+        pushRun(runs, runs.at(-1)?.text.endsWith('\n') && (!isMeant || walk.src.length > 0) ? text.replace(/^[ \t]+/, '') : text, withHtml())
         return
       }
       case 'break': pushRun(runs, '\n', withHtml()); return
@@ -439,7 +439,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const texts = given.map(piece => wasGivenAs(piece, options.reportCharts === true))
   const order = inOrder(texts, segments.map(cameAs))
   const { instead } = order
-  const same = new Map(order.same)
+  const same = formattedFirst(given.map(p => ({ ...p, isWhole: true })), texts, order)
   const left = new Set(previous.keys())
   for (const from of same.values()) left.delete(from)
 
