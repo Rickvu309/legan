@@ -4484,7 +4484,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   type Agreed = { text: string | null; given: string[]; watched?: readonly string[] }
-  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; records: Map<RunId, string[]>; retryAt: number; paused?: boolean }
+  type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; records: Map<RunId, string[]>; permissions: Map<RunId, WebAsk>; retryAt: number; paused?: boolean }
   type Heard = { knows: boolean; lost: boolean }
   type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { decides?: boolean; anew?: boolean }
 
@@ -4587,9 +4587,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await endAccess(tx, row, { reason: 'prompt_missing', error: 'The instructions for this run are missing.' })
       return true
     }
-    if (row.mode !== 'work' || !left.records.get(row.id)?.length) return false
-    await records.mutate(row.account_id, ORIGIN, [], { tx })
-    return holdsOutside(tx, row, left)
+    const permission = left.permissions.get(row.id)
+    if (!permission && (row.mode !== 'work' || !left.records.get(row.id)?.length)) return false
+    await holdWorkspace(tx, row)
+    return permission ? !(await mayUseWeb(permission, tx)) : holdsOutside(tx, row, left)
   }
 
   async function askWhat(asked: RunRow): Promise<void> {
@@ -4697,7 +4698,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         !isBrought(row) && !(seen ? seen.order : await hasOrder()) || mayBegin(row, await atHandOver())
       const now = clock.now()
       const commands: RunnerCommand[] = []
-      const left: Left = { rewrites: [], unsure: [], sessions: [], records: new Map(), retryAt: Infinity }
+      const left: Left = { rewrites: [], unsure: [], sessions: [], records: new Map(), permissions: new Map(), retryAt: Infinity }
       let lookAgain = mayClaim && [...holds.held.values()].includes(null)
       const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
       const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null, agents: poll.agents }
@@ -5932,10 +5933,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const outside = (row.mode ?? 'outside') === 'outside' || marked
     const reader = { workspace: account, person: row.started_by }
     const barred = rows.some(run => run.quote?.some(place => place.carried))
-    const isAllowed = () => (!row.issue_id || now.web.has(row.issue_id)) && mayUseWeb({ reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: [], arrived: [] }, tx)
-    const web = row.web && (!outside || await isAllowed())
+    const permission = { reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: [], arrived: [] }
+    const web = row.web && (!outside || ((!row.issue_id || now.web.has(row.issue_id)) && await mayUseWeb(permission, tx)))
     const isOutdated = !web && advisesNewChat(row.prompt) && !(await isAllowedInNewChat(reader, row.document_id, tx))
     if (!isRead && !removed.size && !goneRuns.length && without === row.without && !marked && web === row.web && !isOutdated) {
+      if (outside && web) left.permissions.set(row.id, permission)
       preparations.delete(row.id)
       return false
     }
