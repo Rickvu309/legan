@@ -78,7 +78,7 @@ test('a build that was answered has a new run, and the read, the stop and the ev
   const id = await s.add()
   await s.builds.start({ ...s.page, askedBy }, id, { requestId: 'go', pick: s.pick })
   const spec = await claimOf(s, id)
-  await s.desk.report(spec, [{ seq: 1, type: 'question', text: 'Which one?' }])
+  await s.desk.asks(spec, 'Which one?')
   const read = () => s.inTx(async tx => [(await s.builds.read(tx, s.page, `${id}:1`)).state, (await s.builds.ofChat(tx, s.page, 'chat')).atWork])
   assert.deepEqual([await read(), await s.events()], [['waiting_input', 1], []])
   assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${spec.id}/answer`, { requestId: 'answer', text: 'The first.' }))).status, 200)
@@ -97,7 +97,7 @@ test('a stop at the moment a build is answered stops the run that the answer sta
   const id = await s.add()
   await s.builds.start(s.agent, id, { requestId: 'go', pick: s.pick })
   const spec = await claimOf(s, id)
-  await s.desk.report(spec, [{ seq: 1, type: 'question', text: 'Which one?' }])
+  await s.desk.asks(spec, 'Which one?')
   const [answered, stopped] = await inThisOrder(s.platform, tx => s.runs.stopTogether(tx, s.accountId, [spec.id as RunId], () => false), [
     () => s.runs.answer(s.accountId, spec.id as RunId, { startedBy: s.accountId, text: 'The first.', requestId: 'answer' }),
     () => s.builds.stop(s.agent, `${id}:1`, { requestId: 'stop' }),

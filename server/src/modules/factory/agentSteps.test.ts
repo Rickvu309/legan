@@ -12,7 +12,7 @@ import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO, branchOf, evidence, setupBuilds } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { withHandle } from './testing/handle.ts'
-import { somebodyElse } from './testing/twoPeople.ts'
+import { factoryMember, somebodyElse } from './testing/twoPeople.ts'
 
 const FORGED = { by: 'somebody', agent: { id: 'forged', name: 'Forged' } }
 const FIELDS = ['createdBy', 'textBy', 'readyBy', 'canceledBy']
@@ -37,9 +37,9 @@ const reading = ({ call, sync, record }: Asks, who: TestSignIn) => {
 }
 
 async function planning(t: TestContext) {
-  const bench = await withHandle(t, setup, async () => true)
+  const bench = await withHandle(t, setup)
   const who = await bench.person('owner@example.test')
-  const colleague = somebodyElse()
+  const colleague = await factoryMember({ ...bench, person: who, someone: bench.person })
   return { ...bench, ...reading(bench, who), who, plan: bench.handle.plan, colleague, agent: actorOf(who.accountId, colleague), step: stepBy(colleague) }
 }
 
@@ -244,9 +244,9 @@ test('the job of a build has a commit title and a branch without the person or t
 })
 
 test('an approval of a revision that a review made keeps who approved it, and a second press keeps the first', async t => {
-  const s = await withHandle(t, setupAgent, async () => true)
+  const s = await withHandle(t, setupAgent)
   const { person, blueprintId: id } = s
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   const { accountId } = person
   const { revisions } = reading(s, person)
   const pins = (await s.readBlueprint()).approved?.requirements
