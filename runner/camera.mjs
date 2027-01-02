@@ -13,6 +13,7 @@ const TYPES = {
   '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.txt': 'text/plain',
 }
 const HOST = '127.0.0.1'
+const NO_SUCH_PAGE = 'net::ERR_HTTP_RESPONSE_CODE_FAILURE'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function within(work, ms, said) {
@@ -207,6 +208,7 @@ async function photograph(browser, origin, path, view, name) {
         send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
       ])
       const { errorText } = await send('Page.navigate', { url: `${origin}/${path.split('/').map(encodeURIComponent).join('/')}` })
+      if (errorText === NO_SUCH_PAGE) return { missing: true }
       if (errorText) throw new Error(errorText)
       const late = !await Promise.race([loaded.promise, pause(limits.load).then(() => false)])
       if (status !== null && status >= 400) return { missing: true }
