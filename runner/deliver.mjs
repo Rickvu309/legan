@@ -1,3 +1,4 @@
+import { READ, SEARCH } from './issue-queries.mjs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -29,6 +30,50 @@ const STATUS_WAITING = new Set(['PENDING', 'EXPECTED'])
 const MERGE = { MERGEABLE: 'clean', CONFLICTING: 'conflicts', UNKNOWN: 'unknown' }
 const REVIEW = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes_requested', REVIEW_REQUIRED: 'required' }
 const ROLLUP = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'waiting', EXPECTED: 'waiting' }
+const PLAIN = /^[^-]/
+const NUMBER = /^[1-9]\d*$/
+const HEADS = 'refs/heads/'
+const NO_FETCH_HEAD = ['--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules']
+const buildHead = ref => ref.startsWith(HEADS) && isBuildBranch(ref.slice(HEADS.length))
+const pushed = (target, base) => COMMIT.test(target.slice(0, 40)) && target[40] === ':' && buildHead(target.slice(41)) && !!base && target.slice(41 + HEADS.length) !== base
+const keptApart = refs => /^\+refs\/pull\/([1-9]\d*)\/head:refs\/legan-pull\/\1$/.test(refs)
+const PERSON = /^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE)$/
+const TARGET_HEAD = /^refs\/heads\/[^\p{Cc} :^~?*[\\]+$/u
+const openPull = ['pr', 'create', '-R', REPOSITORY, '--head', isBuildBranch, '--base', PLAIN, /^--title=/, '--body-file', '-']
+const query = ['api', 'graphql', '--hostname', 'github.com', '-f']
+const repositoryArgs = ['-f', /^owner=[a-z0-9][a-z0-9-]*$/i, '-f', /^name=[a-z0-9._-]+$/i]
+const MAY_RUN = {
+  gh: [
+    ['auth', 'token', '--hostname', 'github.com'],
+    ['repo', 'view', REPOSITORY, '--json', 'nameWithOwner,defaultBranchRef'],
+    ['pr', 'list', '-R', REPOSITORY, '--head', isBuildBranch, '--state', 'all', '--json', FIELDS],
+    ['pr', 'view', NUMBER, '-R', REPOSITORY, '--json', FIELDS],
+    ['pr', 'view', NUMBER, '-R', REPOSITORY, '--json', 'reviewRequests,reviews'],
+    ['api', /^repos\/[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+\/pulls\/[1-9]\d*\/requested_reviewers$/i, '--hostname', 'github.com', '-X', 'POST', '-f', /^reviewers\[\]=[a-z0-9][a-z0-9-]{0,38}$/i],
+    ...[FACTS, READ].map(text => [...query, `query=${text}`, ...repositoryArgs, '-F', /^number=[1-9]\d*$/]),
+    [...query, `query=${SEARCH}`, ...repositoryArgs, '-f', /^words=repo:[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+ is:issue is:open "[\p{L}\p{N} _.-]{1,120}"$/iu],
+    openPull,
+    [...openPull, '--draft'],
+  ],
+  git: [
+    ['config', '--get-all', /^remote\..+\.(?:push)?url$/s],
+    ['rev-parse', '--is-shallow-repository'],
+    ['merge-base', '--is-ancestor', COMMIT, COMMIT],
+    ['ls-remote', '--heads', PLAIN, TARGET_HEAD],
+    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, TARGET_HEAD],
+    ['--no-replace-objects', 'merge-base', COMMIT, COMMIT],
+    ['--no-replace-objects', 'diff-tree', '--quiet', '-r', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', COMMIT, COMMIT, '--', '.github'],
+    ['--no-replace-objects', 'rev-list', '--max-count=2', COMMIT, /^\^[a-f0-9]{40}$/],
+    ['commit-tree', COMMIT, '-p', COMMIT, '-p', COMMIT, '-F', '-'],
+    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, /^refs\/pull\/[1-9]\d*\/head$/],
+    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, keptApart],
+    ['rev-parse', '--verify', '--quiet', /^(?:refs\/legan-pull\/[1-9]\d*\^\{commit\}|[a-f0-9]{40}\^\{tree\})$/],
+    ['update-ref', '-d', /^refs\/legan-pull\/[1-9]\d*$/],
+    ['cat-file', 'commit', COMMIT],
+    ['commit-tree', COMMIT, '-p', COMMIT, '-F', '-'],
+    ['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', PLAIN, pushed],
+  ],
+}
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
 const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
 
@@ -63,13 +108,21 @@ export function detailOf(stderr, secrets) {
 
 const withDetail = (message, stderr, secrets) => [message, detailOf(stderr, secrets)].filter(Boolean).join(' ')
 
-function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets, env: extra = {} }) {
+const fits = (rule, arg, base) => typeof arg === 'string' && (typeof rule === 'string' ? arg === rule : rule instanceof RegExp ? rule.test(arg) : rule(arg, base))
+const mayRun = (tool, args, base) => MAY_RUN[tool].some(shape => shape.length === args.length && shape.every((rule, at) => fits(rule, args[at], base)))
+
+function beforeVerb(tool, { gh = 'gh' }) {
+  return tool === 'git' ? ['-c', 'core.hooksPath=/dev/null', '-c', `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`] : []
+}
+
+export function start(tool, commands, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets, base = null, person = {} }) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(new Stopped())
-    const resolved = resolveCommand(command)
+    if (!mayRun(tool, args, base) || !Object.keys(person).every(name => PERSON.test(name))) throw new Error(`a delivery does not run this ${tool} command.`)
+    const resolved = resolveCommand(commands[tool] ?? tool)
     if (!resolved) return ok({ missing: true, code: null, stdout: '', stderr: '' })
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY, ...extra }
-    const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY, ...person }
+    const child = spawn(resolved.file, [...resolved.prefix, ...beforeVerb(tool, commands), ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
     const out = { stdout: '', stderr: '' }
     let timedOut = false
     let gone = false
@@ -113,7 +166,7 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = fal
   })
 }
 
-export const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
+export const askingGh = (commands, args, options) => start('gh', commands, args, { cwd: tmpdir(), ...options })
 
 export async function gitHubSignIn({ commands, signal, log, timeoutMs = SIGN_IN_MS }) {
   const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, log, discard: true })
@@ -219,13 +272,11 @@ function factsOf(body, secrets) {
 }
 
 function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
-  const git = commands.git ?? 'git'
-  const gh = commands.gh ?? 'gh'
   const remote = repo?.remote ?? 'origin'
-  const helper = `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`
+  let base = null
 
-  async function runGit(args, extra = {}) {
-    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs, log, secrets, ...extra })
+  async function runGit(args, { input, person } = {}) {
+    const result = await start('git', commands, args, { cwd: repo.path, input, signal, timeoutMs, log, secrets, base, person })
     if (result.missing) throw new Failed('repo_missing', `Legan couldn't use git in the folder for ${name} on this computer. Check that git is installed and the folder is still there, then try again.`)
     return result
   }
@@ -255,7 +306,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     }
   }
 
-  const fetchPull = ({ number }) => runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${number}/head`])
+  const fetchPull = ({ number }) => runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/pull/${number}/head`])
   const isAncestor = (commit, of) => runGit(['merge-base', '--is-ancestor', commit, of])
 
   return {
@@ -279,7 +330,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     async checkSharedTarget(target, head) {
       const tip = await this.remoteHead(target)
       if (!COMMIT.test(tip ?? '')) throw new Failed('pull_request_refused', 'Legan couldn’t confirm the target branch for this shared delivery.')
-      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${target}`])
+      const fetched = await runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/heads/${target}`])
       if (fetched.code !== 0) throw gitFailure(fetched, 'to read the target branch')
       const base = await runGit(['--no-replace-objects', 'merge-base', tip, head])
       if (base.code !== 0) throw new Failed('commit_missing', 'Legan couldn’t verify which files this delivery changes.')
@@ -289,7 +340,8 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
       if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
       if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
-      return seen.defaultBranchRef.name
+      base = seen.defaultBranchRef.name
+      return base
     },
     async remoteHead(branch) {
       const result = await runGit(['ls-remote', '--heads', remote, `refs/heads/${branch}`])
@@ -299,7 +351,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     async checkTarget(target, head, branch) {
       const tip = await this.remoteHead(target)
       if (!COMMIT.test(tip ?? '') || target === branch) throw new Failed('pull_request_refused', `Choose an existing target branch other than ${branch}. Nothing was pushed.`)
-      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${target}`])
+      const fetched = await runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/heads/${target}`])
       if (fetched.code !== 0) throw gitFailure(fetched, 'to read the target branch')
       const range = await runGit(['--no-replace-objects', 'rev-list', '--max-count=2', head, `^${tip}`])
       if (range.code !== 0 || range.stdout.trim() !== head || await this.remoteHead(target) !== tip || (await runGit(['rev-parse', '--is-shallow-repository'])).stdout.trim() !== 'false') {
@@ -348,7 +400,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     },
     async tipOf(number) {
       const seen = `refs/legan-pull/${number}`
-      const fetched = await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `+refs/pull/${number}/head:${seen}`])
+      const fetched = await runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `+refs/pull/${number}/head:${seen}`])
       if (fetched.code !== 0) throw gitFailure(fetched, 'to read the pull request')
       try {
         const read = await runGit(['rev-parse', '--verify', '--quiet', `${seen}^{commit}`])
@@ -364,7 +416,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     },
     async verifyTarget(branch, base) {
       const tip = await this.remoteHead(branch)
-      if (!tip || (await runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, `refs/heads/${branch}`])).code !== 0) throw new Failed('github_unreachable', `Couldn’t check ${branch}. Check GitHub and try again.`)
+      if (!tip || (await runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/heads/${branch}`])).code !== 0) throw new Failed('github_unreachable', `Couldn’t check ${branch}. Check GitHub and try again.`)
       const found = await isAncestor(base, tip)
       if (found.code === 1) throw new Failed('target_rewritten', `The commit used to resolve conflicts is no longer on ${branch}. Resolve again.`)
       if (found.code !== 0) throw new Failed('github_unreachable', `Couldn’t check the history of ${branch}. Check GitHub and try again.`)
@@ -376,11 +428,11 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const headers = cut < 0 ? [] : shown.stdout.slice(0, cut).split('\n')
       const message = cut < 0 ? '' : shown.stdout.slice(cut + 2)
       const tree = headers.find(line => line.startsWith('tree '))?.slice(5)
-      const env = {}
-      for (const line of headers) Object.assign(env, personEnv(line))
-      if (!COMMIT.test(tree ?? '') || !env.GIT_AUTHOR_NAME || !env.GIT_COMMITTER_NAME) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
+      const person = {}
+      for (const line of headers) Object.assign(person, personEnv(line))
+      if (!COMMIT.test(tree ?? '') || !person.GIT_AUTHOR_NAME || !person.GIT_COMMITTER_NAME) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
       if (merged && !headers.includes(`parent ${merged}`)) throw new Failed('commit_missing', 'The accepted result has a different base. Build again.')
-      const made = await runGit(['commit-tree', tree, '-p', parent, ...(merged ? ['-p', merged] : []), '-F', '-'], { input: message, env })
+      const made = await runGit(['commit-tree', tree, '-p', parent, ...(merged ? ['-p', merged] : []), '-F', '-'], { input: message, person })
       const id = made.stdout.trim().toLowerCase()
       if (made.code !== 0 || !COMMIT.test(id)) throw new Failed('commit_missing', withDetail(`Git couldn't copy the accepted commit ${head.slice(0, 7)} onto the pull request. Build the work order again to deliver it.`, made.stderr, secrets))
       return id
@@ -395,7 +447,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const refusal = result.stdout.split('\n').slice(0, -1).find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
       throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
     },
-    open: ({ branch, base, title, body, options }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', base, `--title=${title}`, '--body-file', '-', ...(options?.draft ? ['--draft'] : [])], { input: body, failing: 'GitHub refused the pull request.' + (options?.draft ? ' Check whether this repository supports drafts.' : '') }),
+    open: ({ branch, base: onto, title, body, options }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', onto, `--title=${title}`, '--body-file', '-', ...(options?.draft ? ['--draft'] : [])], { input: body, failing: 'GitHub refused the pull request.' + (options?.draft ? ' Check whether this repository supports drafts.' : '') }),
   }
 }
 
