@@ -1,4 +1,5 @@
 import { lineOf, linkOf, ON_FOR_EVERYONE, PRODUCTS, STEPS } from '../products.js'
+import { homeCard, shareValues } from './cards.mjs'
 import { CHAPTERS } from './chapters.mjs'
 import { checkClaims } from './claims.mjs'
 import copy from './home-products.json' with { type: 'json' }
@@ -90,6 +91,7 @@ export function homePage({ products = PRODUCTS, steps = STEPS, on = ON_FOR_EVERY
     font: landingFont,
     images,
     values: {
+      ...shareValues(homeCard),
       ...Object.fromEntries(stepValues(steps, on)),
       ...Object.fromEntries(order.map((key, i) => [key + '.name', chapters[i].name])),
       title: chapters[0].title,

@@ -9,16 +9,17 @@ export const VERIFY_TASKS = ['journey', 'drive']
 export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 
 const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'docs', 'journeys', 'journey', 'drive', 'bench', 'proof'])
+const STACK = ['site', 'server']
 const INSTALLS = {
   server: ['server'],
   runner: ['runner'],
-  site: ['site', 'server'],
+  site: STACK,
   docs: ['docs-site'],
   image: ['.railway'],
-  journeys: ['server'],
-  factory: ['server'],
-  journey: ['server'],
-  drive: ['server'],
+  journeys: STACK,
+  factory: STACK,
+  journey: STACK,
+  drive: STACK,
 }
 
 const OPTION_KEYS = {
@@ -122,7 +123,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
 export function planOf({ task, options }) {
   return {
     browser: BROWSER.has(task),
-    install: task === 'proof' && options.targets?.some(target => target.steps) ? ['server'] : task === 'drive' && options.site ? [] : INSTALLS[task] ?? [],
+    install: task === 'proof' && options.targets?.some(target => target.steps) ? STACK : task === 'drive' && options.site ? [] : INSTALLS[task] ?? [],
     label: describeTask({ task, options }),
   }
 }

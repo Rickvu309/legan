@@ -110,7 +110,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-          cache-scope: app-server
+          cache-scope: app-server-site
       - env:
           LEGAN_VERIFY_OUT: ${{ runner.temp }}/verify-out
         run: node ci/verify.mjs live check --stack --out live-out
