@@ -163,6 +163,7 @@ test('the published guide links to sub-agents and explains when to send a messag
   assert.match(agent, /ends the talk for this request/)
   assert.match(published('product/work'), /product\/sub-agents/)
   const sub = published('product/sub-agents')
+  assert.match(sub, /Legan doesn’t start work on a Windows computer yet, so no sub-agent runs there\./)
   assert.match(sub, /45 seconds/)
   assert.match(sub, /3 sub-agents at once/)
   assert.match(sub, /10 sub-agents/)
