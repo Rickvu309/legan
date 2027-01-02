@@ -56,6 +56,8 @@ export function waitsText(key: string, unmerged: readonly Unmerged[]): string {
   ].join(' ')
 }
 
+export const reviewsWait = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review`
+
 export function waitOf(unmerged: readonly Unmerged[]): LineReason | null {
   const ended = unmerged.find(one => one.ended)
   if (ended) return { kind: 'not_merged', order: ended.id, ...(ended.target && { target: ended.target }) }

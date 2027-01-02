@@ -21,7 +21,7 @@ import { createHolds } from './holds.ts'
 import { lineOfText } from './line.ts'
 import { createMoves } from './moves.ts'
 import { createPresses } from './press.ts'
-import { createOrderPresses, endPresses } from './presses.ts'
+import { createLine, endPresses, type Connections } from './presses.ts'
 import { createRequirements } from './requirements.ts'
 import { createGithubReviews } from './githubReviews.ts'
 import { createReviews } from './reviews.ts'
@@ -140,13 +140,14 @@ export const factory: Module<FactoryHandle> = {
       buildGate: createBuildGate(platform),
     }
     const built: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
-    const actions = createActions(built)
-    const context = { ...built, membershipIn: signedIn.membershipIn, actions }
+    const connections: Connections = { act: null }
+    const actions = createActions(built, connections)
+    const context = { ...built, membershipIn: signedIn.membershipIn, actions, connections }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
-    const lanes = [createRequirements, createBlueprints, createIssueReads, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createGithubReviews, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createRequirements, createBlueprints, createIssueReads, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createGithubReviews, createReviews, createDeliveries, createCompares, createTries, createPresses, createLine, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
     lanes.push(createSwitchState({ ...context, requireReader: signedIn.requireReader }), context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
@@ -155,7 +156,7 @@ export const factory: Module<FactoryHandle> = {
       ...actions,
       erase: { close: accountId => endPresses(platform, accountId) },
       routes(app) {
-        for (const lane of lanes) lane.routes(app)
+        for (const lane of lanes) lane.routes?.(app)
       },
     }
   },
