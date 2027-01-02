@@ -28,3 +28,14 @@ test('the last change of a record is found through an index, also for the Factor
     assert.match(plans.join(), /Index Scan[^\n]* workspace_changes_factory/, collection)
   }
 })
+
+test('workspace writes can continue while the indexes are made', async t => {
+  const { platform } = await testApp([identity, workspace])
+  t.after(() => platform.close())
+  const { db } = platform
+  await db.tx(async tx => {
+    await tx.query(`create index check_workspace_changes_projects on workspace_changes (account_id, id, seq desc) where collection = 'projects';`)
+    await tx.query(`create index check_workspace_changes_factory on workspace_changes (account_id, collection, id, seq desc) where collection in ('requirements', 'blueprints', 'workOrders', 'workAttempts', 'workReviews', 'workDeliveries', 'agentSessions');`)
+    await db.tx(other => other.query('lock table workspace_changes in row exclusive mode nowait'))
+  })
+})

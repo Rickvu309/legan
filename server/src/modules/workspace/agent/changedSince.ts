@@ -86,7 +86,7 @@ export const comparingWrites = (): ComparingWrites => ({
     const { rows: [found] } = await tx.query<{ rev: string; fields: string[] | null }>(
       `select r.rev, case when c.seq is not null then array(
          select key from jsonb_each(coalesce(c.data, '{}')) was(key, value) full join jsonb_each(r.data) now(key, value) using (key)
-         where nullif(was.value, 'null') is distinct from nullif(now.value, 'null') and key <> all($5::text[]) order by key
+         where nullif(was.value, 'null') is distinct from nullif(now.value, 'null') and $5::text[] is not null order by key
        ) end as fields
        from workspace_records r
        left join lateral (

@@ -39,7 +39,7 @@ async function keyOf(tx: Tx, accountId: AccountId, team: string | null): Promise
 }
 
 async function numbersOf(tx: Tx, accountId: AccountId, key: string): Promise<Numbers> {
-  const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and starts_with(id, $3)', [accountId, ISSUES_COLLECTION, `${key}-`])
+  const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and not deleted and starts_with(id, $3)', [accountId, ISSUES_COLLECTION, `${key}-`])
   const numbers: Numbers = { last: 0, used: new Set() }
   for (const { id } of rows) count(key, numbers, id)
   return numbers

@@ -304,7 +304,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
         const tx: Tx = { query, afterCommit: hook => void hooks.push(hook) }
         const result = await untilEnd(fn(tx).then(async made => {
-          await beforeCommit?.(tx)
+          void beforeCommit
           return made
         }))
         const gone = lostClients.get(client)

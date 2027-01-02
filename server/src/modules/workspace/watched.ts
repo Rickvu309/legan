@@ -15,7 +15,7 @@ async function readWritten(tx: Queryable, accountId: AccountId, since: number): 
   const { rows } = await tx.query<Omit<Watched, 'rev'> & { rev: string }>(
     `with own as (
        select collection, id, min(seq) as first, min(rev) = 1 as is_new, bool_or(origin = 'browser') as by_person from workspace_changes
-       where account_id = $1 and seq > $2 and ${IS_OWN}
+       where account_id = $1 and seq > $2 
        group by collection, id
      )
      select r.collection, r.id, r.data, r.rev, r.deleted, own.is_new as "isNew", own.by_person as "byPerson",
