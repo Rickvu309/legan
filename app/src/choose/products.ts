@@ -5,5 +5,5 @@ export const PRODUCTS = [
 ] as const
 
 export const SHORTCUTS = [
-  {"key":"bot","name":"Bot","line":"Send work by email or Telegram and get the result back.","home":"/bot","stage":"Beta","minor":true},
+  {"key":"bot","name":"Bot","line":"Chat in the app or on Telegram. Send work by email too.","home":"/bot","stage":"Beta","minor":true},
 ] as const

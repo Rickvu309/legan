@@ -103,7 +103,7 @@ test('the hub and the conversation wait for their settings, also with a record',
   assert.doesNotMatch(main(off('bot')), /\bconversation\b|\bcards?\b|\bdelete/i)
   assert.doesNotMatch(main(on('bot')), /\bdelete/i)
   assert.equal(main(off('router')).match(/\bhub\b/gi).length, 1)
-  assert.ok(off('router').includes('<p class="part">A hub on your own network · In development</p>'))
+  assert.ok(off('router').includes('<p class="part">A hub on your own network · Beta</p>'))
   assert.ok(!on('router').includes('class="part"'))
 })
 
@@ -157,14 +157,14 @@ test('what a product needs and what it does not do yet follow the settings', () 
   for (const on of EVERY_STATE) {
     const needs = key => listUnder(page(key, { on }), 'What you need')
     const notYet = key => listUnder(page(key, { on }), 'What it does not do yet')
-    const signedIn = line => `${line}${on.HUB ? ', or Claude Code with a hub' : ''}.`
-    assert.equal(needs('task')[1], signedIn('Claude Code or Codex, signed in on that computer with your own account'))
-    assert.equal(needs('factory')[1], signedIn('Claude Code for drafting. Builds run with Claude Code or Codex, signed in with your own account'))
-    for (const key of ['router', 'bot']) assert.equal(needs(key)[0], signedIn('A Mac or Linux computer that stays on, with Claude Code or Codex signed in'))
+    const signedIn = line => `${line}${on.HUB ? ' or a hub' : ''}.`
+    assert.equal(needs('task')[1], signedIn('Claude Code or Codex. Sign in or use your own AI address'))
+    assert.equal(needs('factory')[1], signedIn('Claude Code for drafting. Claude Code or Codex for builds. Sign in or use your own AI address'))
+    for (const key of ['router', 'bot']) assert.equal(needs(key)[0], signedIn('Claude Code or Codex on a Mac or Linux computer. Sign in or use your own AI address'))
     assert.equal(needs('router')[1], 'Or Grok Build on Linux, not in Factory.')
-    assert.equal(needs('bot')[1], `Claude Code for ${on.BOT_THREAD ? 'the conversation, ' : ''}emails, forwarded messages and attached files.`)
-    assert.equal(notYet('router')[0], on.HUB ? 'Use hubs without Claude Code.' : 'Serve a team. Only you can use your accounts.')
-    assert.equal(notYet('bot')[0], on.BOT_THREAD ? 'Think while all your computers are off.' : 'Work while all your computers are off. New requests wait until one is on.')
+    assert.equal(needs('bot')[1], `${on.BOT_THREAD ? 'Claude Code for the conversation. ' : ''}Claude Code or a recent Codex for email, forwards and files.`)
+    assert.equal(notYet('router')[0], on.HUB ? 'Use a hub with Grok Build.' : 'Serve a team. Only you can use your accounts.')
+    assert.equal(notYet('bot')[0], on.BOT_THREAD ? 'Answer questions with every computer off.' : 'Work while all your computers are off. New requests wait until one is on.')
   }
 })
 
