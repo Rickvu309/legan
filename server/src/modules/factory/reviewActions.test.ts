@@ -618,3 +618,15 @@ test('only the person may accept an unproved change and publish a change flagged
   assert.deepEqual(await jobsOf(s, 'deliver'), [])
   assert.equal((await s.send(s.page)).state, 'queued')
 })
+
+for (const who of ['member','agent'] as const) test('proposal records the source for ' + who, async t => {
+  const s = await reviewing(t, { decision: 'changes_requested' })
+  const written = await s.reviews.requestChanges(who === 'agent' ? s.agent : s.page, s.attemptId, { requestId: 'write', after: 'review-1', changesShown: true, change: { kind: 'requirement', of: s.requirement.id, title: 'Call customers', body: NEW, criteria: CRITERIA, why: 'Nobody reads mail.' } })
+  const person = who === 'member' ? await factoryMember(s) : s.home
+  const mark = markOf(await s.saved('requirements', s.requirement.id) ?? {})
+  const proposal = await s.reviews.acceptProposal({ workspace: s.home, person }, written.proposal!, { requestId: 'accept', mark })
+  assert.equal(proposal.state, 'accepted')
+  const revision = await s.saved('factoryRevisions', s.requirement.id + ':2')
+  if (who === 'member') assert.equal(revision?.['by'] === person, true)
+  else assert.deepEqual([(await s.saved('requirements', s.requirement.id))?.['outside'], revision?.['outside']], [true,true])
+})
