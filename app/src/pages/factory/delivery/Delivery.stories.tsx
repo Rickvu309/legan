@@ -173,7 +173,7 @@ const placesAbove = (canvas: HTMLElement) => {
     .filter(one => one.checkVisibility() && !below.contains(one) && !(below.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING))
     .map(one => {
       const { x, y } = one.getBoundingClientRect()
-      return [one.getAttribute('aria-label') ?? one.textContent!, `${Math.round(x)},${Math.round(y)}`]
+      return [(one.getAttribute('aria-label') ?? one.textContent!).replace(/^Stage: .*/, 'Stage'), `${Math.round(x)},${Math.round(y)}`]
     }))
 }
 
