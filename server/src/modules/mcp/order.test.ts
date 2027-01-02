@@ -1,3 +1,8 @@
+import { factoryKinds } from './kinds/factory.ts'
+import { findTools } from './tools/find.ts'
+import { documents } from '../documents/index.ts'
+import { files } from '../files/index.ts'
+import { createServed } from './served.ts'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
@@ -50,7 +55,8 @@ async function shop(t: TestContext) {
         return builds.leaveLine(...args)
       } } } })
       const targets = [...issueTargets(parts), ...orders]
-      return [...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
+      const kinds = factoryKinds({ ...parts, documents: use(documents), files: use(files), served: createServed(now, parts.grants) })
+      return [...findTools({ platform: now, kinds }), ...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
     },
   })
   const owner = { workspace: workspaceId, person: workspaceId }
@@ -209,6 +215,13 @@ test('checks repeat online or install again and run all, and an offline build ex
     assert.ok(check.work?.action === 'checks')
     assert.deepEqual([check.work.install, check.work.shown?.install], [!!install, install ?? null])
     await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
+    await s.now.outbox.drain()
+    assert.equal((await s.attemptOf(order))?.press?.state, 'failed')
+    const waiting = await s.use('wait', { id })
+    const reading = await s.use('read', { ids: [id] })
+    factOf(waiting)
+    factOf(reading)
+    assert.match(waiting.content[0].text + reading.content[0].text, /failed/i)
   }
 })
 
@@ -224,6 +237,12 @@ for (const pageFirst of [false, true]) test(`a hold can be released once, with t
   await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'Limit reached.', reason: 'plan_limit', limit: { window: 'five_hour' } }])
   const hold = (await s.attemptOf(next))?.hold
   assert.ok(hold)
+  const id = next + ':1'
+  const waiting = await s.use('wait', { id })
+  const reading = await s.use('read', { ids: [id] })
+  factOf(waiting)
+  factOf(reading)
+  assert.match(waiting.content[0].text + reading.content[0].text, /hold|paused|plan limit|go_on|limit reached/i)
   const resume = () => s.use('go_on', { id: `${next}:1`, request_id: 'resume' })
   if (!pageFirst) {
     const answer = await resume()
@@ -278,6 +297,13 @@ for (const installing of [false, true]) test(`check replies keep the active run 
   assert.doesNotMatch(same.content[0].text, /ask again/i)
   assert.equal(factOf(first)['already'], false)
   await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
+    await s.now.outbox.drain()
+    assert.equal((await s.attemptOf(order))?.press?.state, 'failed')
+    const waiting = await s.use('wait', { id })
+    const reading = await s.use('read', { ids: [id] })
+    factOf(waiting)
+    factOf(reading)
+    assert.match(waiting.content[0].text + reading.content[0].text, /failed/i)
   assert.deepEqual(await ask('first', installing), first)
   assert.deepEqual(await ask('other', !installing), other)
   assert.deepEqual(await ask('same', installing), same)
