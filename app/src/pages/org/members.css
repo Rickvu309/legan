@@ -40,7 +40,7 @@
 .invitation-body .oinvite-sees { margin: 0; }
 .invitation-body .oinvite-sees a { display: inline-block; line-height: var(--control-sm); }
 .invitation-results:empty { display: none; }
-.invitation-results > * + * { margin-block-start: var(--space-4); }
+.invitation-results > :where(:not(:first-child)) { margin-block-start: var(--space-4); }
 .invitation-detail { max-width: 32rem; margin-inline: auto; }
 .invitation-detail h1, .operson h1 { text-wrap: balance; }
 .invitation-detail .setlist-control { flex-shrink: 1; overflow-wrap: anywhere; }
