@@ -890,6 +890,24 @@ test('a closed pull refused during resolution refreshes the order', async () => 
   assert.equal((await t.order()).stage, 'delivered')
 })
 
+test('a closed pull request ends a failed resolution, and Build again starts on a new branch', async () => {
+  const t = await setupDeliveries()
+  const first = await t.deliverAs(request(), { merge: 'conflicts' })
+  await t.press(request(), { resolve: true })
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: 'The agent stopped.' }])
+  await t.refresh(first.id, request())
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Closed.', pullRequest: pullRequest({ state: 'closed', seenAt: seenAt(t) }) }])
+  assert.equal((await t.order()).continuesResolution, true)
+  const resolving = await t.press(request(), { resolve: true })
+  assert.deepEqual([resolving.status, faultOf(resolving.body).code], [409, 'pull_request_changed'])
+  const pressed = await t.press(request())
+  assert.equal(pressed.status, 200, faultOf(pressed.body).message)
+  const work = job(await t.claimed(), 'build')
+  assert.equal(work.onto, undefined)
+  assert.match(work.branch!, /^legan\/wo-1-attempt-3-/)
+  assert.equal((await t.order()).continuesResolution, false)
+})
+
 test('resolution files and actions follow the project when a member loses access', async () => {
   const t = await setupDeliveries()
   const member = await t.someone('reader@example.com', 'private')

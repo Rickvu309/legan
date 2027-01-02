@@ -1,4 +1,4 @@
-import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, PullRequest, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, isSharedComputer, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
@@ -180,6 +180,9 @@ export function sharedLine(computer: Computer, answer: WorkTargets | null | unde
   const words = (['key', 'local'] as const).filter(kind => kinds.includes(kind)).map(kind => AI_KIND[kind])
   return words.length ? `Shared. ${words.join(', ')}.` : 'Shared.'
 }
+
+export const resolvesConflicts = ({ stage, continuesResolution }: Partial<Pick<WorkOrder, 'stage' | 'continuesResolution'>>, pull: Pick<PullRequest, 'state' | 'merge'> | null | undefined): boolean =>
+  stage === 'delivered' ? pull?.state === 'open' && pull.merge === 'conflicts' : !!continuesResolution && pull?.state !== 'closed'
 
 export function computerOptions({ computers, answer, resolving }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
