@@ -237,7 +237,8 @@ jobs:
         run: |
           title="Production releases of the $COMPONENT need attention"
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          number="$(gh issue list --app github-actions --state open --limit 200 --json number,title | jq -r --arg title "$title" '[.[] | select(.title == $title) | .number][0] // empty')"
+          number="$(gh api "repos/$GH_REPO/issues?state=open&creator=app/github-actions&per_page=100" --paginate |
+            jq -rs --arg title "$title" '[.[][] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == $title) | .number][0] // empty')"
           if [[ $IS_GOOD == true ]]; then
             if [[ -n $number ]]; then gh issue close "$number" --comment "Released again: $url"; fi
             exit

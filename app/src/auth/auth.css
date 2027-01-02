@@ -29,7 +29,7 @@
 .auth-content .input.pill:not(:focus, [aria-invalid=true]) { box-shadow: inset 0 0 0 1px var(--field); }
 .auth-content .fld-msg:empty { display: none; }
 .auth-content .fld-msg { overflow-wrap: anywhere; }
-.auth-content .fld-label { margin-left: var(--space-4); }
+.auth-content :is(.fld-label, .join-form .fld-msg) { margin-left: var(--space-4); }
 .auth-last {
   position: absolute;
   top: -10px;

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { Person } from '../../../../shared/index.ts'
-import { inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
 
@@ -78,7 +78,7 @@ export const Off: Story = {
     await userEvent.click((await rowOf(canvasElement, 'Alex')).getByRole('switch', { name: 'Factory for Alex' }))
     const dialog = within(await body.findByRole('alertdialog', { name: 'Turn off Factory for Alex?' }))
     await expect(dialog.getByText('Their waiting and running Factory work stops.')).toBeVisible()
-    await userEvent.click(dialog.getByRole('button', { name: 'Turn off' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn off Factory' }))
     await waitFor(() => expect(body.getByRole('switch', { name: 'Factory for Alex' })).not.toBeChecked())
   },
 }
@@ -159,11 +159,42 @@ export const Invitation: Story = {
     await userEvent.type(dialog.getByLabelText('Email addresses'), 'alex@example.test')
     await userEvent.click(dialog.getByRole('button', { name: 'Invite' }))
     await userEvent.click(await dialog.findByRole('button', { name: 'Done' }))
-    await waitFor(() => expect(body.getAllByText(/^Member with Factory\. Expires/)).toHaveLength(2))
+    for (const address of ['design@example.test', 'alex@example.test']) {
+      const row = (await body.findByRole('link', { name: address })).closest<HTMLElement>('.invitation-row')!
+      await expect(within(row).getByText('Member')).toBeVisible()
+      await expect(within(row).getByText('On')).toBeVisible()
+      await expect(within(row).getByText(/^Expires/)).toBeVisible()
+    }
   },
 }
 
 export const Narrow: Story = {
   ...inFrame('pages-factory-for-members--on', 390, 'Members on a narrow screen'),
   name: 'On a narrow screen each Member keeps the Factory switch',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-for-members--on', found => found.querySelector('.mem-table'))
+    const screen = within(doc.body)
+    await expect(screen.getByRole('button', { name: 'Sort by Name Ascending' })).toBeVisible()
+    for (const name of ['Alex', 'Mai']) await expect(screen.getByRole('switch', { name: 'Factory for ' + name })).toBeVisible()
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+export const ProfileFactory: Story = {
+  ...page('/person/alex', { setup: studio('Admin'), beforeEach: members(saved) }),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body)
+    const toggle = await body.findByRole('switch', { name: 'Factory for Alex' })
+    await expect(toggle).toBeChecked()
+    toggle.focus()
+    await userEvent.keyboard(' ')
+    const question = await body.findByRole('alertdialog', { name: 'Turn off Factory for Alex?' })
+    await expect(question).toHaveAccessibleDescription('Their waiting and running Factory work stops. Their finished work stays.')
+    await expect(within(question).getByRole('button', { name: 'Turn off Factory' })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(toggle).toHaveFocus())
+    await expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    await waitFor(() => expect(body.getByRole('alertdialog', { name: 'Turn off Factory for Alex?' })).toBeVisible())
+  },
 }

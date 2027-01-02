@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
-import { ConfirmDialog, confirmDialog, openDialog, toast, Toggle } from '../../design-system/index.ts'
+import { ConfirmDialog, confirmDialog, openDialog, Stack, Text, toast, Toggle } from '../../design-system/index.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { personRole } from '../../lib/teamState.ts'
@@ -61,18 +61,21 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
   }
   return (
     <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave ' + workspace.name + '?' : 'Remove ' + person.name + '?'}
-      confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
-      <div className="member-departure">
-        <div>
-          <p>{leave ? 'You’ll need a new invitation to return. Your unfinished jobs stop.' : person.name + ' loses access to ' + workspace.name + '. Their unfinished jobs stop.'}</p>
-          <p>{leave ? 'Your work stays, but nobody can open your private documents.' : 'Their work stays, but nobody can open their private documents.'}</p>
-          {person.role === 'Admin' && <p>{leave ? 'Your' : 'Their'} open invitations are withdrawn.</p>}
-        </div>
-        {left.length > 0 && <div>
-          {left.map(([label, names]) => <p key={label}><strong>{label}:</strong> {names.join(', ')}</p>)}
-        </div>}
-        {changed && <p role="alert">Membership changed. Close and check again.</p>}
-      </div>
+      confirm={leave ? 'Leave workspace' : 'Remove member'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
+      <Stack gap={4}>
+        <Stack>
+          <Text as="p">{leave ? 'You’ll need a new invitation to return. Your unfinished jobs stop.' : person.name + ' loses access to ' + workspace.name + '. Their unfinished jobs stop.'}</Text>
+          {person.role === 'Admin' && <Text as="p">{leave ? 'Your' : 'Their'} open invitations are withdrawn.</Text>}
+          <Text as="p">{leave ? 'Your work stays, but nobody can open your private documents.' : 'Their work stays, but nobody can open their private documents.'}</Text>
+        </Stack>
+        {left.length > 0 && <Stack as="dl" gap={2}>
+          {left.map(([label, names]) => <Stack key={label} gap={0.5}>
+            <Text as="dt" tone="muted" size="xs">{label}</Text>
+            <Text as="dd" tone="heading">{names.join(', ')}</Text>
+          </Stack>)}
+        </Stack>}
+        {changed && <Text as="p" role="alert" tone="error">Membership changed. Close and check again.</Text>}
+      </Stack>
     </ConfirmDialog>
   )
 }
@@ -93,7 +96,8 @@ export function memberItems(person: Person) {
 export const showsFactory = (state: ReturnType<typeof getState>) =>
   state.workspaceInvites !== undefined && state.workspaceFactoryMembers === true && (state.workspace.role === 'Owner' || state.workspace.role === 'Admin')
 
-export function FactoryCell({ person, editable }: { person: Person; editable: boolean }) {
+export function FactoryCell({ person }: { person: Person }) {
+  const editable = useStore(s => memberAction(s.workspace.role, s.session.me, person.id) === 'manage')
   const [saving, setSaving] = useState<boolean | null>(null)
   const role = personRole(person, true)
   if (role === 'Owner' || role === 'Admin') return <span className="mem-muted">Always on</span>
@@ -102,10 +106,15 @@ export function FactoryCell({ person, editable }: { person: Person; editable: bo
   const change = async (next: boolean) => {
     if (saving !== null || !editable) return
     const revision = revisionOf(person)
-    if (!next && !await confirmDialog({ title: `Turn off Factory for ${person.name}?`, body: 'Their waiting and running Factory work stops.', confirm: 'Turn off', tone: 'danger' })) return
+    if (!next && !await confirmDialog({ title: `Turn off Factory for ${person.name}?`, confirm: 'Turn off Factory', tone: 'danger',
+      body: <Stack>
+        <Text as="p">Their waiting and running Factory work stops.</Text>
+        <Text as="p">Their finished work stays.</Text>
+      </Stack> })) return
     setSaving(next)
     try {
       await api().members.setFactory(person.id, next, revision)
+      if (revision === undefined) setSaving(null)
     } catch (error) {
       setSaving(null)
       toast(membershipError(error))

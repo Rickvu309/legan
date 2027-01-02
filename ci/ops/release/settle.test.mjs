@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import { newestFiles, settleSite } from './settle.mjs'
+import { settleDocs } from './docs.mjs'
+import { SETTLE, newestFiles, settleSite } from './settle.mjs'
 
 const OLD = 'c6178af'.padEnd(40, '0')
 const NEW = 'a55f410'.padEnd(40, '1')
@@ -14,8 +15,8 @@ const FILES = {
   '/assets/app/Shell-cccccccc.css': '2026-12-18T10:00:00.000Z',
 }
 
-async function fakeSite(t, { commitAt, fileAt = () => true, pageForFiles = false }) {
-  const state = { round: 0, files: [], sockets: new Set() }
+async function fakeSite(t, { commitAt, fileAt = () => true, pageForFiles = false, dirtyAt = 0, wrongPageAt = () => false }) {
+  const state = { round: 0, pages: [], files: [], sockets: new Set() }
   const server = createServer((req, res) => {
     state.sockets.add(req.socket)
     state.asked = (state.asked ?? 0) + 1
@@ -24,11 +25,13 @@ async function fakeSite(t, { commitAt, fileAt = () => true, pageForFiles = false
       state.round++
       const commit = commitAt(state.round)
       res.writeHead(200, { 'content-type': 'application/json' })
-      return res.end(JSON.stringify(commit === NEW ? { commit, dirty: false, files: FILES } : { commit, dirty: false, files: { '/assets/app/Kept-aaaaaaaa.js': '2026-12-17T08:00:00.000Z' } }))
+      return res.end(JSON.stringify(commit === NEW ? { commit, dirty: state.round === dirtyAt, files: FILES } : { commit, dirty: false, files: { '/assets/app/Kept-aaaaaaaa.js': '2026-12-17T08:00:00.000Z' } }))
     }
     if (path === '/') {
-      res.writeHead(200, { 'content-type': 'text/html' })
-      return res.end('<!doctype html>')
+      const type = req.headers.accept === 'text/markdown' ? 'text/markdown' : 'text/html'
+      state.pages.push([state.round, type])
+      res.writeHead(200, { 'content-type': wrongPageAt(state.round, type) ? 'text/plain' : type })
+      return res.end(type === 'text/html' ? '<!doctype html>' : '# Guide')
     }
     state.files.push(path)
     if (FILES[path] && fileAt(state.files.length, path)) {
@@ -160,4 +163,27 @@ test('a second address opens at its own /login, and landing files, which it does
   assert.equal(result.ok, true, out.lines.join('\n'))
   assert.equal(result.rounds, 6)
   assert.ok(!asked.some(path => path.startsWith('/landing')))
+})
+
+for (const stale of ['version', 'dirty', 'text/html', 'text/markdown']) test(`docs restart the count when the second round fails (${stale})`, async t => {
+  const { url, state } = await fakeSite(t, {
+    commitAt: round => round === 2 && stale === 'version' ? OLD : NEW,
+    dirtyAt: stale === 'dirty' ? 2 : 0,
+    wrongPageAt: (round, type) => round === 2 && stale === type,
+  })
+  const time = clock()
+  assert.ok(await settleDocs({ site: url, sha: NEW, io: collect().io, ...time }))
+  assert.equal(state.round, 2 + SETTLE.answers)
+  assert.equal(time.now(), (state.round - 1) * SETTLE.gapSeconds * 1000)
+  for (const type of ['text/html', 'text/markdown']) {
+    const rounds = state.pages.filter(([, page]) => page === type).map(([round]) => round)
+    assert.deepEqual(rounds.slice(-SETTLE.answers), Array.from({ length: SETTLE.answers }, (_, i) => i + 3))
+  }
+})
+
+test('docs that keep alternating between the new and old commit stop within two minutes', async t => {
+  const { url } = await fakeSite(t, { commitAt: round => round % 2 ? NEW : OLD })
+  const time = clock()
+  assert.equal(await settleDocs({ site: url, sha: NEW, io: collect().io, ...time }), false)
+  assert.ok(time.now() < 120_000 && time.now() + SETTLE.gapSeconds * 1000 >= 120_000)
 })

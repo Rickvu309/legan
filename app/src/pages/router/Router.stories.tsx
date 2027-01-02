@@ -503,11 +503,11 @@ export const WhatGoesWhereAddress: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await goes(canvasElement)).getByRole('button', { name: 'Mail and Telegram: Default (Claude Code)' }))
     await waitFor(() => expect(screen.getByRole('menuitemradio', { name: /^Codex, Small model.*Runs on Desktop/ })).toBeVisible())
-    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Claude Code, Team gateway.*Charged per use/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Claude Code, Team gateway.*May be charged per use/ }))
     await expect(getState().computer.routes).toEqual({ message: { agent: 'claude', source: 'asrc_gateway/1', model: null } })
     const section = await goes(canvasElement)
     await expect(section.getByRole('button', { name: 'Mail and Telegram: Claude Code, Team gateway' })).toBeVisible()
-    await expect(section.getByText('Your provider charges per use.')).toBeVisible()
+    await expect(section.getByText('This address can cost money for each use.')).toBeVisible()
     await expect(section.queryByRole('button', { name: /^Model for/ })).toBeNull()
   },
 }

@@ -1,4 +1,3 @@
 .join-form, .join-account { overflow-wrap: anywhere; text-align: center; }
-.join-form h1:focus { outline: none; }
-.join-form .btn.join-choice { height: auto; white-space: normal; padding: var(--space-3); }
-.join-account { margin-top: var(--space-4); }
+.join-choice, .join-form .fld-msg { text-align: start; }
+.join-form .btn.join-choice { height: auto; padding: var(--space-3) var(--space-4); border-radius: var(--r-card); white-space: normal; }

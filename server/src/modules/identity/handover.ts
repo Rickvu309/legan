@@ -82,13 +82,28 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     return row && rules.counts(await rules.of(c), madeOf(row)) ? hash : null
   }
 
+  const HAS_WORKSPACE = `(exists (select 1 from identity_workspaces w where w.account_id = s.account_id)
+    or exists (select 1 from identity_members m join identity_workspaces w on w.account_id = m.account_id where m.person_id = s.account_id and m.role <> 'Guest'))`
+
   async function begin(c: Context<Env>) {
     const here = reachedAt(c)
     const app = nameOf(here)
     if (!here || !app || !navigates(c)) return toFallback(c, here)
     const next = safeNext(c.req.query('next'), here)
-    if (await signedIn(c)) return c.redirect(here + (next ?? '/'))
     const held = readRound(c)
+    const standing = await signedIn(c)
+    const placed = standing && (await db.query(`select 1 from identity_sessions s where s.token_hash = $1 and ${HAS_WORKSPACE}`, [standing])).rowCount > 0
+    if (placed) {
+      if (!next) {
+        if (held && held.round >= MAX_ROUNDS) {
+          log.warn('identity.handover_stopped')
+          return toFallback(c, here)
+        }
+        const { secret, round } = held ?? { secret: newToken(), round: 0 }
+        setRound(c, { secret, round: round + 1 })
+      }
+      return c.redirect(here + (next ?? '/'))
+    }
     if (held && held.round >= MAX_ROUNDS) {
       log.warn('identity.handover_stopped')
       return toFallback(c, here)
@@ -113,7 +128,7 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     const now = clock.now()
     const token = newToken()
     const outcome = await db.tx(async tx => {
-      const owner = source && (await tx.query<{ account_id: AccountId }>(`select s.account_id from identity_sessions s join identity_workspaces w on w.account_id = s.account_id where s.token_hash = $1`, [source])).rows[0]
+      const owner = source && (await tx.query<{ account_id: AccountId }>(`select s.account_id from identity_sessions s where s.token_hash = $1 and ${HAS_WORKSPACE}`, [source])).rows[0]
       if (!owner) return 'signed_out'
       await lockSessions(tx, owner.account_id)
       const made = await tx.query(
