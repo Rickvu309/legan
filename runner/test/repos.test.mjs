@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -7,7 +8,7 @@ import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
 import { installOf, mayOpen, nameProblem, toolFolders } from '../reach.mjs'
-import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
+import { allowOnline, installLines, repo, reportRepos, repositoryKey, signInHelp } from '../repos.mjs'
 import { FIX, builder } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { setup, WIDE, withEnv } from './harness.mjs'
@@ -271,6 +272,28 @@ test('a repository Legan cannot build is refused when it is added, and says why'
   assert.equal((await repo('add', folder, '--check', 'a\nb')).code, 1)
   assert.equal((await repo('add', folder, '--chek', 'a')).code, 64)
   assert.deepEqual(home.readRepos(), [])
+})
+
+test('adding a repository says how to sign Git in when the server asks who is there', UNIX, async t => {
+  const { dir, home, repo } = place(t)
+  const { folder } = repository(dir, 'private')
+  const asks = createServer((_, answer) => answer.writeHead(401, { 'www-authenticate': 'Basic realm="Git"' }).end())
+  await new Promise(ready => asks.listen(0, '127.0.0.1', ready))
+  t.after(() => asks.close())
+  const here = `127.0.0.1:${asks.address().port}`
+  run(folder, 'config', 'credential.helper', '')
+  run(folder, 'remote', 'set-url', 'origin', `http://${here}/acme/private.git`)
+  const other = await repo('add', folder)
+  assert.equal(other.code, 1)
+  assert.ok(other.text.includes(`Git on this computer isn’t signed in to ${here}. Sign in there, then try again.`), other.text)
+  assert.doesNotMatch(other.text, /terminal prompts|fatal/)
+  assert.deepEqual(home.readRepos(), [])
+})
+
+test('the help for signing Git in names the commands for GitHub, and stays out of other failures', () => {
+  const commands = 'Git on this computer isn’t signed in to GitHub. Run "gh auth login" and then "gh auth setup-git", then try again.'
+  for (const said of ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", "fatal: could not read Password for 'https://ada@github.com': terminal prompts disabled", "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/acme/app.git/'"]) assert.equal(signInHelp(said), commands, said)
+  for (const said of ['', "fatal: unable to access 'https://github.com/acme/app.git/': Could not resolve host: github.com", 'git@github.com: Permission denied (publickey).', "remote: Repository not found.\nfatal: repository 'https://github.com/acme/app.git/' not found"]) assert.equal(signInHelp(said), null, said)
 })
 
 test('a repository that is gone or became another one is still reported, with its problem', UNIX, async t => {
