@@ -17,7 +17,8 @@ import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, isWhole, 
 import { inOrder } from './files.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { fetchRemoteRef, newestOnRemote } from './newest.mjs'
-import { AGENT_HOME, TIDYING_MARK, TIDY_ENTRY, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
+import { AGENT_HOME, TIDYING_MARK, TIDY_ENTRY, claimFolder, isFolder, isHeld, keepPackages, keptFor, noteKept, packageLists, removeTree } from './place.mjs'
+import { EARLIER, discard, earlierPackages, versionsScript } from './earlier.mjs'
 import { installOf, mayOpen, programFile, real, toolFolders } from './reach.mjs'
 import { redact, shownError } from './redact.mjs'
 import { allowOnline, defaultBranchOf, placeProblem, sharedRepoTools, unsupported } from './repos.mjs'
@@ -210,6 +211,7 @@ const PUT_BACK = 'git read-tree "$AT" && git checkout-index -a -f && { git updat
 const COPY = process.platform === 'darwin' ? 'cp -Rpc' : 'cp -a --reflink=auto'
 const KEEP = `rm -rf .git && ${COPY} ./. "$TO/code" && ${COPY} "$FROM_HOME/." "$TO/home" && cd "$TO/code" && GIT_WORK_TREE="$TO/code" git ls-files -z | xargs -0 rm -f --`
 const GIVE = `${COPY} "$FROM/code/." . && ${COPY} "$FROM/home/." "$TO_HOME"`
+const SEED = `{ [ -z "$PACKAGES" ] || ${COPY} "$FROM/code/." .; } && ${COPY} "$FROM/home/." "$TO_HOME" && { [ ! -d "$FROM/temp" ] || ${COPY} "$FROM/temp/." "$TO_TEMP"; }`
 const GIVE_AGENT = `mkdir -p "$INTO/.cache" && ${COPY} "$FROM/home/." "$INTO"`
 
 async function copyCommits(objects, own, commits, signal) {
@@ -244,6 +246,8 @@ export async function openPlace(repo, dir, branch, { signal, contain, reads: too
   }
 
   const keepInstalled = to => inside(KEEP, { ...env, TO: to, FROM_HOME: ownHome }, 'Couldn’t keep the installed packages', { alsoReads: [ownHome], alsoWrites: [join(to, 'code'), join(to, 'home')] })
+  const seed = (from, { packages }) => inside(SEED, { FROM: from, TO_HOME: ownHome, TO_TEMP: temp, PACKAGES: packages ? '1' : '' }, 'Couldn’t copy the packages from an earlier install', { alsoReads: [from], alsoWrites: [ownHome, temp] })
+  const versions = script => inside(script, {}, 'Couldn’t see which tools are installed')
   const givePackages = from => inside(GIVE, { FROM: from, TO_HOME: ownHome }, 'Couldn’t copy the installed packages', { alsoReads: [from], alsoWrites: [ownHome] })
   const giveAgentHome = async (from, agent) => {
     const into = join(agent === 'codex' ? temp : join(code, '.git'), AGENT_HOME)
@@ -273,7 +277,7 @@ export async function openPlace(repo, dir, branch, { signal, contain, reads: too
     return aside
   }
 
-  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, saveFiles, keepInstalled, seed, versions, givePackages, giveAgentHome, withFiles, setAside }
 }
 
 export async function checkout(repo, dir, { base, start, earlier }, branch, options) {
@@ -530,7 +534,19 @@ export async function commandRun(command, log, place, online, context, timeout =
   return ended
 }
 
-async function installed(commit, place, kept, context) {
+async function earlierFor(job, commit, place, context, defaultBranch = context.repo.defaultBranch) {
+  const { repo, home, signal, log } = context
+  try {
+    const versions = await place.versions(versionsScript(repo.install))
+    return await earlierPackages({ root: home.work, repo, commit, defaultBranch, starter: context.shared, lender: job.proxy ? job.account ?? 'lent' : null, versions, signal, log })
+  } catch (error) {
+    signal.throwIfAborted()
+    log(`couldn't look for packages from an earlier install: ${error.message}`)
+    return null
+  }
+}
+
+async function installed(commit, place, kept, context, earlier) {
   const { repo, signal } = context
   const log = join(place.dir, 'out/install.log')
   await place.putBack(commit, { ignored: true })
@@ -543,20 +559,47 @@ async function installed(commit, place, kept, context) {
       return await commandRun(repo.install, log, place, false, { ...context, contained: contain })
     } finally { door.close() }
   }
-  const { needs: _needs, noSandbox: _noSandbox, unsaved, ...outcome } = await step(context, 'install', 'Installing the packages', run, passed)
+  let since = Date.now()
+  const clean = async () => {
+    since = Date.now()
+    await removeTree(place.setAside([place.code, place.temp, place.ownHome]))
+    await place.putBack(commit, { ignored: true })
+    await place.showCommit(commit)
+    return run()
+  }
+  const onEarlier = async () => {
+    let started = null
+    const seeded = await earlier?.latest?.(async (from, note) => {
+      started = note.since
+      await place.seed(from, { packages: earlier.onTop })
+      await place.putBack(commit, { ignored: false })
+      return true
+    })
+    if (started === null) return run()
+    signal.throwIfAborted()
+    if (!seeded) return clean()
+    since = started
+    const first = await run()
+    return first.status === 'failed' && !place.gone ? clean() : first
+  }
+  const { needs: _needs, noSandbox: _noSandbox, unsaved, ...outcome } = await step(context, 'install', 'Installing the packages', onEarlier, passed)
   signal.throwIfAborted()
   const answer = { name: 'Install', command: repo.install, ...outcome, log: unsaved ? null : log, ...(unsaved && { reason: notSaved(unsaved) }) }
   if (outcome.status !== 'passed') return answer
   await place.putBack(commit, { ignored: false })
-  await step(context, 'keep', 'Keeping a copy of the packages', () => keepPackages(place, kept, { commit, install: repo.install }))
+  await step(context, 'keep', 'Keeping a copy of the packages', async () => {
+    await keepPackages(place, kept, { commit, install: repo.install })
+    if (!place.gone) await earlier?.keep({ kept, place: place.dir, since })
+    await removeTree(join(kept, 'temp'))
+  })
   await place.showCommit(commit)
   await removeTree(place.setAside([place.temp, place.ownHome]))
   return answer
 }
 
-async function install(commit, place, kept, context, without = 'no agent started') {
+async function install(commit, place, kept, context, without = 'no agent started', earlier = null) {
   const { repo, checkMs, secrets = [] } = context
-  const answer = await installed(commit, place, kept, context)
+  const answer = await installed(commit, place, kept, context, earlier)
   const { status, exitCode, log, reason } = answer
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
@@ -576,16 +619,24 @@ function endOnly({ log, reason, ...result }) {
   }
 }
 
-export async function packagesFor(job, base, place, kept, context, start = job.from ?? base) {
+export async function packagesFor(job, base, place, kept, context, start = job.from ?? base, defaultBranch) {
   if (!kept) return null
-  if (keptFor(kept, place.dir, { commit: base, install: context.repo.install })) {
-    await step(context, 'packages', 'Copying the installed packages', async () => {
-      await place.givePackages(kept)
-      await place.putBack(start, { ignored: false })
-    })
+  const copy = () => step(context, 'packages', 'Copying the installed packages', async () => {
+    await place.givePackages(kept)
+    await place.putBack(start, { ignored: false })
+  })
+  const note = { commit: base, install: context.repo.install }
+  if (keptFor(kept, place.dir, note)) {
+    await copy()
     return kept
   }
-  await install(base, place, kept, context)
+  const earlier = await earlierFor(job, base, place, context, defaultBranch)
+  if (await earlier?.same(kept)) {
+    noteKept(kept, place.dir, note)
+    await copy()
+    return kept
+  }
+  await install(base, place, kept, context, undefined, earlier)
   if (start !== base) {
     await place.putBack(start, { ignored: false })
     await place.showCommit(start)
@@ -676,7 +727,7 @@ export async function build(asked, context) {
       await stopIfEnded()
       return { base, start, defaultBranch, resolution, place }
     })
-    const packages = await packagesFor(job, base, place, kept, context, start)
+    const packages = await packagesFor(job, base, place, kept, context, start, defaultBranch)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
     onAgent({ dir, base, start, branch: wanted })
@@ -837,7 +888,8 @@ export async function tryChecks(job, context) {
       if (problem) throw new WorkError('repo_unsupported', problem)
       return { commit: base, branch, place: blocked ? null : await checkout(repo, dir, { base, start: base }, branch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
-    const install = place && kept ? await installed(commit, place, kept, context) : null
+    const earlier = place && kept ? await earlierFor(job, commit, place, context, branch) : null
+    const install = place && kept ? await installed(commit, place, kept, context, earlier && { keep: earlier.keep }) : null
     const ready = place && (!install || install.status === 'passed')
     if (install) place.used = true
     const checks = ready ? await runChecks(commit, place, install && kept, context, { ...THE_BUILD, yes: true }) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
@@ -1029,7 +1081,7 @@ async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, 
 const OWN_ENTRY = /^(?:run_[0-9A-HJKMNP-TV-Z]{26}(?:-before)?(?:-\d{1,2})?|(?:shared-)?(?:(?:order|kept)-[0-9a-f]{20}|tried-[0-9a-f]{32}\.json))$/
 
 export async function forgetOld(root, active, { olderThanMs, now = Date.now(), log }) {
-  const names = existsSync(root) ? readdirSync(root).filter(name => OWN_ENTRY.test(name) || TIDY_ENTRY.test(name)) : []
+  const names = existsSync(root) ? readdirSync(root).filter(name => OWN_ENTRY.test(name) || TIDY_ENTRY.test(name) || EARLIER.test(name)) : []
   for (const name of names) {
     const dir = join(root, name)
     if (isHeld(dir) || active.some(id => name === id || name.startsWith(`${id}-`))) continue
@@ -1055,7 +1107,7 @@ export async function forgetOld(root, active, { olderThanMs, now = Date.now(), l
     }
     if (now - statSync(dir).mtimeMs < olderThanMs) continue
     try {
-      await removeTree(dir)
+      await (EARLIER.test(name) ? discard(dir) : removeTree(dir))
       log(`Removed the old build folder ${name}.`)
     } catch (error) {
       log(`Couldn't remove the old build folder ${name}: ${error.message}`)

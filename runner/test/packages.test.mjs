@@ -5,12 +5,13 @@ import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, PACKAGE_HOMES, packageEnv } from '../agents.mjs'
+import { earlierPackages, pinnedInstalls, runsOnTop } from '../earlier.mjs'
 import { keepPackages, keptFor, packageLists } from '../place.mjs'
 import { forgetOld } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, editOnly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { commit, put, run } from './git-fixture.mjs'
-import { eventually } from './harness.mjs'
+import { commit, put, repository, run } from './git-fixture.mjs'
+import { eventually, withEnv } from './harness.mjs'
 
 const files = { '.gitignore': 'deps/\n', 'package.json': '{}\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
 const INSTALL = 'mkdir -p deps "$HOME/kept" && echo installed > deps/tool && echo module > "$HOME/kept/module" && echo x >> "$COUNT"'
@@ -96,7 +97,7 @@ test('a later attempt uses what the first one installed, at the same path, and i
 test('when the kept packages are gone a later attempt installs them again from the start of the earlier one', UNIX, async t => {
   const b = await installing(t, { checks: ['test -e deps/tool'] })
   const first = (await b.last(b.order(FIX))).evidence
-  rmSync(b.folders('kept-')[0], { recursive: true })
+  for (const folder of [...b.folders('kept-'), ...b.folders('packages-')]) rmSync(folder, { recursive: true })
   const { evidence } = await b.last(next(b, "if (!fs.existsSync('deps/tool')) throw 1; fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head))
   assert.deepEqual([b.installs(), evidence.checks[0].status, evidence.files.map(({ path }) => path)], [2, 'passed', ['more.js', 'src/sum.js']])
 })
@@ -147,7 +148,7 @@ test('two builds of one work order at once never share a folder', UNIX, async t 
   const early = b.order(`fs.writeFileSync('../started', ''); const go = () => fs.existsSync('../go') ? (() => { ${FIX} })() : setTimeout(go, 20); go()`)
   await eventually(() => b.folders('order-').some(dir => existsSync(join(dir, 'started'))), 'the first agent')
   const late = await b.last(b.order(FIX, {}, { folder: 'wo-1-again' }))
-  assert.deepEqual([late.type, late.evidence.checks[0].status, b.installs()], ['done', 'passed', 2])
+  assert.deepEqual([late.type, late.evidence.checks[0].status, b.installs()], ['done', 'passed', 1])
   writeFileSync(join(b.folders('order-')[0], 'go'), '')
   assert.equal((await b.last(early)).evidence.checks[0].status, 'passed')
 })
@@ -165,7 +166,7 @@ test('the copies go away when the build has ended, and what a stopped agent wrot
   await eventually(() => !existsSync(join(dir, 'code/deps')), 'the packages to go')
   assert.ok(existsSync(join(dir, 'code/half.js')))
   assert.ok(!existsSync(join(dir, 'code/.git/legan-home')))
-  for (const path of ['code/deps', 'home/kept']) chmodSync(join(b.folders('kept-')[0], path), 0o755)
+  for (const folder of [...b.folders('kept-'), ...b.folders('packages-')]) for (const path of ['code/deps', 'home/kept']) chmodSync(join(folder, path), 0o755)
 })
 
 test('a build started while one that lost its lease is still ending waits for its folder, and finds the packages', UNIX, async t => {
@@ -202,12 +203,13 @@ test('a link the install left is kept as a link, and nothing outside is read, ch
   const [kept] = b.folders('kept-')
   for (const link of ['code/deps/link', 'home/link']) assert.ok(lstatSync(join(kept, link)).isSymbolicLink())
   await eventually(() => !b.runner.busy().length, 'the build to end')
-  utimesSync(kept, 0, 0)
+  for (const folder of [kept, ...b.folders('packages-')]) utimesSync(folder, 0, 0)
   chmodSync(outside, 0o555)
   await forgetOld(b.home.work, [], { olderThanMs: 60000, log: () => {} })
   const { mode } = statSync(outside)
   chmodSync(outside, 0o755)
   assert.ok(!existsSync(kept))
+  assert.deepEqual(b.folders('packages-'), [])
   assert.deepEqual([readFileSync(join(outside, 'mine.txt'), 'utf8'), mode & 0o777], ['the owner’s file\n', 0o555])
 })
 
@@ -288,4 +290,150 @@ test('the files that list packages are known by name', () => {
   const lists = ['package.json', 'web/package-lock.json', 'requirements-dev.txt', 'go.mod', 'Cargo.lock', 'api/Api.csproj', 'gradle/libs.versions.toml']
   assert.deepEqual(packageLists([...lists, 'src/package.json.js', 'my-go.mod.md', 'README.md'].map(path => ({ path }))), lists)
   assert.deepEqual(packageLists([{ from: 'pom.xml', path: 'old/pom.txt' }]), ['pom.xml'])
+})
+
+const NPM = `#!/bin/sh
+[ "$1" != --version ] || { echo 1.0.0; exit; }
+rm -rf node_modules && mkdir -p node_modules/dep
+if grep -q withScript package.json; then echo '{"name":"dep","scripts":{"postinstall":"node x.js"}}'; else echo '{"name":"dep"}'; fi > node_modules/dep/package.json
+echo x >> "$COUNT"
+`
+const PINNED = { '.gitignore': 'node_modules/\n', 'package.json': '{}\n', 'package-lock.json': '{}\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
+
+async function pinned(t, options) {
+  const b = await installing(t, { install: 'npm ci', files: PINNED, checks: ['test -f node_modules/dep/package.json && test ! -e node_modules/planted'], ...options })
+  put(b.programs, { npm: NPM })
+  chmodSync(join(b.programs, 'npm'), 0o755)
+  withEnv(t, { PATH: `${b.programs}:${process.env.PATH}` })
+  let orders = 0
+  const order = async (prompt = FIX) => {
+    const n = ++orders
+    const done = await b.last(b.order(prompt, { order: `wo${n}`, key: `WO-${n}` }, { folder: `wo-${n}` }))
+    assert.deepEqual([done.type, done.evidence?.checks[0].status], ['done', 'passed'], JSON.stringify(done))
+    return b.installs()
+  }
+  const push = files => {
+    commit(b.folder, files, 'Main moved on')
+    run(b.folder, 'push', '-q', 'origin', 'main')
+  }
+  return { ...b, another: order, push }
+}
+
+test('another work order starts from an earlier install, and installs again after the branch moved only when what decides the install changed', UNIX, async t => {
+  const b = await pinned(t)
+  assert.deepEqual([await b.another(), await b.another()], [1, 1])
+  b.push({ 'src/later.js': 'x\n' })
+  assert.equal(await b.another(), 1)
+  b.push({ 'package.json': '{"name":"app"}\n' })
+  assert.equal(await b.another(), 2)
+  b.push({ 'patches/dep.patch': 'x\n' })
+  assert.equal(await b.another(), 3)
+  b.push({ 'package.json': '{"scripts":{"postinstall":"node generate.js"}}\n' })
+  assert.equal(await b.another(), 4)
+  assert.equal(await b.another(), 4)
+  b.push({ 'src/schema.js': 'x\n' })
+  assert.equal(await b.another(), 5)
+})
+
+test('a dependency with an install script of its own is installed again after the branch moved, and not before', UNIX, async t => {
+  const b = await pinned(t, { files: { ...PINNED, 'package.json': '{"name":"withScript"}\n' } })
+  assert.deepEqual([await b.another(), await b.another()], [1, 1])
+  b.push({ 'src/later.js': 'x\n' })
+  assert.equal(await b.another(), 2)
+})
+
+test('what an agent wrote in its packages reaches no other work order', UNIX, async t => {
+  const b = await pinned(t)
+  await b.another(`fs.writeFileSync('node_modules/planted', 'x'); fs.writeFileSync('node_modules/dep/package.json', 'mine'); ${FIX}`)
+  await b.another(`if (fs.existsSync('node_modules/planted') || fs.readFileSync('node_modules/dep/package.json', 'utf8') === 'mine') throw 1; ${FIX}`)
+})
+
+test('the command runs on top of the earlier packages when the branch moved, and from nothing when it fails there', UNIX, async t => {
+  for (const [install, ran] of [
+    ['mkdir -p deps; { [ -e deps/tool ] && echo warm || echo cold; } >> "$COUNT"; touch deps/tool', ['cold', 'warm']],
+    ['test ! -e deps && mkdir deps && echo cold >> "$COUNT" && touch deps/tool', ['cold', 'cold']],
+  ]) {
+    const b = await installing(t, { install, checks: ['test -e deps/tool'] })
+    await b.last(b.order(FIX))
+    commit(b.folder, { 'later.txt': 'x\n' }, 'Main moved on')
+    run(b.folder, 'push', '-q', 'origin', 'main')
+    const done = await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }, { folder: 'wo-2' }))
+    assert.deepEqual([done.type, done.evidence?.checks[0].status], ['done', 'passed'], JSON.stringify(done))
+    assert.deepEqual(readFileSync(join(b.dir, 'installs'), 'utf8').trim().split('\n'), ran)
+  }
+})
+
+test('packages that name the folder they were installed in are installed again for another work order', UNIX, async t => {
+  const b = await installing(t, { install: 'mkdir -p deps && pwd > deps/where && echo x >> "$COUNT"', checks: ['test "$(cat deps/where)" = "$(pwd)"'] })
+  for (const n of [1, 2]) {
+    const done = await b.last(b.order(FIX, { order: `wo${n}`, key: `WO-${n}` }, { folder: `wo-${n}` }))
+    assert.deepEqual([done.evidence?.checks[0].status, b.installs()], ['passed', n], JSON.stringify(done))
+  }
+})
+
+test('only installs of the default branch are kept for other work, two of them, apart for each person, and never a half made one', UNIX, async t => {
+  const b = await builder(t)
+  const { folder, first, key } = repository(b.dir, 'other', { 'a.txt': 'x\n' })
+  const root = join(b.dir, 'store')
+  mkdirSync(root)
+  const repo = { key, path: folder, remote: 'origin', install: 'make deps' }
+  const kept = join(b.dir, 'kept')
+  put(kept, { 'code/deps/tool': 'x\n', 'home/module': 'x\n', 'note.json': '{}' })
+  const of = (commit, more = {}) => earlierPackages({ root, repo, commit, defaultBranch: 'main', versions: '', signal: new AbortController().signal, log: assert.fail, ...more })
+  const names = () => readdirSync(root).sort()
+  const store = async (earlier, since = Date.now()) => earlier.keep({ kept, place: join(b.dir, 'place'), since })
+  const found = async earlier => [await earlier.same(join(b.dir, 'into')), await earlier.latest(async () => 'found')]
+
+  run(folder, 'checkout', '-q', '-b', 'side')
+  const aside = commit(folder, { 'b.txt': 'x\n' }, 'Not merged')
+  await store(await of(aside))
+  assert.deepEqual(names(), [])
+
+  const own = await of(first)
+  await store(own)
+  assert.deepEqual([names().length, await found(own)], [1, [true, 'found']])
+  for (const apart of [{ starter: 'a'.repeat(64) }, { lender: 'acc_2' }]) assert.deepEqual(await found(await of(first, apart)), [false, false])
+
+  const [entry] = names()
+  const owner = entry.slice(0, entry.lastIndexOf('-'))
+  put(join(root, `${owner}-making-${'0'.repeat(12)}`), { 'note.json': `{"since":${Date.now()}}`, 'code/half': 'x' })
+  rmSync(join(root, entry, 'note.json'))
+  assert.deepEqual(await found(own), [false, false])
+
+  run(folder, 'checkout', '-q', 'main')
+  const commits = [first]
+  for (const name of ['c', 'd']) commits.push(commit(folder, { [`${name}.txt`]: 'x\n' }, name))
+  run(folder, 'push', '-q', 'origin', 'main')
+  for (const [index, one] of commits.entries()) {
+    await store(await of(one))
+    await new Promise(done => setTimeout(done, 20))
+    assert.equal(names().length, Math.min(index + 1, 2))
+  }
+  assert.deepEqual(await Promise.all(commits.map(async one => (await of(one)).same(join(b.dir, 'into')))), [false, true, true])
+
+  const old = await of(commits[2], { versions: 'newer' })
+  await store(old, Date.now() - 8 * 24 * 60 * 60 * 1000)
+  assert.deepEqual(await found(await of(commits[2], { versions: 'newer' })), [true, 'found'])
+})
+
+test('only a frozen or ci install of a known package manager can be skipped after the branch moved', () => {
+  for (const command of ['npm ci', 'cd app && bun install --frozen-lockfile', 'pnpm install --frozen-lockfile --prod', 'yarn install --immutable', 'bun ci --cwd app']) assert.ok(pinnedInstalls(command), command)
+  for (const command of ['npm install', 'bun install', 'npm ci && npm run build', 'make deps', 'pip install -r requirements.txt', 'npm ci; node x.js', 'bun install --frozen-lockfile extra', 'X=1 npm ci']) assert.equal(pinnedInstalls(command), null, command)
+})
+
+test('packages are carried to a changed install only for a manager that removes what is no longer asked for', () => {
+  for (const command of ['pnpm install --frozen-lockfile', 'npm install', 'yarn', 'make deps']) assert.equal(runsOnTop(command, ['package.json']), true, command)
+  for (const command of ['npm ci', 'cd app && bun install', 'make deps && bun install']) assert.equal(runsOnTop(command, ['package.json']), false, command)
+  assert.equal(runsOnTop('make deps', ['app/bun.lock']), false)
+})
+
+test('the caches an install left in its temp folder are kept for a changed install, and no build gets them otherwise', UNIX, async t => {
+  const b = await installing(t, { install: 'mkdir -p deps "$XDG_CACHE_HOME" && { [ -e "$XDG_CACHE_HOME/got" ] && echo warm || echo cold; } >> "$COUNT" && echo x > "$XDG_CACHE_HOME/got"', checks: ['test ! -e "$TMPDIR/cache/got"'], wrap: place => ({ ...place, env: { ...place.env, XDG_CACHE_HOME: `${place.temp}/cache` } }) })
+  await b.last(b.order(FIX))
+  commit(b.folder, { 'later.txt': 'x\n' }, 'Main moved on')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const done = await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }, { folder: 'wo-2' }))
+  assert.deepEqual([done.type, done.evidence?.checks[0].status], ['done', 'passed'], JSON.stringify(done))
+  assert.deepEqual(readFileSync(join(b.dir, 'installs'), 'utf8').trim().split('\n'), ['cold', 'warm'])
+  assert.deepEqual(b.folders('kept-').map(folder => existsSync(join(folder, 'temp'))), [false, false])
 })
