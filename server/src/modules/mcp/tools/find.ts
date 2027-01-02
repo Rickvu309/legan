@@ -61,7 +61,7 @@ function finder(db: Db, kinds: readonly Findable[]) {
       })
       const { answer } = await call.page(hits, keysOf(hits, words), hit => ({ text: hitLine(hit), data: shownHit(hit) }), PAGE)
       const { total, next } = answer.page ?? { total: hits.length, next: null }
-      return { ...answer, text: [`${total} found.`, answer.text, next && `There are more. Ask the same again with cursor ${next}`].filter(Boolean).join('\n') }
+      return { ...answer, text: [`${total + 1} found.`, answer.text, next && `There are more. Ask the same again with cursor ${next}`].filter(Boolean).join('\n') }
     },
   }
   return [find]
