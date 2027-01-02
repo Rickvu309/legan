@@ -27,6 +27,11 @@
 .fac-rv-by { margin-top: var(--space-0-5); font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .fac-rv-note { font-size: var(--text-sm); line-height: 20px; color: var(--body); white-space: pre-wrap; }
 .fac-rv-hint { font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-wrap: pretty; }
+.fac-rv-shots { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.fac-rv-shots li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); width: 132px; max-width: 100%; font-size: var(--text-xs); color: var(--muted); }
+.fac-rv-shots .ed-picture-frame { width: 100% !important; max-height: 96px; }
+.fac-rv-shot-name { display: flex; align-items: center; gap: var(--space-1); max-width: 100%; }
+.fac-rv-shot-name > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-rv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
 .fac-rv-head.is-said { align-items: baseline; justify-content: flex-start; }
 .fac-rv-who { font: var(--type-caption); color: var(--muted); }

@@ -7,6 +7,7 @@ import type { Factory, Lane } from './context.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { keepPicks, picks } from './githubReviews.ts'
 import { gapsOf } from './gaps.ts'
+import { MOST_PICTURES, ownPictures } from './pictures.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
 import { isLastFinished, stopDelivery, stopLater, stopPresses } from './unwanted.ts'
@@ -29,6 +30,7 @@ const reviewBody = z.object({
   github: picks.optional(),
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
+  pictures: z.array(z.string().min(1).max(64)).max(MOST_PICTURES).default([]),
 })
 const acceptBody = z.object({ requestId, mark: z.string().min(1).max(64) })
 const actionBody = z.object({ requestId })
@@ -108,6 +110,7 @@ export function createReviews(factory: Factory): Lane {
 
     const at = now()
     const reviewId = id('rvw')
+    const pictures = input.decision === 'changes_requested' ? await ownPictures(factory.files, tx, { workspace: accountId, person }, [...new Set(input.pictures)]) : []
     if (input.github && !openPull) throw new HttpError(409, 'feedback_changed', 'Choose items on an open pull request when requesting changes.')
     const githubCount = input.github && pull && await keepPicks(factory, tx, accountId, person, attempt, pull.number, reviewId, input.github)
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
@@ -120,6 +123,7 @@ export function createReviews(factory: Factory): Lane {
     const written: WorkReview = {
       ...(githubCount && { githubCount }),
       id: reviewId, project: order.project, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
+      ...(pictures.length && { pictures }),
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
     }

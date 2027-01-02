@@ -4558,7 +4558,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function sendable(tx: Tx, row: RunRow, { agents, version }: PollRequest, os: string | null, elsewhere: boolean) {
     if (row.work?.action !== 'build' || !row.inputs.length) return
     const why = cannotSee(holdsIn(row.account_id), row.agent, { agents, os, runnerVersion: version }, elsewhere)
-    row.inputs = row.inputs.map(({ withheld: _, ...file }) => (why ? { ...file, withheld: why } : file))
+    row.inputs = row.inputs.map(({ fileId, path }) => ({ fileId, path, ...(why && { withheld: why }) }))
     await tx.query('update runs_runs set inputs = $2 where id = $1', [row.id, JSON.stringify(row.inputs)])
   }
 

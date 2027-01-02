@@ -318,7 +318,9 @@ export type PullRequest = {
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
 
-export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
+export type ReviewPicture = { fileId: string; name: string }
+
+export type WorkFeedback = { attempt: number; note: string; unmet: string[]; pictures?: ReviewPicture[] }
 
 export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; unfinished?: true; prompt?: string }
 
@@ -492,7 +494,7 @@ export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsA
 
 export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; unfinished?: true; noReport?: true }
 
-export type PictureFrom = 'blueprint' | 'requirement' | 'work_order' | 'feedback'
+export type PictureFrom = 'change_request' | 'blueprint' | 'requirement' | 'work_order' | 'feedback'
 
 export type PictureLeft = 'missing' | 'not_picture' | 'too_large' | 'too_many' | 'agent' | 'runner' | 'elsewhere'
 
@@ -575,6 +577,7 @@ export type WorkReview = {
   githubCount?: number
   findings: ReviewFinding[]
   note: string
+  pictures?: ReviewPicture[]
   criteria: CriterionVerdict[]
   unproved: ReviewGap[]
   proposal: string | null

@@ -17,6 +17,7 @@ Object.assign(globalThis, {
 })
 const standIns = new Map([
   ['/design-system/index.ts', 'export const toast = text => { globalThis.reopenToasts.push(text) }, confirmDialog = async () => true, useHotkey = () => {}, statusLabel = id => id'],
+  ['/factory/tests/evidence.ts', 'export const useEvidence = () => ({ files: [], ready: [], uploading: false, failed: false }), forgetEvidence = () => {}'],
   ['/factory/api.ts', 'export const factoryApi = () => globalThis.reopenApi'],
 ])
 const hooks = registerHooks({

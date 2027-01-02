@@ -80,14 +80,14 @@ export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId,
     if (attempt && review.decision === 'accepted' && delivered.has(attempt.id)) for (const item of attempt.github ?? []) if (item.count) accepted.add(item.review)
     if (attempt && review.decision === 'changes_requested') {
       if (review.githubCount && !accepted.has(review.id) && (!starter || review.by === starter)) github.push(review.id)
-      const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
+      const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled), ...(review.pictures?.length && { pictures: review.pictures }) })
       latest ??= { ...said(NONE), review: review.id }
-      if (!review.githubCount || review.note || review.criteria.some(one => one.verdict !== 'met')) requests.push({ asked: said(NONE), open: said(metSince) })
+      if (!review.githubCount || review.note || review.pictures?.length || review.criteria.some(one => one.verdict !== 'met')) requests.push({ asked: said(NONE), open: said(metSince) })
     }
     for (const { id, verdict } of review.criteria) if (verdict === 'met') metSince.add(id)
   }
   requests.reverse()
-  return { ...(github.length && { github }), ...(latest && { latest }), asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet }) => note.trim() || unmet.length) }
+  return { ...(github.length && { github }), ...(latest && { latest }), asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet, pictures }) => note.trim() || unmet.length || pictures) }
 }
 
 export type CheckResult = Pick<WorkCheck, 'name' | 'command' | 'status' | 'exitCode' | 'reason'> & { log: string | null }

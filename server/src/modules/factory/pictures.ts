@@ -1,5 +1,5 @@
-import { parseId, type AccountId, type FileId, type Tx } from '../../platform/index.ts'
-import type { AttemptPicture, Block, Feedback, FeedbackTheme, MaxPictureBytes, PictureFrom, PictureLeft } from '../../../../shared/index.ts'
+import { HttpError, parseId, type AccountId, type FileId, type Tx } from '../../platform/index.ts'
+import type { AttemptPicture, Block, Feedback, FeedbackTheme, MaxPictureBytes, PictureFrom, PictureLeft, ReviewPicture, WorkFeedback } from '../../../../shared/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { safeName, type RunFile, type RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -41,9 +41,10 @@ async function fromCustomers(records: Pick<WorkspaceHandle, 'list'>, tx: Tx, acc
 
 type Reads = { records: Pick<WorkspaceHandle, 'list'>; files: Pick<FilesHandle, 'openIn' | 'metas'> }
 
-export async function picturesOf({ records, files }: Reads, tx: Tx, reader: { workspace: AccountId; person: AccountId }, inputs: AttemptInputs, blocked: PictureLeft | null): Promise<AttemptPicture[]> {
+export async function picturesOf({ records, files }: Reads, tx: Tx, reader: { workspace: AccountId; person: AccountId }, inputs: AttemptInputs, asked: readonly WorkFeedback[], blocked: PictureLeft | null): Promise<AttemptPicture[]> {
   const { order, blueprint, requirements, body } = inputs
   const named = [
+    ...asked.toReversed().flatMap(({ attempt, pictures = [] }) => pictures.map((one): Found => ({ from: 'change_request', key: `attempt ${attempt}`, where: 'Picture with the change request', alt: '', file: one.fileId }))),
     ...inBody(blueprint.body, 'blueprint', blueprint.key, heading => `Design for the blueprint ${heading ?? oneLine(blueprint.title)}`),
     ...requirements.flatMap(item => inBody(item.body, 'requirement', item.key, heading => `Picture for the requirement ${heading ?? oneLine(item.title)}`)),
     ...inBody(body, 'work_order', order.key, heading => `Picture in the work order ${order.key}${heading ? `, under ${heading}` : ''}`),
@@ -73,6 +74,18 @@ export function asTaken(pictures: readonly AttemptPicture[] | undefined, { input
   return pictures?.map(({ left, ...one }) => {
     const why = one.fileId && sent.has(one.fileId) ? sent.get(one.fileId) : left
     return { ...one, ...(why && { left: why }) }
+  })
+}
+
+export async function ownPictures(files: Reads['files'], tx: Tx, reader: { workspace: AccountId; person: AccountId }, asked: readonly string[]): Promise<ReviewPicture[]> {
+  if (!asked.length) return []
+  const ids = asked.flatMap(id => parseId('file', id) ?? [])
+  const open = await files.openIn(tx, reader, ids)
+  const metas = await files.metas(tx, reader.workspace, ids)
+  return asked.map(fileId => {
+    const meta = open.has(fileId as FileId) ? metas.get(fileId as FileId) : undefined
+    if (!meta || !TAKEN.has(meta.contentType)) throw new HttpError(422, 'picture_not_found', 'One of the pictures can’t be used. Remove it and add it again.')
+    return { fileId, name: meta.name }
   })
 }
 

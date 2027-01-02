@@ -276,7 +276,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const written = prepared?.written
     if (written instanceof HttpError) throw written
     if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
-    const pictures = await picturesOf({ records, files }, tx, { workspace: accountId, person }, inputs, cannotSee(holdsFor(platform.config, accountId), target.agent, { agents: computer?.data?.agents ?? [], os: computer?.data?.os ?? null, runnerVersion: computer?.data?.runnerVersion ?? null }, target.accountMachine !== target.machine))
+    const pictures = await picturesOf({ records, files }, tx, { workspace: accountId, person }, inputs, open, cannotSee(holdsFor(platform.config, accountId), target.agent, { agents: computer?.data?.agents ?? [], os: computer?.data?.os ?? null, runnerVersion: computer?.data?.runnerVersion ?? null }, target.accountMachine !== target.machine))
     const told = { inputs, pictures, resolving: !!onto?.resolve, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
     const leftBehind = goesOn?.attempt.n ?? previous
     const fallback = onto ? { onto, ...(leftBehind && { leftBehind }) } : {}

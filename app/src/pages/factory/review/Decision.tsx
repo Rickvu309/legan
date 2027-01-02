@@ -9,7 +9,8 @@ import { GithubPicker } from './Github.tsx'
 import { TargetNote } from '../target/BuildWith.tsx'
 import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
-import { UNFINISHED, type ReviewState } from './useReview.ts'
+import { AskedPictures, ShotPicker, addShots } from './Shots.tsx'
+import { SHOTS_UPLOADING, SHOT_FAILED, UNFINISHED, type ReviewState } from './useReview.ts'
 import { checksOf } from '../gaps.ts'
 import { verdictsOf } from './draft.ts'
 import { barShort, gapWords, plural, sentBack, verdictShort } from './words.ts'
@@ -66,22 +67,26 @@ function NextNote({ review: { builds, next, draft } }: { review: ReviewState }) 
 }
 
 function RequestStep({ review }: { review: ReviewState }) {
-  const { attempt, draft, set, problem, press, close, confirm } = review
+  const { attempt, draft, set, shots, problem, press, close, confirm } = review
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus({ preventScroll: true }), [])
   const sent = sentBack(verdictsOf(attempt.criteria, draft))
-  const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change || review.github.pick ? null : review.changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.'
+  const missing = draft.change?.unfinished ? UNFINISHED : shots.uploading ? SHOTS_UPLOADING : shots.failed ? SHOT_FAILED : draft.note.trim() || review.unmet > 0 || draft.change || review.github.pick ? null : review.changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.'
   return (
     <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
       event.preventDefault()
       confirm()
     }}>
-      <div className="fac-rv-step-fields">
+      <div className="fac-rv-step-fields" onPaste={event => {
+        if (!event.clipboardData.files.length) return
+        event.preventDefault()
+        addShots(shots, event.clipboardData.files)
+      }}>
         <Field label="What should change?" description={review.changesOnly ? 'Your note comes first and appears on the pull request. It’s optional if you choose GitHub items.' : sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
           <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
         </Field>
         {review.changesOnly && <GithubPicker github={review.github} />}
-        <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
+        <div className="fac-rv-extras"><ShotPicker shots={shots} /><Change review={review} /><Lesson review={review} /></div>
       </div>
       <Problem text={problem} />
       {missing && !problem && <p className="fac-rv-hint">{missing}</p>}
@@ -135,6 +140,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
       {review.problem && <Problem text={review.problem} />}
       {decided.githubCount && <p className="fac-rv-hint">You chose {decided.githubCount} GitHub {decided.githubCount === 1 ? 'item' : 'items'} for the next attempt.</p>}
       {decided.note && <p className="fac-rv-note">{decided.note}</p>}
+      <AskedPictures pictures={decided.pictures} />
       {accepted && decided.unproved.length > 0 && (
         <div className="fac-rv-unproved">
           <h3>Not proved</h3>

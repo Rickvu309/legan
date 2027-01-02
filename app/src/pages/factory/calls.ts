@@ -20,6 +20,7 @@ export const VERSION_CHANGED = 'This version changed since you opened it. Read i
 
 export type ReviewRequest = WithRequestId & {
   github?: FeedbackPick
+  pictures?: string[]
   after: string | null
   decision: WorkReview['decision']
   acceptUnproved: boolean

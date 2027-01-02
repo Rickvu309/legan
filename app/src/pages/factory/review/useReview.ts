@@ -7,6 +7,7 @@ import { stageIs } from '../kit/stages.ts'
 import { useGithub } from './useGithub.ts'
 import { useHold } from '../attempts/hold.ts'
 import type { NextBuild } from './nextBuild.ts'
+import { forgetEvidence, useEvidence, type EvidenceControl } from '../tests/evidence.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
 import { builtAgainSince, lastFinished, laterWords, stopWords } from './lastFinished.ts'
 import { REVIEW_UNREACHABLE, usePress, type Press } from './press.ts'
@@ -52,9 +53,12 @@ export type ReviewState = {
   builds: boolean
   next: NextBuild | null
   changesOnly: boolean
+  shots: EvidenceControl
 }
 
 export const UNFINISHED = 'Add your new text to the review first, or remove it.'
+export const SHOTS_UPLOADING = 'Wait until the pictures are uploaded.'
+export const SHOT_FAILED = 'Remove the picture that didn’t upload first.'
 
 const ACCEPT_WITHOUT = { title: 'Accept without your new text?', body: 'The new text you wrote goes only with a request for changes. Accepting drops it.', confirm: 'Accept without it' }
 
@@ -81,6 +85,8 @@ export const useSpecs = (): { requirements: Requirement[]; blueprints: Blueprint
 export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void, versionsComplete: boolean, next: NextBuild | null = null): ReviewState {
   const reviews = useReviews(order.id)
   const [draft, set, clear] = useReviewDraft(attempt.id)
+  const shotsKey = `review:${attempt.id}`
+  const shots = useEvidence(shotsKey)
   const [sent, setSent] = useState<WorkReview | null>(null)
   const [again, setAgain] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -130,6 +136,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     const choice = {
       decision,
       ...(decision === 'changes_requested' && github.pick && { github: github.pick }),
+      ...(decision === 'changes_requested' && shots.ready.length && { pictures: shots.ready.map(file => file.fileId) }),
       note: decision === 'accepted' ? draft.acceptNote : draft.note,
       criteria: verdicts,
       ...(decision === 'changes_requested' && draft.change && { change: { ...draft.change, title: draft.change.title.trim() } }),
@@ -147,6 +154,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
       setSent(review)
       setAgain(false)
       clear()
+      if (decision === 'changes_requested') forgetEvidence(shotsKey)
       if (stopped) setProblem(`Your request is saved, and attempt ${order.attempts + 1} didn’t start. ${stopped}`)
       if (decision === 'changes_requested' && (!build || stopped)) return void toast(`Changes requested on attempt ${attempt.n}`)
       toast(build ? `Building attempt ${order.attempts + 1}` : `Attempt ${attempt.n} accepted`)
@@ -169,6 +177,8 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const ask = (build: boolean) => {
     if (held) return
     if (draft.change?.unfinished) setProblem(UNFINISHED)
+    else if (shots.uploading) setProblem(SHOTS_UPLOADING)
+    else if (shots.failed) setProblem(SHOT_FAILED)
     else if (!draft.note.trim() && !unmet && !draft.change && !github.pick) setProblem(changesOnly ? 'Write a note or choose an item from GitHub.' : 'Say what should change, or mark a criterion not met.')
     else if (build && next?.gate.waits) wait()
     else void send('changes_requested', build)
@@ -188,7 +198,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
   return {
     github, openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
-    order, attempt, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
+    order, attempt, shots, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
     reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press: held ? { ...press, busy: true } : press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm, changesOnly, builds, next,
     sendOnly: () => { if (judging && !press.busy) ask(false) },
     close: () => {

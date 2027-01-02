@@ -18,6 +18,22 @@ export default {
 type Story = StoryObj
 
 const PATH = '/work-order/WO-7/review'
+
+async function drawn(words: string): Promise<File> {
+  const canvas = document.createElement('canvas')
+  Object.assign(canvas, { width: 480, height: 300 })
+  const pen = canvas.getContext('2d')!
+  pen.fillStyle = '#dbe7e4'
+  pen.fillRect(0, 0, 480, 300)
+  pen.fillStyle = '#0f5132'
+  pen.fillRect(160, 180, 160, 44)
+  pen.fillStyle = '#112233'
+  pen.font = '24px sans-serif'
+  pen.textAlign = 'center'
+  pen.fillText(words, 240, 130)
+  const blob = await new Promise<Blob>(done => canvas.toBlob(made => done(made!), 'image/png'))
+  return new File([blob], 'here.png', { type: 'image/png' })
+}
 const online = () => {
   Object.assign(standIn, { reachable: true, waitMs: 0 })
   return () => void Object.assign(standIn, { reachable: true, waitMs: 0 })
@@ -324,6 +340,22 @@ export const WorstAt390: Story = {
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-review--worst', found => found.querySelector('.fac-rv-switch'))
     await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+export const ChangeWithPicture: Story = {
+  ...story(clean),
+  name: 'A change request with a picture',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Make this button bigger.')
+    await userEvent.upload(decision.getByLabelText('Pictures for the change request'), await drawn('Make this button bigger'))
+    await expect(await decision.findByRole('button', { name: 'Open picture: here.png' })).toBeVisible()
+    await expect(decision.getByText('The agent gets them with your note. They don’t go on the pull request.')).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: 'Send only' }))
+    await waitFor(() => expect(getState().workReviews?.at(-1)?.pictures?.length).toBe(1))
+    await waitFor(() => expect(c.getAllByRole('button', { name: 'Open picture: Picture' })[0]).toBeVisible())
   },
 }
 

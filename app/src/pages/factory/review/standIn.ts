@@ -27,7 +27,7 @@ function frozen({ kind, of }: SpecProposal): number {
   return freeze(kind, record, pins, 'proposal')
 }
 
-export function reviewAttempt(id: string, { decision, note, criteria, github, change, lesson, acceptUnproved, changesShown, checkedAt = null }: ReviewRequest): WorkReview {
+export function reviewAttempt(id: string, { decision, note, pictures, criteria, github, change, lesson, acceptUnproved, changesShown, checkedAt = null }: ReviewRequest): WorkReview {
   const attempt = getState().workAttempts?.find(item => item.id === id)
   if (!attempt) throw missing()
   if ((attempt.evidence?.again?.at ?? null) !== checkedAt) throw refusal(409, 'checks_changed', 'The checks ran again meanwhile. Read their results, then decide.')
@@ -36,6 +36,7 @@ export function reviewAttempt(id: string, { decision, note, criteria, github, ch
   const facts = { order: attempt.order, attempt: id, project: attempt.project, at: nowISO(), decidedAt: null }
   const review: WorkReview = {
     id: uid('rvw'), order: attempt.order, attempt: id, n: (getState().workReviews ?? []).filter(item => item.order === attempt.order).length + 1, decision, note, criteria, unproved,
+    ...(pictures && { pictures: pictures.map(fileId => ({ fileId, name: 'Picture' })) }),
     ...(github && { githubCount: github.ids.length }),
     findings: [...(decision === 'changes_requested' && (note || github || criteria.some(item => item.verdict !== 'met')) ? ['defect' as const] : []), ...(change ? ['changed_understanding' as const] : []), ...(lesson ? ['lesson' as const] : [])],
     proposal: change ? uid('prp') : null, guidance: lesson ? uid('gdn') : null, at: facts.at, by: getState().session.me,

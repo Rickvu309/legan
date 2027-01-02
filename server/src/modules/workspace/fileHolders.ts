@@ -4,7 +4,7 @@ import type { Reader, WorkspaceRecord } from './index.ts'
 import { PLACE_FIELDS } from './recordAccess.ts'
 import { fieldsSql, visibleIn } from './visible.ts'
 
-const FACTORY = { blueprints: 'factory', requirements: 'factory', workOrders: 'factory', feedbackThemes: 'factory', factoryRevisions: 'factory', workAttempts: 'factory' } as const
+const FACTORY = { blueprints: 'factory', requirements: 'factory', workOrders: 'factory', feedbackThemes: 'factory', factoryRevisions: 'factory', workAttempts: 'factory', workReviews: 'factory' } as const
 const KINDS = { issues: 'issue', projects: 'project', documents: 'document', feedback: 'feedback', testResults: 'testResult', ...FACTORY } as const
 export type FileHolder = { kind: typeof KINDS[keyof typeof KINDS]; id: string; isOpen: boolean }
 type Row = Omit<WorkspaceRecord, 'rev'> & { rev: string; issue: string | null; files: unknown[] }
@@ -21,7 +21,7 @@ const collections = Object.keys(KINDS).concat('activity').map(name => `'${name}'
 
 export const HOLDERS_SQL = `select collection, id, rev, deleted, ${fieldsSql(3)} as data,
     case when collection = 'activity' then data ->> 'issue' end as issue,
-    case when collection = 'projects' then ${listed} || ${loose} when collection = 'activity' then ${attached} when collection in (${drafts}) then ${pictures} when collection = 'workAttempts' then ${given} else ${listed} end as files
+    case when collection = 'projects' then ${listed} || ${loose} when collection = 'activity' then ${attached} when collection in (${drafts}) then ${pictures} when collection in ('workAttempts', 'workReviews') then ${given} else ${listed} end as files
   from workspace_records
   where account_id = $1 and not deleted and collection in (${collections}) and ${anywhere} ?| $2::text[]`
 

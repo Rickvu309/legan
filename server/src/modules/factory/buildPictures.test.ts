@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Block, Feedback, WorkOrder } from '../../../../shared/index.ts'
+import type { Block, Feedback, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { setupBuilds } from './testing/builds.ts'
+import { evidence, setupBuilds } from './testing/builds.ts'
 import { factoryMember } from './testing/twoPeople.ts'
 
 const SEEING = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet', takesPictures: true }]
@@ -135,6 +135,25 @@ test('a picture over 10 MB is left out and named, and the others are given', asy
   assert.equal(spec.inputs.some(input => input.fileId === huge), false)
   assert.equal(spec.inputs.length, 3)
   assert.deepEqual((await s.attempt(1)).pictures?.filter(one => one['left']).map(one => [one['name'], one['left']]), [['huge.png', 'too_large']])
+})
+
+test('a picture added to a change request is given to the next attempt, first, and kept with the request', async () => {
+  const s = await studio()
+  const first = await s.build('one')
+  await s.t.desk.report(first, [{ seq: 1, type: 'done', text: 'Built.', files: [], evidence: evidence({ branch: first.work && 'branch' in first.work ? first.work.branch! : '' }) }])
+  const spot = await upload(s.t, s.t.person, 'here.png', png('the spot'))
+  const ask = (requestId: string, pictures: string[]) => s.t.call<{ review: WorkReview }>(s.t.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId, after: null, decision: 'changes_requested', changesShown: true, note: 'Make this button bigger.', pictures })
+  const stranger = await s.t.someone('stranger@example.com', 'elsewhere')
+  const refused = await ask('theirs', [await upload(s.t, stranger, 'private.png', png('private'))])
+  assert.deepEqual([refused.status, refused.body.error?.code], [422, 'picture_not_found'])
+  const asked = await ask('mine', [spot])
+  assert.equal(asked.status, 200, JSON.stringify(asked.body))
+  assert.deepEqual(asked.body.review.pictures, [{ fileId: spot, name: 'here.png' }])
+  const spec = await s.build('two')
+  assert.deepEqual(spec.inputs[0], { fileId: spot, path: 'pictures/1-here.png' })
+  assert.match(spec.prompt, /1-here\.png: Picture with the change request\n/)
+  const attempt = await s.attempt(2)
+  assert.deepEqual(attempt.pictures?.[0] && [attempt.pictures[0]['from'], attempt.pictures[0]['fileId']], ['change_request', spot])
 })
 
 test('a teammate sees the design on a blueprint, and a private file of theirs cannot be put on one', async () => {
