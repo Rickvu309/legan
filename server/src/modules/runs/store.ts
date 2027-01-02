@@ -2072,6 +2072,19 @@ export async function workOn(tx: Tx, accountId: AccountId, about: WorkAbout): Pr
   return rows
 }
 
+async function textsFrom(accountId: AccountId, turns: readonly RunId[], tx: Queryable): Promise<{ run: RunId; behind: RunId }[]> {
+  return (await tx.query<{ run: RunId; behind: RunId }>(
+    `select r.id as run, came.behind from runs_runs r cross join lateral (
+       select unnest(r.read_runs) as behind
+       union select place ->> 'run' from jsonb_array_elements(r.quote) as place
+       union select input ->> 'broughtBy' from jsonb_array_elements(r.inputs) as input
+       union select input ->> 'textFrom' from jsonb_array_elements(r.inputs) as input
+       union select made.run_id from jsonb_array_elements(r.inputs) as input join runs_artifacts made on made.file_id = input ->> 'fileId' where not input ?| array['document', 'project']
+     ) as came where r.account_id = $1 and r.id = any($2) and came.behind is not null`,
+    [accountId, turns],
+  )).rows
+}
+
 export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
   const { db, clock } = platform
@@ -2878,20 +2891,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   type Behind = Given & { behind: readonly string[] }
-
-  async function textsFrom(accountId: AccountId, turns: readonly RunId[], tx: Queryable): Promise<{ run: RunId; behind: RunId }[]> {
-    const { rows } = await tx.query<{ run: RunId; behind: RunId }>(
-      `select r.id as run, came.behind from runs_runs r cross join lateral (
-         select unnest(r.read_runs) as behind
-         union select place ->> 'run' from jsonb_array_elements(r.quote) as place
-         union select input ->> 'broughtBy' from jsonb_array_elements(r.inputs) as input
-         union select input ->> 'textFrom' from jsonb_array_elements(r.inputs) as input
-         union select made.run_id from jsonb_array_elements(r.inputs) as input join runs_artifacts made on made.file_id = input ->> 'fileId' where not input ?| array['document', 'project']
-       ) as came where r.account_id = $1 and r.id = any($2) and came.behind is not null`,
-      [accountId, turns],
-    )
-    return [...rows, ...await rules.brings?.wordsIn(tx, accountId, turns) ?? []]
-  }
 
   async function withBehind(accountId: AccountId, runIds: readonly string[], tx: Queryable): Promise<Behind[]> {
     const rows: Behind[] = []

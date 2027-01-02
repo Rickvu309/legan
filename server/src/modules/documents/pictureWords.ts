@@ -20,6 +20,7 @@ const isPicture = (block: Block): block is Picture => block.type === 'picture'
 const oneLine = (text: string): string => nfc(withoutControls(text)).replace(/\s+/g, ' ').trim()
 const altOf = (picture: Picture): string => (typeof picture.alt === 'string' ? oneLine(picture.alt) : '')
 const bare = (text: string): string => oneLine(text.replace(/\\(.)/g, '$1'))
+const withoutCode = (line: string): string => line.replace(/<code>.*?<\/code>/g, '').replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '')
 const inlineCodeOf = (block: Block): string[] => {
   const runs = block.type === 'table' ? tableRuns(block).flat(2) : 'text' in block && block.type !== 'code' ? blockRuns(block) : []
   return runs.flatMap(({ text, code }) => (code ? [text] : []))
@@ -119,7 +120,7 @@ export function heldPictures(markdown: string, previous: readonly Block[]): { ma
       const inside = mentioned(text, places)
       if (!inside) return line
       own ??= oneLine(previous.flatMap(inlineCodeOf).join('\n'))
-      if (own.includes(inside)) own = own.replace(inside, () => '')
+      if (own.includes(inside) && !bare(withoutCode(line)).includes(inside)) own = own.replace(inside, () => '')
       else problems.push(`${shortened(inside, QUOTED_MOST)} stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it.`)
       return line
     }

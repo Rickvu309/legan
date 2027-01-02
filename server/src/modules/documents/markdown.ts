@@ -360,11 +360,17 @@ function contentKey(b: Block | Draft): string {
 type Segment = { node: RootContent; at: number; text: string; number: number }
 
 function segmentsOf(tree: Root, source: string): Segment[] {
-  const textOfNode = ({ position }: RootContent | List['children'][number]) => source.slice(position?.start.offset, position?.end.offset).trimEnd()
+  const textOfNode = ({ position }: RootContent | List['children'][number]) => withoutEnd(source.slice(position?.start.offset, position?.end.offset))
   return tree.children.flatMap((node): Segment[] => {
     if (node.type !== 'list') return [{ node, at: 0, text: textOfNode(node), number: 0 }]
     return node.children.map((item, at) => ({ node, at, text: textOfNode(item), number: node.ordered ? (node.start ?? 1) + at : 0 }))
   })
+}
+
+function withoutEnd(text: string): string {
+  let end = text.length
+  while (end && ' \t\n'.includes(text.charAt(end - 1))) end--
+  return text.slice(0, end)
 }
 
 const stepText = (text: string) => `\0step${text.replace(/^\d+[.)]/, '')}`
@@ -380,7 +386,7 @@ function cameAs({ node, text, number }: Segment): string {
 function wasGivenAs({ block, text }: Piece, charts: boolean): string {
   if (block.type === 'picture') return pictureText(block)
   if (block.type === 'table' && reportChartIn(block) && !charts) return '\0chart'
-  return block.type === 'ol' ? stepText(nfc(text).trimEnd()) : nfc(text).trimEnd()
+  return block.type === 'ol' ? stepText(withoutEnd(nfc(text))) : withoutEnd(nfc(text))
 }
 
 function formattedFirst(given: readonly Piece[], texts: readonly string[], { same, instead }: InOrder): Map<number, number> {
@@ -418,7 +424,7 @@ function sameContent(left: ReadonlySet<number>, previous: DocumentBody): (key: s
   }
 }
 
-function startingAt(block: Extract<Block, { type: 'ol' }>, number: number, given: number): Block {
+function startingAt(block: Extract<Block, { type: 'ol' }>, number: number, given: number | null): Block {
   if (number === (block.start ?? 1) || (block.start !== undefined && number === given)) return block
   const { start: _start, ...rest } = block
   return { ...rest, ...(number > 1 && number <= LIMITS.listStart && { start: number }) }
@@ -485,7 +491,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
     const { segment = 0, from } = found[at] ?? {}
     const isFirst = walk.out[at - 1]?.type !== 'ol'
     const kept = from === undefined ? undefined : previous[from]
-    if (kept?.type === 'ol' && draft.type === 'ol' && isFirst) return startingAt(kept, draft === kept ? segments[segment]?.number ?? 1 : draft.start ?? 1, given[from ?? 0]?.number ?? 1)
+    if (kept?.type === 'ol' && draft.type === 'ol' && isFirst) return startingAt(kept, draft === kept ? segments[segment]?.number ?? 1 : draft.start ?? 1, previous[(from ?? 0) - 1]?.type === 'ol' ? null : given[from ?? 0]?.number ?? 1)
     if (kept) return kept
     const id = fresh()
     taken.add(id)

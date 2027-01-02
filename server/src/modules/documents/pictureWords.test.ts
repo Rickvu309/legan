@@ -60,3 +60,10 @@ test('an answer about pictures stays short, also when several lines are wrong an
     assert.ok(problems.length > 0 && problems.join(' ').length < 2_000)
   }
 })
+
+test('the words of a picture may stand in inline code where they stood before, and nowhere else in a line', () => {
+  const held: Block[] = [...pictures(['map']), { id: 'b', type: 'p', text: '[Picture: map]', html: '<code>[Picture: map]</code>' }]
+  const problemsOf = (line: string) => heldPictures(line, held).problems.length
+  assert.deepEqual(['see `[Picture: map]`', 'see ``[Picture: map]``', 'see <code>[Picture: map]</code>'].map(problemsOf), [0, 0, 0])
+  assert.deepEqual(['see [Picture: map]', '`x` [Picture: map] `y`', '`[Picture: map]` [Picture: map]'].map(problemsOf), [1, 1, 1])
+})

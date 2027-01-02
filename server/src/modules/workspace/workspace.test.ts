@@ -1079,7 +1079,7 @@ test('a check before work starts also counts deleted documents', async () => {
   const refs = ['memo', 'other', 'unknown-id'].map((id, index) => ({ id, at: platform.clock.now(), index }))
   const changes = [put('documents', 'memo', { title: 'Memo' }), put('documents', 'other', { title: 'Other' }), del('documents', 'memo')]
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', changes)), ['applied', 'applied', 'applied'])
-  assert.deepEqual(await ws.closedRefs(a, refs), [])
+  assert.deepEqual(await ws.closedRefs(a, [...refs, { id: 'other', at: new Date(-1), index: 4 }]), [])
   const all = { includeDeletedDocuments: 'ifAllDeleted' as const }
   assert.deepEqual(await ws.closedRefs(a, refs, all), [])
   const unknown = { id: ws.unknownOrigin, at: platform.clock.now(), index: 3 }

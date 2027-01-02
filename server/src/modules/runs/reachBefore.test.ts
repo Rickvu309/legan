@@ -55,17 +55,18 @@ test('the turns before each run, and what they reach, are the same as when each 
 })
 
 test('the work grows with the runs and not with their square, in many short chats and in one long one', () => {
-  for (const chats of [1, 500]) {
+  const marked = 'run_2500' as RunId
+  for (const chats of [1, 500]) for (const step of [1, -1]) {
     let looked = 0
     const rows = Array.from({ length: 5_000 }, (_, at) => ({
-      id: `run_${at}` as RunId, session_id: `ses-${at % chats}`, without: [], behind: at ? [`run_${at - 1}`] : [],
+      id: `run_${at}` as RunId, session_id: `ses-${at % chats}`, without: [], behind: [`run_${at - step}`].filter(id => id !== 'run_-1' && id !== 'run_5000'),
       get n() {
         looked++
         return String(at + 1)
       },
     }))
-    const reached = turnsBefore(rows).reaching(({ session_id: chat, behind }) => chat === 'ses-0' && behind[0] === 'run_2499', ({ behind }) => behind)
-    assert.equal(reached.size, 2_500)
-    assert.ok(looked < rows.length * 100, `${chats} chats: ${looked} looks`)
+    const reached = turnsBefore(rows).reaching(({ id }) => id === marked, ({ behind }) => behind)
+    assert.equal(reached.size, step < 0 ? 5_000 : 2_500)
+    assert.ok(looked < rows.length * 100, `${chats} chats, ${step}: ${looked} looks`)
   }
 })

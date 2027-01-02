@@ -698,10 +698,10 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
     await readGivenAgain(q, accountId, ids),
   ]
   const lastAgain = new Map<string, number>()
-  for (const { id, at } of again) lastAgain.set(id, Math.max(at.getTime(), lastAgain.get(id) ?? 0))
+  for (const { id, at } of again) lastAgain.set(id, Math.max(at.getTime(), lastAgain.get(id) ?? -Infinity))
   const countDeleted = includeDeletedDocuments === true || (includeDeletedDocuments === 'ifAllDeleted' && !ids.some(id => deletions?.get(id) === false))
   return refs.flatMap(ref => {
-    const isOld = ref.at.getTime() < (lastAgain.get(ref.id) ?? 0)
+    const isOld = ref.at.getTime() < (lastAgain.get(ref.id) ?? -Infinity)
     const deleted = countDeleted && deletions?.get(ref.id) === true
     return isOld || deleted || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || deleted || gone.has(ref.id), again: isOld }] : []
   })

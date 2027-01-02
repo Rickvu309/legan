@@ -120,3 +120,16 @@ test('Legan’s result gives the steps their numbers, and a version from before 
   await s.ok(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'back' })
   assert.equal(JSON.stringify(await body()), old)
 })
+
+test('a step that becomes the first of its list shows the number that was written, whatever start it holds unseen', () => {
+  const held: DocumentBody = [{ id: 'a', type: 'ol', text: 'x' }, { id: 'b', type: 'ol', text: 'y', start: 35 }]
+  const saved = read('2. y\n', held)
+  assert.deepEqual(saved, [{ id: 'b', type: 'ol', text: 'y', start: 2 }])
+  assert.equal(blocksToMarkdown(saved), '2. y\n')
+  assert.deepEqual(read('1. x\n2. y\n', held), held)
+})
+
+test('a space that does not break, put at the end of a line or taken away, is a change', () => {
+  const [plain, spaced] = ['x', 'x\u00a0'].map(text => [{ id: 'a', type: 'p', text }] as DocumentBody)
+  assert.deepEqual([read('x\u00a0\n', plain!), read('x\n', spaced!)].map(([block]) => block && 'text' in block && block.text), ['x\u00a0', 'x'])
+})

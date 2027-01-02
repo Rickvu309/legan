@@ -207,3 +207,15 @@ test('a start of a connected agent without a message names it on the run and kee
   assert.deepEqual(shown?.startedBy, agent)
   assert.doesNotMatch((await s.claimed(run.id)).prompt, /connected to Legan wrote/)
 })
+
+test('a connected answer requires a fresh web permission on an outside issue', async () => {
+  const { s, me, asks } = await setup()
+  await s.issue('MAIL', { outside: true })
+  await s.records.allowWeb(me, 'MAIL', { requestId: 'yes', allowed: true })
+  const task = await s.given({ sessionId: 'task', issueId: 'MAIL', message: 'Plan the move' })
+  assert.equal(task.web, true)
+  await asks(task.id, task.leaseToken, 'Which floor?')
+  const agent = { id: 'grant-helper', name: 'Helper' }
+  const next = await s.runs.answer(me, task.id as RunId, { startedBy: me, text: 'The third', writtenBy: { by: 'connection', agent } })
+  assert.equal(next.web, false)
+})

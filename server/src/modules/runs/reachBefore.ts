@@ -22,16 +22,22 @@ export function turnsBefore<Row extends Turn>(rows: readonly Row[]) {
     },
 
     reaching(isMarked: (turn: Row) => boolean, behind: (turn: Row) => readonly string[] = () => []): ReadonlySet<string> {
-      const marked = new Set(inOrder.filter(turn => isMarked(turn) || behind(turn).some(hasNone)))
+      const closed = inOrder.filter(turn => isMarked(turn) || behind(turn).some(hasNone))
+      const heardBy = Map.groupBy(inOrder.flatMap(turn => behind(turn).map(id => ({ id, turn }))), ({ id }) => id)
+      const open = new Map([...chats].map(([session, turns]) => [session, [...turns]]))
       const reached = new Set<string>()
-      for (let size = -1; size < reached.size;) {
-        size = reached.size
-        const inChats = new Map([...chats.keys()].map(session => [session, [] as Row[]]))
-        for (const turn of inOrder) {
-          const before = inChats.get(turn.session_id)!
-          if (marked.has(turn) || behind(turn).some(id => reached.has(id))) before.push(turn)
-          if (before.some(one => counts(one, turn))) reached.add(turn.id)
+      for (const turn of closed) {
+        const left = open.get(turn.session_id)!
+        const without: Row[] = []
+        while (left.length && Number(left.at(-1)!.n) >= Number(turn.n)) {
+          const after = left.pop()!
+          if (after.without.includes(turn.id)) without.push(after)
+          else {
+            reached.add(after.id)
+            for (const { turn: next } of heardBy.get(after.id) ?? []) closed.push(next)
+          }
         }
+        left.push(...without.toReversed())
       }
       return reached
     },
