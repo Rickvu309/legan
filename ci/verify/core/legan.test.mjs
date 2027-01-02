@@ -23,5 +23,6 @@ test('every other stack keeps invitations and the software factory for members c
 test('the other options of a stack reach the server as before', () => {
   assert.deepEqual(through({ port: 4100, twoAddresses: true, invitations: true, switches: ['hub'] }), { sitePort: 4100, twoAddresses: true, invitations: true, switches: ['hub'] })
   assert.deepEqual(serverSettings({ builders: 'acct_a', bots: 'acct_b', switches: ['hub'] }), { FACTORY_BUILDERS: 'acct_a', BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: 'acct_b', HUB: 'on', LEGAN_LOOPBACK_PROXIES: 'on' })
+  assert.equal(serverSettings({ switches: ['office-closed'] }).OFFICE, 'off')
   assert.equal(serverSettings({ apps: { task: 'https://task.legan.localhost' } }).LEGAN_LOOPBACK_PROXIES, 'off')
 })
