@@ -107,6 +107,28 @@ const watched = async () => {
   return { ...(await acceptedFollow(t)), jobs }
 }
 
+for (const when of ['during the update', 'before Update pull request']) test(`a pull request closed ${when} closes the work order, so it can be built again`, async () => {
+  const { t } = await acceptedFollow(await opened())
+  const first = (await t.order()).latestDelivery!
+  if (when === 'during the update') {
+    assert.equal((await deliverAttempt(t, 2)).status, 200)
+    await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', reason: 'pull_request_closed', error: 'Closed.' }])
+  }
+  const answered = async (state: PullRequest['state']) => t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Checked.', pullRequest: pullRequest({ state, seenAt: seenAt(t) }) }])
+  const checked = async (state: PullRequest['state']) => {
+    assert.equal((await t.refresh((await t.order()).latestDelivery ?? first, request())).status, 200)
+    await answered(state)
+  }
+  await (when === 'during the update' ? answered : checked)('closed')
+  assert.equal((await t.order()).stage, 'closed')
+  await checked('open')
+  assert.equal((await t.order()).stage, when === 'during the update' ? 'delivery_failed' : 'accepted')
+  await checked('closed')
+  const pressed = await t.press(request())
+  assert.equal(pressed.status, 200, faultOf(pressed.body).message)
+  assert.equal(job(await t.claimed(), 'build').onto, undefined)
+})
+
 test('a follow-up uses the pull request target', async () => {
   const t = await setupDeliveries()
   await t.deliverAs(request(), { target: 'release', otherBranch: true })
