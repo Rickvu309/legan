@@ -13,7 +13,7 @@ export type Check = {
 
 export function createCheck({ platform: { config, db }, identity, store, address }: Pick<Parts, 'platform' | 'identity' | 'store' | 'address'>): Check {
   const standing = async (tx: Tx, grant: Grant): Promise<Grant | null> => {
-    if (!isOpen(config.mcp, grant.workspace) || !await identity.isReaderIn(tx, grant)) return null
+    if (!isOpen(config.mcp, grant.workspace)) return null
     return grant.person !== grant.workspace && (await identity.membershipIn(tx, grant))?.factory ? { ...grant, factory: true } : grant
   }
   const open = async (tx: Tx, row: GrantRow | null) => (row && !row.ended_at ? standing(tx, grantOf(row)) : null)
