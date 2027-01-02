@@ -618,3 +618,10 @@ test('only the person may accept an unproved change and publish a change flagged
   assert.deepEqual(await jobsOf(s, 'deliver'), [])
   assert.equal((await s.send(s.page)).state, 'queued')
 })
+
+test('delivery of an unavailable revision keeps the page response', async t => {
+  const s = await reviewing(t)
+  await s.platform.db.query('delete from factory_revisions where account_id = $1', [s.home])
+  const answer = await s.call(s.person, 'POST', '/factory/attempts/' + s.attemptId + '/deliver', { requestId: 'check' })
+  assert.equal(answer.status, 404)
+})

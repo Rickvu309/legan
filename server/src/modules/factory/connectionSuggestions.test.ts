@@ -58,3 +58,23 @@ test('the list of owners holds the suggestions of connections, and none of a cha
   const { rows } = await s.platform.db.query('select * from factory_suggestion_owners')
   assert.deepEqual(rows, [{ account_id: s.home, suggestion, connection_id: 'one' }])
 })
+
+import { untilWaiting } from '../../platform/testing/index.ts'
+import { markOf } from './revisions.ts'
+
+for (const kind of ['blueprint','workOrder'] as const) test('a suggestion checks the saved blueprint for ' + kind, async t => {
+  const s = await desk(t)
+  const id = s.blueprintId
+  const mark = markOf(await s.readBlueprint())
+  let asked: Promise<unknown> | undefined
+  await s.platform.db.tx(async tx => {
+    const [typed] = await s.records.mutate(s.page, 'browser', [{ mutationId: 'typing', collection: 'blueprints', id, op: 'patch', data: { title: 'Changed blueprint' } }], { tx })
+    assert.equal(typed?.status, 'applied')
+    const common = { requestId: 'check', title: 'Revised proposal', why: 'Make it clearer' }
+    asked = kind === 'blueprint' ? s.handle.suggest.text(s.agentOf(), id, { ...common, kind, mark }) : s.handle.suggest.record(s.agentOf(), { ...common, kind, blueprint: id, project: 'portal', body: [] })
+    asked.catch(() => {})
+    await untilWaiting(s.platform, 1)
+  })
+  assert.ok(asked)
+  await assert.rejects(asked, { code: kind === 'blueprint' ? 'record_changed' : 'blueprint_edited' })
+})
