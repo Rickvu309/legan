@@ -864,3 +864,29 @@ export const CheckCommitsAndReviewers: Story = {
     card.scrollIntoView({ block: 'center' })
   },
 }
+
+export const MeasureShift: Story = {
+  ...at({ stage: 'delivering', delivery: {}, run: { state: 'running' } }),
+  play: async ({ canvasElement }) => {
+    await section(canvasElement)
+    await new Promise(done => setTimeout(done, 1500))
+    let shift = 0
+    new PerformanceObserver(list => { for (const entry of list.getEntries() as unknown as { value: number }[]) shift += entry.value }).observe({ type: 'layout-shift' })
+    const below = () => canvasElement.querySelector('section[aria-label="Pull request"]')!
+    const places = () => new Map([...canvasElement.querySelectorAll<HTMLElement>('.wo-record :is(a, button, input, textarea, [contenteditable=true])')]
+      .filter(one => one.checkVisibility() && !below().contains(one))
+      .map(one => [(one.getAttribute('aria-label') ?? one.textContent!).replace(/^Stage: .*/, 'Stage').replace(/^Delivering$/, 'Open pull request'), one.getBoundingClientRect()]))
+    const before = places()
+    patch('workDeliveries', 'dlv-1', { state: 'delivered', pullRequest: pullRequest(), endedAt: ago(0) })
+    patch('workOrders', 'wor-1', { stage: 'delivered' })
+    await new Promise(done => setTimeout(done, 1500))
+    const after = places()
+    const moved = [...before].flatMap(([name, was]) => {
+      const now = after.get(name)
+      if (!now) return [`[${name}] gone`]
+      const [x, y] = [Math.round(now.x - was.x), Math.round(now.y - was.y)]
+      return x || y ? [`[${name}] ${x},${y}`] : []
+    })
+    throw new Error(`SHIFT cls=${shift.toFixed(4)} moved=${moved.length} of ${before.size} :: ${moved.join(' ~ ')}`)
+  },
+}
