@@ -46,7 +46,7 @@ function useMainKey(record: RefObject<HTMLElement | null>, main: (() => void) | 
   useHotkey('mod+enter', event => {
     const at = event.target
     if (at instanceof Node && record.current && (record.current.contains(at) || at.contains(record.current))) main?.()
-  }, { within: record, allowInInput: true, inOverlay: true, enabled: !!main })
+  }, { within: record, inOverlay: true, enabled: !!main })
 }
 
 export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: number | null }) {

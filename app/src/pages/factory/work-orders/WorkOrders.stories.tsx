@@ -81,12 +81,15 @@ export const Draft: Story = {
 
 export const BuildADraft: Story = {
   ...order('draft', { target: DEMO_TARGET }),
-  name: 'Build on a complete draft marks it ready and builds, with Ctrl Enter too',
+  name: 'Build on a complete draft marks it ready and builds, with Ctrl Enter too, but never while a text is being written',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: /^Build$/ })).toBeEnabled()
     await expect(canvas.getByRole('button', { name: 'Mark ready' })).toBeEnabled()
     await userEvent.click(await field(canvasElement, 'Out of scope'))
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect([current().attempts, current().ready]).toEqual([0, false])
+    await userEvent.click(await canvas.findByRole('heading', { name: /^Acceptance criteria/ }))
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(current().attempts).toBe(1), { timeout: 5000 })
     await expect(current().ready).toBe(true)
