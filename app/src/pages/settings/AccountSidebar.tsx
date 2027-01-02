@@ -1,23 +1,10 @@
 import { Fragment, useLayoutEffect, useRef } from 'react'
-import { Button, Icon, IconButton, Input, LeganLogo, Sidebar, SidebarItem, Text, useHotkey } from '../../design-system/index.ts'
+import { Button, Icon, IconButton, Input, SidebarItem, useHotkey } from '../../design-system/index.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
-import { useStore } from '../../lib/store.ts'
-import { AccountBar } from '../../shell/AccountBar.tsx'
-import { actions } from '../../shell/actions.ts'
-import { SIDEBARS } from '../../shell/home.ts'
+import { AccountSide } from '../../shell/AccountSide.tsx'
 import { entryAt } from './entries.ts'
 import { useFoundEntries } from './useFoundEntries.ts'
 import { wayBack } from './wayBack.ts'
-
-function WorkspaceName() {
-  const name = useStore(s => s.workspace.name)
-  const several = useStore(s => s.workspaces.length > 1)
-  if (several) return (
-    <SidebarItem className="fac-switch" icon={<LeganLogo size={16} />} aria-haspopup="dialog" aria-label={`Workspace: ${name}. Switch workspace`}
-      onClick={() => actions.switchWorkspace?.()}>{name}</SidebarItem>
-  )
-  return <div className="nav-item fac-switch fac-name"><LeganLogo size={16} /><Text tone="inherit" truncate title={name}>{name}</Text></div>
-}
 
 type SearchProps = { value: string; onChange: (value: string) => void; onEnter: () => boolean }
 
@@ -53,8 +40,7 @@ export function AccountSidebar() {
   const picked = () => setQuery('')
   useLayoutEffect(() => { list.current?.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest' }) }, [current])
   return (
-    <Sidebar {...SIDEBARS.factory} label="Settings" navigation toggle>
-      <div className="side-head"><WorkspaceName /></div>
+    <AccountSide label="Settings">
       <SettingsSearch value={query} onChange={setQuery} onEnter={openFirst} />
       <div className="fac-above">
         <SidebarItem icon="back" to={wayBack()} onClick={event => {
@@ -84,7 +70,6 @@ export function AccountSidebar() {
           </div>
         )}</div>
       </div>
-      <div className="fac-below"><AccountBar /></div>
-    </Sidebar>
+    </AccountSide>
   )
 }

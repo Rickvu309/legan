@@ -57,6 +57,7 @@ test('an account page of a workspace whose Office was closed last time starts in
   const stored = { 'legan.office-closed.acme': '1' }
   const factoryFrame = { side: factory.initial + 'px', framed: false, look: factory.id }
   for (const pathname of ['/acme/members', '/acme/settings/preferences', '/acme/person/one']) assert.deepEqual(boot(pathname, stored), factoryFrame, pathname)
+  assert.deepEqual(boot('/acme/issues', stored), { ...factoryFrame, side: '0px' }, 'the private beta page has no sidebar')
   assert.deepEqual(boot('/other/members', stored), { side: SIDEBAR_SIZE.initial + 'px', framed: true })
   assert.deepEqual(boot('/other/settings/preferences', stored), { side: null, framed: false })
   assert.deepEqual(boot('/login', { 'legan.office-closed.login': '1' }), { side: null, framed: false })

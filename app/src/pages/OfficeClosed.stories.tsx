@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute, hrefTo } from '../lib/router.ts'
 import { update } from '../lib/store.ts'
-import { page, pageParameters } from './StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from './StoryPage.tsx'
 
 const meta = {
   title: 'Pages/Office closed',
@@ -34,6 +34,8 @@ export const PrivateBeta: Story = {
     await expect(await canvas.findByText('Office is in private beta')).toBeVisible()
     await expect(canvas.getByText('Your work here is kept. Use Factory for now.')).toBeVisible()
     await expect(canvas.getByRole('link', { name: 'Open Factory' })).toHaveAttribute('href', hrefTo('/factory'))
+    await expect(document.documentElement.dataset['look']).toBe('factory')
+    await expect(within(canvas.getByRole('main')).getByText('Office')).toHaveAttribute('aria-current', 'page')
     await noOffice(canvasElement)
     await userEvent.keyboard('c')
     await userEvent.keyboard('gi')
@@ -43,6 +45,14 @@ export const PrivateBeta: Story = {
 }
 
 export const PrivateBetaDark: Story = { ...page('/issues', { setup: closed }), globals: { theme: 'dark' } }
+
+export const PrivateBetaOnAPhone: Story = {
+  ...inFrame('pages-office-closed--private-beta', 390, 'On a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-office-closed--private-beta', found => found.querySelector('main a'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(win.innerWidth)
+  },
+}
 
 export const FactorySidebar: Story = {
   ...page('/factory/invoices', { setup: closed }),
@@ -81,6 +91,32 @@ export const NoProjects: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('No projects yet')).toBeVisible()
+    await expect(canvas.getByText('Work starts with a project. It holds your requirements, blueprints and work orders.')).toBeVisible()
+    await expect(within(canvas.getByRole('main')).getAllByRole('button', { name: 'New project' })).toHaveLength(1)
+    const side = within(canvas.getByRole('complementary', { name: 'Factory' }))
+    await expect(side.getByText('Tran Advisory')).toBeVisible()
+    await expect(side.queryByRole('link')).toBeNull()
+    await expect(side.queryByRole('searchbox')).toBeNull()
     await expect(canvas.getByRole('button', { name: /^Account:/ })).toBeVisible()
+  },
+}
+
+export const NoProjectsDark: Story = { ...page('/factory', { fresh: true, setup: closed }), globals: { theme: 'dark' } }
+
+export const NoProjectsOnAPhone: Story = {
+  ...inFrame('pages-office-closed--no-projects', 390, 'On a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-office-closed--no-projects', found => found.querySelector('main button'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(win.innerWidth)
+  },
+}
+
+export const FactoryOff: Story = {
+  ...page('/factory', { setup: () => { shared('Owner', true); update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } })) } }),
+  name: 'Factory that the Owner turned off says so beside the workspace’s name',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('heading', { name: 'Factory is off' })).toBeVisible()
+    await expect(within(canvas.getByRole('complementary', { name: 'Factory' })).getByText('Studio')).toBeVisible()
   },
 }

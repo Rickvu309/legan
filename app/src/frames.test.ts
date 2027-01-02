@@ -50,6 +50,7 @@ test('while Office is closed, account and workspace pages look like Factory, and
     assert.equal(lookOf({ path, layout: 'home' }, true), 'factory', path)
     assert.equal(lookOf({ path, layout: 'home' }, false), null, path)
   }
+  assert.equal(lookOf(undefined, true), 'factory', 'the private beta page')
   for (const closed of [true, false]) {
     assert.equal(lookOf({ path: '/requirement/:id', layout: 'factory' }, closed), 'factory')
     assert.equal(lookOf({ path: '/router', layout: 'router' }, closed), 'router')
