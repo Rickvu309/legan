@@ -11,6 +11,7 @@ import type { Factory, Lane } from './context.ts'
 import { initialCode, type MoveCode } from './moveCode.ts'
 import { factIn } from './feedback.ts'
 import { createJoined } from './joined.ts'
+import { CODE_LATE } from './moving.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -108,7 +109,7 @@ export function createMoves(factory: Factory): Lane {
       return null
     })
     if (!move) return
-    if (clock.now().getTime() - move.endedAt.getTime() > LONGEST_MS) return refuse(asked, 'The unfinished code didn’t come within seven days, so nothing was started.')
+    if (clock.now().getTime() - move.endedAt.getTime() > LONGEST_MS) return refuse(asked, CODE_LATE)
     for (let left = TRIES; left > 0; left--) {
       await db.tx(tx => follow(tx, accountId, move.order, move.attempt))
       const prepared = await starts.prepare(accountId, move.order, { anyway: true, moves: true })

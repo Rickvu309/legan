@@ -56,7 +56,7 @@ export const WorkHomeCode: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet' }))
     await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What would you like to build?')
     await userEvent.type(input, 'Tidy the client notes{Enter}')
     await waitFor(() => expect(getState().agentSessions.find(s => s.title === 'Tidy the client notes')?.model).toBe('sonnet'))
     const { id } = getState().agentSessions.find(s => s.title === 'Tidy the client notes')!
@@ -622,7 +622,7 @@ export const WorkHomeNoComputerSend: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What would you like to build?')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the client FAQ{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
@@ -1116,9 +1116,14 @@ export const WorkHomeNoOneItemMenu: Story = {
     const c = await home(canvasElement)
     update({ computers: [STUDIO] })
     const chip = await c.findByRole('button', { name: /^Computer: Your computer/ })
-    await expect(rowMenus(canvasElement)).toEqual([chip])
-    await userEvent.click(chip)
-    await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
+    const more = c.getByRole('button', { name: 'More destinations' })
+    await expect(rowMenus(canvasElement)).toEqual([chip, more])
+    for (const trigger of [chip, more]) {
+      await userEvent.click(trigger)
+      await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
   },
 }
 
@@ -1313,16 +1318,17 @@ export const WorkHomeRecentResults: Story = {
     const made = (id: string, document: string, ended: string) => ({ ...s.agentSessions[0]!, id, document, documents: [document], activities: [], runs: [{ id: 'run-' + id, state: 'done' as const, agent: 'claude' as const, startedAt: ended, endedAt: ended }] })
     return { agentSessions: [made('story-old', first!.id, '2026-11-01T09:00:00.000Z'), made('story-new', second!.id, '2026-11-02T09:00:00.000Z')] }
   }) }),
-  name: 'Work home, recent results under the ask box',
+  name: 'Work home, recent results in Suggestions',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     const [first, second] = getState().documents
+    await userEvent.click(c.getByRole('button', { name: 'Suggestions' }))
     const shelf = within(c.getByRole('region', { name: 'Recent results' }))
     const rows = shelf.getAllByRole('link')
     await expect(rows.map(row => row.querySelector('.as-shelf-name')!.textContent)).toEqual([second!.title, first!.title])
     await expect(rows[0]).toHaveAttribute('href', expect.stringContaining('/work/story-new'))
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'x')
-    await waitFor(() => expect(c.queryByRole('region', { name: 'Recent results' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Suggestions' }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Suggestions' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }
 
@@ -1331,11 +1337,17 @@ export const WorkHomeStarts: Story = {
   name: 'Work home, a new workspace starts from a deliverable',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Suggestions' }))
     await userEvent.click(within(c.getByRole('region', { name: 'Start with' })).getByRole('button', { name: 'Review a contract' }))
     const box = c.getByRole('textbox', { name: 'Message Legan' })
     await expect((box as HTMLTextAreaElement).value).toMatch(/^Review the contract I attach\..*My client is $/)
+    await userEvent.click(c.getByRole('button', { name: 'Suggestions' }))
+    await userEvent.click(within(c.getByRole('region', { name: 'Start with' })).getByRole('button', { name: 'Research a topic' }))
+    await expect(box).toHaveValue('Research this topic across the issue backlog: ')
+    await userEvent.click(c.getByRole('button', { name: 'Suggestions' }))
+    await userEvent.click(within(c.getByRole('region', { name: 'Start with' })).getByRole('button', { name: 'Review a contract' }))
     await expect(getState().agentSessions).toHaveLength(0)
-    await waitFor(() => expect(c.getByRole('heading', { level: 1, name: 'What do you need done?' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { level: 1, name: 'Work' })).toBeVisible())
     await waitFor(() => expect(box).toHaveFocus())
   },
 }
@@ -1510,38 +1522,26 @@ export const WorkHomeIssueChipWords: Story = {
 }
 const frames = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 const composerTopHolds = async (canvasElement: HTMLElement) => {
-  const hero = canvasElement.querySelector('.as-hero')!
-  const composer = canvasElement.querySelector('.as-hero-composer')!
-  const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-10'))
-  const expected = Math.max(room, window.innerHeight / 2 - 185)
-  const top = composer.getBoundingClientRect().top - hero.getBoundingClientRect().top + hero.scrollTop
-  await expect(Math.abs(top - expected)).toBeLessThanOrEqual(1)
-}
-const greetingAbove = async (canvasElement: HTMLElement) => {
+  const hero = canvasElement.querySelector('.as-hero')!.getBoundingClientRect()
+  const card = canvasElement.querySelector('.composer-card')!.getBoundingClientRect()
+  const mark = canvasElement.querySelector('.as-watermark')!.getBoundingClientRect()
   const row = (await within(canvasElement).findByRole('radiogroup', { name: 'Mode' })).getBoundingClientRect()
-  const hero = canvasElement.querySelector('.as-hero')!
-  const greeting = hero.querySelector('.as-greeting')!
-  const above = [...hero.querySelectorAll('*')].filter(el => {
-    const box = el.getBoundingClientRect()
-    return box.width > 0 && box.height > 0 && box.top < row.top - 1 && !greeting.contains(el) && !el.contains(canvasElement.querySelector('.as-hero-composer'))
-  })
-  await expect(above.map(el => (el as SVGElement).className.baseVal ?? el.className), 'only the greeting sits above the composer').toEqual([])
-  await waitFor(() => expect(getComputedStyle(greeting).opacity, 'the mark is solid, not a faint ring').toBe('1'))
-  await expect(greeting.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.top)
+  await expect(Math.abs(card.left + card.right - hero.left - hero.right)).toBeLessThanOrEqual(1)
+  await expect(Math.abs(card.top - (hero.top + hero.height / 2 - 65))).toBeLessThanOrEqual(1)
+  await expect(mark.bottom).toBeLessThanOrEqual(row.top)
+  await expect(card.top - row.bottom).toBeCloseTo(10, 0)
 }
 export const WorkHomeGreeting: Story = {
   ...page('/work'),
-  name: 'Work home, only the greeting above the composer, which keeps its place',
+  name: 'Work home, the composer stays centered below the watermark',
   play: async ({ canvasElement }) => {
     await home(canvasElement)
-    await greetingAbove(canvasElement)
     await composerTopHolds(canvasElement)
     const was = canvasElement.style.width
     canvasElement.style.width = '768px'
     await frames()
     try {
       await expect(canvasElement.querySelector('.as-hero')!.getBoundingClientRect().right).toBeLessThanOrEqual(769)
-      await greetingAbove(canvasElement)
       await composerTopHolds(canvasElement)
     } finally { canvasElement.style.width = was }
   },

@@ -4,9 +4,10 @@ import { can } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
-import { CLOSED_HERE } from './answers.ts'
+import { CLOSED_HERE, noBuilds } from './answers.ts'
 import type { Asking } from './ask.ts'
 import type { AskFiles } from './askFiles.ts'
+import type { BuildChat, Building } from './building.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
 import { createFilesAlong, type Along } from './filesAlong.ts'
@@ -34,9 +35,9 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'hold' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent; inTurn: InTurn }
+type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'hold' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed' | 'effective' | 'made' | 'wasAsked'>; askFiles: AskFiles; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent; inTurn: InTurn; builds: { isOpen: Building['isOpen']; tools(chat: () => BuildChat): readonly Tool[] } }
 
-export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, askFiles, giving, consent, inTurn }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, askFiles, giving, consent, inTurn, builds }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -80,14 +81,31 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     },
   })
   const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal), readsNow: () => platform.config.messagesNow, inTurn, signal }, holder), moves.tool(holder)]
-  const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
+  const [reading, starting, building] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown)), listed(builds.tools(none))]
+
+  type InFactory = Pick<ToolsRun, 'factory' | 'projectId'> & { agent: string }
+
+  const buildsIn = async (tx: Tx, workspace: AccountId, { agent, factory, projectId }: InFactory): Promise<string | null> =>
+    factory && projectId && can(agent, 'factoryChat') && store.on(workspace) && await builds.isOpen(tx, workspace) ? projectId : null
+
+  const projectFor = async (tx: Tx, workspace: AccountId, run: InFactory): Promise<string | null> => {
+    const project = await buildsIn(tx, workspace, run)
+    return project && await settingOf(records, workspace, { tx }) ? project : null
+  }
+
+  async function whyNoBuilds(tx: Tx, run: ToolsRun): Promise<'member' | 'off' | 'shut' | null> {
+    if (run.startedFrom !== null || !await buildsIn(tx, run.accountId, run)) return null
+    if (run.startedBy !== run.accountId) return 'member'
+    if (!await settingOf(records, run.accountId, { tx })) return 'off'
+    return isShut({ outside: run.mode === 'outside', web: run.web }) ? 'shut' : null
+  }
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
     if (!can(agent, 'runsSubagents') || !await settingOf(records, workspace, { tx }) || await store.isSubagent(tx, workspace, session)) return false
     return !!(await work.chats.asker(tx, workspace, runId))?.byHand
   }
 
-  async function begin(tx: Tx, run: ToolsRun, hasTools: boolean): Promise<{ holding: Holding; canRead: boolean } | null> {
+  async function begin(tx: Tx, run: ToolsRun, hasTools: boolean): Promise<{ holding: Holding; canRead: boolean; canBuild: boolean } | null> {
     if (!isOpen(run.accountId, run.startedBy) || run.startedFrom !== null) return null
     const place = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId }
     const holder = { outside: run.mode === 'outside', web: run.web }
@@ -100,7 +118,8 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
     if (names.length) run.tell(await chatsNamedIn(tx, work.search, place, holder, names, canRead))
     if (shut && mayBegin) run.tell(CLOSED_HERE)
     const starts = !shut && mayBegin
-    return canRead || starts ? { holding: { ...place, ...holder, starts }, canRead } : null
+    const canBuild = isOpenFor && !!(await projectFor(tx, run.accountId, run))
+    return canRead || starts || canBuild ? { holding: { ...place, ...holder, starts }, canRead, canBuild } : null
   }
 
   work.addsInside(async (tx, { accountId: workspace, startedBy: person, runId, sessionId: session, agent, message, ...holder }) => {
@@ -112,13 +131,15 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
   })
 
   work.tools(async (tx, run) => {
+    const noBuild = await whyNoBuilds(tx, run)
+    if (noBuild) run.tell(noBuilds(noBuild))
     const begun = await begin(tx, run, true)
     if (!begun) return null
-    const { holding, canRead } = begun
+    const { holding, canRead, canBuild } = begun
     const token = `subs_${randomBytes(32).toString('base64url')}`
     await keys.keep(tx, holding, hashOf(token))
-    return { path: PATH, token, allow: [...(canRead ? reading : []), ...(holding.starts ? starting : [])].map(({ name }) => `mcp__legan__${name}`) }
-  }, { path: PATH, tools: [...reading, ...starting], instructions: START_RULES, instructionsFor: 'start_subagent' }, async (tx, run) => void await begin(tx, run, false))
+    return { path: PATH, token, allow: [...(canRead ? reading : []), ...(holding.starts ? starting : []), ...(canBuild ? building : [])].map(({ name }) => `mcp__legan__${name}`) }
+  }, { path: PATH, tools: [...reading, ...starting, ...building], instructions: START_RULES, instructionsFor: 'start_subagent' }, async (tx, run) => void await begin(tx, run, false))
 
   return {
     routes(app) {
@@ -131,7 +152,8 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
         if (c.req.method !== 'POST') return c.body(null, 405)
         const left = new AbortController()
         const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, agent: run.agent, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
-        const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : [])]
+        const project = run.factory && !isShut(holding) ? await db.tx(tx => projectFor(tx, key.workspace, run)) : null
+        const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : []), ...(project ? builds.tools(() => ({ workspace: key.workspace, session: key.session, run: key.runId, project, call: holding.call })) : [])]
         const answer = answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         const soon = await within(answer, BEAT_MS)
         if (!soon) return c.body(beatUntil(answer, BEAT_MS, () => left.abort()), 200, { 'content-type': 'application/json', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' })

@@ -675,6 +675,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'subagents-on': return ask('/subagents')
       case 'grok-on': return ask('/grok', {})
       case 'messages-now-on': return ask('/messages-now')
+      case 'office-closed': return ask('/office-closed')
       case 'shared-on': return ask('/shared', {})
       case 'every-pair-talks': {
         const pairs = await askEveryPair(client(site, await page.session(site), { 'x-legan-agents': everyAgent().join(',') }))

@@ -8,6 +8,8 @@ export type SubagentWaiting = { session: string; state: SubagentState; stoppedBy
 
 export type SubagentsUsed = { all: number; cached: number; notCounted: number; others?: number }
 
+export type ChatBuild = { order: string; attempt: string | null; line: 'waits' | 'refused' | 'out' | null; stops: boolean; withChat?: true; press?: string; leftBy?: string; lostAt?: string }
+
 export type SubagentsOfChat = {
   subagents: SubagentWaiting[]
   ready: number
@@ -15,6 +17,7 @@ export type SubagentsOfChat = {
   until: string | null
   used: SubagentsUsed
   webEnded: string | null
+  builds?: ChatBuild[]
 }
 
 export type SubagentsWishKind = 'read' | 'ask' | 'work'

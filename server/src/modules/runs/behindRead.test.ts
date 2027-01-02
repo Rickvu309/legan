@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AccountId, FileId, RunId } from '../../platform/index.ts'
+import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import { behindRead, withQuoted } from './carried.ts'
 import { setStarter } from './testing/kept.ts'
 import { bench } from './testing/router.ts'
@@ -43,13 +43,14 @@ test('a turn that only the earlier of two read turns had left out counts', async
   assert.deepEqual(await filesOf([second!], [second!, third!]), [[files[1]!], files.toSorted()])
 })
 
-test('one query finds what stands behind many read turns', async t => {
+test('one query finds what stands behind many read turns', async () => {
   const { ids } = await chat('ses-many', 4)
-  const asked = t.mock.method(db, 'query')
-  await behindRead(db, me, [ids, ids.slice(0, 2)])
-  assert.equal(asked.mock.callCount(), 1)
-  await behindRead(db, me, [[], []])
-  assert.equal(asked.mock.callCount(), 1)
+  let asked = 0
+  const counted: Queryable = { query(sql, params) { asked++; return db.query(sql, params) } }
+  await behindRead(counted, me, [ids, ids.slice(0, 2)])
+  assert.equal(asked, 1)
+  await behindRead(counted, me, [[], []])
+  assert.equal(asked, 1)
 })
 
 test('a message takes over the turns that it quotes from other chats of its person, and no other', async () => {

@@ -19,11 +19,14 @@ import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
 import { COMPUTER_LINK, canStartWork, followUp, hostedRuns, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { alsoStops, startedBuilds } from './builds.ts'
+import { BuildsBlock } from './BuildsBlock.tsx'
+import { useReadSubagents } from './subagentsRead.ts'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
@@ -95,6 +98,7 @@ export function openAgentPanel(prompt?: string, context?: Context, typedByPerson
   const state = getState()
   const place = chatPlace(context?.type, getRoute().path, state, actions.factoryAgent)
   if (place) return openInFactory(place, prompt, context)
+  if (!officeOpen(state)) return false
   return openTalk(prompt, context) || openChat(prompt, context)
 }
 
@@ -593,6 +597,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const sending = useReplySending(session)
   const lines = useStore(s => takesLine(session, s))
   const takes = useStore(s => takesNow(session, s))
+  useReadSubagents(useStore(() => !!session && startedBuilds(session)) ? session : null)
+  const also = useStore(s => (place && session ? alsoStops(session, s) : null))
   const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
@@ -758,6 +764,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
         <div className="ap-session">
           <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} replyBox={input} />
           <SessionFiles session={session} />
+          {place && <BuildsBlock session={session} />}
         </div>
         </RecordLinks>
       )}
@@ -803,7 +810,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
       {session && <EditedAnswer session={session} />}
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={() => send()} onSendLater={takes ? () => send(true) : undefined}
-        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'}
+        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'} stopLabel={also ? `Stop, also ${also}` : undefined}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
         mentions={findMentions}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}

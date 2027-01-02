@@ -1,5 +1,5 @@
 import type { StoryObj } from '@storybook/react-vite'
-import { expect, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../../StoryPage.tsx'
 
 export default {
@@ -15,18 +15,29 @@ export const Welcome: Story = {
   name: 'Work welcome',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('heading', { name: 'Welcome to Legan' })).toBeVisible()
-    await expect(c.queryByRole('radiogroup', { name: 'Mode' })).toBeNull()
-    await expect(c.queryByRole('navigation', { name: 'Chats' })).toBeNull()
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What would you like to work on or ask about?')
-    await expect(c.getByRole('button', { name: 'No computer' })).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Set up a computer' })).toBeVisible()
-    await expect(c.getByRole('button', { name: /Create a new project/ })).toBeVisible()
-    await expect(c.getByRole('button', { name: /Research a topic/ })).toBeVisible()
-    await expect(c.getByRole('button', { name: /Set up new team/ })).toBeVisible()
-    await expect(c.queryByText('What’s new in Legan')).toBeNull()
+    const box = await c.findByRole('textbox', { name: 'Message Legan' })
+    await expect(c.getByRole('navigation', { name: 'Main' })).toBeVisible()
+    await expect(c.getByRole('navigation', { name: 'Chats' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'New chat' })).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Agent' })).toBeVisible()
-    await expect(c.getByRole('button', { name: 'History' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Suggestions' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(box).toHaveAttribute('placeholder', 'Ask Legan…')
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
+    await userEvent.click(c.getByRole('button', { name: 'Dictate' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Dictate' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Dictate' })).toBeNull())
+    await userEvent.type(box, 'Keep this draft')
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Keep this draft')
+    await userEvent.click(c.getByRole('button', { name: /^Take a tour of Work/ }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Work in Legan' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Work in Legan' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss demo' }))
+    await expect(c.queryByRole('button', { name: /^Take a tour of Work/ })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Work options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show demo' }))
+    await expect(await c.findByRole('button', { name: /^Take a tour of Work/ })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Keep this draft')
   },
 }

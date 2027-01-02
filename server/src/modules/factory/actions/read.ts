@@ -1,6 +1,8 @@
 import { attemptFor } from '../attempts.ts'
 import type { ReviewGap, WorkAttempt, WorkCheck, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../../platform/index.ts'
+import type { Reader } from '../../workspace/index.ts'
+import { recordScope } from '../access.ts'
 import type { Caller } from '../actor.ts'
 import { chatsWithSteps, tellsSteps } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
@@ -44,14 +46,15 @@ type AttemptRead = {
 type ApprovalRead = { revision: number | null; texts: { kind: 'blueprint' | 'requirement'; id: string; key: string | null; mark: string; textMark: string }[] }
 
 export type ReadActions = {
-  access(tx: Tx, caller: Caller): Promise<Access>
+  access(tx: Tx, caller: Reader): Promise<Access>
   list(tx: Tx, caller: Caller, kind: Kind, ids?: readonly string[]): Promise<Listed[]>
-  idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
+  idOf(tx: Tx, caller: Reader, kind: Kind, name: string): Promise<string | null>
   idsOf(tx: Tx, caller: Caller, kind: Exclude<Kind, 'attempt'>, names: readonly string[]): Promise<(string | null)[]>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
   approval(tx: Tx, caller: Caller, blueprint: string): Promise<ApprovalRead | null>
-  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; inLine: string | null; hasSteps: boolean; outside: boolean } | null>
+  workOrder(tx: Tx, caller: Reader, id: string): Promise<{ order: WorkOrder; rev: number } | null>
+  orderDetails(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; inLine: string | null; hasSteps: boolean; outside: boolean } | null>
   textMark(tx: Tx, caller: Caller, kind: 'requirement' | 'blueprint' | 'work_order', id: string): Promise<string | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
   review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: AttemptRead['gaps']; hasSteps: boolean; own: ReadonlySet<string> } | null>
@@ -127,7 +130,7 @@ export function createReadActions(factory: Factory): ReadActions {
 
   const revOf = async (tx: Tx, accountId: AccountId, kind: Kind, id: string): Promise<number> => (await records.get<string>(accountId, COLLECTIONS[kind], id, { tx }))?.rev ?? 0
 
-  async function cannotStart(tx: Tx, accountId: AccountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]): Promise<string | null> {
+  async function cannotStart(tx: Tx, accountId: AccountId, id: string, openOf: Parameters<ReadActions['orderDetails']>[3]): Promise<string | null> {
     try {
       const { orders, records: once, store: inside } = await readTogether(factory, tx, accountId, [id])
       const { order } = await orders.startAttempt(tx, accountId, id)
@@ -163,11 +166,14 @@ export function createReadActions(factory: Factory): ReadActions {
     return names.map(name => (ids.has(name) ? name : keys.get(name.trim().toUpperCase()) ?? null))
   }
 
-  async function idOf(tx: Tx, accountId: AccountId, kind: Kind, name: string): Promise<string | null> {
-    if (kind !== 'attempt') return (await idsOf(tx, accountId, kind, [name]))[0] ?? null
-    const [, order = '', n] = ATTEMPT.exec(name) ?? []
-    const [id] = await idsOf(tx, accountId, 'work_order', [order])
-    return id ? `${id}:${Number(n)}` : null
+  const isOpen = async (tx: Tx, caller: Reader, kind: Exclude<Kind, 'attempt'>, id: string): Promise<boolean> => {
+    try {
+      await store.requireOpen(tx, caller, recordScope(COLLECTIONS[kind], id))
+      return true
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return false
+      throw error
+    }
   }
 
   const whenOn = <Asked extends unknown[], Told>(read: (tx: Tx, accountId: AccountId, ...asked: Asked) => Promise<Told>) => async (tx: Tx, { workspace }: Caller, ...asked: Asked): Promise<Told> => {
@@ -183,7 +189,14 @@ export function createReadActions(factory: Factory): ReadActions {
       return kind === 'work_order' ? ordersOf(tx, accountId, ids) : builtOf(tx, accountId, kind, ids)
     }),
 
-    idOf: whenOn(idOf),
+    async idOf(tx, caller, kind, name) {
+      await requireOn(off, tx, caller.workspace)
+      const [, order = '', n] = (kind === 'attempt' && ATTEMPT.exec(name)) || []
+      const own = kind === 'attempt' ? 'work_order' : kind
+      const [id] = await idsOf(tx, caller.workspace, own, [kind === 'attempt' ? order : name])
+      if (!id || !await isOpen(tx, caller, own, id)) return null
+      return kind === 'attempt' ? `${id}:${Number(n)}` : id
+    },
 
     idsOf: whenOn(idsOf),
 
@@ -206,7 +219,13 @@ export function createReadActions(factory: Factory): ReadActions {
       return { revision: approved?.revision ?? null, texts: [textOn('blueprint', id, found.data, found.data.key), ...ids.map(one => textOn('requirement', one, rows.get(one)?.data ?? {}, rows.get(one)?.data['key']))] }
     }),
 
-    workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
+    async workOrder(tx, caller, id) {
+      await requireOn(off, tx, caller.workspace)
+      const found = await isOpen(tx, caller, 'work_order', id) && await store.read(caller.workspace, 'workOrders', id, tx)
+      return found ? { order: { ...found.data, id }, rev: found.rev } : null
+    },
+
+    orderDetails: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['orderDetails']>[3]) => {
       const found = await readOwn(tx, accountId, 'workOrders', id)
       if (!found) return null
       const reason = found.data.line?.why ?? found.data.lineEnded

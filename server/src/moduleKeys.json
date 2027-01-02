@@ -217,6 +217,9 @@
     "`runs:text:${input.fileId}`": [],
     "`runs:artifact:${runId}:${sha256(path)}:${content}`": []
   },
+  "subagents/building.ts": {
+    "newId('req')": []
+  },
   "subagents/goesOn.ts": {
     "againId(run)": []
   },

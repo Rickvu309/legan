@@ -11,6 +11,7 @@ import { stepOf } from './agentSteps.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
+import { keepLeft } from './lineLeft.ts'
 import { waitedFor } from './pulls.ts'
 import { revisionId, type Revisions } from './revisions.ts'
 import { askToStop, stopLatest, stopUnwanted, UNWANTED_TOPIC, type UnwantedAsked } from './unwanted.ts'
@@ -37,6 +38,7 @@ export type Orders = {
   startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined; resolve?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null, ended?: WorkLine['why']): Promise<WorkOrder>
+  leaveLine(tx: Tx, by: Actor, id: string): Promise<{ workOrder: WorkOrder; left: boolean }>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -82,6 +84,10 @@ const MOVE: Refusals = {
   delivering,
   delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
   canceled,
+}
+
+const LEAVE: Refusals = {
+  building: key => `${key} is already being built, so it’s no longer in line. To end it, stop the build.`,
 }
 
 const CANCEL: Refusals = {
@@ -254,6 +260,16 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
     async line(tx, accountId, id, line, ended) {
       const order = await lock(tx, accountId, id)
       return order.line || line || ended ? settle(tx, accountId, order, { line, ...((ended || order.lineEnded) && { lineEnded: ended ?? null }) }) : order
+    },
+
+    async leaveLine(tx, by, id) {
+      const order = await lock(tx, by.workspace, id)
+      if (order.line) {
+        await keepLeft(tx, by, order.line.press, id, platform.clock.now())
+        return { workOrder: await settle(tx, by.workspace, order, { line: null }), left: true }
+      }
+      allow(order, LEAVE)
+      return { workOrder: order, left: false }
     },
   }
 }

@@ -3,7 +3,7 @@ import './icons.ts'
 import './org.css'
 import { actions } from '../../shell/actions.ts'
 import { useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { homeMenu, moreMenu, teamMenu, teamItems, toggleTeamFavorite } from './Sidebar.tsx'
 import { showShortcuts, showHelp, openPicker, NotFound } from './Misc.tsx'
@@ -44,6 +44,11 @@ const toTeam = (path: string) => { const team = currentTeam(); navigate(team ? '
 export function Host() {
   useHotkey('?', showHelp)
   useHotkey('mod+/', showShortcuts, { allowInInput: true })
+  useHotkey('alt+shift+q', logOut)
+  return useStore(officeOpen) ? <OfficeKeys /> : null
+}
+
+function OfficeKeys() {
   useHotkey('g m', () => navigate('/issues'))
   useHotkey('g n', () => navigate('/initiatives'))
   useHotkey('g p', () => navigate('/projects'))
@@ -54,7 +59,6 @@ export function Host() {
   useHotkey('g b', () => toTeam('/issues?tab=backlog'))
   useHotkey('g e', () => toTeam('/issues?tab=all'))
   useHotkey(['o f', 'o t', 'o p', 'o d', 'o v', 'o u'], e => openPicker(e.key.toLowerCase()))
-  useHotkey('alt+shift+q', logOut)
   useHotkey(Array.from({ length: 9 }, (_, i) => 'mod+shift+' + (i + 1)), e => {
     const team = sidebarTeams()[Number(e.code.slice(-1)) - 1]
     if (team) navigate('/team/' + team.id)

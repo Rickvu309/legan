@@ -1,5 +1,7 @@
 import type { Project } from '../../../../../shared/index.ts'
 import { Icon, SidebarItem } from '../../../design-system/index.ts'
+import { officeOpen } from '../../../lib/available.ts'
+import { useStore } from '../../../lib/store.ts'
 import { settingsPath, TASK_NAME, TASK_SETTINGS } from '../frame/paths.ts'
 
 const GROUPS = [
@@ -8,6 +10,7 @@ const GROUPS = [
 ] as const
 
 export function SettingsAside({ project, current }: { project: Project; current: string | null }) {
+  const office = useStore(officeOpen)
   return (
     <nav aria-label="Settings" className="fac-set-list">
       {GROUPS.map(({ title, pages }) => (
@@ -17,7 +20,7 @@ export function SettingsAside({ project, current }: { project: Project; current:
         </section>
       ))}
       <div className="fac-set-out">
-        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>{`${TASK_NAME} settings`}</SidebarItem>
+        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>{`${office ? TASK_NAME : 'Account'} settings`}</SidebarItem>
         <p>Profile, members, billing, notifications and security</p>
       </div>
     </nav>

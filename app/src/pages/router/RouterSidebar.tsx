@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Text } from '../../design-system/index.ts'
-import { productOf } from '../../lib/places/places.ts'
 import { useRoute } from '../../lib/router.ts'
 import { isSharedComputer } from '../../lib/agent/computer.ts'
 import { useStore } from '../../lib/store.ts'
@@ -13,11 +12,10 @@ import { hubView, usedRows } from './hubFacts.ts'
 import { State } from './hubParts.tsx'
 import { useIsJoined, useMyComputers, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
 import { HUB_SETUP, MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
+import { useWorkPlace } from './workPlace.ts'
 import './sidebar.css'
 
 const NONE: Computer[] = []
-
-const TASK = '/workspace'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(true)
@@ -42,6 +40,7 @@ export function RouterSidebar() {
   const setup = useMySetup()
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
+  const work = useWorkPlace()
   const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
     <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
@@ -74,7 +73,7 @@ export function RouterSidebar() {
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>
       </nav>
       <div className="router-below">
-        <SidebarItem icon="openOut" to={TASK}>{productOf(TASK)!.name}</SidebarItem>
+        <SidebarItem icon="openOut" to={work.to}>{work.name}</SidebarItem>
         <AccountBar />
       </div>
     </Sidebar>

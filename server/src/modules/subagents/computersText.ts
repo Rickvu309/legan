@@ -1,6 +1,7 @@
 import type { AgentAbility, AgentId, PlanWindow } from '../../../../shared/index.ts'
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { isOfTheAgent, OF_THE_AGENT, time, whyNot, type Access, type Choices } from './choiceRules.ts'
+import { FOR_SUBAGENTS } from './forWork.ts'
 import { plainName, quoted, sameName, uniqueNames } from './names.ts'
 
 export type { Choices } from './choiceRules.ts'
@@ -69,7 +70,7 @@ const placesOf = ({ places, load: { taken, waiting, kept } }: ComputerChoices): 
 const isFree = ({ places, load }: ComputerChoices): boolean => load.taken + (load.kept ?? 0) < places && !load.waiting
 
 export function computersText(all: Choices, asked: Asked): string {
-  const { wanted, now } = asked
+  const { wanted, now, work = FOR_SUBAGENTS } = asked
   const names = uniqueNames(all)
   const nameAt = ({ id }: ComputerChoices) => names.get(id) ?? ''
   if (!all.length) return 'The person has no computer connected to Legan. They can connect one in Router.'
@@ -113,7 +114,7 @@ export function computersText(all: Choices, asked: Asked): string {
   const parts = [
     `${count} of ${sorted.length} ${sorted.length === 1 ? 'computer' : 'computers'} can take work from this chat now. Legan chooses a free one unless you name one.`,
     never.size > 0 && ['Not for this chat:', ...[...never].map(([agent, state]) => `- ${nameOf(agent)}, because ${OF_THE_AGENT[state]}`)].join('\n'),
-    ways.length > 0 && ['What they work with:', ...ways.map(line => `- ${line}`)].join('\n'),
+    work.ask.kind === 'chat' && ways.length > 0 && ['What they work with:', ...ways.map(line => `- ${line}`)].join('\n'),
     ...blocks,
     rest.length > 0 && `Other computers: ${rest.slice(0, NAMED).join(', ')}${rest.length > NAMED ? ` and ${rest.length - NAMED} more` : ''}. Name one to see its agents.`,
   ].filter(part => part !== false)

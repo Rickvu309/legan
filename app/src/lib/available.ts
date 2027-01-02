@@ -1,5 +1,6 @@
 import type { FeatureSettings } from '../../../shared/index.ts'
 import { remoteMode } from './mode.ts'
+import { productOf } from './places/places.ts'
 
 const NO_SERVER = {
   automations: ['/automations', '/automation', '/settings/automations'],
@@ -60,6 +61,24 @@ export function available(feature: string, state?: Membership): boolean {
 
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
   .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
+
+const ACCOUNT_PAGES = [
+  '/members', '/person', '/invitation', '/invitations', '/teams',
+  '/settings/preferences', '/settings/account', '/settings/notifications', '/settings/appearance', '/settings/connected-agents',
+  '/settings/workspace', '/settings/teams', '/settings/import', '/settings/security', '/settings/audit', '/settings/billing',
+  '/settings/factory', '/settings/documents', '/settings/agents',
+] as const
+
+export const officeOpen = (state: { officeClosed?: boolean }): boolean => state.officeClosed !== true
+
+function isOfficePage(to: string): boolean {
+  const path = to.split(/[?#]/)[0]!
+  const product = productOf(path)
+  if (!product || (product.open && product.pages !== '*')) return false
+  return path !== '/settings' && !ACCOUNT_PAGES.some(page => path === page || path.startsWith(page + '/'))
+}
+
+export const mayShow = (state: { officeClosed?: boolean }, to: string): boolean => officeOpen(state) || !isOfficePage(to)
 
 export const hasFactory = (state: Workspace): boolean => state.workspaceFactory ?? personal(state)
 

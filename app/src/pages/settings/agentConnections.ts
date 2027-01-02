@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { Chosen, Level } from '../../lib/agentChoices/agentChoice.ts'
 import { createGrantsApi } from '../../lib/remote/grants/grants.ts'
 import { api, remote } from '../../lib/remote/index.ts'
@@ -42,7 +42,27 @@ export const agentCalls = {
   disconnect: (id: string): Promise<null> => taken(grants.disconnect(id)),
 }
 
-export const lastAddress: { known?: string | null } = {}
+let address: string | null | 'failed' | undefined
+let turn = 0
+const watchers = new Set<() => void>()
+
+export function learnAddress(next: typeof address): void {
+  turn++
+  address = next
+  for (const look of watchers) look()
+}
+
+export function askAddress(): void {
+  const mine = ++turn
+  void agentCalls.address().then(next => { if (mine === turn) learnAddress(next) }, () => { if (mine === turn) learnAddress(address ?? 'failed') })
+}
+
+const watch = (look: () => void) => {
+  watchers.add(look)
+  return () => void watchers.delete(look)
+}
+
+export const useAgentAddress = () => useSyncExternalStore(watch, () => address)
 
 export function useReturn(look: () => void, isAsked = true) {
   useEffect(() => {
@@ -66,22 +86,12 @@ export function useReturn(look: () => void, isAsked = true) {
   }, [look, isAsked])
 }
 
-export function useAgentAddress(path: string, isListPage: boolean) {
-  const [address, setAddress] = useState<string | null | 'failed' | undefined>(lastAddress.known)
-  const [turn] = useState(() => ({ now: 0 }))
-  const learn = useCallback((next: string | null) => {
-    turn.now++
-    lastAddress.known = next
-    setAddress(next)
-  }, [turn])
-  const ask = useCallback(() => {
-    const mine = ++turn.now
-    void agentCalls.address().then(next => { if (mine === turn.now) learn(next) }, () => { if (mine === turn.now) setAddress(now => now ?? 'failed') })
-  }, [learn, turn])
-  useEffect(ask, [ask, path])
-  const isListed = isListPage && !!address && address !== 'failed'
-  useReturn(ask, !isListed)
-  return { address, ask, close: useCallback(() => learn(null), [learn]) }
+export function useListed(path: string, isListPage: boolean): boolean {
+  const known = useAgentAddress()
+  const isListed = !!known && known !== 'failed'
+  useEffect(askAddress, [path])
+  useReturn(askAddress, !(isListPage && isListed))
+  return isListed
 }
 
 export type Row = Connection & { isEnded?: true }

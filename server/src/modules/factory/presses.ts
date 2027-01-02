@@ -3,18 +3,20 @@ import { accessEnded, workStillOpen } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentSignature, LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import { allowedOf, isRefusal, type ActAs, type AgentBuilder, type Builder } from './actor.ts'
 import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { refuseAtOnce } from './attemptWords.ts'
 import { tellLeft } from './buildEnded.ts'
+import { keepWhy } from './lineLeft.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { LOOK_TOPIC, reviewLimitOf, reviewsWait, unmergedOf, waitOf, type LookAsked } from './line.ts'
 import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
-import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
+import { createSwitch, isBuilder, onEverSince, requireOn, switchedOnAt } from './switch.ts'
 import { stopBuilds } from './unwanted.ts'
 
 const LOOK_EVERY_MS = 10_000
@@ -55,7 +57,9 @@ const SWITCHED_OFF = new Barred({ kind: 'refused', reason: 'connections_off', te
 
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
-export type Connections = { act: ActAs | null }
+export type FromLine = { workspace: AccountId; person: AccountId; press: string; order: string; repository: string; pick: SourcePick }
+export type ChatGuard = (tx: Tx, start: FromLine) => Promise<{ reason: string; text: string } | 'waits' | null>
+export type Connections = { act: ActAs | null; chats: ChatGuard | null }
 
 const TURNED_OFF: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'factory_off', text: 'The Factory was turned off, so the rest of this press was not built. To build this, press Build again.' }
 
@@ -162,7 +166,7 @@ export function createOrderPresses(factory: Factory) {
           await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id, by })
           return null
         }
-        await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+        await by?.mayBuild?.(tx, { order: id, project: order.project, repository, press: pressed.id })
         const own = await keptPick(builds, sessions.get(id)!, input.project, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
@@ -197,7 +201,7 @@ export function createOrderPresses(factory: Factory) {
     const mayReturn = allowed.filter(one => one.state === 'lost')
     await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
     const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))
-    for (const { id } of inLine) await orders.line(tx, accountId, id, null)
+    for (const { id } of inLine) await orders.leaveLine(tx, by, id)
     await store.tell(tx, accountId, 'workOrders', live.map(one => one.order))
     return { stopped: live.map(one => one.order), removed: inLine.map(one => one.id) }
   }
@@ -233,6 +237,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     for (const { order } of waiting) {
       const own = await inLineOf(tx, accountId, id, order)
       if (!own) continue
+      await keepWhy(tx, accountId, id, order, clock.now(), why)
       if (why === ACCESS) await orders.line(tx, accountId, own.id, null, why)
       else stay.push(own)
     }
@@ -243,7 +248,9 @@ export function createLine(factory: WithActions & { connections: Connections }):
   const leave = (accountId: AccountId, pressId: string, id: string, why: LineReason): Promise<void> => db.tx(async tx => {
     await store.lock(tx, accountId)
     const order = await inLineOf(tx, accountId, pressId, id)
-    if (order?.line) await orders.line(tx, accountId, id, null, why)
+    if (!order) return
+    await keepWhy(tx, accountId, pressId, id, clock.now(), why)
+    await orders.line(tx, accountId, id, null, why)
   })
 
   const takeFor = async (by: Builder, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
@@ -312,10 +319,28 @@ export function createLine(factory: WithActions & { connections: Connections }):
     }
   }
 
+  const takeForChat = async (chat: Reader & { askedBy: RunId }, open: OpenPress, waiting: Waiting): Promise<void> => {
+    const guard = connections.chats
+    if (!guard) return
+    const { order, pick } = waiting
+    const mayBuild: Builder['mayBuild'] = async (tx, { press, repository }) => {
+      const no = press ? await guard(tx, { workspace: chat.workspace, person: chat.person, press, order, repository, pick }) : null
+      if (no === 'waits') throw new NoLongerFree()
+      if (no) throw new Barred({ kind: 'refused', ...no })
+    }
+    try {
+      await takeFor({ ...chat, mayBuild }, open, waiting)
+    } catch (error) {
+      if (!(error instanceof Barred)) throw error
+      await leave(chat.workspace, open.id, order, error.why)
+    }
+  }
+
   const take = async (accountId: AccountId, open: OpenPress, waiting: Waiting): Promise<void> => {
     const { who, agent, askedRun } = open
     const asked = askedRun && { askedBy: askedRun }
-    if (!agent) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
+    if (!agent && asked) return takeForChat({ workspace: accountId, person: who, ...asked }, open, waiting)
+    if (!agent) return takeFor({ workspace: accountId, person: who }, open, waiting)
     if (!connections.act) return
     let isKnown = false
     try {
@@ -379,7 +404,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const { rows } = await db.query<OpenPress>('select id, project, who, waiting, switch_rev::float8 as "switchRev", agent, asked_run as "askedRun" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
     if (!rows.length || platform.shutdown.aborted) return
     const on = await switchedOnAt(records, accountId)
-    const known = on !== null && platform.config.factoryBuilders.has(accountId) && rows.every(row => row.switchRev === on)
+    const known = on !== null && isBuilder(platform.config, accountId) && rows.every(row => row.switchRev === on)
     const published = known ? rows : await stillOpen(accountId, rows)
     const presses = published.some(one => one.who !== accountId) ? await withAccess(accountId, published) : published
     for (const open of presses) {
@@ -454,7 +479,10 @@ export function createLine(factory: WithActions & { connections: Connections }):
 
       app.post('/factory/holds/:id/go-on', async c => c.json({ hold: (await builds.goOn(await requireReader(c), idIn(c), await c.req.json())).hold }))
 
-      app.post('/factory/work-orders/:id/leave-line', async c => c.json({ workOrder: (await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())).workOrder }))
+      app.post('/factory/work-orders/:id/leave-line', async c => {
+        const { workOrder, left } = await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())
+        return c.json({ workOrder, left })
+      })
     },
   }
 }

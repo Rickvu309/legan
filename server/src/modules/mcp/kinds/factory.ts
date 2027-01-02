@@ -143,7 +143,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     },
 
     async work_order({ tx, actor, scope }, id) {
-      const found = await reads.workOrder(tx, actor, id, async orders => new Set((await openIn(scope, 'work_order', orders.map(one => ({ id: one })))).map(one => one.id)))
+      const found = await reads.orderDetails(tx, actor, id, async orders => new Set((await openIn(scope, 'work_order', orders.map(one => ({ id: one })))).map(one => one.id)))
       if (!found) return null
       const { order, rev, mark, textMark, cannotStart, outside, hasSteps } = found
       return {

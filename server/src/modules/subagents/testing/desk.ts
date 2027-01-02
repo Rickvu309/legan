@@ -5,6 +5,9 @@ import type { AgentId } from '../../../../../shared/index.ts'
 import type { AccountId, Module } from '../../../platform/index.ts'
 import { AGENT_IDS, AGENTS } from '../../../platform/agents/agentList.ts'
 import { NO_MIGRATIONS, testApp } from '../../../platform/testing/index.ts'
+import { decks } from '../../decks/index.ts'
+import { documents } from '../../documents/index.ts'
+import { factory } from '../../factory/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
@@ -27,7 +30,7 @@ export async function desk(mode: 'off' | 'list' | 'on' = 'on') {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, subagents, probe], { router: true, grokBuild: 'open', codexOutside: 'open', subagents: { mode, accounts: new Set(['acct_other']) }, every: (_ms, job) => void jobs.push(job) })
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, subagents, probe], { router: true, grokBuild: 'open', codexOutside: 'open', subagents: { mode, accounts: new Set(['acct_other']) }, every: (_ms, job) => void jobs.push(job) })
   after(() => platform.close())
   assert.ok(handles)
   const h = handles

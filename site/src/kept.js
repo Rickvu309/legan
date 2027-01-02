@@ -211,14 +211,21 @@
     }
   }
 
-  const forgetWorkspace = () => new Promise((resolve, reject) => {
+  const forgetWorkspace = account => new Promise((resolve, reject) => {
     const asked = indexedDB.open('legan-sync', 1)
     asked.onupgradeneeded = () => asked.result.createObjectStore('snapshots')
     asked.onerror = reject
     asked.onsuccess = () => {
       const db = asked.result
       const work = db.transaction('snapshots', 'readwrite')
-      work.objectStore('snapshots').clear()
+      const copies = work.objectStore('snapshots')
+      if (account === undefined) copies.clear()
+      else {
+        const all = copies.getAllKeys()
+        all.onsuccess = () => {
+          for (const key of all.result) if (key === '\u0000last' || belongs(key, account)) copies.delete(key)
+        }
+      }
       work.oncomplete = () => {
         db.close()
         resolve()
@@ -227,7 +234,14 @@
     }
   })
 
+  async function forgetCopyOf(account) {
+    for (let tries = 0; tries < COPY_TRIES && (await locksOf(account))?.length !== 0; tries++) await new Promise(resolve => setTimeout(resolve, COPY_AGAIN_MS))
+    await forgetWorkspace(account)
+  }
+
   const NEW_TAB = 'legan.new.'
+  const COPY_AGAIN_MS = 100
+  const COPY_TRIES = 10
   const AGAIN_MS = 1000
   const QUIET_MS = 2000
   const SESSION_WITHIN_MS = 5000
@@ -453,7 +467,8 @@
         if (marks && memory.takes && !isLeft(account)) mark()
         return removed
       })
-      if ((look === undefined && !APP_LIVES_HERE) || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+      if (APP_LIVES_HERE) await forgetCopyOf(account).catch(() => {})
+      else if (look === undefined || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }
     },
   }

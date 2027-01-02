@@ -88,7 +88,8 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   let cleared = 0
   const parent = { postMessage: (message: Saved, to: string) => said.push({ message, to }) }
   const url = new URL(at)
-  const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => globalThis.setImmediate(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
+  const emptied = (work: Saved, before?: () => void) => globalThis.setImmediate(() => { before?.(); cleared++; (work['oncomplete'] as () => void)() })
+  const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => emptied(work), getAllKeys: () => { const all: Saved = { result: [] }; emptied(work, () => (all['onsuccess'] as () => void)()); return all } }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
   const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
   const context = { document, fetch, AbortSignal, AbortController, BroadcastChannel: class { close() {} }, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
@@ -684,6 +685,17 @@ test('what an open old tab holds back is counted before logging out, without its
   kept.held.length = 0
   await there.bring({ account: ME, storage: here })
   assert.ok(there.left().every(({ id }) => !id.startsWith('held')))
+})
+
+test('logging out at an app address empties the workspace copy once the lock of a closing tab there is free', async () => {
+  const held = [`legan.drafts.changes.${ME}.closing`]
+  const kept = keptPage(storageOf(), { held, at: FACTORY, from: OLD, tags: { 'legan-other-address': `${OLD} ${FACTORY}`, 'legan-places': PLACES } })
+  const answer = kept.ask({ type: 'forget', account: ME, places: [] })
+  await new Promise(resolve => setTimeout(resolve, 250))
+  assert.equal(kept.cleared(), 0)
+  held.length = 0
+  await answer
+  assert.equal(kept.cleared(), 1)
 })
 
 test('logging out deletes what was listed and the workspace copy, also under an open old tab', async () => {

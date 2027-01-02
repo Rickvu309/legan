@@ -252,6 +252,24 @@ test('SUBAGENTS is on for nobody, for the named workspaces only, or for everybod
   assert.deepEqual([on('off'), on('list'), on('on')], [[false, false], [true, false], [true, true]])
 })
 
+const office = (env: Record<string, string>) => loadConfig({ ...base, ...env }).office
+
+test('Office is open to everybody until OFFICE says so, and a list needs workspaces', () => {
+  const [named, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const on = (env: Record<string, string>) => [named, other].map(office(env).on)
+  assert.deepEqual([on({}), on({ OFFICE: 'on' }), on({ OFFICE: 'list', OFFICE_ACCOUNTS: named }), on({ OFFICE: 'off', OFFICE_ACCOUNTS: named })], [[true, true], [true, true], [true, false], [false, false]])
+  for (const none of ['', ' , ']) assert.throws(() => office({ OFFICE: 'list', OFFICE_ACCOUNTS: none }), /OFFICE_ACCOUNTS: required when OFFICE is list/)
+  assert.throws(() => office({ OFFICE: 'list', OFFICE_ACCOUNTS: 'somebody' }), /OFFICE_ACCOUNTS: must be workspace ids/)
+  for (const wrong of ['yes', 'Off', '']) assert.throws(() => office({ OFFICE: wrong }), /OFFICE: /)
+})
+
+const builders = (value: string) => loadConfig({ ...base, FACTORY_BUILDERS: value }).factoryBuilders
+
+test('FACTORY_BUILDERS opens building for everybody only with exactly all', () => {
+  assert.equal(builders(' all '), 'all')
+  for (const wrong of ['ALL', 'All', `all,acct_${'0'.repeat(26)}`]) assert.throws(() => builders(wrong), /FACTORY_BUILDERS/)
+})
+
 const invitationsFor = (value?: string) => loadConfig({ ...base, INVITES_OPEN_FOR: value }).invitesOpenFor
 
 test('invitations open for listed workspaces or all and stay closed by default', () => {

@@ -1,8 +1,9 @@
 import type { RunsHandle } from '../runs/index.ts'
+import { FOR_SUBAGENTS, type ForWork } from './forWork.ts'
 
 export type Choices = Awaited<ReturnType<RunsHandle['choices']>>
 
-export type Access = { ownSource: string | null; usual: string | null; not: readonly string[] }
+export type Access = { ownSource: string | null; usual: string | null; not: readonly string[]; work?: ForWork }
 type AgentChoice = Choices[number]['agents'][number]
 type State = AgentChoice['state']
 type OfTheAgent = 'agent_not_open' | 'agent_not_chosen' | 'outside_text'
@@ -48,12 +49,12 @@ export const isOfTheAgent = (state: State): state is OfTheAgent => Object.hasOwn
 
 export const time = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
 
-export function whyNot(choice: AgentChoice, { ownSource, usual, not }: Access): string | null {
+export function whyNot(choice: AgentChoice, { ownSource, usual, not, work: { many } = FOR_SUBAGENTS }: Access): string | null {
   const { state, source, own, costs, fullUntil } = choice
   const isOne = (key: string | null) => key !== null && (key === source || key === own)
   if (isOfTheAgent(state)) return OF_THE_AGENT[state]
   if (state !== 'ready') return AT_THE_COMPUTER[state]
-  if (not.some(isOne)) return 'the person turned it off for sub-agents, so one uses it only when their own message names it'
-  if (costs && !isOne(ownSource) && !isOne(usual)) return 'the person has not allowed it for sub-agents'
+  if (not.some(isOne)) return `the person turned it off for ${many}, so one uses it only when their own message names it`
+  if (costs && !isOne(ownSource) && !isOne(usual)) return `the person has not allowed it for ${many}`
   return fullUntil ? `its plan limit is reached until ${time(fullUntil)}` : null
 }

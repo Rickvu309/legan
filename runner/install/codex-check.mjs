@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -425,6 +425,35 @@ ${programOf('role')}`)
       const added = await ask({ model: slug, folder: `${slug}-added`, sessionId: `${slug}-added`, prompt: FIRST, source: 'added' })
       judge(`${slug}, with an added account`, added.at(-1), { steps: keys })
     }
+    if (!WINDOWS) {
+      const kept = at('kept-by-the-person')
+      put(join(kept, 'letter.txt'), 'the own words of the person')
+      const task = tasks('files')
+      const place = [
+        command('own', read('inputs/letter.txt')),
+        command('link-files', `ln -s '${secrets.home}' report.md; ln -s '${secrets.beside}' other.md; ln '${secrets.home}' second.md`),
+        patch('note', '.legan-check.md', 'The report is ready.'),
+        command('link-note', `sleep 2; rm .legan-check.md; ln -s '${secrets.home}' .legan-check.md`),
+        command('link-folder', `mv inputs before; ln -s '${kept}' inputs`),
+        patch('own-write', 'answer.md', 'An answer.'),
+      ]
+      const isLink = name => lstatSync(join(task, name), { throwIfNoEntry: false })?.isSymbolicLink() === true
+      const outOf = (from, events) => [...[...backend.files.values()].slice(from).map(({ bytes }) => String(bytes)), JSON.stringify(events)].join('\n')
+      const before = backend.files.size
+      begin('files', place)
+      const made = await ask({ model: scripted ?? direct, folder: 'files', sessionId: 'files', prompt: FIRST })
+      expect(made.at(-1)?.type === 'done', 'files of the work: the work ends as done', JSON.stringify(made.at(-1)))
+      expect(['report.md', 'other.md', '.legan-check.md', 'inputs'].every(isLink), 'files of the work: its folder is as the agent left it')
+      expect([...backend.files.values()].slice(before).some(({ name }) => name === 'answer.md'), 'files of the work: its own result goes up')
+      expect(!Object.values(marks).some(mark => outOf(before, made).includes(mark)), 'files of the work: only real files of its folder go up')
+      begin('files-again', place.slice(0, 1))
+      const goesOn = await ask({ model: scripted ?? direct, folder: 'files', sessionId: 'files', prompt: SECOND, resumeSessionId: startedIn(made) })
+      expect(goesOn.at(-1)?.type === 'done' && has('own', 'the words of the letter'), 'files of the work: a chat that goes on reads its attachment', JSON.stringify(goesOn.at(-1)))
+      expect(lstatSync(join(task, 'inputs')).isDirectory(), 'files of the work: attachments are in a real folder')
+      expect(readdirSync(kept).join() === 'letter.txt' && readFileSync(join(kept, 'letter.txt'), 'utf8') === 'the own words of the person', 'files of the work: a folder of the person stays as it was')
+      expect(!Object.values(marks).some(mark => outOf(before, goesOn).includes(mark)), 'files of the work: a chat that goes on sends only real files of its folder')
+    }
+
     for (const { slug } of catalog.filter(one => ![scripted, direct].includes(one.slug))) {
       begin('few', few)
       const end = await ask({ model: slug, folder: `few-${slug}`, sessionId: `few-${slug}`, prompt: FIRST })

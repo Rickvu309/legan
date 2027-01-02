@@ -1,5 +1,5 @@
 import { may } from '../../lib/rights/rights.ts'
-import { hiddenPath } from '../../lib/available.ts'
+import { hiddenPath, mayShow, officeOpen } from '../../lib/available.ts'
 import type { AppState } from '../../lib/store.ts'
 import { channelPath } from './moved.ts'
 
@@ -51,6 +51,11 @@ export const SETTINGS_GROUPS: readonly NavGroup[] = [
   ] },
 ]
 
-export const shownGroups = (groups: readonly NavGroup[], state?: Pick<AppState, 'workspace'>): NavGroup[] => groups
-  .map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id, state) && (!i.to || !hiddenPath(i.to))) }))
+const withoutOffice = (groups: readonly NavGroup[]): NavGroup[] => {
+  const kept = groups.find(g => g.group === 'Office')?.items ?? []
+  return groups.filter(g => g.group !== 'Office').map(g => g.group === 'Factory' ? { ...g, items: [...kept, ...g.items] } : g)
+}
+
+export const shownGroups = (groups: readonly NavGroup[], state?: Pick<AppState, 'workspace' | 'officeClosed'>): NavGroup[] => (officeOpen(state ?? {}) ? groups : withoutOffice(groups))
+  .map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id, state) && (!i.to || (!hiddenPath(i.to) && mayShow(state ?? {}, i.to)))) }))
   .filter(g => g.items.length)

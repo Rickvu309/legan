@@ -13,14 +13,16 @@ export type About = NonNullable<Parameters<Still>[1]>
 
 export type Caller = Reader & { agent: Agent }
 
+type Done = (tx: Tx, touched: readonly Touched[] | null, isNew: boolean) => Promise<void>
+
 export type Actor = Reader & (
-  | { agent?: never; still?: never; done?: never }
-  | { agent: Agent; still: Still; done?: (tx: Tx, touched: readonly Touched[] | null) => Promise<void> }
+  | { agent?: never; still?: Still; done?: Done }
+  | { agent: Agent; still: Still; done?: Done }
 )
 
 export type AgentActor = Extract<Actor, { agent: Agent }>
 
-export type BuildPlace = { order: string | null; project: string | null; repository: string }
+export type BuildPlace = { order: string | null; project: string | null; repository: string; press?: string }
 
 type MayBuild = (tx: Tx, build: BuildPlace) => Promise<void>
 

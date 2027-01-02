@@ -36,7 +36,7 @@ export type Chats = {
   nextModel: typeof nextModelIn
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
-  wasStopped(q: Queryable, accountId: AccountId, writer: RunId): Promise<boolean>
+  wasStopped(q: Queryable, accountId: AccountId, writer: RunId, ofPerson?: AccountId): Promise<boolean>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
   limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
@@ -103,11 +103,12 @@ export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor
     const { rows } = await q.query<{ id: RunId }>('select r.id from runs_runs last join runs_runs r on r.account_id = last.account_id and r.n <= last.n where last.account_id = $1 and last.id = $2 and r.id = any($3)', [accountId, runId, runIds])
     return new Set(rows.map(row => row.id))
   },
-  async wasStopped(q, accountId, writer) {
+  async wasStopped(q, accountId, writer, ofPerson) {
     const { rows: [found] } = await q.query<{ is: boolean }>(
       `select exists (select 1 from runs_runs wrote join runs_runs r on r.account_id = wrote.account_id and r.session_id = wrote.session_id and r.n >= wrote.n
          where wrote.account_id = $1 and wrote.id = $2 and r.turn is null and r.reason is distinct from 'withdrawn' and (r.stop_requested_at is not null or r.state = 'stopped')
-           and (r.moving->>'state' in ('stopping', 'starting', 'moved')) is not true) as is`, [accountId, writer])
+           and ($3::text is null or coalesce(r.started_by, r.account_id) = $3)
+           and (r.moving->>'state' in ('stopping', 'starting', 'moved')) is not true) as is`, [accountId, writer, ofPerson ?? null])
     return !!found?.is
   },
   async files(q, accountId, runId) {

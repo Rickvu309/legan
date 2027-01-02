@@ -1,0 +1,33 @@
+sign-in
+office-closed
+note A new person lands in Factory, and it is on without a switch to press
+url /factory
+drawn
+see No projects yet
+server storeValues has "factory":{"enabled":true}
+shot factory-after-login
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /factory/
+drawn
+in complementary Factory: find-no link Office
+note Members opens beside the Settings sidebar, and the way back leads to Factory
+click button ~Account:
+click menuitem ~Members
+url /members
+drawn
+in navigation Settings sections: find link Members
+shot members
+click link Back to app
+url /factory
+drawn
+note An old link to an Office page says that Office is in private beta
+go /issues
+drawn
+see Office is in private beta
+find-no link My issues
+shot private-beta
+click link Open Factory
+url /factory
+drawn

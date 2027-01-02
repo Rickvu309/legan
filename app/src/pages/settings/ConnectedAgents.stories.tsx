@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
-import { agentCalls, lastAddress, Refused, type Connected, type Connection } from './agentConnections.ts'
+import { agentCalls, learnAddress, Refused, type Connected, type Connection } from './agentConnections.ts'
 
 const meta = {
   title: 'Pages/Settings connected agents',
@@ -40,13 +40,12 @@ const comeBack = () => {
 const refused = (code: string, message = '') => new Refused({ code, message })
 
 const calling = (calls: Partial<Calls>) => () => {
-  const [before, known] = [{ ...agentCalls }, lastAddress.known]
-  delete lastAddress.known
+  const before = { ...agentCalls }
+  learnAddress(undefined)
   Object.assign(agentCalls, { address: async () => ADDRESS, list: async () => listed(), ...calls })
   return () => {
     Object.assign(agentCalls, before)
-    delete lastAddress.known
-    if (known !== undefined) lastAddress.known = known
+    learnAddress(undefined)
   }
 }
 const shown = (name: string, calls: Partial<Calls>, play?: Story['play'], path = '/settings/connected-agents'): Story =>

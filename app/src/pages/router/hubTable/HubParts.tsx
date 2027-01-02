@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Computer, HubHours, OnTimes } from '../../../../../shared/index.ts'
 import { Badge, Button, CodeBlock, Icon, ModelLogo, Tooltip } from '../../../design-system/index.ts'
+import { mayShow } from '../../../lib/available.ts'
+import { useStore } from '../../../lib/store.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import type { Asking } from '../hubAsking.ts'
@@ -30,6 +32,7 @@ export function Part({ id, title, end, children }: { id: string; title: string; 
 
 export function JobRow({ job: { title, to, agent, computer, account, says, time }, kind, onLit }: { job: HubJob; kind: 'now' | 'waits' | 'last'; onLit: (flow: Flow | null) => void }) {
   const clock = useTime()
+  const opens = useStore(s => !!to && mayShow(s, to))
   const inside = (
     <>
       <span className="hubt-job-mark">{kind === 'last' ? <Icon name="check" size={14} /> : <ModelLogo agent={agent} size={16} />}</span>
@@ -38,7 +41,7 @@ export function JobRow({ job: { title, to, agent, computer, account, says, time 
     </>
   )
   const lights = kind === 'now' ? { onMouseEnter: () => onLit({ computer, account }), onMouseLeave: () => onLit(null), onFocus: () => onLit({ computer, account }), onBlur: () => onLit(null) } : {}
-  return <li data-last={kind === 'last' || undefined} data-waits={kind === 'waits' || undefined}>{to ? <Button kind="ghost" className="hubt-job" to={to} {...lights}>{inside}</Button> : <div className="hubt-job" {...lights}>{inside}</div>}</li>
+  return <li data-last={kind === 'last' || undefined} data-waits={kind === 'waits' || undefined}>{to && opens ? <Button kind="ghost" className="hubt-job" to={to} {...lights}>{inside}</Button> : <div className="hubt-job" {...lights}>{inside}</div>}</li>
 }
 
 export function JobsPart({ work, on, onLit }: { work: HubWork; on: boolean; onLit: (flow: Flow | null) => void }) {

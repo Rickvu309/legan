@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Config, type Platform, type Tx } from '../../platform/index.ts'
 import type { WorkFailure } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -37,7 +37,13 @@ export async function onEverSince<T extends number | null>(records: WorkspaceHan
 
 export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)
 
-export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
+type Builders = Pick<Config, 'factoryBuilders'>
+
+export const isBuilder = ({ factoryBuilders: open }: Builders, accountId: AccountId): boolean => open === 'all' || open.has(accountId)
+
+export const buildersOrAll = ({ factoryBuilders: open }: Builders): string[] | null => (open === 'all' ? null : [...open])
+
+export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (isBuilder(config, accountId) ? null : NOT_OPEN)
 
 export type Access = { enabled: boolean; mayBuild: boolean }
 

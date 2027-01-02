@@ -5,7 +5,7 @@ import { navigate } from '../../lib/router.ts'
 import { saveWorkspace } from '../../lib/remote/index.ts'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system/index.ts'
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
-import { available, hiddenPath } from '../../lib/available.ts'
+import { available, hiddenPath, mayShow } from '../../lib/available.ts'
 import { may } from '../../lib/rights/rights.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { firstNameAfter } from '../../lib/names/index.ts'
@@ -113,7 +113,7 @@ export function Account() {
 }
 
 export function Notifications() {
-  const conversation = useStore(s => available('conversation', s))
+  const conversation = useStore(s => available('conversation', s) && mayShow(s, '/bot'))
   const n = useStore(s => s.settings.notifications)
   const set = <K extends keyof NotificationSettings>(k: K, v: NotificationSettings[K]) => setIn('notifications', { [k]: v })
   const T = (k: Exclude<keyof NotificationSettings, 'digest'>, label: string, help: string) => <SettingsRow key={k} label={label} description={help} control={<Toggle checked={n[k]} onChange={v => set(k, v)} label={label} />} />

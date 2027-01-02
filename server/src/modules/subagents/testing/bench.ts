@@ -4,6 +4,9 @@ import type { AgentId, DetectedAccount } from '../../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS } from '../../../platform/agents/agentList.ts'
 import type { AccountId, FileId, MachineId, Module, Platform, RunId } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { decks } from '../../decks/index.ts'
+import { documents } from '../../documents/index.ts'
+import { factory } from '../../factory/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
@@ -32,7 +35,7 @@ export async function open(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, subagents, probe], { router: true, grokBuild: 'open', subagents: { mode: 'on' }, ...options })
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, subagents, probe], { router: true, grokBuild: 'open', subagents: { mode: 'on' }, ...options })
   if (!handles) throw new Error('The modules did not start.')
   setPollHold(platform, 0)
   return { app, platform, ...handles }
@@ -40,8 +43,8 @@ export async function open(options: TestPlatformOptions = {}) {
 
 export const turn = (platform: Platform, mode: 'on' | 'off'): void => { platform.config.subagents = { ...platform.config.subagents, mode, on: () => mode === 'on' } }
 
-export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside }: { accounts?: object[]; on?: object | null; codexOutside?: 'open' } = {}) {
-  const s = await open({ ...(codexOutside && { codexOutside }) })
+export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside, every }: { accounts?: object[]; on?: object | null; codexOutside?: 'open'; every?: Platform['every'] } = {}) {
+  const s = await open({ ...(codexOutside && { codexOutside }), ...(every && { every }) })
   after(() => s.platform.close())
   const { app, platform } = s
   const person = await testSignIn(app, platform)

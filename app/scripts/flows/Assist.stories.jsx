@@ -74,6 +74,7 @@ export const WorkStaysUntilMarkedDone = {
     open.getByRole('link', { name: brief }).focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as done' }))
+    await userEvent.click(c.getByRole('button', { name: /^Done/ }))
     const done = within(c.getByRole('region', { name: 'Done' }))
     await waitFor(() => expect(done.getByRole('link', { name: brief })).toBeVisible())
     await expect(open.queryByRole('link', { name: brief })).toBeNull()

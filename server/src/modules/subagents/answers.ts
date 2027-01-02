@@ -134,4 +134,7 @@ export const sentText = (one: Who, told: string, { goes, isInLine }: { goes: boo
 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`
 
+const NO_BUILDS = { member: 'only the owner of this workspace can have builds started from a chat', off: 'sub-agents are turned off, and builds from a chat belong to them. The person can turn them on in Settings', shut: 'this chat holds text from someone else and can use the web' }
+export const noBuilds = (why: keyof typeof NO_BUILDS): string => `You can’t start builds from this chat: ${NO_BUILDS[why]}. If the person asks for a build, tell them why, and that a build is started on the page of the work order.`
+
 export const CLOSED_HERE = 'You can’t start sub-agents or look into the person’s other chats in this work, because this chat holds text from someone else and can use the web. If the person asks for that, tell them why it isn’t possible here.'

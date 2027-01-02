@@ -44,8 +44,9 @@
 .fac-whole-names .menu-item { height: auto; min-height: var(--menu-item-height); padding-block: var(--space-1-5); white-space: normal; overflow-wrap: anywhere; }
 .fac-projects .menu-list { max-height: min(45vh, 360px); overflow: hidden auto; }
 .btn.fac-projects-new { display: flex; width: calc(100% - 2 * var(--space-2)); margin: var(--space-2) var(--space-2) calc(var(--space-2) - var(--space-1-5)); }
-.fac-nav + .fac-nav, .fac-below > :first-child { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
+.fac-nav, .fac-below > :first-child { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
 .fac-below { flex: none; }
+.fac-alone { margin-top: auto; }
 
 .fac-agent .ico, .ap-dock .ico { transform: scaleX(-1); }
 .icon-btn.fac-agent[aria-expanded="true"] { display: none; }

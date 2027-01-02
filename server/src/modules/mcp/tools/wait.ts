@@ -121,7 +121,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
   const states: Record<Built, (look: Look, id: string) => Promise<State | null>> = {
     async work_order(look, id) {
       const { tx, actor, scope } = look
-      const found = await reads.workOrder(tx, actor, id, async orders => new Set(await scope.keep(orders, one => ({ workOrders: [one] }))))
+      const found = await reads.orderDetails(tx, actor, id, async orders => new Set(await scope.keep(orders, one => ({ workOrders: [one] }))))
       if (!found) return null
       const { order, rev, cannotStart, inLine } = found
       const { stage, latestAttempt, latestDelivery, line } = order

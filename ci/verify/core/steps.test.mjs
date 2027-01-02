@@ -78,6 +78,7 @@ const EXAMPLES = {
   'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
   'grok-on': ['grok-on', { verb: 'grok-on' }],
   'messages-now-on': ['messages-now-on', { verb: 'messages-now-on' }],
+  'office-closed': ['office-closed', { verb: 'office-closed' }],
   'shared-on': ['shared-on', { verb: 'shared-on' }],
   woken: ['woken', { verb: 'woken' }],
   'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
@@ -256,6 +257,7 @@ test('the steps say which stack they need', () => {
   assert.deepEqual(needs('subagents-on', 'sign-in'), { twoAddresses: false, invitations: false, switches: ['subagents'] })
   assert.deepEqual(needs('grok-on', 'subagents-on').switches, ['subagents', 'grok'])
   assert.deepEqual(needs('messages-now-on').switches, ['messages-now'])
+  assert.deepEqual(needs('office-closed').switches, ['office-closed'])
   assert.deepEqual(needs('shared-on').switches, ['addresses'])
   assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
   assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['factory-member', 'invitations', 'share-a-computer'])

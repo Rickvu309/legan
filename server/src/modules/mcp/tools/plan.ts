@@ -144,7 +144,7 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
     const found = known === undefined ? null
       : kind === 'requirement' ? await reads.requirement(tx, actor, known).then(one => one && { ...one, links: [], hasSteps: false })
       : kind === 'blueprint' ? await reads.blueprint(tx, actor, known).then(one => one && { ...one, links: one.data.requirements, hasSteps: false })
-      : await reads.workOrder(tx, actor, known, async () => new Set()).then(one => one && { ...one, data: one.order, links: one.order.blockedBy ?? [] })
+      : await reads.orderDetails(tx, actor, known, async () => new Set()).then(one => one && { ...one, data: one.order, links: one.order.blockedBy ?? [] })
     if (!found || known === undefined) throw new ToolRefused(MISSING)
     const body = (found.data.body ?? []) as NonNullable<Body>['body']
     const links = body.filter(block => block.type === 'issue' || block.type === 'doc')

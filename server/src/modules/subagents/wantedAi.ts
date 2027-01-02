@@ -69,7 +69,7 @@ function notAModel(everywhere: readonly Place[], asked: string): string | null {
   return `${said(asked)} is not a model, and fits more than one thing. Leave the model out. ${oneOf(things)}`
 }
 
-export function findAi(all: Choices, { agent: askedAgent, model: askedModel, computer: askedComputer }: WantedAi, access?: Access | null): Found {
+export function findAi(all: Choices, { agent: askedAgent, model: askedModel, computer: askedComputer }: WantedAi, access?: Access | null, lists = 'list_computers'): Found {
   if (askedAgent === undefined && askedModel === undefined && askedComputer === undefined) return { pick: {}, note: null }
   if (!all.length) return { refused: 'The person has no computer connected to Legan. They can connect one in Router.' }
   const names = uniqueNames(all)
@@ -106,7 +106,7 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
     if (other) return { refused: other }
     if (!having.length && !open.length) {
       const near = likeIt(askedModel, places, access)
-      return { refused: `None of the person’s computers has a model named ${said(askedModel)}${program ? ` for ${nameOf(program)}` : ''}. ${near.length ? `Names like it: ${near.join(', ')}. ` : ''}Call list_computers for all of them.` }
+      return { refused: `None of the person’s computers has a model named ${said(askedModel)}${program ? ` for ${nameOf(program)}` : ''}. ${near.length ? `Names like it: ${near.join(', ')}. ` : ''}Call ${lists} for all of them.` }
     }
     places = having.length ? having : open
     const ways = once(places.map(({ choice }) => wayOf(choice)))

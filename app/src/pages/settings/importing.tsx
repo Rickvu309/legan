@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode 
 import type { ImportField, Team } from '../../../../shared/index.ts'
 import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { may } from '../../lib/rights/rights.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { readImport } from '../../lib/importText/importText.ts'
@@ -268,6 +268,7 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
 export function ImportResults() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
+  const office = useStore(officeOpen)
   if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No imports yet" /></Page>
   const done = job.status === 'done'
   const teamName = teamLabel(teams, job.team)
@@ -305,7 +306,7 @@ export function ImportResults() {
           </div>
         </>
       ) : null}
-      {done && created > 0 && (
+      {office && done && created > 0 && (
         <div className="s-actions" style={{ marginTop: 28, justifyContent: 'flex-start' }}>
           <Button onClick={openIssues}>View issues</Button>
         </div>

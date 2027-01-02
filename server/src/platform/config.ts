@@ -63,7 +63,7 @@ const schema = z.object({
   SITE_ORIGIN: origin,
   INVITES_OPEN_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
   FACTORY_MEMBERS_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
-  FACTORY_BUILDERS: workspaceIds,
+  FACTORY_BUILDERS: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
   FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
@@ -152,6 +152,8 @@ const schema = z.object({
   MCP_HOST: hostName('mcp.legan.app'),
   SUBAGENTS: z.enum(['off', 'list', 'on']).default('off'),
   SUBAGENTS_ACCOUNTS: workspaceIds,
+  OFFICE: z.enum(['off', 'list', 'on']).default('on'),
+  OFFICE_ACCOUNTS: workspaceIds,
   BACKEND_ORIGIN: optionalText.pipe(origin.optional()),
   LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
@@ -169,6 +171,7 @@ const schema = z.object({
   .refine(e => !e.RUNNER_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['RUNNER_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .refine(e => e.MCP !== 'list' || e.MCP_ACCOUNTS.size > 0, { path: ['MCP_ACCOUNTS'], message: 'required when MCP is list' })
   .refine(e => e.SUBAGENTS !== 'list' || e.SUBAGENTS_ACCOUNTS.size > 0, { path: ['SUBAGENTS_ACCOUNTS'], message: 'required when SUBAGENTS is list' })
+  .refine(e => e.OFFICE !== 'list' || e.OFFICE_ACCOUNTS.size > 0, { path: ['OFFICE_ACCOUNTS'], message: 'required when OFFICE is list' })
   .refine(e => !e.MCP_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['MCP_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
@@ -200,9 +203,9 @@ export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<str
 
 export type McpConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; host: string | null }
 
-export type SubagentsConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; on(workspace: string): boolean }
+export type WorkspaceSwitch = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; on(workspace: string): boolean }
 
-export const subagentsSwitch = (mode: SubagentsConfig['mode'], accounts: ReadonlySet<string>): SubagentsConfig => ({ mode, accounts, on: workspace => mode === 'on' || (mode === 'list' && accounts.has(workspace)) })
+export const workspaceSwitch = (mode: WorkspaceSwitch['mode'], accounts: ReadonlySet<string>): WorkspaceSwitch => ({ mode, accounts, on: workspace => mode === 'on' || (mode === 'list' && accounts.has(workspace)) })
 
 export type OwnSourcesConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
@@ -224,7 +227,7 @@ export type Config = {
   ownOrigins: readonly string[]
   invitesOpenFor: 'all' | ReadonlySet<string>
   factoryMembersFor: 'all' | ReadonlySet<string>
-  factoryBuilders: ReadonlySet<string>
+  factoryBuilders: 'all' | ReadonlySet<string>
   factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
   filesDir: string
@@ -240,7 +243,8 @@ export type Config = {
   messagesNow: boolean
   runnerHost: { name: string; told: boolean } | null
   mcp: McpConfig
-  subagents: SubagentsConfig
+  subagents: WorkspaceSwitch
+  office: WorkspaceSwitch
   hub: HubConfig
   openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
   outsideTextFor(workspace: string): (agent: string) => boolean
@@ -308,7 +312,8 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     messagesNow: e.MESSAGES_NOW === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     mcp: { mode: e.MCP, accounts: e.MCP_ACCOUNTS, host: e.MCP_HOST ?? null },
-    subagents: subagentsSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),
+    subagents: workspaceSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),
+    office: workspaceSwitch(e.OFFICE, e.OFFICE_ACCOUNTS),
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
     async openAgents(workspace, createdSince) {
       const listed = e.GROK_BUILD !== 'off' && e.GROK_BUILD_ACCOUNTS.has(workspace)
