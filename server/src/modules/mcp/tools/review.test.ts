@@ -125,6 +125,18 @@ test('the write checks the latest attempt, review, results and access again', as
   await during(() => d.full.end(), /connection has ended/)
 })
 
+test('the review id of another attempt is refused with the words that lead on', async t => {
+  const d = await desk(t)
+  await d.read()
+  const other = String(factOf(await d.review(changes))['id'])
+  await d.readOne(d.id)
+  refused(await d.review(), /give the id of that review as after/)
+  await d.save('patch', 'workAttempts', d.id, { review: null })
+  await d.readOne(d.id)
+  refused(await d.review({ after: other }), /no review yet, so leave after out/)
+  factOf(await d.review())
+})
+
 test('two connections cannot both replace the same review', async t => {
   const d = await desk(t)
   await d.read()

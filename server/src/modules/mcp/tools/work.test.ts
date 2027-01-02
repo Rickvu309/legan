@@ -487,3 +487,20 @@ test('a stop ends the work, and one of work that ended says that it has ended', 
   const near = await s.connect(s.owner, { projects: ['later'] })
   for (const one of [id, 'run_nowhere']) assert.deepEqual(await near.use('stop_work', { id: one }), refusal(MISSING))
 })
+
+for (const source of ['carry', 'quote'] as const) test(`a new chat that takes an agent’s answer by ${source} starts without the web`, async t => {
+  const s = await studio(t)
+  const desk = await s.computer()
+  const { id, use } = await s.connect(s.owner)
+  factOf(await use('start_work', { ids: ['open'], agent: 'claude' }))
+  const question = await s.asks(desk)
+  const answer = factOf(await use('answer_question', { id: question.id, text: 'The third' }))
+  const run = await only(desk)
+  assert.equal(run.id, answer['id'])
+  await desk.report(run, { type: 'started', sessionId: 'agent-session-1' }, { type: 'done', text: 'Ready.' })
+  const words = source === 'carry' ? { carries: [run.id] } : { message: '> Ready.\n\nContinue', quote: [{ run: run.id, document: null }] }
+  const next = await s.byPage('follow', { agent: 'claude', ...words })
+  const { mode, web } = await s.runOf(next)
+  assert.deepEqual([mode, web], ['outside', false])
+  assert.deepEqual((await s.runOf(run.id)).writtenBy, { by: 'connection', agent: { id, name: 'Stand-in' } })
+})

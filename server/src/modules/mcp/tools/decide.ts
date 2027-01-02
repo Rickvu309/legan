@@ -17,7 +17,7 @@ const notRead = (keys: readonly string[]) =>
 const attempt = z.string().min(1).max(128).describe('Attempt, e.g. WO-1:1.')
 const reviewId = z.string().min(1).max(128)
 const reviewInput = {
-  id: attempt, after: reviewId.optional().describe('Latest review id, if any.'),
+  id: attempt, after: reviewId.optional().describe('Latest review id of this same attempt. Omit if it has none.'),
   decision: z.enum(['accept', 'request_changes']),
   criteria: z.array(z.strictObject({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), reason: z.string().trim().min(1).max(2000) })).max(100),
   note: z.string().max(20000).optional(),
@@ -132,7 +132,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
       const scope = await call.scopeIn(tx)
       for (const repository of [latest.repository, row.attempt.repository, row.attempt.evidence?.repository]) if (repository) requireRepository(scope.grant, repository)
       if (latest.latestAttempt !== id) throw new ToolRefused('A newer attempt exists. Read the work order and its latest attempt.')
-      if (row.attempt.review !== after) throw new ToolRefused('Read the attempt and its latest review before deciding.')
+      if (row.attempt.review !== after) throw new ToolRefused(row.attempt.review ? 'Read the attempt and its latest review, then give the id of that review as after.' : 'This attempt has no review yet, so leave after out. The id you gave belongs to another attempt.')
       if (row.hasSteps) throw new ToolRefused('Part of this attempt was left out. Ask the person to review it.')
       if (row.results !== current.results || row.rev !== current.rev) throw new ToolRefused('Read the attempt and its latest results again.')
       if ('criteria' in given && given.criteria.length !== row.attempt.criteria.length) throw new ToolRefused('Give one verdict and reason for every criterion.')

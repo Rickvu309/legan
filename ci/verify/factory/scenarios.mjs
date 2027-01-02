@@ -1285,7 +1285,7 @@ const OUTSIDE = {
     await press(page, `~Actions by ${agent.name}.`)
     await until(async () => (await page.text()).includes('Recent actions'), 'the recent actions')
     const history = await page.text()
-    for (const action of ['Approved a blueprint', 'Changed a work order', 'Started work', 'answer question', 'review work', 'deliver work', 'Added a comment', 'Changed an issue']) assert.ok(history.includes(action), action)
+    for (const action of ['Approved a blueprint', 'Changed a work order', 'Started work', 'Answered a question', 'Reviewed a build', 'Delivered a pull request', 'Added a comment', 'Changed an issue']) assert.ok(history.includes(action), action)
     await disconnect(page, agent)
     await agent.disconnected()
     assert.deepEqual(missing, [], 'Missing entries in the history')
