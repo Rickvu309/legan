@@ -559,9 +559,9 @@ async function installed(commit, place, kept, context, earlier) {
       return await commandRun(repo.install, log, place, false, { ...context, contained: contain })
     } finally { door.close() }
   }
-  let since = Date.now()
+  let installedAt = Date.now()
   const clean = async () => {
-    since = Date.now()
+    installedAt = Date.now()
     await removeTree(place.setAside([place.code, place.temp, place.ownHome]))
     await place.putBack(commit, { ignored: true })
     await place.showCommit(commit)
@@ -570,7 +570,7 @@ async function installed(commit, place, kept, context, earlier) {
   const onEarlier = async () => {
     let started = null
     const seeded = await earlier?.latest?.(async (from, note) => {
-      started = note.since
+      started = note.installedAt
       await place.seed(from, { packages: earlier.onTop })
       await place.putBack(commit, { ignored: false })
       return true
@@ -578,7 +578,7 @@ async function installed(commit, place, kept, context, earlier) {
     if (started === null) return run()
     signal.throwIfAborted()
     if (!seeded) return clean()
-    since = started
+    installedAt = started
     const first = await run()
     return first.status === 'failed' && !place.gone ? clean() : first
   }
@@ -589,7 +589,7 @@ async function installed(commit, place, kept, context, earlier) {
   await place.putBack(commit, { ignored: false })
   await step(context, 'keep', 'Keeping a copy of the packages', async () => {
     await keepPackages(place, kept, { commit, install: repo.install })
-    if (!place.gone) await earlier?.keep({ kept, place: place.dir, since })
+    if (!place.gone) await earlier?.keep({ kept, place: place.dir, installedAt })
     await removeTree(join(kept, 'temp'))
   })
   await place.showCommit(commit)

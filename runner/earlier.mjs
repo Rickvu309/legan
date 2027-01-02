@@ -212,10 +212,10 @@ export async function earlierPackages({ root, repo, commit, defaultBranch, start
       }) : false
     }),
     latest: use => quietly('start from an earlier install', async () => {
-      const found = newestFirst().find(folder => Date.now() - noteIn(folder).since < BUILT_ON_MS)
+      const found = newestFirst().find(folder => Date.now() - noteIn(folder).installedAt < BUILT_ON_MS)
       return found ? held(found, use) : false
     }),
-    keep: ({ kept, place, since }) => quietly('keep these packages for other work', async () => {
+    keep: ({ kept, place, installedAt }) => quietly('keep these packages for other work', async () => {
       const onDefault = await git(['merge-base', '--is-ancestor', commit, `refs/remotes/${repo.remote}/${defaultBranch}`], { cwd: repo.path, signal })
       if (!onDefault.ok) return
       const [ownScripts, codeMoves, ...restMoves] = await Promise.all([
@@ -231,7 +231,7 @@ export async function earlierPackages({ root, repo, commit, defaultBranch, start
         for (const folder of [making, join(making, 'code'), join(making, 'home')]) mkdirSync(folder, { mode: 0o700 })
         for (const name of codeMoves ? ['code', 'home'] : ['home']) await linked(join(kept, name), join(making, name))
         if (existsSync(join(kept, 'temp'))) renameSync(join(kept, 'temp'), join(making, 'temp'))
-        writeNote(making, { since })
+        writeNote(making, { installedAt })
         await removeTree(entry)
         renameSync(making, entry)
         utimesSync(entry, new Date(), new Date())

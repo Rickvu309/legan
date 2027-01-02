@@ -381,7 +381,7 @@ test('only installs of the default branch are kept for other work, two of them, 
   put(kept, { 'code/deps/tool': 'x\n', 'home/module': 'x\n', 'note.json': '{}' })
   const of = (commit, more = {}) => earlierPackages({ root, repo, commit, defaultBranch: 'main', versions: '', signal: new AbortController().signal, log: assert.fail, ...more })
   const names = () => readdirSync(root).sort()
-  const store = async (earlier, since = Date.now()) => earlier.keep({ kept, place: join(b.dir, 'place'), since })
+  const store = async (earlier, installedAt = Date.now()) => earlier.keep({ kept, place: join(b.dir, 'place'), installedAt })
   const found = async earlier => [await earlier.same(join(b.dir, 'into')), await earlier.latest(async () => 'found')]
 
   run(folder, 'checkout', '-q', '-b', 'side')
@@ -396,7 +396,7 @@ test('only installs of the default branch are kept for other work, two of them, 
 
   const [entry] = names()
   const owner = entry.slice(0, entry.lastIndexOf('-'))
-  put(join(root, `${owner}-making-${'0'.repeat(12)}`), { 'note.json': `{"since":${Date.now()}}`, 'code/half': 'x' })
+  put(join(root, `${owner}-making-${'0'.repeat(12)}`), { 'note.json': `{"installedAt":${Date.now()}}`, 'code/half': 'x' })
   rmSync(join(root, entry, 'note.json'))
   assert.deepEqual(await found(own), [false, false])
 
