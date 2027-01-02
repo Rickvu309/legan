@@ -179,7 +179,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const order = await orders.lock(tx, accountId, ready.attempt.order)
     await store.tell(tx, accountId, 'workOrders', [order.id])
     const attempt = await attempts.content(accountId, attemptId, tx)
-    if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
+    if (!attempt || order.acceptedAttempt !== attemptId) throw notAccepted(ready.attempt.n)
     if (by.agent) {
       requireSafeText(ready, ready.review, attempt.evidence?.redacted || ready.redacted || ready.review.unproved.some(gap => gap.kind === 'redacted'))
       if (ready.review.unproved.length || gapsOf(attempt, ready.review.criteria, true).length) throw new HttpError(422, 'unproved', 'This attempt was not proved. Read the attempt and ask for changes.')

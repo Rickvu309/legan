@@ -591,7 +591,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     for (const { id: one, changes } of settled) {
       const suggestion = reopened.get(one) ?? await read(tx, accountId, one)
       if (!suggestion) throw refuse('This can’t be undone, because the suggestion is gone.')
-      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session && sameConnection(item.from, suggestion.from))) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
+      if (open.some(item => item.id !== one && item.of === suggestion.of && item.session === suggestion.session)) throw refuse('This can’t be undone, because the agent has made newer suggestions here.')
       reopened.set(one, {
         ...suggestion, state: 'open', made: null, updatedAt: now(), decidedAt: null,
         changes: changes ? suggestion.changes.map(change => (changes.includes(change.id) ? { ...change, state: 'open' as const, decidedAt: null } : change)) : suggestion.changes,

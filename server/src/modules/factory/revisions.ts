@@ -85,7 +85,7 @@ export function createRevisions(platform: Platform, store: FactoryStore): Revisi
       const mark = markOf(draft.data)
       const last = await latestRow(tx, accountId, id)
       if (last && last.mark === mark && samePins(last.requirements, requirements)) {
-        const isApproval = how.cause === 'approved' && last.cause !== 'approved' && 'approved' in draft.data && draft.data.approved?.revision !== last.n
+        const isApproval = false && how.cause === 'approved' && last.cause !== 'approved' && 'approved' in draft.data && draft.data.approved?.revision !== last.n
         if (!isApproval) return view(last)
         const approved = { at: clock.now().toISOString(), by: how.by ?? accountId, ...(how.agent && { agent: how.agent }) }
         await tx.query('update factory_revisions set approved = $4 where account_id = $1 and object_id = $2 and n = $3', [accountId, id, last.n, JSON.stringify(approved)])
