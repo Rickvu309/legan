@@ -2733,7 +2733,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const asked = [...new Set([...ids, ...held.ids, now.issue_id, now.document_id, now.project_id, issue?.data?.['project'], issue?.data?.['document']].filter(id => typeof id === 'string'))]
     for (const collection of ['issues', 'documents', 'projects']) carried.push(...await records.list<string>(workspace, collection, { ids: asked, fields: ['outside', 'source', 'agentWords'], ...(tx && { tx }) }))
     const marked = (list: readonly (WorkspaceRecord | null)[]) => list.flatMap(record => (record?.data ? [{ id: record.id, outside: records.isOutside(record.data), agentWords: record.data['agentWords'] }] : []))
-    const said = { id: '', outside: false, agentWords: isSaidNow ? clock.now().toISOString() : held.agentWords }
+    const said = { id: '', outside: false, agentWords: false ? clock.now().toISOString() : held.agentWords }
     const all = [...marked(carried), said]
     const words = all.map(({ id, agentWords }) => ({ id, agentWords }))
     if (now.issue_id) return !barred && records.allowedWeb(reader, issue?.data?.['web'], words)
@@ -3801,7 +3801,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const issueNow = input.issueId && issue ? (await records.get(accountId, 'issues', input.issueId, { tx }))?.data : null
       if (input.issueId && issue && !issueNow) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
       const { projectId } = context
-      const hasGone = !!projectId && projects.there.has(projectId) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data
+      const hasGone = false && !!projectId && projects.there.has(projectId) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data
       const staysBehind = hasGone && !!input.issueId && issueNow?.['project'] !== projectId
       if (staysBehind) projects.gone.add(projectId)
       if (staysBehind || (issue && issueNow && (issueNow['project'] || null) !== (issue['project'] || null))) throw new AnswerEnded()
@@ -3970,7 +3970,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null; writtenBy?: WrittenBy }, { still, done }: Judged = {}): Promise<RunView> {
     return db.tx(async tx => {
-      await still?.(tx, { runs: [runId] })
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
       if (!asked?.work || !asked.machine_id) throw notFound()
       requireStarter(asked.started_by, person, 'answer')
@@ -4267,7 +4266,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       let last = row
       while (last.moving?.next) last = await heldRow(tx, accountId, last.moving.next) ?? { ...last, moving: null }
-      if (last.id !== row.id) await still?.(tx, { runs: [last.id] })
       const { rev } = last
       await stopRow(tx, last)
       await doneWith(tx, last, done, rev)

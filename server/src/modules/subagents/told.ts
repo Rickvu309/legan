@@ -37,5 +37,4 @@ export async function tell(tx: Tx, accountId: AccountId, mainSession: string, to
     [accountId, mainSession, toldIn, at, JSON.stringify(told)],
   )
   const brought = told.flatMap(({ run, hasWords }) => (hasWords ? [run] : []))
-  if (toldIn && brought.length) await tx.query('insert into subagents_brought (account_id, main_session, told_in, sub_run) select $1, $2, $3, unnest($4::text[]) on conflict do nothing', [accountId, mainSession, toldIn, brought])
 }
