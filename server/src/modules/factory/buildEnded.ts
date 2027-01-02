@@ -50,6 +50,6 @@ export async function tellLine(platform: Told, tx: Tx, accountId: AccountId, ord
   }
   const { why } = now
   if (why.kind !== 'refused' || (before.why.kind === 'refused' && before.why.reason === why.reason)) return
-  const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>('select asked_run from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, before.press])
-  if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy: row.asked_run, state: 'refused', reason: why.reason, isFinal: true })
+  const { rows: [row] } = await tx.query<{ asked_run: RunId | null; is_over: boolean }>('select asked_run, ended_at is not null as is_over from factory_presses where account_id = $1 and id = $2', [accountId, before.press])
+  if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy: row.asked_run, state: 'refused', reason: why.reason, isFinal: row.is_over })
 }

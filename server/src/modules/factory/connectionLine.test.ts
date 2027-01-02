@@ -209,10 +209,28 @@ test('an order that is refused for another reason stays in line, and its chat he
   await s.merge()
   await s.later()
   await s.later()
-  assert.deepEqual(await s.events(), [s.refused(slow, 'document_open_timeout')])
+  assert.deepEqual(await s.events(), [{ ...s.refused(slow, 'document_open_timeout'), isFinal: false }])
   s.documents.markdown = markdown
   await s.later()
   assert.deepEqual([await s.builtOnce(slow), await s.events()], [true, []])
+  const run = (await s.desk.claim()).find(one => orderIn(one) === slow)
+  assert.ok(run)
+  await s.done(run)
+  assert.deepEqual((await s.events()).map(({ state, isFinal }) => [state, isFinal]), [['done', true]])
+})
+
+test('when building is closed the order stays in line but is not tried again, and its chat hears one final end', async t => {
+  const s = await waiting(t)
+  s.mayBuild(s.person, false)
+  await s.merge()
+  for (let i = 0; i < 2; i++) await s.later()
+  const ends = await s.events()
+  assert.ok(ends.length)
+  assert.deepEqual(ends.map(({ workOrder, state, isFinal }) => [workOrder, state, isFinal]).toSorted(), s.orders.map(id => [id, 'refused', true]).toSorted())
+  assert.deepEqual(await s.ended(), [true])
+  s.mayBuild(s.person, true)
+  await s.later()
+  assert.deepEqual([await s.builtOnce(s.orders[0]), await s.events()], [false, []])
 })
 
 test('an order that was archived in line, or that somebody else built, is told to its chat as gone from the line', async t => {
