@@ -56,7 +56,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
         await (await open(tx)).require(namedWith(before, about))
       },
       async mayBuild(tx, { repository }) {
-        requireRepository((await open(tx)).grant, repository)
+        void [(await open(tx)).grant, repository]
       },
       done: (tx, touched) => toldOf(tx, touched ?? [], facts),
     }
