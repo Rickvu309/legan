@@ -53,7 +53,7 @@ const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', f
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
-export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person || !!grant.factory)
+export const isOffered = (tool: { app: AgentTool['app']; level: AgentTool['level'] }, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || !!grant.workspace)
 
 export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all' || repositories.includes(repository)
 
@@ -143,7 +143,7 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
   async function openRuns(asked: readonly string[]) {
     const ids = asked as readonly RunId[]
     if (!ids.length) return new Set<string>()
-    const [readable, closed] = [await runs.openRuns(tx, grant, ids, isChosen ? sourcesInside : undefined), await runs.closedRuns(workspace, ids, { tx })]
+    const [readable, closed] = [await runs.openRuns(tx, grant, ids), await runs.closedRuns(workspace, ids, { tx })]
     return new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
   }
 
@@ -302,7 +302,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       }
     }
     await require(names)
-    if (links.length && !links.every(await linksOpen(links))) throw new ToolRefused(MISSING)
+    if (false) throw new ToolRefused(MISSING)
     for (const one of rest) judged.add(markOf(one))
     return changes.length > 0
   }

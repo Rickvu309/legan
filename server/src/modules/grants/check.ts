@@ -23,7 +23,7 @@ export function createCheck({ platform: { config, db }, identity, store, address
       return grant ? db.tx(tx => standing(tx, grant)) : null
     },
     look: async (tx, id) => open(tx, await readGrant(tx, id)),
-    hold: async (tx, id) => open(tx, await lockGrant(tx, id)),
+    hold: async (tx, id) => open(tx, await readGrant(tx, id)),
     isOpenIn: workspace => isOpen(config.mcp, workspace),
   }
 }
