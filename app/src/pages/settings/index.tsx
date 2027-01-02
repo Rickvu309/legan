@@ -6,9 +6,10 @@ import { searchHits } from './search.ts'
 import { Crumbs, findsIn, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
 import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
-import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
-import { useStore } from '../../lib/store.ts'
+import { getRoute, hrefTo, navigate, onRoute, useRoute } from '../../lib/router.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
+import { backTo, cameFromFactory } from './backTo.ts'
 import { mayOpen, SETTINGS_GROUPS, shownGroups, type NavGroup } from './entries.ts'
 import { NotYours } from './NotYours.tsx'
 import { Overview } from './overview.tsx'
@@ -56,9 +57,11 @@ const trackApp = () => {
 }
 trackApp()
 onRoute(trackApp)
-const backToApp = () => navigate(lastApp || '/issues')
+const back = () => backTo(getState(), lastApp, cameFromFactory(document.referrer))
 
-function activeNav(section: string | undefined, id: string | undefined): string {
+function activeNav(path: string): string {
+  const [, area, section, id] = path.split('/')
+  if (area !== 'settings') return area === 'teams' || area === 'invitations' ? area : 'members'
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
@@ -77,7 +80,7 @@ function parentOf(section: string | undefined, id: string | undefined): string |
 const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
 
-const filterGroups = (groups: readonly NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
+const filterGroups = (shown: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shown : shown
   .map(g => ({ ...g, items: g.items.flatMap(i => {
     const hits = searchHits(i, findsIn(t), builds)
     return hits ? [{ ...i, hits }] : []
@@ -123,15 +126,16 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
   )
 }
 
-function SettingsSidebar({ section, id }: { section: string | undefined; id: string | undefined }) {
+function SettingsSidebar() {
   const builds = useStore(factoryOn)
-  useStore(s => s.workspace.role)
+  const workspace = useStore(s => s.workspace)
+  const officeClosed = useStore(s => s.officeClosed)
   const [q, setQ] = useState('')
   const nav = useRef<HTMLElement>(null)
   const help = usePopover<HTMLButtonElement>()
-  const cur = activeNav(section, id)
+  const cur = activeNav(useRoute().path)
   const t = q.trim().toLowerCase()
-  const groups = filterGroups(SETTINGS_GROUPS, t, builds)
+  const groups = filterGroups(shownGroups(SETTINGS_GROUPS, { workspace, officeClosed }), t, builds)
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
     if (!item || !list) return
@@ -141,7 +145,7 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
   }, [cur])
   return (
     <Sidebar id="settings" navigation className="s-side" label="Settings">
-      <a href={hrefTo('/issues')} className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
+      <a href={hrefTo(back())} className="s-back" onClick={e => { e.preventDefault(); navigate(back()) }}><Icon name="sBack" />Back to app</a>
       <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to!); return !!first }} />
       <nav ref={nav} className={'s-nav scroll-fade' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
@@ -152,6 +156,8 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
     </Sidebar>
   )
 }
+
+actions.sidebars['settings'] = SettingsSidebar
 
 function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
   const imports = useStore(s => mayOpen('import', s))
@@ -196,7 +202,7 @@ function Settings({ params, query, path }: RouteProps) {
   const at = path + '?' + new URLSearchParams(query).toString()
   const body = <Body key={at} section={section} id={id} query={query} />
   return (
-    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
+    <Frame className="s-app" sidebar={<SettingsSidebar />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
         {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}

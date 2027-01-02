@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { EmptyState, Panel, useHotkey } from '../../design-system/index.ts'
+import { officeOpen } from '../../lib/available.ts'
 import { useStore, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -49,8 +50,9 @@ actions.newDocument = () => {
 }
 
 export function Host() {
-  useHotkey('n p', () => actions.newProject!())
-  useHotkey('n d', () => actions.newDocument!())
+  const office = useStore(officeOpen)
+  useHotkey('n p', () => actions.newProject!(), { enabled: office })
+  useHotkey('n d', () => actions.newDocument!(), { enabled: office })
   useHotkey('g s', () => navigate('/settings/preferences'))
   useHotkey('g k', () => navigate('/settings/workspace'))
   useHotkey('o a', switchProduct)

@@ -6,6 +6,8 @@ import { actions } from '../../../shell/actions.ts'
 import { SIDEBARS } from '../../../shell/home.ts'
 import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
 import { FoundSpecs, PLAIN_VIEW, SpecFilter } from '../docs/tree/FoundSpecs.tsx'
+import { officeOpen } from '../../../lib/available.ts'
+import { useStore } from '../../../lib/store.ts'
 import { ModuleMenu } from './ModuleMenu.tsx'
 import { moduleOrder } from './moduleOrder.ts'
 import type { FactoryModule } from './modules.ts'
@@ -36,6 +38,7 @@ type SidebarProps = {
 
 export function FactorySidebar({ project, module, current, waiting, running, main, entering, onMain, onOpen, onLink, modules }: SidebarProps) {
   const list = useRef<HTMLDivElement>(null)
+  const office = useStore(officeOpen)
   const { visible } = moduleOrder(modules, project.factoryModules)
   const active = modules.find(one => one.id === module)
   const Aside = main || (active?.listsInPage && !current) ? undefined : active?.Aside
@@ -106,7 +109,7 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       <div className="fac-below">
         {!drilled && <div>
           {visible.filter(one => one.group === 'setup').map(link)}
-          <SidebarItem icon="openOut" to={TASK_APP}>{TASK_NAME}</SidebarItem>
+          {office && <SidebarItem icon="openOut" to={TASK_APP}>{TASK_NAME}</SidebarItem>}
         </div>}
         <AccountBar />
       </div>

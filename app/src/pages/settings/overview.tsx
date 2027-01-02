@@ -1,6 +1,6 @@
 import { teamVisibility } from '../../lib/teamState.ts'
 import { useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, mayShow } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { Page, Go, Val } from './kit.tsx'
@@ -24,7 +24,7 @@ export function Overview() {
   const privateTeams = teams.filter(t => !t.archived && teamVisibility(t) === 'Private').length
   const agentOn = settings.agent.enabled
   const linked = available('integrations')
-  const connects = useStore(s => mayOpen('connections', s))
+  const connects = useStore(s => mayOpen('connections', s) && mayShow(s, '/settings/connections'))
   const attention = linked && gmail?.status === 'needs-signin'
 
   return (

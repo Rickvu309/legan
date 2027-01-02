@@ -4,7 +4,7 @@ import { actions } from '../../shell/actions.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { openNewChat } from './work/newChat.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { hiddenPath } from '../../lib/available.ts'
+import { hiddenPath, mayShow, officeOpen } from '../../lib/available.ts'
 import { dueChoices } from '../../lib/issueFields.ts'
 import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
@@ -47,6 +47,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
   const projects = useStore(s => s.projects)
   const documents = useStore(s => s.documents)
   const session = useStore(s => s.session)
+  const office = useStore(officeOpen)
   const teams = useStore(s => s.teams)
   const features = useStore((s): Partial<Record<string, { enabled?: boolean; [key: string]: unknown }>> | undefined => s.settings.features)
   const [query, setQuery] = useState('')
@@ -55,6 +56,8 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
   const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id)) || null
 
   const commands = useMemo(() => {
+    const go = ([label, icon, to, keys]: (typeof GO)[number]): CommandItem => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })
+    if (!office) return defer(GO.filter(([, , to]) => mayShow(getState(), to)).map(go))
     const out: CommandItem[] = []
     if (issue) {
       const g = `${issue.id} ${issue.title}`
@@ -88,7 +91,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
         children: documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue && ASKS_ABOUT_ISSUE.test(getRoute().path) ? 'Mod J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: openNewChat },
-      ...GO.filter(([, , to]) => features?.[to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
+      ...GO.filter(([, , to]) => features?.[to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(go),
       ...teams.filter(t => t.joined && !t.archived).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
       { id: 'search', group: 'Search', label: 'Search everything…', iconNode: <Icon name="search" />, shortcut: '/', onSelect: () => navigate('/search') },
     )
@@ -96,7 +99,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
       out.push({ id: 'home-' + team.id, group: 'Navigation', label: 'Go to ' + team.name + ' home', icon: team.icon, onSelect: () => navigate('/team/' + team.id) })
     }
     return defer(out)
-  }, [issue, review, issues, people, projects, documents, teams, session, features])
+  }, [issue, review, issues, people, projects, documents, teams, session, features, office])
 
   const items = useMemo(() => {
     const hits = findRecords(found, query)
@@ -109,14 +112,14 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
       id: record.to, group: record.place, label: record.title, keywords: [record.key, record.kind], icon: record.icon, onSelect: () => navigate(record.to),
       content: <span className="cmdm-label">{record.title} <Text tone="muted">{[record.key, record.kind, record.words()].filter(Boolean).join(', ')}</Text></span>,
     })), query.trim())
-    if (hits.length > RECORDS_SHOWN) records.push({
+    if (office && hits.length > RECORDS_SHOWN) records.push({
       id: 'factory-more', group: 'Search', label: `Search Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
     })
     const matches = defer(records)
     const factory = defer(found.commands)
     return hits[0]?.whole ? [...matches, ...factory, ...others] : [...others, ...factory, ...matches]
-  }, [commands, found, query])
+  }, [commands, found, query, office])
 
   return <Palette open onClose={onClose} items={items} onQueryChange={setQuery} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
-    fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
+    fallback={!office || hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
 }

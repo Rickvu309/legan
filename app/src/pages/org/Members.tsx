@@ -12,9 +12,10 @@ import { confirmDialog, copyWithToast, DataTable, Inline, Stack, Text, Chip, Emp
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { dueFields } from '../../lib/issueFields.ts'
 import { availableTeam, personRole, teamRights, teamVisibility } from '../../lib/teamState.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { nameFromAddress } from '../../lib/names/index.ts'
 import { getState, useStore, patch, insert, remove, uid, update } from '../../lib/store.ts'
+import { teamPath } from './teamPath.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
@@ -66,7 +67,7 @@ const filters = (pending: boolean, shared: boolean) => [
   ...pending ? [{ value: 'Pending', label: 'Pending invitations' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
-const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
+const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? (officeOpen(getState()) ? '/agent' : '/settings/agents') : '/person/' + item.id
 
 function useMemberTable() {
   const allowInvites = useStore(canInvite)
@@ -254,6 +255,7 @@ export function Person({ params }: { params: { id: string } }) {
   const [tab, setTab] = useState('assigned')
   const viewer = useStore(s => s.workspace.role)
   const factory = useStore(showsFactory)
+  const office = useStore(officeOpen)
   const menu = usePopover<HTMLButtonElement>()
   const revision = shared && p ? revisionOf(p) : undefined
   const close = menu.close
@@ -291,10 +293,10 @@ export function Person({ params }: { params: { id: string } }) {
         <IconButton icon="detailsTop" label="Copy link" onClick={() => copyWithToast(pageLink(), 'Link copied')} />
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
-          { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
+          ...(office ? [{ id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) }] : []),
           ...(contact.canCopy ? [{ id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy }] : []),
           ...(shared ? memberItems(p) : []),
-          ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
+          ...(office && available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
         ]} />}
       </>}>
       <div className="operson">
@@ -311,58 +313,60 @@ export function Person({ params }: { params: { id: string } }) {
             </Inline>}
           </Stack>
           <div className="operson-actions">
-            <Button onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
+            {office && <Button onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>}
             {contact.canCopy && <Button kind="ghost" onClick={copy}>Copy email</Button>}
           </div>
-          <div style={{ marginTop: 'var(--space-9)' }}>
-            <Tabs tabs={[{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'activity', label: 'Activity' }]} value={tab} onChange={setTab} />
-          </div>
+          {office && <>
+            <div style={{ marginTop: 'var(--space-9)' }}>
+              <Tabs tabs={[{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'activity', label: 'Activity' }]} value={tab} onChange={setTab} />
+            </div>
 
-          <Stack gap={3} style={{ marginTop: 'var(--space-4)', marginInlineStart: 'calc(-1 * var(--space-1-5))' }}>
-            {tab !== 'activity' && groups.length === 0 && <Text as="p" tone="muted" style={{ padding: 'var(--space-6) var(--space-1-5)' }}>{tab === 'created' ? `${firstName(p)} has not created any issues.` : `Nothing is assigned to ${firstName(p)}.`}</Text>}
-            {tab !== 'activity' && groups.map(g => (
-              <div key={g.id}>
-                <GroupHead label={statusLabel(g.id)} glyph={<StatusIcon status={g.id} />} count={g.items.length}
-                  open={!collapsed[g.id]} onToggle={() => setCollapsed(c => ({ ...c, [g.id]: !c[g.id] }))}
-                  addLabel="New issue" onAdd={() => actions.newIssue?.({ status: g.id, assignee: p.id })} />
-                <Collapse open={!collapsed[g.id]}>
-                  {g.items.map(i => (
-                    <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title} priority={i.priority || 'none'}
-                      status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={dueFields(i).due} />
-                  ))}
-                </Collapse>
-              </div>
-            ))}
-            {tab === 'activity' && (feed.length === 0
-              ? <Text as="p" tone="muted" style={{ padding: 'var(--space-6) var(--space-1-5)' }}>No recent activity.</Text>
-              : feed.map(f => (
-                <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="skip-offscreen">
-                  <Inline align="start" padding={1.5}>
-                    {f.agent ? <AgentMark size={18} /> : <Avatar id={f.who ?? undefined} size={18} />}
-                    <Stack gap={1}>
-                      <Text>{f.agent && <><Byline person={p.name} agent={f.agent} />: </>}{f.text}</Text>
-                      <Inline wrap><Text tone="muted" size="xs">{f.issueId}</Text><Text tone="caption" size="xs">{feedTime(f)}</Text></Inline>
-                    </Stack>
-                  </Inline>
-                </a>)))}
-          </Stack>
-
-          {reviews.length > 0 && (
-            <Stack gap={4} style={{ marginTop: 'var(--space-10)' }}>
-              <Text as="h2" variant="section">Reviews for {firstName(p)}</Text>
-              {reviews.map(a => (
-                <a key={a.id} href={hrefTo('/automation/' + a.id)}>
-                  <Inline align="start" gap={3}>
-                    <Icon name="orgAuto" color="var(--muted)" />
-                    <Stack gap={1}>
-                      <Text tone="heading">{a.name}{a.paused && <span className="opaused">Paused</span>}</Text>
-                      <Text weight="regular" tone="muted">Legan drafts it {a.frequency === 'Weekly' ? 'every Monday' : a.trigger.toLowerCase()}. {firstName(p)} approves before anyone receives it.</Text>
-                    </Stack>
-                  </Inline>
-                </a>
+            <Stack gap={3} style={{ marginTop: 'var(--space-4)', marginInlineStart: 'calc(-1 * var(--space-1-5))' }}>
+              {tab !== 'activity' && groups.length === 0 && <Text as="p" tone="muted" style={{ padding: 'var(--space-6) var(--space-1-5)' }}>{tab === 'created' ? `${firstName(p)} has not created any issues.` : `Nothing is assigned to ${firstName(p)}.`}</Text>}
+              {tab !== 'activity' && groups.map(g => (
+                <div key={g.id}>
+                  <GroupHead label={statusLabel(g.id)} glyph={<StatusIcon status={g.id} />} count={g.items.length}
+                    open={!collapsed[g.id]} onToggle={() => setCollapsed(c => ({ ...c, [g.id]: !c[g.id] }))}
+                    addLabel="New issue" onAdd={() => actions.newIssue?.({ status: g.id, assignee: p.id })} />
+                  <Collapse open={!collapsed[g.id]}>
+                    {g.items.map(i => (
+                      <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title} priority={i.priority || 'none'}
+                        status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={dueFields(i).due} />
+                    ))}
+                  </Collapse>
+                </div>
               ))}
+              {tab === 'activity' && (feed.length === 0
+                ? <Text as="p" tone="muted" style={{ padding: 'var(--space-6) var(--space-1-5)' }}>No recent activity.</Text>
+                : feed.map(f => (
+                  <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="skip-offscreen">
+                    <Inline align="start" padding={1.5}>
+                      {f.agent ? <AgentMark size={18} /> : <Avatar id={f.who ?? undefined} size={18} />}
+                      <Stack gap={1}>
+                        <Text>{f.agent && <><Byline person={p.name} agent={f.agent} />: </>}{f.text}</Text>
+                        <Inline wrap><Text tone="muted" size="xs">{f.issueId}</Text><Text tone="caption" size="xs">{feedTime(f)}</Text></Inline>
+                      </Stack>
+                    </Inline>
+                  </a>)))}
             </Stack>
-          )}
+
+            {reviews.length > 0 && (
+              <Stack gap={4} style={{ marginTop: 'var(--space-10)' }}>
+                <Text as="h2" variant="section">Reviews for {firstName(p)}</Text>
+                {reviews.map(a => (
+                  <a key={a.id} href={hrefTo('/automation/' + a.id)}>
+                    <Inline align="start" gap={3}>
+                      <Icon name="orgAuto" color="var(--muted)" />
+                      <Stack gap={1}>
+                        <Text tone="heading">{a.name}{a.paused && <span className="opaused">Paused</span>}</Text>
+                        <Text weight="regular" tone="muted">Legan drafts it {a.frequency === 'Weekly' ? 'every Monday' : a.trigger.toLowerCase()}. {firstName(p)} approves before anyone receives it.</Text>
+                      </Stack>
+                    </Inline>
+                  </a>
+                ))}
+              </Stack>
+            )}
+          </>}
         </div>
         <Stack as="aside" gap={6}>
           <Stack gap={1}>
@@ -409,7 +413,7 @@ function PersonTeams({ person }: { person: PersonRecord }) {
     const rights = teamRights(t, me, role)
     return (
       <Inline key={t.id} justify="between">
-        <a href={hrefTo('/team/' + t.id)}>
+        <a href={hrefTo(teamPath(getState(), t.id))}>
           <Inline>
             <Icon name={t.icon} color="var(--muted)" />
             <Stack gap={0.5}>
