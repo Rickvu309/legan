@@ -34,7 +34,7 @@ export function prepareSource({ repo, commit, into, say = () => {}, install = de
       packages[name] = name === 'server' ? 'copied' : 'linked'
       continue
     }
-    if (name === 'site' || name === 'runner') {
+    if (name === 'runner') {
       packages[name] = 'skipped'
       continue
     }

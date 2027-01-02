@@ -651,7 +651,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-          cache-scope: app-server
+          cache-scope: app-server-site
           save-cache: ${{ matrix.group == 'group-1' && 'true' || 'false' }}
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
@@ -689,7 +689,7 @@ jobs:
       - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
-          cache-scope: app-server
+          cache-scope: app-server-site
       - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}

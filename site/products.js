@@ -1,8 +1,8 @@
 export const SITE = "https://legan.app"
 
 export const ON_FOR_EVERYONE = {
-  "BOT_THREAD": false,
-  "HUB": false
+  "BOT_THREAD": true,
+  "HUB": true
 }
 
 export const PRODUCTS = [
@@ -64,7 +64,7 @@ export const PRODUCTS = [
     "icon": "router",
     "line": "Use your own AI, signed in on each computer.",
     "chooseLine": "Connect computers and AI accounts to run tasks.",
-    "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
+    "fullLine": "Use your own AI on each computer or through a hub on your network.",
     "setting": "HUB",
     "address": "https://router.legan.app",
     "open": true,
@@ -80,7 +80,7 @@ export const PRODUCTS = [
       {
         "key": "hub",
         "name": "A hub on your own network",
-        "stage": "In development",
+        "stage": "Beta",
         "setting": "HUB"
       }
     ],
@@ -93,7 +93,7 @@ export const PRODUCTS = [
     "name": "Bot",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
     "chooseLine": "Send work by email or Telegram and get the result back.",
-    "fullChooseLine": "Ask questions or assign work by chat, email or Telegram.",
+    "fullChooseLine": "Chat in the app or on Telegram. Send work by email too.",
     "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.",
     "setting": "BOT_THREAD",
     "address": "https://bot.legan.app",

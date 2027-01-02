@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { legalCards, shareValues } from './cards.mjs'
 import { buildPage } from './pages.mjs'
 import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
@@ -46,8 +47,9 @@ const dayExists = text => {
   return !Number.isNaN(day.getTime()) && day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) === text
 }
 
-for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is published shows the date of its text once, and that day exists`, () => {
-  const values = { home: '/', login: '/login', signup: '/signup', nav: '', legal: '', ...times }
+for (const card of legalCards) test(`${card.path} as it is published shows the date of its text once, and that day exists`, () => {
+  const file = card.path.slice(1) + '.html'
+  const values = { ...shareValues(card), home: '/', login: '/login', signup: '/signup', nav: '', legal: '', ...times }
   const [{ html }] = pagesFor([{ file, html: () => buildPage(file, { css: '', font: { url: '' }, values }) }], { ...PUBLISHED, legal: true }, { draft: true })
   const shown = html.split('<!--').map((part, i) => i ? part.split('-->').slice(1).join('-->') : part).join('')
   const dates = [...shown.matchAll(/<p>Date of this text: ([^<]*)\.<\/p>/g)].map(([, date]) => date)
@@ -146,7 +148,12 @@ test('Privacy says what is stored about “Read your workspace” once the conve
   assert.doesNotMatch(held, /Read your workspace|read your workspace/)
   for (const fact of [
     /turn “Read your workspace” off, we store when, until you turn it on again\./,
-    /For each answer we store whether Legan could read your workspace for it, and which documents it opened\. That stays until your account is deleted, also if you delete the answer\./,
+    /Even if you delete the conversation, we keep a record until your account is deleted/,
+    /whether Legan could read your workspace/,
+    /what work it proposed and whether it went ahead/,
+    /We clear that copy when the answer ends/,
+    /An answer sent to Telegram can include words from the app or your workspace/,
+    /Deleting a note leaves the original message/,
   ]) assert.match(open, fact)
 })
 

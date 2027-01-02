@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util'
 import { parseId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Criterion, GuidanceNote, SpecProposal, WorkAttempt, WorkCheck, WorkFeedback, WorkReview } from '../../../../shared/index.ts'
+import type { Criterion, GuidanceNote, SpecProposal, WorkAttempt, WorkCheck, WorkDelivery, WorkFeedback, WorkReview } from '../../../../shared/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { INVISIBLE } from './customerWords.ts'
@@ -12,7 +12,7 @@ const LOG_LINES = 60
 const LOG_CHARS = 4_000
 const ALL_LOGS_CHARS = 20_000
 
-export type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; specProposals: SpecProposal; guidanceNotes: GuidanceNote }
+export type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; workDeliveries: WorkDelivery; specProposals: SpecProposal; guidanceNotes: GuidanceNote }
 export type Facts = keyof FactOf
 
 type Reader = Pick<WorkspaceHandle, 'list'>
@@ -61,13 +61,16 @@ export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId,
     : await attemptsOf(records, tx, accountId, order)
   const attempts = new Map(attemptRows.filter(item => item.order === orderId).map(item => [item.id, item]))
   const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === orderId).toSorted((a, b) => a.n - b.n)
+  const settles = reviews.some(review => review.decision === 'accepted' && attempts.get(review.attempt)?.github?.some(item => item.count))
+  const deliveries = settles ? await listed(records, tx, accountId, 'workDeliveries', { fields: ['attempt', 'state'] }) : []
+  const delivered = new Set(deliveries.filter(delivery => delivery.state === 'delivered').map(delivery => delivery.attempt))
   const metSince = new Set<string>()
   const github: string[] = []
   const accepted = new Set<string>()
   const requests: Array<{ asked: WorkFeedback; open: WorkFeedback }> = []
   for (const review of reviews.toReversed()) {
     const attempt = attempts.get(review.attempt)
-    if (attempt && review.decision === 'accepted') for (const item of attempt.github ?? []) if (item.count) accepted.add(item.review)
+    if (attempt && review.decision === 'accepted' && delivered.has(attempt.id)) for (const item of attempt.github ?? []) if (item.count) accepted.add(item.review)
     if (attempt && review.decision === 'changes_requested') {
       if (review.githubCount && !accepted.has(review.id) && (!starter || review.by === starter)) github.push(review.id)
       const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })

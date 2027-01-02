@@ -347,7 +347,7 @@ ensureInstalled([
   !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('server:sandbox') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
-  order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
+  (order.includes('site') || order.includes('journeys') || order.includes('factory')) && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
   order.includes('image') && '.railway',
 ].filter(Boolean))
