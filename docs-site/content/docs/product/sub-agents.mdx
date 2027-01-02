@@ -5,7 +5,7 @@ icon: agent
 waits: subagents
 ---
 
-A sub-agent is another chat that an agent starts to do a part of your request. You write to one chat, as always. That main chat shares out the work, waits for the results and gives you one answer. A sub-agent sees only what the main chat gives it, not your conversation.
+Ask one chat to split your request into parts. It can start a separate chat for each part and bring the answers together. Each sub-agent gets its task and the files the main chat sends. It doesn’t get a copy of your whole conversation.
 
 ## When it helps
 
@@ -19,7 +19,7 @@ They don't help with a small task, or when each step needs the result of the one
 
 ## Turn it on
 
-Sub-agents are off until you turn them on. You need a [connected computer](/get-started/connect-your-computer) with an AI that is signed in.
+Sub-agents are off until you turn them on. You need a [connected computer](/get-started/connect-your-computer) with an AI account you’ve signed in to or [an AI address of your own](/your-computer/claude-code-and-codex#use-an-ai-address-of-your-own).
 
 <Steps>
 <Step title="Open the settings">
@@ -33,7 +33,7 @@ Write your request in a chat. The agent decides whether sub-agents help, or you 
 </Step>
 </Steps>
 
-<Screenshot story="pages-subagent-settings--three-ai-still" alt="The settings for sub-agents: Let agents start sub-agents is on, and each AI below it has its own switch" />
+<Screenshot story="pages-subagent-settings--three-ai-still" alt="The settings for sub-agents with Let agents start sub-agents on and a list of AI accounts" />
 
 This works in chats that you start in Legan, not in email, Telegram or the Factory. To end it, turn **Let agents start sub-agents** off again. Those at work finish, and no agent starts a new one. The main chat gets their results with your next message.
 
@@ -60,35 +60,40 @@ Each AI here can start sub-agents and be one. Any of them can start any other.
 | **Grok Build** | On Linux, once you’ve used it in a chat or while it’s a default in Router |
 | <When open="ownSources">**Your own address or a local model**</When> | <When open="ownSources">With Claude Code or Codex, on macOS and Linux</When> |
 
-Legan doesn't start work on a Windows computer yet, so no sub-agent runs there. Grok Build can't take text or files from someone else.
+Legan doesn’t start work on a Windows computer yet, so no sub-agent runs there. On macOS and Linux, Codex chats that use these tools appear in `codex resume`. Grok Build can’t take text or files from someone else.
 
 <When open="ownSources">
 
 ### A small model on your own computer
 
-You can use a model that runs with Ollama. Give it a context of at least 64,000 tokens, then add its address:
+Give Ollama room for the agent’s instructions. If Ollama is running, stop it first. In a terminal, start it with a context of 65,536 tokens.
 
 ```bash
+OLLAMA_CONTEXT_LENGTH=65536 ollama serve
+```
+
+Leave that terminal open. In a second terminal on the same computer, download the model and add its address for Claude Code. Leave the key empty when asked.
+
+```bash
+ollama pull qwen3.5:4b
 ~/.legan/bin/legan source add --name Local --address http://localhost:11434 --model qwen3.5:4b --agent claude
 ```
 
-For Codex, use `--agent codex` and an address that ends with `/v1`.
+For Codex with Ollama, use `--agent codex` and `--address http://localhost:11434/v1`. Choose **Local** next to **Sub-agents** in **Router**.
 
-- **About 4 billion parameters:** does small, clear tasks as a sub-agent. It can also start sub-agents, but not every time.
-- **About 2 billion parameters:** often leaves out part of a task, and seldom starts a sub-agent.
-- **Time:** without a graphics card, a small task takes up to six minutes, and up to 20 when the chat starts a sub-agent.
+In our tests, a Claude Code sub-agent using `qwen3.5:4b` wrote one word in a file and replied with it five times out of five. Each try took just under six minutes on four cores with 16 GB of memory and no graphics card.
 
 </When>
 
 ## While they work
 
-The main chat lists them under **Sub-agents**, each with its AI, its computer and what it does now. Select one to open its chat. When all are done, the main chat goes on by itself. You can close the page meanwhile.
+Under **Sub-agents**, the main chat lists each chat with its AI, computer and progress. Select one to open it. The main agent can wait up to 45 seconds for an answer in the same turn. If the work takes longer, the agent can finish its turn and continue when the results arrive. You can close the page meanwhile.
 
 <Screenshot story="pages-subagents--at-work-still" alt="A main chat with three sub-agents: one is done, one is working and one waits for its turn. Stop is next to those that aren't done" />
 
-- **Questions:** a sub-agent asks the main chat first. A question that only you can answer, such as about money or permission, shows **Needs your answer**. You also find it in your **Inbox**. Open it and reply, and the sub-agent goes on.
+- **Questions.** Most questions go to the main chat first. A question about permission or a payment goes straight to you. So does a repeated question. Look for **Needs your answer** in the chat or open your **Inbox** to reply.
 - **Move work.** The main chat can [suggest another computer for its own work](/product/agent#move-work-that-already-runs). Only you can start the move. Sub-agents keep working where they are.
-- **Stop:** select **Stop** next to one, or **Stop all** while the main chat waits. If you stop the main chat while it works, its sub-agents stop too. What they have done stays in their chats.
+- **Stop** next to one sub-agent stops that chat. If the main chat is waiting for several, select **Stop all** to stop them together. While the main chat works, **Stop responding** stops it and its sub-agents. What each sub-agent has done stays in its chat. Unread results wait for your next message.
 
 <Screenshot story="pages-subagents--needs-your-answer-still" alt="A main chat with three sub-agents: one is done, one is working, and Check the visa rules shows Needs your answer" />
 
@@ -105,15 +110,15 @@ The first task of a sub-agent doesn't count as a message. Your next message star
 
 ## What it costs
 
-Each sub-agent uses the plan of its own AI, so your plans are used up faster. The main chat shows the tokens that it and its sub-agents used. Other chats are not counted. To use less, ask for fewer, or write "Don't use sub-agents."
+Each sub-agent uses the plan of the AI that runs it. Several at once can use up your plans faster. The main chat shows the tokens it and its sub-agents report for your request. It says when some are missing. This total leaves out other chats. To use less, ask for fewer sub-agents or write “Don’t use sub-agents.”
 
 A new sub-agent uses an account that can cost money for each use only if you chose it next to **Sub-agents** in **Router**, or if the main chat already runs on it. Naming it in a message isn't enough.
 
 ## When something goes wrong
 
-- **Its computer is lost:** the main chat hears it after about two minutes. It can wait, or start the work again elsewhere. The sub-agent may go on when its computer is back.
+- **Lost contact.** About two minutes after the computer goes offline, Legan tells the main chat. It can wait or start the work elsewhere. The sub-agent may continue when the computer comes back.
 - **It fails or reaches its plan limit:** the main chat hears why, and can give the work to another AI.
-- **The main chat reaches its plan limit:** it goes on by itself when the limit ends. If Legan doesn't know when that is, it goes on with your next message.
+- **The main chat reaches its plan limit.** Legan can try again when the limit ends. If the time is unknown or repeated attempts reach the limit, write again to continue.
 
 ## Your other chats
 
@@ -122,7 +127,7 @@ An agent can also find and read chats that you already have, ask them something 
 ## What they never do
 
 - An agent never finds or reads the chats of other people, and never writes to them.
-- A sub-agent never starts sub-agents, and never writes to your other chats.
+- A sub-agent never starts sub-agents or writes to your other chats.
 - A chat that holds text from someone else and can use the web never starts sub-agents and never looks into your other chats.
 
 ## See also

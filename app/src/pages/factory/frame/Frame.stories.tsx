@@ -342,6 +342,8 @@ export const OffDark: Story = { ...page('/factory', { setup: off }), globals: { 
 
 const member = (factory: boolean, open = true) => update(s => ({
   workspace: { ...s.workspace, name: 'Studio', isShared: true, role: 'Member' },
+  session: { ...s.session, me: 'hp' },
+  people: s.people.map(p => ({ ...p, role: p.id === 'ln' ? 'Admin' : 'Member' })),
   workspaceInvites: false, workspaceFactory: factory, workspaceFactoryMembers: open,
 }))
 
@@ -352,6 +354,12 @@ export const OffAskSomeone: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
     await expect(canvas.getByText('Ask the Owner or an Admin of Studio to turn it on for you.')).toBeVisible()
+    await expect(canvas.getByText('Owner')).toBeVisible()
+    const admin = canvas.getByText('Lan Nguyễn')
+    await expect(admin).toBeVisible()
+    await expect(admin.closest('.setlist-card')!.clientWidth).toBeGreaterThanOrEqual(admin.scrollWidth)
+    await expect(canvas.getByText('Admin')).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Back to Office' })).toHaveAttribute('href', hrefTo('/workspace'))
     await expect(canvas.queryByText(/Factory is off|settings/)).toBeNull()
     await expect(canvas.queryByRole('switch')).toBeNull()
   },
@@ -364,6 +372,47 @@ export const OffClosedWorkspace: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
     await expect(canvas.getByText('In Studio, only the Owner can use Factory for now.')).toBeVisible()
+    await expect(canvas.getByText('Owner')).toBeVisible()
+    await expect(canvas.queryByText('Admin')).toBeNull()
+    await expect(canvas.getByRole('link', { name: 'Back to Office' })).toBeVisible()
+  },
+}
+
+export const OffAskOwner: Story = {
+  ...page('/factory', { setup: () => { member(true); off() } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Ask the Owner to turn it on for Studio.')).toBeVisible()
+    await expect(canvas.getByText('Owner')).toBeVisible()
+    await expect(canvas.queryByText('Admin')).toBeNull()
+    await expect(canvas.queryByRole('switch')).toBeNull()
+    await expect(canvas.getByRole('link', { name: 'Back to Office' })).toBeVisible()
+  },
+}
+
+export const OffNoContacts: Story = {
+  ...page('/factory', { setup: () => {
+    member(false)
+    update(s => ({ people: s.people.filter(p => p.id === s.session.me) }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Ask the Owner or an Admin of Studio to turn it on for you.')).toBeVisible()
+    await expect(canvas.queryByText(/^(Admin|Owner)$/)).toBeNull()
+    await expect(canvas.getByRole('link', { name: 'Back to Office' })).toBeVisible()
+  },
+}
+
+export const OffManyContacts: Story = {
+  ...page('/factory', { setup: () => {
+    member(false)
+    update(s => ({ people: s.people.map(p => ({ ...p, role: 'Admin', name: p.id === 'mv' ? 'Đặng Thị Ngọc Hân Nguyễn Thị Phương Thảo' : p.name })) }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Đặng Thị Ngọc Hân Nguyễn Thị Phương Thảo')).toBeVisible()
+    await expect(canvas.getAllByText('Admin')).toHaveLength(2)
+    await expect(canvas.getByRole('link', { name: 'Back to Office' })).toBeVisible()
   },
 }
 

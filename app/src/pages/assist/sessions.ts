@@ -249,6 +249,8 @@ const setPending = (id: string, fn: (pending: PendingStart | undefined) => Pendi
 
 export const hostedRuns = (): HostedRuns | null => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
 
+export const webAnswerFor = (sessionId: string) => (allowed: boolean) => api().runs.allowWeb(sessionId, allowed)
+
 export const readWaiting = async (id: string): Promise<WaitingText> => hostedRuns()!.waiting!.read(id)
 
 function unsent(id: string, error: Failure): false {

@@ -1,4 +1,4 @@
-export const OPEN = { invitations: true, factoryMembers: false, invitationMail: false, conversation: false, notices: true, mailNotices: true, dailyNote: true, mailTryAgain: true, telegramButtons: true, subagents: false, ownSources: false, messagesNow: false, sharedComputers: false }
+export const OPEN = { invitations: true, factoryMembers: false, invitationMail: false, conversation: false, notices: true, mailNotices: true, dailyNote: true, mailTryAgain: true, telegramButtons: true, subagents: true, ownSources: true, messagesNow: true, sharedComputers: false }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(OPEN).map(name => [name, true]))
 

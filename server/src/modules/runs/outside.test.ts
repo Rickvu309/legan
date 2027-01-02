@@ -90,6 +90,21 @@ test('a marked work item has no web, started from the app or by the server', asy
   assert.deepEqual([body.run.mode, body.run.web], ['outside', false])
 })
 
+test('text of a project from outside takes the web from its work, and the person can allow it before the first run', async () => {
+  const { s, accountId, write, issue, project, allow, run, finish } = await begin()
+  await project([])
+  await issue('MKT-1', { project: 'p-1' })
+  await issue('MKT-2', { project: 'p-1' })
+  assert.equal((await allow('MKT-1')).status, 409)
+  await write('projects', 'p-1', { outside: true }, 'patch')
+  const { spec } = await run({ issueId: 'MKT-2' })
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  await finish(spec)
+  assert.equal((await allow('MKT-1')).status, 200)
+  assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], true)
+  assert.equal((await run({ issueId: 'MKT-1' })).spec.web, true)
+})
+
 test('a person’s upload kept in the project’s files is theirs, also when it is attached to an item there', async () => {
   const { issue, file, project, run } = await begin()
   const brief = await file('brief.txt')

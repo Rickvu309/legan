@@ -4,11 +4,11 @@ description: Choose which agent does your work, which model it uses, and what ea
 icon: bot
 ---
 
-Legan does not run its own model. Your work runs with Claude Code, Codex or Grok Build, installed on your computer and signed in with your own account. You choose which one Legan uses, and which model.
+Legan does not run its own model. Your work runs with Claude Code, Codex or Grok Build, installed on your computer. You choose which one Legan uses, and which model.
 
 ## What each agent needs
 
-Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal.
+Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal or [use an AI address of your own](#use-an-ai-address-of-your-own).
 
 | | Claude Code | Codex | Grok Build |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ You can install more than one. Legan then uses the one you choose, and you can s
 
 ## Sign in on each computer
 
-Each computer keeps its own sign-in, so sign in once on every computer that should do work. Use the agent's own command, in a terminal on that computer.
+If you use a provider account, sign in once on each computer that uses it. Use the agent's own command, in a terminal on that computer.
 
 If the computer has no screen, connect to it over SSH and sign in with a browser on another device:
 
@@ -36,6 +36,29 @@ If the computer has no screen, connect to it over SSH and sign in with a browser
 | Grok Build | `grok login --device-auth` | Enter the code it shows on another device. |
 
 For Codex, first turn on device code login in the security settings of your ChatGPT account. In a shared ChatGPT workspace, an admin turns it on. If a sign-in doesn't work, see the guides from [Anthropic](https://code.claude.com/docs/en/authentication) and [OpenAI](https://learn.chatgpt.com/docs/auth).
+
+<When open="ownSources">
+
+## Use an AI address of your own
+
+Connect a Mac or Linux computer with a current [Legan runner](/your-computer/install). Install Claude Code or Codex there. You do not need to sign in to Anthropic or OpenAI. Company settings can block other addresses.
+
+Codex can’t search the web when it uses an address you add. For Claude Code, Legan leaves out the web search tool when the task has no web access.
+
+**Check who runs the address.** They can read what the agent sends. They may charge for each use. Legan shows no price. Without a cache, you may pay for the whole conversation on each turn.
+
+1. On that computer, open a terminal and run `~/.legan/bin/legan source add`.
+2. Give the address a name, then enter its base URL. Use HTTPS outside this computer. Leave out passwords and anything starting with `?` or `#`. For Claude Code the service must support Anthropic Messages. For Codex it must support OpenAI Responses. Chat Completions alone won’t work.
+3. Enter the key at the hidden prompt. Never put it in the command or the address. Use at least eight characters. Leave it blank only for a service on this computer that needs no key, such as Ollama on `localhost`.
+4. Enter a model the service offers. Choose `claude` or `codex`.
+5. Open **Settings**, then **Router**. Under **What goes where**, choose the name you gave the address next to the kind of work you want it to do. Open chats keep their account.
+6. For [sub-agents](/product/sub-agents), turn on **Let agents start sub-agents** in **Settings**, **AI & agents**. Then choose the address next to **Sub-agents** in **Router**.
+
+On the computer’s page in **Router**, find **AI addresses you added**. Open the menu next to the name and choose **Turn off** or **Turn on**. Turning it off leaves the key in place. For an address on your network, **Check address** checks for a reply without testing the key or model.
+
+To change the key, run the add command again with the same name. Run `~/.legan/bin/legan source list` to see the names. To remove an address and its key from Legan on this computer, run `~/.legan/bin/legan source remove NAME` with the name you chose.
+
+</When>
 
 ## See the accounts Legan can use
 
@@ -54,7 +77,7 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 | **Installed**, with **Documents and chats don’t start** | Claude Code's own settings on that computer add a folder. Run `~/.legan/bin/legan status` there to see which, and remove it from those settings. |
 | **Installed**, with **Its sign-in doesn’t work now** | See **Accounts** on the same page. |
 | **Not installed** | Install it, using **How to install**. The line updates by itself once it is installed. |
-| **Not signed in** | On that computer, run the command shown, such as `claude`, `codex login` or `grok login`, and sign in. |
+| **Not signed in** | For a provider account, run the command shown on that computer, such as `claude`, `codex login` or `grok login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
 | **Can't start** | The agent's safety sandbox does not work on that computer, so Legan gives it no work there. Use another agent, or see [Troubleshooting](/your-computer/troubleshooting). |
 | **Wrong folder** | The line names a folder setting: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `LEGAN_HOME`. Set it to a folder of its own. The steps are under **An agent is not ready** in [Troubleshooting](/your-computer/troubleshooting). |
@@ -84,14 +107,16 @@ New work uses these unless you pick others when you start it, or choose an accou
 
 ## Choose an account for each kind of work
 
-With two or more AI accounts, **Router** shows **What goes where**. Two agents on one computer are two accounts.
+With an AI address you added or two or more AI accounts, **Router** shows **What goes where**. Two agents on one computer are two accounts.
 
 <Steps>
 <Step title="Open Router">
 Open **Settings**, then **Router**, and find **What goes where**.
 </Step>
 <Step title="Choose the account">
-Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. A Telegram message that you type yourself can use Grok Build. Email and forwarded messages can't. **Default** uses the default agent and its model. With **Default**, a task with text from someone else goes to Codex if Codex is your default agent and Legan has opened such tasks to it in your workspace. If Codex or Legan on your computer is too old for it, the task waits for the update. In all other cases it goes to Claude Code. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
+Pick an account next to a kind of work, such as **Documents and decks** or **Mail and Telegram**. Grok Build can take a Telegram message you type yourself. It can’t take email, forwarded messages, quotes or files.
+
+**Default** uses your default agent and model. For text from someone else, it uses Claude Code unless your default is Codex. To use Codex for this work, you need Codex 0.177.3 or newer and Legan 0.2.218 or newer on macOS or Linux. If something is missing, the task waits. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 </Step>
 <Step title="Choose the model">
 Once you pick an account, you can also set the model for that kind of work.
@@ -102,7 +127,7 @@ The change applies to new work. Waiting jobs and open conversations keep their a
 
 ## When an account reaches its limit
 
-You can put your accounts of one agent in an order. When the account that a job would use has reached the limit of its plan, new work goes to the first account in the order that hasn't reached its limit. If that account is signed out, or its computer is off, work waits there. Without an order, nothing moves.
+You can put your accounts for one agent in order. When an account reaches its plan limit, Legan tries the first account in that order with room left. The model you chose goes with your message. If the next account can’t use that model, the message waits. A build can’t start if the account lacks the model you chose. A message also waits if the account is signed out or its computer is off. Without an order, nothing moves.
 
 To set the order:
 
@@ -156,7 +181,7 @@ Legan starts the agent inside the task's own folder on your computer, `.legan/ta
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
 - **Grok Build** can read and write files in the task folder, and search the web where Legan allows it. It can't run commands or read other files of yours.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Claude Code can do such a task, and so can Codex where Legan has opened this for your workspace. Grok Build can't. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
+When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Claude Code and Codex can do this work. Grok Build can't. See [How the agent is limited](/your-computer/what-runs-where#how-the-agent-is-limited).
 
 Codex also follows the instructions in your own Codex settings, `~/.codex/config.toml`, and your own rules, `~/.codex/AGENTS.md`, if you have those files. It sees the names of your own skills, and it can use one that your request names. All of these can change what Codex writes. Legan can't switch the rules file off. If your Codex settings name your own model provider, Codex still uses it.
 

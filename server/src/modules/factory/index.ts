@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { Need } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { type AccountId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, mayUseComputer } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace, type Reader } from '../workspace/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { createActions, type FactoryHandle } from './actions/index.ts'
+import type { Actor } from './actor.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
 import { attemptFields, createAttemptReader, createAttempts, createStarts } from './attempts.ts'
@@ -19,7 +20,6 @@ import { createDeliveries } from './deliveries.ts'
 import { createHolds } from './holds.ts'
 import { lineOfText } from './line.ts'
 import { createMoves } from './moves.ts'
-import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
 import { createOrderPresses, endPresses } from './presses.ts'
 import { createRequirements } from './requirements.ts'
@@ -37,7 +37,7 @@ import { createTries } from './tries.ts'
 import { createIssueReads } from './issues.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
-export type FactoryHandle = { needs(accountId: AccountId, known: Known, reader?: Reader): Promise<Need[]> }
+export type { Actor, FactoryHandle }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
@@ -50,7 +50,8 @@ export const factory: Module<FactoryHandle> = {
     const records = use(workspace)
     const computers = use(machines)
     const work = use(runs)
-    const store = createStore(platform, records)
+    const signedIn = use(identity)
+    const store = createStore(platform, records, signedIn.opensOwn)
     const revisions = createRevisions(platform, store)
     records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
     records.policy('blueprints', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
@@ -118,15 +119,11 @@ export const factory: Module<FactoryHandle> = {
     })
     const results = createResults({ platform, records, store })
     records.policy('testResults', { owner: 'factory', reads: 'place', openWhile: factoryOn, takes: results.take })
-    const signedIn = use(identity)
     const requireReader: Factory['requireReader'] = async c => {
       const reader = await signedIn.requireReader(c)
-      if (reader.workspace !== reader.person && !await platform.db.tx(tx => records.mayUseFactory(tx, reader, []))) {
-        throw new HttpError(404, 'not_found', 'Nothing is here.')
-      }
+      if (reader.workspace !== reader.person) await platform.db.tx(tx => store.letIn(tx, reader))
       return reader
     }
-    const { membershipIn } = signedIn
     const parts: Omit<Factory, 'starts' | 'holds'> = {
       platform,
       requireReader,
@@ -142,7 +139,9 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
-    const context = { ...parts, membershipIn, starts: createStarts(parts), holds: createHolds(parts) }
+    const built: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
+    const actions = createActions(built)
+    const context = { ...built, membershipIn: signedIn.membershipIn, actions }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
@@ -153,7 +152,7 @@ export const factory: Module<FactoryHandle> = {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })
     return {
-      needs: createNeeds(platform, records),
+      ...actions,
       erase: { close: accountId => endPresses(platform, accountId) },
       routes(app) {
         for (const lane of lanes) lane.routes(app)
