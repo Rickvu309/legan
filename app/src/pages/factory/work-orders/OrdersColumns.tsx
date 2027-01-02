@@ -64,7 +64,7 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
   )
 }
 
-const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.why.kind === 'not_merged' || line.why.kind === 'refused' : asksYou(stage)
+const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.why.kind === 'not_merged' || line.why.kind === 'unseen' || line.why.kind === 'refused' : asksYou(stage)
 
 function Why({ icon, children }: { icon?: string; children: string }) {
   const [text, cut] = useCut<HTMLSpanElement>()

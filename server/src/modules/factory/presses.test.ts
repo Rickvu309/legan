@@ -5,6 +5,7 @@ import { countAccount, eraseAccount, testPlatform } from '../../platform/testing
 import { reviewLimitOf } from './line.ts'
 import { keepLeft, keepWhy } from './lineLeft.ts'
 import { setup, withFactory } from './testing/bench.ts'
+import { REPOS, evidence } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
 import { factoryMember } from './testing/twoPeople.ts'
@@ -1001,4 +1002,28 @@ test('merging outside the default branch keeps dependent work waiting', async ()
   await s.look()
   assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'not_merged', order: s.id, target: 'release' }])
   assert.match(messageOf(await start(s, id)) ?? '', /merged into release/)
+})
+
+test('an accepted result that is not on GitHub can’t be seen merged, and the line says so until the person builds anyway', async () => {
+  const s = await setupPresses()
+  const local = 'git.example.com/kestrel/tool'
+  const added = { repos: [...REPOS, { ...REPOS[0]!, key: local, name: 'tool', host: 'other' }] }
+  await s.desk.claim([], added)
+  const blocker = await s.add([], { repository: local })
+  await s.pressAll([blocker])
+  const [run] = await s.desk.claim([], added)
+  assert.ok(run)
+  const waits = await s.add([blocker], { repository: local })
+  await s.pressAll([waits])
+  assert.deepEqual(await s.why(waits), mergeOf(blocker))
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ repository: local, branch: 'legan/wo-2-attempt-1' }) }]), 200)
+  assert.equal((await s.decide(blocker, { decision: 'accepted', note: '', acceptUnproved: true })).status, 200)
+  await s.look()
+  assert.deepEqual([await s.stage(waits), await s.why(waits)], ['ready', { kind: 'unseen', orders: [blocker] }])
+  const both = await s.add([blocker, s.id], { repository: local })
+  await s.pressAll([both], { anyway: true })
+  assert.deepEqual(await s.why(both), mergeOf(blocker, s.id))
+  await s.desk.claim([], added)
+  assert.equal(messageOf(await start(s, waits)), 'Legan can’t see whether WO-2 was merged.')
+  assert.equal((await start(s, waits, { anyway: true })).status, 200)
 })

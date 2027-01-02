@@ -20,14 +20,24 @@ export function Title({ label, value, onChange, selected = false, className = 'i
   useEffect(() => { if (selected) field.current?.select() }, [selected])
   const before = useRef<string | null>(null)
   const undone = useRef(false)
-  useEffect(() => { if (before.current === null) setText(value) }, [value])
+  const typed = useRef(value)
+  useEffect(() => {
+    if (typed.current === value) return
+    typed.current = value
+    if (before.current !== null) before.current = value
+    setText(value)
+  }, [value])
+  const send = (title: string) => {
+    typed.current = title
+    onChange(title)
+  }
   return (
     <Textarea ref={field} bare autoSize rows={1} className={className.split(' ').includes('type-title') ? className : className + ' type-title'} aria-label={label} placeholder={label} value={text}
       onFocus={() => { before.current = value }}
       onChange={e => {
         const next = e.target.value.replace(/\n/g, ' ')
         setText(next)
-        if (next.trim()) onChange(next.trim())
+        if (next.trim()) send(next.trim())
       }}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return
@@ -49,7 +59,7 @@ export function Title({ label, value, onChange, selected = false, className = 'i
         undone.current = false
         if (text.trim() && !undo) return setText(text.trim())
         setText(was)
-        onChange(was)
+        send(was)
       }} />
   )
 }
