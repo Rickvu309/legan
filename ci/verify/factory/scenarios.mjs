@@ -985,6 +985,26 @@ async function pendingWaits(agent, id) {
   }
 }
 
+async function oneBuildAtOnce(w) {
+  const { id: machine } = await w.computer('build')
+  await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
+  await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
+}
+
+async function heldBuild(agent, order) {
+  const batch = [await order('limit'), await order('good'), await order('good')]
+  const { started } = await agent.use('start_work', buildWith(batch))
+  assert.deepEqual(started, batch.map(order => order + ':1'))
+  const third = started[2]
+  let cursor
+  for (;;) {
+    const { status, waits, cursor: next } = await agent.use('wait', { id: third, cursor })
+    assert.equal(status, 'queued', 'The third build must still be in line')
+    if ((waits?.text ?? waits)?.includes('Select Go on to start.')) return third
+    cursor = next
+  }
+}
+
 const OUTSIDE = {
   async repeat({ w, agent: client }) {
     const agent = losingAnswers(client)
@@ -1007,20 +1027,8 @@ const OUTSIDE = {
     await reached(agent, stop, 'running')
     await agent.use('stop_work', { id: stop, kind: 'work_order' })
     await reached(agent, stop, 'stopped')
-    const { id: machine } = await w.computer('build')
-    await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
-    await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
-    const batch = [await w.order('limit'), await w.order('good'), await w.order('good')]
-    const { started } = await agent.use('start_work', buildWith(batch))
-    assert.deepEqual(started, batch.map(order => order + ':1'))
-    const third = started[2]
-    let cursor
-    for (;;) {
-      const { status, waits, cursor: next } = await agent.use('wait', { id: third, cursor })
-      assert.equal(status, 'queued', 'The third build must still be in line')
-      if ((waits?.text ?? waits)?.includes('Select Go on to start.')) break
-      cursor = next
-    }
+    await oneBuildAtOnce(w)
+    const third = await heldBuild(agent, w.order)
     await agent.use('go_on', { id: third })
     await reached(agent, third, 'done')
     const checks = await startedBy(agent, await w.order('good'))
@@ -1030,7 +1038,15 @@ const OUTSIDE = {
     agent.covered()
   },
   async scope({ agent, page, w }) {
-    await tryEveryTool(agent, w.bench.key, () => changeAccess(page, w, agent, 'Only chosen projects'))
+    await tryEveryTool(agent, w.bench.key, {
+      async prepare(order) {
+        await oneBuildAtOnce(w)
+        const checks = await startedBy(agent, await order('good'))
+        await reached(agent, checks, 'done')
+        return { checks, held: await heldBuild(agent, order) }
+      },
+      narrow: () => changeAccess(page, w, agent, 'Only chosen projects'),
+    })
   },
   async race({ agent, connect, issue }) {
     const other = await connect('Osprey')
