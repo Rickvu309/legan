@@ -236,6 +236,16 @@ export type ChangedFile = {
 
 export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
 
+export type PageShot = { file: string; width: number; height: number; marks: (number | null)[]; cut?: true }
+
+export type PageShots = { before?: PageShot; after?: PageShot }
+
+export type PagePictures = { path: string; wide: PageShots; phone: PageShots; same?: true; unbuilt?: true; stuck?: true; late?: true; empty?: true; outside?: true }
+
+export type NoPictures = 'no_page' | 'no_browser' | 'no_mac_browser' | 'no_sandbox' | 'not_here' | 'not_served' | 'same' | 'failed'
+
+export type WorkPages = { shown: PagePictures[]; more?: number; used?: string } | { none: NoPictures; used?: string; said?: string }
+
 export type WorkEvidence = {
   conflicts?: string[]
   resolution?: { versions: string; sides: ('pull' | 'target' | 'both')[]; target: string; empty: boolean }
@@ -257,6 +267,7 @@ export type WorkEvidence = {
   since?: { patch: string | null; files: number; cut?: true }
   left?: LeftOut
   unread?: { files: string[]; more?: number }
+  pages?: WorkPages
   again?: { at: string; install: WorkCheck | null }
 }
 

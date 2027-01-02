@@ -793,6 +793,8 @@ jobs:
         run: |
           node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
           echo "LEGAN_SECOND_PROMPT=$RUNNER_TEMP/second-prompt.json" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS' && matrix.part == 'build'
+        run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
       - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |

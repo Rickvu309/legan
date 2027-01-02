@@ -205,6 +205,33 @@ test('a build whose computer was away for two minutes arrives as finished with i
   assert.deepEqual([done?.state, done?.evidence?.patch], ['done', patch])
 })
 
+const onePage = (file: string) => ({ shown: [{ path: 'tidewater/index.html', wide: { after: { file, width: 1440, height: 2950, marks: [155, null] } }, phone: {}, outside: true }] })
+
+test('pictures of the changed pages stay with the build, and a picture this run never sent is refused', async () => {
+  const s = await bench()
+  const finish = async (attempt: number, pagesOf: (file: string) => unknown, path: string | null) => {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    let file = 'file_01kdvdna00j8bvsbvvq2yea2h6'
+    if (path) {
+      const form = new FormData()
+      form.set('leaseToken', leaseToken)
+      form.set('path', path)
+      form.set('file', new Blob([new Uint8Array([0xFF, 0xD8, 0xFF])]), 'after-0-wide.jpg')
+      const sent = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.laptop.token}` }, body: form })
+      file = ((await sent.json()) as { fileId: string }).fileId
+    }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Built.', files: [], evidence: { ...evidence({ branch: branchOf(attempt) }), pages: pagesOf(file) } }])
+    return { file, done: await s.runs.get(s.accountId, run.id) }
+  }
+  const good = await finish(1, onePage, 'pictures/after-0-wide.jpg')
+  assert.deepEqual([good.done?.state, good.done?.evidence?.pages], ['done', onePage(good.file)])
+  const planted = await finish(2, onePage, null)
+  assert.deepEqual([planted.done?.state, planted.done?.reason], ['failed', 'report_unreadable'])
+  const newer = await finish(3, () => ({ none: 'a_later_reason' }), null)
+  assert.deepEqual([newer.done?.state, newer.done?.evidence?.pages], ['done', undefined])
+})
+
 test('a long note is cut between words to 2,000 characters, with every sign whole, and the build still counts as finished', async () => {
   const s = await bench()
   const [check] = evidence().checks

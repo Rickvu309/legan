@@ -33,6 +33,9 @@ const USAGE = `Usage:
                                         list after an online check waits until that check runs
       --online-check "<command>"        run this with the internet. After a build it waits until you
                                         select "Run the online checks" in the review
+      --serve "<command>"               run this to show your site, so the review has pictures of its pages.
+                                        It must answer on the port in $PORT, and runs without the internet.
+                                        Plain HTML files need no command
       --tests "<pattern>"               files that hold tests, such as "checks/**", beside the usual names
       --tools <folder>                  let builds read this folder, for a tool they need
       --env <NAME>                      let builds see this variable of the runner
@@ -46,7 +49,7 @@ lockfile, and its checks from the test, lint, typecheck and build scripts in pac
 A build can read only its own copy of the repository and the tools on this computer.
 The install command runs on your default branch, and Legan keeps what it installs for later
 attempts. To take it off, add the repository again with --install "". To take off every
-variable, add it again with --env "".
+variable, add it again with --env "", and to take off the command for the site, with --serve "".
 Checks run in the order you give them. To change them, add the repository again with
 all of its checks. What you leave out stays as it was. To start over, remove it first.`
 
@@ -252,7 +255,7 @@ export async function reportRepos(home, log) {
   }))
 }
 
-const SAVED = ['name', 'install', 'checks', 'tests', 'tools', 'env']
+const SAVED = ['name', 'install', 'checks', 'serve', 'tests', 'tools', 'env']
 
 const checkOf = ({ command, online }, secrets) => ({ name: checkName(command, secrets), command, online })
 function checkLines(checks) {
@@ -298,7 +301,7 @@ function namesOf(wanted) {
   return names
 }
 
-async function add(home, target, { asked, install, name, tests, tools, env }, print) {
+async function add(home, target, { asked, install, serve, name, tests, tools, env }, print) {
   const known = home.readRepos()
   const secrets = home.secrets()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
@@ -307,6 +310,7 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   if (commands.some(command => !command || !oneLine(command))) throw new Error(`A check is one command on one line, at most ${MAX_COMMAND} characters.`)
   if (commands.length > MAX_CHECKS) throw new Error(`A repository can have at most ${MAX_CHECKS} checks.`)
   if (install !== undefined && !oneLine(install.trim())) throw new Error(`The install command is one command on one line, at most ${MAX_COMMAND} characters.`)
+  if (serve !== undefined && !oneLine(serve.trim())) throw new Error(`The command that serves your site is one command on one line, at most ${MAX_COMMAND} characters.`)
   const patterns = tests?.map(pattern => pattern.trim()).filter(Boolean)
   if (patterns && (patterns.length > MAX_TESTS || patterns.some(pattern => pattern.length > MAX_PATTERN || /[\p{Cc}]/u.test(pattern)))) throw new Error(`A repository can have at most ${MAX_TESTS} test patterns, each on one line and at most ${MAX_PATTERN} characters.`)
   const found = await inspect(folder)
@@ -318,7 +322,7 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   const picked = { install: findInstall ? seen.install : undefined, checks: findChecks && seen.checks.length ? seen.checks : null }
   const checks = commands.length ? commands.map(command => ({ command, online: wanted.get(command) })) : picked.checks?.map(command => ({ command, online: false }))
   const given = {
-    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim() ?? picked.install,
+    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim() ?? picked.install, serve: serve?.trim(),
     checks: checks?.map(check => checkOf(check, secrets)) ?? null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
@@ -334,6 +338,7 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
   else print('It has no checks yet. To have Legan run your tests after each build, add it again with --check "<command>".')
   if (seen) for (const line of foundLines({ ...picked, lock: seen.lock, unlocked: findInstall && seen.unlocked })) print(line)
+  if (repo.serve) print(`For pictures of your pages it runs, without the internet: ${repo.serve}`)
   if (repo.env) print(`Builds can also see ${variables(repo.env)}.`)
   if (process.platform === 'darwin' && repo.checks.length) print('On macOS a check can still reach servers that run on this computer.')
   for (const line of await sandboxLines()) print(line)
@@ -362,12 +367,13 @@ async function list(home, print) {
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(repo => problemOf(repo, repos)))
   for (const [index, repo] of repos.entries()) {
-    const { key, path, install, checks, tests = [], tools = [], env = [] } = repo
+    const { key, path, install, checks, serve, tests = [], tools = [], env = [] } = repo
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (hidesAddress(repo, secrets)) print(`  ${notShown()}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
     if (install) print(`  Installs with ${install}  (with the internet)`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)
+    if (serve) print(`  Shows its pages with ${serve}`)
     if (tests.length) print(`  Test files also match ${tests.join(', ')}`)
     if (tools.length) print(`  Builds can also read ${tools.map(folder => folder.replace(homedir(), '~')).join(', ')}`)
     if (env.length) print(`  Builds can also see ${variables(env)}`)
@@ -378,7 +384,7 @@ async function list(home, print) {
 export async function repo(home, argv, print) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, env: { type: 'string', multiple: true }, name: { type: 'string' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, tokens: true, options: { install: { type: 'string' }, serve: { type: 'string' }, check: { type: 'string', multiple: true }, 'online-check': { type: 'string', multiple: true }, tests: { type: 'string', multiple: true }, tools: { type: 'string', multiple: true }, env: { type: 'string', multiple: true }, name: { type: 'string' } } })
   } catch {
     print(usage(USAGE))
     return 64

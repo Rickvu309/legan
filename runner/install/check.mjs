@@ -757,7 +757,7 @@ async function main() {
       })
       const inSandbox = inTurn([
         ...(groups.includes('sources') ? ['tests-sandbox', ...(process.platform === 'linux' ? ['grok-wall', 'grok-program', 'grok-stop'] : [])] : []),
-        ...(groups.includes('build') ? ['linked-sandbox', ...(process.platform === 'linux' ? ['shared'] : [])] : []),
+        ...(groups.includes('build') ? ['linked-sandbox', ...(process.platform === 'linux' ? ['shared'] : []), 'pictures'] : []),
       ], (args, timeout) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...args], { encoding: 'utf8', timeout, killSignal: 'SIGKILL' }))
       await step('the commands of a test run stay inside their own copy', async () => {
         console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox')}`)
@@ -774,6 +774,9 @@ async function main() {
       })
       if (process.platform === 'linux') await step('builds on a shared computer keep their own files', async () => {
         console.log(`Tested with the sandbox on, builds on a shared computer: ${inSandbox('shared')}`)
+      })
+      await step('a build that changes a web page shows it before and after', async () => {
+        console.log(`Tested with the sandbox on, pictures of a page: ${inSandbox('pictures')}`)
       })
     }
 

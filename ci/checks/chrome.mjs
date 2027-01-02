@@ -7,12 +7,13 @@ export const fix = 'call chromeStopper(child, profile) from app/scripts/chrome.m
 
 const OWNER = 'app/scripts/chrome.mjs'
 const READS_ONLY = new Set(['app/scripts/heavy-slot.mjs'])
+const SHIPPED_WITHOUT_APP = new Set(['runner/camera.mjs', 'runner/pictures.mjs'])
 
 export const startsChrome = text => text.includes('--user-data-dir')
 export const usesStopper = text => /\bchromeStopper\s*\(/.test(text)
 
 export const launchers = root => execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js', '*.ts'], { cwd: root, encoding: 'utf8' }).split('\0')
-  .filter(f => f && !/(^|\/)node_modules\//.test(f) && !/\.(ui-)?test\.m?[jt]s$/.test(f) && f !== OWNER && !f.startsWith('ci/checks/') && !READS_ONLY.has(f) && existsSync(join(root, f)))
+  .filter(f => f && !/(^|\/)node_modules\//.test(f) && !/\.(ui-)?test\.m?[jt]s$/.test(f) && f !== OWNER && !f.startsWith('ci/checks/') && !READS_ONLY.has(f) && !SHIPPED_WITHOUT_APP.has(f) && existsSync(join(root, f)))
   .map(file => ({ file, text: readFileSync(join(root, file), 'utf8') }))
   .filter(({ text }) => startsChrome(text))
 

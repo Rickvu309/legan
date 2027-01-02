@@ -11,6 +11,7 @@ export const SANDBOX_TESTS = [
   { file: 'runner/test/tests-sandbox.test.mjs', job: INSTALL, least: 2 },
   { file: 'runner/test/grok-wall.test.mjs', job: INSTALL, least: 24 },
   { file: 'runner/test/linked-sandbox.test.mjs', job: INSTALL, least: 4 },
+  { file: 'runner/test/pictures.test.mjs', job: INSTALL, least: 10 },
   { file: 'runner/test/shared.test.mjs', job: INSTALL, names: ['each starter has its own home and the runner keeps its state to itself', 'shared commands see a synthetic computer and a read-only system', 'concurrent shared builds keep their processes, temporary files and doors apart', 'two shared builds use the default install and keep their files apart'] },
   {
     file: 'runner/test/grok-program.test.mjs', job: INSTALL,
