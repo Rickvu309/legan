@@ -177,14 +177,14 @@ export const BlueprintRequirementChanged: Story = {
   name: 'Blueprint, its requirement changed',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await seen(() => canvas.getByText(/^REQ-2 changed since you approved this/))
+    await seen(() => canvas.getByText(/^REQ-2 changed since this was approved/))
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-2' }))
     await seen(() => dialog.getByText('A client with no late payment is not on the list.'))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await primary(canvasElement, 'Approve revision 2'))
     await seen(() => screen.getByText('BP-2 approved, revision 2'))
-    await waitFor(() => expect(canvas.queryByText(/changed since you approved this/)).toBeNull())
+    await waitFor(() => expect(canvas.queryByText(/changed since this was approved/)).toBeNull())
   },
 }
 

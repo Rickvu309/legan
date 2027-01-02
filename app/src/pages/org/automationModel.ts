@@ -1,5 +1,6 @@
 import type { Automation, AutomationRun, Doc, Issue, Label, Person, Project, Review, ReviewDigestCard, ReviewReviewer, Team, Update } from '../../../../shared/index.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
+import { newestFirst } from '../../lib/newest/newest.ts'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.ts'
 import { pendingCount } from '../reviews/data.ts'
 
@@ -17,7 +18,7 @@ type SampleIssue = Pick<Issue, 'id' | 'title' | 'team' | 'status'> & Partial<Pic
 type SampleState = SourceState & {
   teams: readonly Pick<Team, 'id' | 'name' | 'members'>[]
   issues: readonly SampleIssue[]
-  updates: readonly Pick<Update, 'kind' | 'target' | 'summary'>[]
+  updates: readonly Pick<Update, 'kind' | 'target' | 'summary' | 'date' | 'time'>[]
   people: readonly (Pick<Person, 'id' | 'name' | 'email'> & Partial<Pick<Person, 'first'>>)[]
 }
 
@@ -64,7 +65,7 @@ export function sample(form: SampleForm, state: SampleState) {
   const selected = projects.filter(p => ids.has('project:' + p.id))
   const pool = state.issues.filter(i => i.team === form.team && canAgentRead(i) && i.status !== 'canceled' &&
     (ids.has('issues') || selected.some(p => p.id === i.project) || i.labels?.some(l => ids.has('label:' + l))))
-  const changes = state.updates.filter(u => u.kind === 'project' && (ids.has('updates') ? projects : selected).some(p => p.id === u.target))
+  const changes = newestFirst(state.updates.filter(u => u.kind === 'project' && (ids.has('updates') ? projects : selected).some(p => p.id === u.target)))
   const docs = state.documents.filter(d => ids.has('doc:' + d.id))
   const cards: ReviewDigestCard[] = []
   if (pool.length) {

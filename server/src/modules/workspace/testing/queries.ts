@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import type { AccountId, Queryable } from '../../../platform/index.ts'
+import type { AccountId, Platform, Queryable } from '../../../platform/index.ts'
 
 import { inventory } from '../policy.ts'
 
@@ -25,4 +25,9 @@ export async function workspaceRecordPeople(db: Queryable, workspace: AccountId,
 
 export async function applyWorkRecordProjects(db: Queryable): Promise<void> {
   await db.query(await readFile(new URL('../migrations/009_work_record_projects.sql', import.meta.url), 'utf8'))
+}
+export type StoredRow = { data: Record<string, unknown> | null; rev: number; deleted: boolean }
+export async function storedRows({ db }: Pick<Platform, 'db'>, accountId: AccountId): Promise<Map<string, StoredRow>> {
+  const { rows } = await db.query<{ name: string } & StoredRow>("select collection || '/' || id as name, data, rev::int as rev, deleted from workspace_records where account_id = $1 order by 1", [accountId])
+  return new Map(rows.map(({ name, ...row }) => [name, row]))
 }

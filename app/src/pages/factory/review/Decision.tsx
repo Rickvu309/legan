@@ -3,6 +3,8 @@ import type { WorkReview } from '../../../../../shared/index.ts'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
 import { mayDeliver } from '../kit/mayDeliver.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
+import { StepName } from '../kit/Step.tsx'
+import { stepOf } from '../kit/steps.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { GithubPicker } from './Github.tsx'
@@ -101,8 +103,9 @@ function AcceptStep({ review }: { review: ReviewState }) {
 
 function DecidedHead({ decided, overtaken }: { decided: WorkReview; overtaken: boolean }) {
   const accepted = decided.decision === 'accepted'
-  const said = !accepted ? 'You asked for changes' : overtaken ? 'You accepted this attempt before it was built again' : 'You accepted this attempt'
-  return <p className="fac-rv-decided-head">{!(accepted && overtaken) && <StageMark stage={decided.decision} />}<b>{said}, {whenText(decided.at, { mid: true })}</b></p>
+  const said = !accepted ? 'asked for changes' : overtaken ? 'accepted this attempt before it was built again' : 'accepted this attempt'
+  const step = stepOf(decided)
+  return <p className="fac-rv-decided-head">{!(accepted && overtaken) && <StageMark stage={decided.decision} />}<b>{step ? <StepName step={step} /> : 'You'} {said}, {whenText(decided.at, { mid: true })}</b></p>
 }
 
 function Decided({ review, leave }: { review: ReviewState; leave: () => void }) {

@@ -5,6 +5,7 @@ import { ModulePanel } from '../../frame/ModulePanel.tsx'
 import { KINDS, recordPath } from '../../kit/kinds.ts'
 import type { DocKind } from '../../kit/spec.ts'
 import { useArriving } from '../../kit/useArriving.ts'
+import { FromAgents } from '../../suggest/SuggestionBox.tsx'
 import { lastOpen } from './lastOpen.ts'
 import { treeOrder } from './place.ts'
 import { SpecTree } from './SpecTree.tsx'
@@ -26,7 +27,7 @@ export function SpecIndex({ kind, project }: { kind: DocKind; project: Project }
   if (open) return null
   return (
     <ModulePanel project={project} module={KINDS[kind].module}>
-      {records.length ? <div className="doc-tree-page"><SpecTree kind={kind} project={project.id} /></div> : !arriving && <Start kind={kind} project={project.id} />}
+      {records.length ? <div className="doc-tree-page"><SpecTree kind={kind} project={project.id} /></div> : !arriving && <>{narrow && <div className="doc-start-agents"><FromAgents project={project.id} kind={kind} /></div>}<Start kind={kind} project={project.id} /></>}
     </ModulePanel>
   )
 }

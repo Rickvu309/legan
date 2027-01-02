@@ -1,22 +1,22 @@
+import type { Reader } from '../workspace/index.ts'
 import { requireFactory } from './access.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
 import { AGENT_IDS, can, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
+import { approvalIn } from './blueprints.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
-import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
-import type { Reader } from '../workspace/index.ts'
+import { casesKnownTo, copiedIn, keepRead, shownCases } from './caseWords.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
-import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
-import type { Draft } from './store.ts'
-import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
+import { blueprintWords, requirementWords, type Texts } from './specWords.ts'
+import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type ThreadPlace } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
@@ -183,7 +183,7 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (reader: Reader, place: Place, ids: readonly string[]) => {
+  const contextOf = async (reader: Reader, place: ThreadPlace, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
       await requireFactory(records, tx, reader, [place.project], { settled: reader.person !== reader.workspace })
     if (reader.person !== reader.workspace && (await records.factoryWorkEnded.has(tx, place.accountId, [place.run])).has(place.run)) throw closed()
@@ -223,7 +223,7 @@ export function createAgentLane(factory: Factory): Lane {
 
   runs.promptRules(async (accountId, run) => {
     if (!run.factory || !run.projectId) return null
-    const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
+    const place: ThreadPlace = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
     return { instructions: rules(), ...await contextOf({ workspace: accountId, person: run.startedBy }, place, ids) }
   })
@@ -256,14 +256,14 @@ export function createAgentLane(factory: Factory): Lane {
     },
   })
 
-  const askForStarter = async (tx: Tx, place: Place) => {
+  const askForStarter = async (tx: Tx, place: ThreadPlace) => {
     const reader = await runs.askedBy(tx, place.accountId, place.run as RunId)
     if (!reader) throw closed()
     await requireFactory(records, tx, reader, [place.project], { settled: reader.person !== reader.workspace })
     if (reader.person !== reader.workspace && (await records.factoryWorkEnded.has(tx, place.accountId, [place.run])).has(place.run)) throw closed()
   }
 
-  const placeOf = (tokenHash: string): Promise<Place> => db.tx(async tx => {
+  const placeOf = (tokenHash: string): Promise<ThreadPlace> => db.tx(async tx => {
     const { rows } = await tx.query<{ run_id: RunId; account_id: AccountId; session_id: string; project: string }>('select run_id, account_id, session_id, project from factory_agent_runs where token_hash = $1', [tokenHash])
     const row = rows[0]
     if (!row) throw closed()
@@ -272,7 +272,7 @@ export function createAgentLane(factory: Factory): Lane {
     return place
   })
 
-  const change = <T>(place: Place, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
+  const change = <T>(place: ThreadPlace, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
     await store.lock(tx, place.accountId)
     if (!(await runs.holdRunning(tx, place.accountId, place.run as RunId))) throw closed()
     await askForStarter(tx, place)
@@ -280,7 +280,7 @@ export function createAgentLane(factory: Factory): Lane {
     return make(tx)
   })
 
-  const projectRows = (place: Place) => {
+  const projectRows = (place: ThreadPlace) => {
     const reads = new WeakMap<Tx, Promise<Row[]>>()
     return (tx: Tx) => {
       const prior = reads.get(tx)
@@ -291,7 +291,7 @@ export function createAgentLane(factory: Factory): Lane {
     }
   }
 
-  const deskOf = (place: Place, rowsIn = projectRows(place)): ToolDesk => ({
+  const deskOf = (place: ThreadPlace, rowsIn = projectRows(place)): ToolDesk => ({
     change: make => change(place, tx => make(tx, place)),
     suggestions,
     documents: { markdown: async body => (await documents.markdown(place.accountId, [body])).join(''), blocks: (text, previous) => documents.blocks(place.accountId, text, previous) },
@@ -315,27 +315,10 @@ export function createAgentLane(factory: Factory): Lane {
     uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsIn(tx), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {
       const mine = await suggestions.mine(tx, place)
-      const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>
-        (await records.list(place.accountId, collection, { tx })).flatMap(({ data, deleted }) => (data && !deleted && data.project === place.project ? [data] : []))
-      const cases = (await inProject('testCases')) as TestCase[]
-      const own = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [record] : []))
-      const known = [...(await inProject('requirements')), ...(await inProject('blueprints'))].map(wordsOf)
-      return {
-        known: await casesKnownTo(tx, place.accountId, place.session, mine),
-        copied: copiedFrom(texts, [...cases.map(({ key, preconditions, steps }) => ({ name: key, preconditions, steps })), ...own.map(({ title, preconditions, steps }) => ({ name: `your test case “${title}”`, preconditions, steps }))], known),
-      }
+      const cases = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [{ name: `your test case “${record.title}”`, preconditions: record.preconditions, steps: record.steps }] : []))
+      return { known: await casesKnownTo(tx, place.accountId, place.session, mine), copied: await copiedIn({ records, tx, ...place }, texts, cases) }
     },
-    approval: async (tx, { id, data }) => {
-      const blueprint = data as unknown as Blueprint
-      if (!blueprint.approved) return null
-      const read: Array<Draft<'requirements'> | null> = []
-      for (const pin of blueprint.approved.requirements) read.push(await store.read(place.accountId, 'requirements', pin.id, tx))
-      const pinned = read.flatMap(one => (one?.data.project === place.project ? [one] : []))
-      const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
-      const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })
-      const edited = textChanged ? blueprint.key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null
-      return { revision: blueprint.approved.revision, edited }
-    },
+    approval: (tx, { id, data }) => approvalIn(factory, tx, place.accountId, id, data as unknown as Blueprint),
     version: async (tx, record) => versionOf(record, (await suggestions.mine(tx, place)).find(item => item.of === record.id && item.state === 'open') ?? null),
   })
 

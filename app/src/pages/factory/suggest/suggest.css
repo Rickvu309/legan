@@ -1,6 +1,7 @@
 .fac-sug { margin-bottom: var(--space-2); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
 .fac-sug-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); padding: var(--space-1); }
-.fac-sug-fold { flex: 1 0 auto; justify-content: flex-start; }
+.fac-sug-fold { flex: 1 1 auto; min-width: 0; max-width: 100%; justify-content: flex-start; }
+.fac-sug-total { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-sug-head .fac-sug-fold[aria-expanded]:not(:hover) { background: none; }
 .fac-sug-fold[aria-expanded=false] .ico { transform: rotate(-90deg); }
 .fac-sug-rows { max-height: min(176px, 22vh); margin: 0; padding: 0 var(--space-1) var(--space-1); overflow: auto; overscroll-behavior: contain; list-style: none; }
@@ -8,6 +9,7 @@
 .fac-sug-row .fac-sug-open { display: flex; justify-content: flex-start; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--r-item); background: none; color: var(--heading); font-weight: var(--weight-normal); font-size: var(--text-sm); line-height: var(--leading-normal); text-align: start; }
 .fac-sug-open .ico { flex: none; color: var(--caption); }
 .fac-sug-title { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.fac-sug-by { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--caption); }
 .fac-sug-count { flex: none; font: var(--type-caption); color: var(--caption); font-variant-numeric: tabular-nums; }
 .fac-sug-acts { position: absolute; inset-block: 0; inset-inline-end: var(--space-1); display: flex; align-items: center; opacity: 0; }
 @media (hover: hover) {
@@ -22,7 +24,7 @@
 @media (hover: none) {
   .fac-sug-row { display: flex; align-items: center; }
   .fac-sug-row .fac-sug-open { flex: 1; width: auto; min-width: 0; min-height: 44px; }
-  .fac-sug-acts { position: static; flex: none; opacity: 1; }
+  .fac-sug-acts { position: static; flex: none; margin-inline-end: var(--space-1); opacity: 1; }
 }
 .fac-sug-note { margin: 0; padding: var(--space-1) var(--space-3) var(--space-2); font: var(--type-caption); color: var(--muted); }
 .fac-sug-new { display: flex; flex-direction: column; gap: var(--space-4); }

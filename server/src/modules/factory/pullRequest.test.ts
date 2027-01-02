@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import { quiet } from './githubText.ts'
+import { publication, requireSafeText } from './deliveries.ts'
+import { publicTitle, quiet } from './githubText.ts'
 import { pullRequestBody, pullRequestTitle, type PullRequestFacts } from './pullRequest.ts'
 
 const HEAD = 'c'.repeat(40)
@@ -213,6 +214,41 @@ test('a pull request counts as many changed files of a long result as the page d
     const more = Number(/^- And (\d+) more\.$/.exec(lines.at(-1)!)?.[1] ?? 0)
     assert.equal(lines.length - (more ? 1 : 0) + more, total)
   }
+})
+
+const example = ['gh', 'p_', 'FAKE'.repeat(5)].join('')
+const longLine = 'x'.repeat(290) + ' ' + example
+const longText = 'x'.repeat(3990) + ' ' + example
+
+function checkPublication(title: string, data: PullRequestFacts) {
+  requireSafeText(publication(title, data), { criteria: data.verdicts, unproved: data.unproved }, false)
+}
+
+test('the full work title is checked for both the commit and pull request', () => {
+  const title = 'x'.repeat(175) + ' ' + example
+  assert.equal(publicTitle(title), title)
+  assert.ok(pullRequestTitle({ key: 'WO-4', title }).endsWith('…'))
+  assert.throws(() => checkPublication(title, facts()), /looks like a key/)
+})
+
+const sources: Record<string, Partial<PullRequestFacts>> = {
+  'out of scope': { order: { key: 'WO-4', outOfScope: longText } },
+  'file name': { files: [{ path: longLine, change: 'added', added: 1, removed: 0 }] },
+  'previous file name': { files: [{ path: 'new', from: longLine, change: 'renamed', added: 0, removed: 0 }] },
+  'criterion': { criteria: [{ id: 'c1', text: longLine }] },
+  'check name': { checks: [{ name: longLine, status: 'passed' }] },
+  'blueprint title': { blueprint: { key: 'BP-1', revision: 1, title: longLine } },
+  'requirement title': { requirements: [{ key: 'REQ-1', revision: 1, title: longLine }] },
+  'feedback note': { feedback: [{ attempt: 1, note: longText, unmet: [] }] },
+  'earlier criterion': { feedback: [{ attempt: 1, note: '', unmet: [longLine] }] },
+  'reviewer reason': { feedback: [{ attempt: 1, note: '', unmet: [`It stops after payment.\nReviewer: ${longLine}`] }] },
+  'failed check name': { unproved: [{ kind: 'check', name: longLine, status: 'failed' }] },
+  'uncertain check name': { unproved: [{ kind: 'check_doubt', name: longLine, reason: 'Review' }] },
+  'unproved criterion': { unproved: [{ kind: 'criterion', id: 'c1', text: longLine, verdict: null }] },
+}
+
+for (const [field, data] of Object.entries(sources)) test(`publication checks the full ${field}`, () => {
+  assert.throws(() => checkPublication('Reminder', facts(data)), /looks like a key/)
 })
 
 test('a linked issue adds one closing line and keeps private notes and other references quiet', () => {

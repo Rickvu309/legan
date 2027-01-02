@@ -1,15 +1,20 @@
-import { recordScope, requireFactory } from './access.ts'
+import { requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { GuidanceNote, PullRequest, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { AgentStep, PullRequest, GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { Actor, Builder } from './actor.ts'
+import { stepOf, versionTextOf } from './agentSteps.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
+import { prepareText, requireSafeText } from './deliveries.ts'
+import { isReplaced } from './diff.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { keepPicks, picks } from './githubReviews.ts'
 import { gapsOf } from './gaps.ts'
+import { gapWords } from './pullRequest.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
-import { isLastFinished, stopDelivery, stopLater, stopPresses } from './unwanted.ts'
+import { isLastFinished } from './unwanted.ts'
 
 const verdict = z.object({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), note: z.string().trim().max(2000).optional() })
 const why = z.string().trim().min(1, 'Say why this should change.').max(5000)
@@ -17,7 +22,7 @@ const change = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('requirement'), of: recordId, title, body, criteria, why }),
   z.object({ kind: z.literal('blueprint'), of: recordId, title, body, why }),
 ])
-const reviewBody = z.object({
+const reviewInput = z.object({
   requestId,
   after: recordId.nullable(),
   checkedAt: z.iso.datetime().nullable().default(null),
@@ -30,10 +35,12 @@ const reviewBody = z.object({
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
 })
-const acceptBody = z.object({ requestId, mark: z.string().min(1).max(64) })
-const actionBody = z.object({ requestId })
+export const acceptInput = reviewInput.omit({ decision: true })
+export const changesInput = acceptInput.omit({ acceptUnproved: true })
+export const proposalInput = z.object({ requestId, mark: z.string().min(1).max(64) })
+export const answerInput = z.object({ requestId })
 
-type ReviewInput = z.infer<typeof reviewBody>
+type ReviewInput = Omit<z.infer<typeof reviewInput>, 'acceptUnproved'> & { acceptUnproved?: boolean }
 
 const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   canceled: key => `${key} is canceled. Reopen it before you review it.`,
@@ -48,7 +55,7 @@ const deliveredRefusal = (key: string, pull: PullRequest | null, decision: Revie
   return `${key} is already delivered. Make a new work order for more changes.`
 }
 
-const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
+export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
 
 const findingsOf = ({ decision, note, criteria: verdicts, github, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
   ...(decision === 'changes_requested' && (note || github || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
@@ -56,8 +63,15 @@ const findingsOf = ({ decision, note, criteria: verdicts, github, change: propos
   ...(lesson ? ['lesson' as const] : []),
 ]
 
-export function createReviews(factory: Factory): Lane {
-  const { requireReader, platform, records, store, revisions, orders } = factory
+export type ReviewSteps = {
+  review(tx: Tx, by: Builder, attemptId: string, input: ReviewInput): Promise<WorkReview>
+  acceptProposal(tx: Tx, actor: Actor, id: string, mark: string): Promise<SpecProposal>
+  dismissProposal(tx: Tx, accountId: AccountId, id: string): Promise<SpecProposal>
+  decideLesson(tx: Tx, accountId: AccountId, id: string, state: 'kept' | 'dismissed'): Promise<GuidanceNote>
+}
+
+export function createReviewSteps(factory: Factory): ReviewSteps {
+  const { platform, records, store, revisions, orders } = factory
   const { clock } = platform
   const now = () => clock.now().toISOString()
   const id = (prefix: string) => newId(prefix, clock.now().getTime())
@@ -82,11 +96,15 @@ export function createReviews(factory: Factory): Lane {
     return proposal
   }
 
-  const review = async (tx: Tx, accountId: AccountId, person: AccountId, attemptId: string, input: ReviewInput): Promise<WorkReview> => {
+  const review: ReviewSteps['review'] = async (tx, by, attemptId, input) => {
+    const accountId = by.workspace
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
+    await store.askFor(tx, by, orderId)
     const order = await orders.lock(tx, accountId, orderId)
+    await store.tell(tx, accountId, 'workOrders', [orderId])
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
     const latest = order.latestDelivery ? await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }) : null
+    await requireFactory(records, tx, by, [order.project, attempt.project])
     const pull = latest?.data?.pullRequest ?? null
     const openPull = order.stage === 'delivered' && input.decision === 'changes_requested' && latest?.data?.attempt === attempt.id && pull?.state === 'open' && !pull.lost
     if (order.stage === 'delivered') {
@@ -104,12 +122,21 @@ export function createReviews(factory: Factory): Lane {
     const findings = findingsOf(input)
     if (input.decision === 'changes_requested' && !findings.some(finding => finding !== 'lesson')) throw new HttpError(422, 'change_required', 'Say what should change, or mark a criterion that isn’t met.')
     const unproved = gapsOf(attempt, input.criteria, input.changesShown)
+    if (by.agent && input.decision === 'accepted' && unproved.length) {
+      const missing = unproved.map(gap => {
+        if (gap.kind === 'criterion') return gapWords({ ...gap, text: `criterion ${attempt.criteria.findIndex(one => one.id === gap.id) + 1}` })
+        if (gap.kind === 'check' || gap.kind === 'check_doubt') return gapWords({ ...gap, name: 'on this attempt' })
+        return gapWords(gap)
+      })
+      throw new HttpError(422, 'unproved', missing.join(' '))
+    }
     if (input.decision === 'accepted' && unproved.length && !input.acceptUnproved) throw new HttpError(422, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
 
     const at = now()
+    const agent = stepOf(records, by)?.agent
     const reviewId = id('rvw')
     if (input.github && !openPull) throw new HttpError(409, 'feedback_changed', 'Choose items on an open pull request when requesting changes.')
-    const githubCount = input.github && pull && await keepPicks(factory, tx, accountId, person, attempt, pull.number, reviewId, input.github)
+    const githubCount = input.github && pull && await keepPicks(factory, tx, accountId, by.person, attempt, pull.number, reviewId, input.github)
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
     let guidance: GuidanceNote | null = null
@@ -121,27 +148,38 @@ export function createReviews(factory: Factory): Lane {
       ...(githubCount && { githubCount }),
       id: reviewId, project: order.project, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: by.person, ...(agent && { agent }),
     }
+    if (by.agent && written.decision === 'accepted') requireSafeText(await prepareText(factory, accountId, order, attempt, written, tx), written, false)
     await orders.record(tx, accountId, { review: written })
     return written
   }
 
-  const acceptProposal = async (tx: Tx, accountId: AccountId, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
+  const writerOf = async (tx: Tx, accountId: AccountId, proposal: SpecProposal): Promise<AgentStep | null> => {
+    const written = (await listed(records, tx, accountId, 'workReviews', { fields: ['proposal', 'by', 'agent'] })).find(one => one.proposal === proposal.id)
+    return written?.agent ? { by: written.by, agent: written.agent } : null
+  }
+
+  const accept = async (tx: Tx, actor: Actor, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
     const { kind, of } = proposal
+    const accountId = actor.workspace
     await records.mutate(accountId, ORIGIN, [], { tx })
     const spec = await store.require(accountId, COLLECTION[kind], of, tx)
     if (spec.data.project !== proposal.project) throw notFound()
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
-    await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements })
-    await store.patch(tx, accountId, COLLECTION[kind], of, { title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
-    const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements })
+    const signed = { by: actor.person, agent: stepOf(records, actor)?.agent }
+    await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements, ...signed })
+    const writer = await writerOf(tx, accountId, proposal)
+    const isWhole = writer && isReplaced(versionTextOf(spec.data).body, proposal.body)
+    await store.wordsOf(tx, writer?.agent, () => store.patch(tx, accountId, COLLECTION[kind], of, { ...(isWhole && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() }))
+    const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements, ...signed })
     return { ...proposal, state: 'accepted', revision: revision.n, decidedAt: now() }
   }
 
   const decide = async (tx: Tx, accountId: AccountId, key: string, state: 'accepted' | 'dismissed', make: (proposal: SpecProposal) => Promise<SpecProposal>): Promise<SpecProposal> => {
     const proposal = await need(tx, accountId, 'specProposals', key)
+    await store.tell(tx, accountId, 'workOrders', [proposal.order])
     if (proposal.state === state) return proposal
     if (proposal.state !== 'proposed') throw new HttpError(409, 'already_decided', `This proposal was already ${proposal.state}.`)
     const decided = await make(proposal)
@@ -150,58 +188,37 @@ export function createReviews(factory: Factory): Lane {
   }
 
   return {
+    review,
+    acceptProposal: (tx, actor, given, mark) => decide(tx, actor.workspace, given, 'accepted', proposal => accept(tx, actor, proposal, mark)),
+    dismissProposal: (tx, accountId, given) => decide(tx, accountId, given, 'dismissed', async proposal => ({ ...proposal, state: 'dismissed', decidedAt: now() })),
+    async decideLesson(tx, accountId, given, state) {
+      const current = await need(tx, accountId, 'guidanceNotes', given)
+      await store.tell(tx, accountId, 'workOrders', [current.order])
+      if (current.state === state) return current
+      const next: GuidanceNote = { ...current, state, decidedAt: now() }
+      await store.put(tx, accountId, 'guidanceNotes', given, next)
+      return next
+    },
+  }
+}
+
+export function createReviews({ requireReader, actions: { reviews } }: WithActions): Lane {
+  return {
     routes(app) {
       app.post('/factory/attempts/:id/review', oneRecord, async c => {
         const reader = await requireReader(c)
-        const accountId = reader.workspace
         const attempt = idIn(c)
-        const input = reviewBody.parse(await c.req.json())
-        const written = await store.onceFor(reader, { ...(input.github && { liveAttempt: attempt }), records: [['workAttempts', attempt], [input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
-        const { order, attempt: reviewed, decision } = written
-        const still = async (tx: Tx) => {
-          const { data } = await store.require(accountId, 'workOrders', order, tx)
-          await requireFactory(records, tx, reader, [data.project])
-        }
-        if (decision === 'accepted') await stopLater(factory, accountId, { id: reviewed, order }, still)
-        else await stopDelivery(factory, accountId, order, still)
-        await stopPresses(factory, accountId, order, still)
-        return c.json({ review: written })
+        const { decision, ...input } = reviewInput.parse(await c.req.json())
+        return c.json({ review: await (decision === 'accepted' ? reviews.accept(reader, attempt, input) : reviews.requestChanges(reader, attempt, input)) })
       })
 
-      app.post('/factory/proposals/:id/accept', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const key = idIn(c)
-        const input = acceptBody.parse(await c.req.json())
-        const proposal = await store.onceFor(reader, recordScope('specProposals', key), `proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
-        return c.json({ proposal })
-      })
+      app.post('/factory/proposals/:id/accept', async c => c.json({ proposal: await reviews.acceptProposal(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      app.post('/factory/proposals/:id/dismiss', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const key = idIn(c)
-        const input = actionBody.parse(await c.req.json())
-        const proposal = await store.onceFor(reader, recordScope('specProposals', key), `proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
-        return c.json({ proposal })
-      })
+      app.post('/factory/proposals/:id/dismiss', async c => c.json({ proposal: await reviews.dismissProposal(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      for (const [action, state] of [['keep', 'kept'], ['dismiss', 'dismissed']] as const) {
-        app.post(`/factory/guidance/:id/${action}`, async c => {
-          const reader = await requireReader(c)
-          const accountId = reader.workspace
-          const key = idIn(c)
-          const input = actionBody.parse(await c.req.json())
-          const note = await store.onceFor(reader, recordScope('guidanceNotes', key), `guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`, async (tx): Promise<GuidanceNote> => {
-            const current = await need(tx, accountId, 'guidanceNotes', key)
-            if (current.state === state) return current
-            const next: GuidanceNote = { ...current, state, decidedAt: now() }
-            await store.put(tx, accountId, 'guidanceNotes', key, next)
-            return next
-          })
-          return c.json({ note })
-        })
-      }
+      app.post('/factory/guidance/:id/keep', async c => c.json({ note: await reviews.keepLesson(await requireReader(c), idIn(c), await c.req.json()) }))
+
+      app.post('/factory/guidance/:id/dismiss', async c => c.json({ note: await reviews.dismissLesson(await requireReader(c), idIn(c), await c.req.json()) }))
     },
   }
 }

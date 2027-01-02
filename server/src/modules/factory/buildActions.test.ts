@@ -244,6 +244,7 @@ const waitingChecks = async (s: Bench, id: string): Promise<RunId> => {
 }
 
 const ENDS = {
+  'a cancel': (s: Bench, id: string, requestId: string) => s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId }),
   'a stop': (s: Bench, id: string, requestId: string) => s.builds.stop(s.agent, `${id}:1`, { requestId }),
   'a stop of everything': (s: Bench, _id: string, requestId: string) => s.builds.stopAll(s.agent, 'portal', { requestId }),
 }
@@ -272,6 +273,17 @@ for (const [name, end] of Object.entries(ENDS)) {
   })
 }
 
+test('a cancel by an agent stops the checks that wait as work of its own, also when the connection ends right after', async t => {
+  const s = await setupConnection(t)
+  const id = await s.add()
+  const run = await waitingChecks(s, id)
+  await afterTheCommit(s, () => s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId: 'cancel' }))
+  assert.deepEqual([await s.stage(id), (await s.runs.get(s.accountId, run))?.state], ['canceled', 'queued'])
+  await s.disconnect()
+  await s.platform.outbox.drain()
+  assert.equal((await s.runs.get(s.accountId, run))?.state, 'stopped')
+})
+
 test('a chat whose waiting order was deleted can still stop its builds', async t => {
   const s = await setupConnection(t)
   const askedBy = await s.chat('chat')
@@ -285,6 +297,7 @@ test('a chat whose waiting order was deleted can still stop its builds', async t
 
 const LOST_ENDS = {
   ...ENDS,
+  'a cancel on the page': (s: Bench, id: string, requestId: string) => s.handle.plan.moveWorkOrder(s.page, id, 'cancel', { requestId }),
   'a stop of a chat': (s: Bench, _id: string, requestId: string) => s.builds.stopChat(s.agent, 'chat', { requestId }),
 }
 
@@ -308,6 +321,28 @@ for (const [name, end] of Object.entries(LOST_ENDS)) {
   })
 }
 
+for (const by of ['agent', 'page'] as const) {
+  test(`an order that the ${by} cancels and reopens can be built again at once, unless its build still works on a computer`, async t => {
+    const s = await setupConnection(t)
+    const askedBy = await s.chat('chat')
+    const [waits, works] = [await s.add(), await s.add()]
+    const start = (id: string, requestId: string) => s.builds.start({ ...s[by], askedBy }, id, { requestId, pick: s.pick })
+    const again = async (id: string) => {
+      for (const move of ['cancel', 'reopen'] as const) await s.handle.plan.moveWorkOrder(s[by], id, move, { requestId: `${move}-${id}` })
+      return start(id, `again-${id}`)
+    }
+    await start(works, 'works')
+    const [spec] = await s.desk.claim()
+    await start(waits, 'waits')
+    assert.equal((await again(waits)).attempt.n, 2)
+    await assert.rejects(again(works), { status: 409, code: 'work_order_building' })
+    assert.deepEqual((await s.events()).map(one => [one.attempt, one.state]), [[`${waits}:1`, 'stopped']])
+    assert.deepEqual([(await s.runOf(waits, 2))?.state, (await s.runOf(works))?.state], ['queued', 'stopping'])
+    await s.desk.report(spec!, [{ seq: 1, type: 'stopped' }])
+    assert.equal((await start(works, 'after')).attempt.n, 2)
+  })
+}
+
 test('the answer to a cancel on the page comes when the build and its checks are stopped', async t => {
   const s = await setupConnection(t)
   const [checked, queued] = [await s.add(), await s.add()]
@@ -316,6 +351,16 @@ test('the answer to a cancel on the page comes when the build and its checks are
   await s.platform.outbox.drain()
   for (const id of [checked, queued]) assert.equal((await s.post(`/factory/work-orders/${id}/cancel`)).status, 200)
   assert.deepEqual([(await s.runs.get(s.accountId, run))?.state, (await s.runOf(queued))?.state], ['stopped', 'stopped'])
+})
+
+test('a review whose server stops right after the commit still stops the checks that nobody needs', async t => {
+  const s = await setupConnection(t)
+  const id = await s.add()
+  const run = await waitingChecks(s, id)
+  await afterTheCommit(s, async () => assert.equal((await s.call(s.person, 'POST', `/factory/attempts/${id}:1/review`, { requestId: 'review', after: null, decision: 'changes_requested', changesShown: true, note: 'Send one only.' })).status, 500))
+  assert.deepEqual([await s.stage(id), (await s.runs.get(s.accountId, run))?.state], ['changes_requested', 'queued'])
+  await s.platform.outbox.drain()
+  assert.equal((await s.runs.get(s.accountId, run))?.state, 'stopped')
 })
 
 test('a chat lists the builds it asked for, counts those at work, and stops those and no others', async t => {

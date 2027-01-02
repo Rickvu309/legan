@@ -3,9 +3,11 @@ import { test } from 'node:test'
 import type { SpecVersionContent, SpecVersionPage } from '../../../../shared/index.ts'
 import type { Db } from '../../platform/index.ts'
 import type { MutationResult } from '../workspace/index.ts'
+import { versionTextOf } from './agentSteps.ts'
 import { markOf } from './revisions.ts'
 import { setupAgent } from './testing/agent.ts'
 import { setup } from './testing/bench.ts'
+import { writeVersions } from './versions.ts'
 
 test('browser batches keep the first earlier text and group a person’s writing from the time it began', async context => {
   const t = await setup()
@@ -57,7 +59,7 @@ test('browser batches keep the first earlier text and group a person’s writing
   t.platform.clock.advance(9 * 60_000)
   assert.deepEqual(await send(patch('still', { title: 'Still writing' })), ['applied'])
   assert.equal(queries.length, 2)
-  assert.match(queries[0]!, /^select n, title, mark, reason, by, revision, opened_at from factory_versions /)
+  assert.match(queries[0]!, /^select n, title, mark, reason, by, agent, revision, opened_at from factory_versions /)
   assert.match(queries[1]!, /^insert into factory_versions /)
   const grouped = await list()
   assert.deepEqual(grouped.map(row => row.n), [2, 1])
@@ -145,4 +147,24 @@ test('restoring a grouped autosave uses the text shown to the reader', async () 
   assert.equal(answered.body.error.code, 'spec_changed')
   assert.equal(answered.body.error.message, 'This version changed since you opened it. Read it again, then restore.')
   assert.deepEqual(await t.readRequirement(), current)
+})
+
+test('the save of an agent and the save of a person stay apart, and a grouped save has the author the text has now', async () => {
+  const t = await setupAgent()
+  const { person: { accountId: by }, requirementId: id } = t
+  const step = { by, agent: { id: 'one', name: 'Claude Code' } }
+  const list = async () => (await t.call<SpecVersionPage>(t.person, 'GET', `/factory/versions/${id}`)).body.versions.map(row => [row.title, row.agent, row.textBy])
+  const seed = (key: string, data: object) => t.records.mutate<string>(by, 'server:factory', [{ mutationId: `factory:${key}`, collection: 'requirements', id, op: 'patch', data: { ...data } }])
+  await t.type({ title: 'Person' })
+  const before = versionTextOf(await t.readRequirement())
+  const { revision } = await t.readRequirement()
+  await t.inTx(tx => writeVersions(t.parts, tx, by, { id, kind: 'requirement', before, after: { ...before, title: 'Agent' }, reason: 'saved', by, agent: step.agent, textBy: step, session: null, restoredFrom: null, revision }))
+  await seed('agent', { title: 'Agent', textBy: step })
+  await t.type({ title: 'Person again' })
+  const edited = { ...step, edited: true }
+  const kept = [['Agent', step.agent, step], ['Person', undefined, undefined]]
+  assert.deepEqual(await list(), [['Person again', undefined, edited], ...kept])
+  await seed('nobody', { textBy: null })
+  await t.type({ title: 'Person once more' })
+  assert.deepEqual(await list(), [['Person once more', undefined, undefined], ...kept])
 })
