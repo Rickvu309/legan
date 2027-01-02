@@ -1451,6 +1451,7 @@ test('other pages under /app lead where they did', async () => {
 })
 
 const AUTHORIZE = '/oauth/authorize'
+const ASKED = `${AUTHORIZE}?ask=${'Ab0_-'.padEnd(43, 'x')}`
 const LONG_QUERY = '?client_id=a%20b&redirect_uri=https%3A%2F%2Fagent.example%2Fback%3Fx%3D1%26y%3D2&scope=read+act&state=' + 'a%2Fb+c%27%22~%E2%9C%93-'.repeat(200)
 
 test('the page that connects an agent answers at legan.app in every state and for anyone, may not be framed, kept, listed or named to another site, and asks the server nothing', async () => {
@@ -1476,6 +1477,24 @@ test('at every other address the page that connects an agent leads to legan.app 
     }
   })
   assert.deepEqual(calls, [])
+})
+
+test('a login on the way to the page that connects an agent asks where people log in and ends at that page, in every state and for anyone', async () => {
+  live.set('factory-token', FACTORY)
+  for (const [origin, name] of NAMES) live.set(`new-${name}`, origin)
+  for (const state of STATES) for (const start of ALL) for (const person of PEOPLE) {
+    const jar = jarOf(person)
+    const isIn = origin => person[ALL.indexOf(origin)] === 'live'
+    const asks = state === 'on' || (state !== 'split' && start !== SITE) ? TASK : SITE
+    const end = await follow(start + loginFor(ASKED), { jar, env: settings(state) })
+    const label = `${state}, ${person}: ${end.seen.join(' -> ')}`
+    if (isIn(asks) || (state === 'split' && isIn(start))) {
+      assert.deepEqual([end.at, kindOf(end.body)], [SITE + ASKED, 'consent'], label)
+      continue
+    }
+    const { origin, pathname, searchParams } = new URL(end.at)
+    assert.deepEqual([origin + pathname, searchParams.get('next'), kindOf(end.body)], [asks + '/login', ASKED, 'login'], label)
+  }
 })
 
 test('nothing else under /oauth is a page', async () => {
