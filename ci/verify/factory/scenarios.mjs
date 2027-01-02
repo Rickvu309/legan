@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { finishIssue, inspectBuild, losingAnswers, outsideAgent, press, reached, tryEveryTool } from './outsideAgent.mjs'
+import { finishIssue, inspectBuild, losingAnswers, missingRecord, outsideAgent, press, reached, tryEveryTool } from './outsideAgent.mjs'
 import assert from 'node:assert/strict'
 import { alive } from '../../../runner/home.mjs'
 import { request } from 'node:http'
@@ -1110,10 +1110,8 @@ const OUTSIDE = {
     await until(async () => (await agent.read(checks)).parts.some(part => part.part === 'check' && part.status === 'passed'), 'the check to pass')
     agent.covered()
   },
-  async scope({ agent, connect, w }) {
-    await agent.use('save_project', { name: 'Near shelf' })
-    const limited = await connect('Osprey', 'Near shelf')
-    await tryEveryTool(limited, agent, w.bench.key)
+  async scope({ agent, page, w }) {
+    await tryEveryTool(agent, w.bench.key, () => changeAccess(page, w, agent, 'Only chosen projects'))
   },
   async race({ agent, connect, issue }) {
     const other = await connect('Osprey')
@@ -1154,7 +1152,9 @@ const OUTSIDE = {
     assert.equal((await agent.read(order)).status, 'ready')
     await changeAccess(page, w, agent, 'Only chosen projects')
     assert.deepEqual((await agent.use('read', { ids: [order] })).records, [{ id: order, missing: true }])
-    assert.ok((await agent.call('start_work', buildWith([order]))).isError)
+    const refused = await agent.call('start_work', buildWith([order]))
+    assert.equal(refused.isError, true)
+    assert.equal(refused.content[0].text, missingRecord)
     assert.equal(await w.stage(order), 'ready')
   },
   async repository({ page, w, agent }) {
@@ -1163,7 +1163,7 @@ const OUTSIDE = {
     await changeAccess(page, w, agent, 'Only chosen repositories')
     const refused = await agent.call('start_work', buildWith([order]))
     assert.ok(refused.isError)
-    assert.match(refused.content[0].text, /repository/i)
+    assert.match(refused.content[0].text, /may not use this repository/i)
     assert.equal(await w.stage(order), 'ready')
   },
   async restart({ w, agent }) {
@@ -1273,8 +1273,8 @@ export async function outsideScenario(name, state, page, account, shot) {
   const signedIn = { email: account.email, slug: account.slug, token: account.session }
   const w = await createWorld({ state, dir: join(state.scratch, requestId()), checks: [CHECKS.failing], factory: false, signedIn })
   const clients = []
-  const connect = async (name, project) => {
-    const agent = await outsideAgent(page, state, name, project)
+  const connect = async name => {
+    const agent = await outsideAgent(page, state, name)
     clients.push(agent)
     return agent
   }

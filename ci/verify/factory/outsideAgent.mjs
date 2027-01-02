@@ -29,7 +29,7 @@ async function loopback(port, sent) {
   return new Response(empty ? null : Readable.toWeb(response), { status, headers: response.headers })
 }
 
-export async function outsideAgent(page, { site, server }, name, project) {
+export async function outsideAgent(page, { site, server }, name) {
   const { Client, StreamableHTTPClientTransport, UnauthorizedError } = createRequire(new URL('../../../server/package.json', import.meta.url))('@modelcontextprotocol/client')
   let returned
   const callback = createServer((req, res) => {
@@ -89,10 +89,6 @@ export async function outsideAgent(page, { site, server }, name, project) {
     assert.equal(consent.origin, site)
     await page.go(consent.href)
     await press(page, 'Full control', 'radio')
-    if (project) {
-      await press(page, 'Only chosen projects', 'radio')
-      await press(page, project, 'checkbox')
-    }
     await sleep(550)
     await press(page, 'Allow')
     await until(() => returned, 'the browser to return from consent', 8000)
@@ -235,28 +231,57 @@ export function losingAnswers(agent) {
 
 const suggestion = { kind: 'requirement', title: 'Restock', text: 'Order more stock.', why: 'Keep shelves full.' }
 
-export async function tryEveryTool(limited, full, repository) {
-  const before = await limited.use('status')
-  assert.equal(before.projects.total, 1)
-  const { id: project } = await full.use('save_project', { name: 'Far shelf' })
+export const missingRecord = 'There is nothing like that here, or this connection can’t open it.'
+
+export async function tryEveryTool(agent, repository, narrow) {
+  const near = await agent.use('save_project', { name: 'Other shelf' })
+  const { id: project } = await agent.use('save_project', { name: 'Far shelf' })
+  const { id: issue } = await agent.use('save_issue', { title: 'Far stock', description: '[stand-in:report] Report the stock.', project })
+  const write = request_id => agent.use('save_document', { title: 'Far notes', project, text: 'On the far shelf', request_id })
+  const first = requestId()
+  await write(first)
+  assert.equal((await agent.use('undo', { target: first })).changed, 1)
   const target = requestId()
-  const { id: issue } = await full.use('save_issue', { title: 'Far stock', project, request_id: target })
-  const { id: document } = await full.use('save_document', { title: 'Far notes', project, text: 'On the far shelf' })
-  const { id: suggested } = await full.use('suggest_record', { ...suggestion, project })
-  const plan = await planOrder(full, issue, repository, 'good')
+  const { id: document } = await write(target)
+  const { id: suggested } = await agent.use('suggest_record', { ...suggestion, project })
+  const { order, requirement, blueprint } = await planOrder(agent, issue, repository, 'good')
   const kind = 'work_order'
-  const { started: [attempt] } = await full.use('start_work', { kind, ids: [plan.order.id] })
-  await reached(full, attempt, 'done')
-  const decision = await inspectBuild(full, attempt, 'passed')
-  const { id: review } = await full.use('review_work', decision)
-  const { blueprint, requirement } = plan
-  const { id: run } = await full.use('start_work', { ids: [issue], agent: 'claude', model: 'haiku' })
-  const ids = { project, issue, document, suggested, attempt, review, target, run, order: plan.order.id, blueprint: blueprint.id, requirement: requirement.id }
+  const another = async step => {
+    const made = await agent.use('save_record', { kind, project, title: 'List stock ' + step, blueprint: blueprint.id, repository, criteria: [{ text: 'List stock.' }], text: `[stand-in:work:${step}] Add lowStock.` })
+    await agent.use('set_order', { id: made.id, revision: made.rev, action: 'ready' })
+    return made.id
+  }
+  const pending = await another('good')
+  const asking = await another('ask')
+  const ready = await another('stall')
+  const { started: [accepted, attempt, question] } = await agent.use('start_work', { kind, ids: [order.id, pending, asking], agent: 'claude', model: 'haiku' })
+  await reached(agent, accepted, 'done')
+  const { id: review } = await agent.use('review_work', await inspectBuild(agent, accepted, 'passed'))
+  await inspectBuild(agent, accepted, 'passed')
+  await reached(agent, attempt, 'done')
+  const decision = await inspectBuild(agent, attempt, 'passed')
+  await reached(agent, question, 'waiting_input')
+  const { id: run } = await agent.use('start_work', { ids: [issue], agent: 'claude', model: 'haiku' })
+  await reached(agent, run, 'done')
+  const result = await until(async () => (await agent.read(run)).parts.find(part => part.part === 'result'), 'the run result')
+  assert.match(result.text, /Wrote report.md/)
+  const { mark, rev } = await agent.read(requirement.id)
+  const draft = await agent.use('save_record', { kind: 'blueprint', project, title: 'Next list', requirements: [requirement.id], text: 'List stock.' })
+  const ids = { project, issue, document, suggested, attempt, accepted, question, review, target, run, order: ready, blueprint: draft.id, requirement: requirement.id }
+  const visible = (await agent.use('status')).projects.named.find(one => one.id === near.id)
+  assert.ok(visible)
+  const found = await agent.use('find', { project, kind: 'issue' })
+  assert.deepEqual(found.items.map(item => item.id), [issue])
+  for (const [key, id] of Object.entries(ids)) {
+    if (key !== 'target' && key !== 'suggested') assert.equal((await agent.read(id)).id, id)
+  }
+  const revision = (await agent.read(ready)).rev
+  await narrow()
   const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => /^\d+$/.test(word) ? '999999' : 'Z'.repeat(word.length))]))
   const inputs = p => ({
     status: {},
-    find: { project: p.project },
-    read: { ids: [p.issue, p.project, p.document, p.order, p.attempt, p.review, p.run, p.blueprint, p.requirement] },
+    find: { project: p.project, kind: 'issue' },
+    read: { ids: [p.issue, p.project, p.document, p.order, p.attempt, p.accepted, p.review, p.run, p.blueprint, p.requirement] },
     wait: { id: p.run },
     save_issue: { id: p.issue, status: 'done' },
     save_project: { id: p.project, name: 'New shelf', expected: 1 },
@@ -264,37 +289,43 @@ export async function tryEveryTool(limited, full, repository) {
     comment: { issue: p.issue, text: 'Counted' },
     delete: { kind: 'issue', id: p.issue, revision: 1 },
     undo: { target: p.target },
-    save_record: { kind: 'requirement', id: p.requirement, revision: 1, title: 'Changed' },
+    save_record: { kind: 'requirement', id: p.requirement, revision: rev, title: 'Changed' },
     suggest_record: { ...suggestion, project: p.project },
-    suggest_text: { id: p.requirement, title: 'Changed', mark: 'earlier', why: suggestion.why },
+    suggest_text: { id: p.requirement, title: 'Changed', mark, why: suggestion.why },
     take_back: { id: p.suggested },
     approve_blueprint: { id: p.blueprint },
-    set_order: { id: p.order, revision: 1, action: 'cancel' },
+    set_order: { id: p.order, revision, action: 'cancel' },
     start_work: { ids: [p.order], kind },
-    answer_question: { kind, id: p.attempt, text: 'No' },
-    stop_work: { id: p.run },
+    answer_question: { kind, id: p.question, text: 'No' },
+    stop_work: { kind, id: p.question },
     run_checks: { id: p.attempt },
     go_on: { id: p.attempt },
     review_work: { ...decision, id: p.attempt },
-    deliver_work: { id: p.attempt, review: p.review },
+    deliver_work: { id: p.accepted, review: p.review },
   })
   const far = inputs(ids)
   const gone = inputs(missing)
-  assert.deepEqual(limited.tools.map(tool => tool.name).sort(), Object.keys(far).sort())
-  for (const { name } of limited.tools) {
+  assert.deepEqual(agent.tools.map(tool => tool.name).sort(), Object.keys(far).sort())
+  for (const { name } of agent.tools) {
     if (name === 'status') {
-      assert.deepEqual(await limited.use(name), before)
+      assert.deepEqual((await agent.use(name)).projects, { all: false, total: 1, named: [visible] })
       continue
     }
-    const answer = await limited.call(name, far[name])
-    const absent = await limited.call(name, gone[name])
+    const answer = await agent.call(name, far[name])
+    const absent = await agent.call(name, gone[name])
     if (name === 'read') {
       for (const [i, id] of far.read.ids.entries()) {
         assert.deepEqual(answer.structuredContent.records[i], { id, missing: true })
         answer.structuredContent.records[i].id = gone.read.ids[i]
         answer.content[0].text = answer.content[0].text.replace(id + ': ', gone.read.ids[i] + ': ')
       }
-    } else if (name !== 'find') assert.ok(answer.isError, name)
+    } else if (name === 'find') {
+      assert.deepEqual(answer.structuredContent.items, [])
+      assert.match(answer.content[0].text, /^0 found\.(?:\n|$)/)
+    } else {
+      assert.equal(answer.isError, true, name)
+      assert.equal(answer.content[0].text, missingRecord, name)
+    }
     assert.deepEqual(answer, absent, name)
   }
 }
