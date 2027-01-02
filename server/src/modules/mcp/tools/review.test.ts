@@ -187,6 +187,9 @@ test('a delivery returns before the computer runs, wait reports failure and a fr
   assert.equal(await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'Offline.', reason: 'github_unreachable' }]), 200)
   assert.match(await wait(delivery), /github_unreachable/)
   assert.deepEqual(await deliver('first'), first)
+  await d.full.narrow({ repositories: [] })
+  refused(await deliver('first'), /repository/)
+  await d.full.narrow({ repositories: 'all' })
   const second = factOf(await deliver('second'))['id']
   assert.notEqual(second, delivery)
   assert.equal(await s.opened(await claim(), 'open'), 200)
