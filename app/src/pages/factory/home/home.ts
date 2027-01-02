@@ -56,7 +56,7 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   closed: 'Reopen it or build it again',
 }
 
-const LINE_STEPS: Partial<Record<LineReason['kind'], string>> = { not_merged: 'See why it waits', refused: 'See why it can’t start' }
+const LINE_STEPS: Partial<Record<LineReason['kind'], string>> = { not_merged: 'See why it waits', unseen: 'See why it waits', refused: 'See why it can’t start' }
 
 export const asksYou = (stage: WorkOrderStage): boolean => stage in STEPS
 

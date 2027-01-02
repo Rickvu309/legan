@@ -139,6 +139,7 @@ export type KnownCases = { cases: string[]; how: 'included' | 'read' }
 export type LineReason =
   | { kind: 'merge'; orders: string[] }
   | { kind: 'not_merged'; order: string; target?: string }
+  | { kind: 'unseen'; orders: string[] }
   | { kind: 'reviews'; count: number }
   | { kind: 'refused'; reason: string; text: string }
 
