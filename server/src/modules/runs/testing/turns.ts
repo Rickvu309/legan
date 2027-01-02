@@ -1,3 +1,4 @@
+import type { RunMove } from '../../../../../shared/index.ts'
 import { readFileSync } from 'node:fs'
 import { HttpError, type AccountId, type Db, type Queryable, type RunId, type Tx } from '../../../platform/index.ts'
 
@@ -25,6 +26,18 @@ export async function markWaiting(db: Db, run: RunId, cause: string, reason: str
   await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])
 }
 
+export async function markMoving(db: Db, run: RunId, state: 'running' | 'stopping' | 'stopped', moving: RunMove | null): Promise<void> {
+  await db.query('update runs_runs set state = $2, moving = $3 where id = $1', [run, state, moving && JSON.stringify(moving)])
+}
+
+export async function agedChats(db: Db, sessions: readonly string[]): Promise<void> {
+  await db.query("update runs_search set at = at - interval '1 day' where session_id = any($1)", [sessions])
+}
+
+export async function wentOnWithout(db: Db, run: RunId, earlier: RunId): Promise<void> {
+  await db.query('update runs_runs set without = array[$2] where id = $1', [run, earlier])
+}
+
 export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
 }
@@ -39,6 +52,7 @@ export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done')
 
 const CHANGES = {
   'asked by Legan': "agreed = 'asked'",
+  'far away': "project_id = 'far'",
   'outside': "mode = 'outside', web = false",
   'withdrawn': "state = 'stopped', reason = 'withdrawn', ended_at = created_at",
 }
@@ -95,6 +109,10 @@ export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.string
 
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
+}
+
+export async function endRun(db: Db, run: RunId, end: { state: 'queued' | 'done' | 'waiting_input'; text?: string; question?: string; work?: object }): Promise<void> {
+  await db.query('update runs_runs set state = $2, result_text = $3, question = $4, work = coalesce($5::jsonb, work), ended_at = created_at where id = $1', [run, end.state, end.text ?? null, end.question ?? null, end.work ? JSON.stringify(end.work) : null])
 }
 
 export async function givenToAnother(db: Db, session: string, person: string): Promise<void> {

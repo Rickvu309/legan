@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SourcePick } from '../../../../shared/index.ts'
-import type { RunId } from '../../platform/index.ts'
+import { HttpError, type RunId } from '../../platform/index.ts'
 import { movedAnswer } from './moveContext.ts'
 import { newAccount } from './testing/setup.ts'
 import { bench, SHARED, type Paired } from './testing/router.ts'
@@ -137,6 +137,25 @@ test('Stop on the work that moved away stops the work that went on', async () =>
   await s.outbox()
   await s.post(`/api/runs/${run.id}/stop`, {})
   assert.equal((await next()).state, 'stopped')
+})
+
+test('a stop of work that moved away is judged for the work that went on, and tells that this was stopped', async () => {
+  const { s, run, ends, move, next } = await working()
+  await move()
+  await ends({ type: 'stopped' }, 1)
+  await s.outbox()
+  const { id } = await next()
+  const account = s.person.accountId
+  const looks: unknown[] = []
+  const still = async (_tx: unknown, about: Readonly<Record<string, readonly string[]>> = {}) => {
+    looks.push(about)
+    if (about['runs']?.includes(id)) throw new HttpError(404, 'not_found', 'Nothing is here.')
+  }
+  await assert.rejects(s.runs.stop(account, run.id, { still }), { code: 'not_found' })
+  assert.deepEqual([looks, (await next()).state], [[{ runs: [run.id] }, { runs: [id] }], 'queued'])
+  const told: unknown[] = []
+  const answer = await s.runs.stop(account, run.id, { done: async (_tx, touched) => void told.push(...touched.map(one => [one.id, one.before !== null && one.after > one.before])) })
+  assert.deepEqual([answer?.id, told, (await next()).state], [run.id, [[id, true]], 'stopped'])
 })
 
 test('a second place is refused while it moves, and the place it is at is no place to move to', async () => {
