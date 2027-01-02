@@ -11,7 +11,7 @@ import { invitationName, needsName, ownerAlone, saysWhatTheySee } from './firstI
 
 type Pending = Awaited<ReturnType<ReturnType<typeof api>['members']['pending']>>
 type Results = Awaited<ReturnType<typeof sendInvitations>>['results']
-const endDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+export const endDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const invited = (result: Results[number]) => result.status === 'sent'
 const resultIcon = (result: Results[number]) => invited(result) ? 'checkCircle' : result.status === 'wait' ? 'clock' : result.status === 'member' ? 'info' : 'alert'
 const listeners = new Set<() => void>()
@@ -43,7 +43,9 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }, [checkName])
   const [text, setText] = useState('')
   const [role, setRole] = useState<'Member' | 'Admin'>('Member')
-  const [factory, setFactory] = useState(() => !officeOpen(getState()))
+  const office = useStore(officeOpen)
+  const [factory, setFactory] = useState(!office)
+  const small = office ? undefined : 'xs' as const
   const hasFactory = useStore(s => s.workspaceFactoryMembers === true)
   const offersFactory = hasFactory && role === 'Member'
   const [results, setResults] = useState<Results>([])
@@ -86,10 +88,10 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
           <Textarea bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" inputMode="email" autoCapitalize="off" spellCheck={false} onChange={e => setText(e.target.value)} />
         </Field>
         <SettingsCard>
-          <SettingsRow label="Role" description={<Text id="invite-role-note" tone="muted">{roleWords(role)}</Text>}
+          <SettingsRow label="Role" description={<Text id="invite-role-note" tone="muted" size={small}>{roleWords(role)}</Text>}
             control={<Select variant="field" align="end" ariaLabel="Role" aria-describedby="invite-role-note" note="Admins can invite and remove people." disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />} />
           {hasFactory && <SettingsRow label="Factory" htmlFor={offersFactory ? 'invite-factory' : undefined}
-            description={<Text id="invite-factory-note" tone="muted">{offersFactory ? 'Plans and builds in the projects they can open.' : 'Admins always have Factory.'}</Text>}
+            description={<Text id="invite-factory-note" tone="muted" size={small}>{offersFactory ? 'Plans and builds in the projects they can open.' : 'Admins always have Factory.'}</Text>}
             control={offersFactory ? <Toggle id="invite-factory" checked={factory} disabled={busy} label="Factory" aria-describedby="invite-factory-note" onChange={setFactory} /> : <Badge>Always on</Badge>} />}
         </SettingsCard>
       </>}
@@ -122,7 +124,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
 
 const instructions = (workspace: string, address: string) => `Join ${workspace} on Legan. Open ${shownHost()} and sign in with ${address}.`
 
-function ShareInstructions({ address }: { address?: string | undefined }) {
+export function ShareInstructions({ address }: { address?: string | undefined }) {
   const workspace = useStore(s => s.workspace.name)
   return <Callout size="sm" title="Legan doesn’t email invitations.">
     {address ? <Stack gap={2}>Send them this message.<Text as="p" tone="heading">{instructions(workspace, address)}</Text></Stack>
@@ -130,7 +132,7 @@ function ShareInstructions({ address }: { address?: string | undefined }) {
   </Callout>
 }
 
-const copyInstructions = (address: string) => copyWithToast(instructions(getState().workspace.name, address), 'Instructions copied')
+export const copyInstructions = (address: string) => copyWithToast(instructions(getState().workspace.name, address), 'Instructions copied')
 
 function CopyInstructions({ address, compact, autoFocus }: { address: string; compact?: boolean; autoFocus?: boolean }) {
   const copy = () => copyInstructions(address)
@@ -138,26 +140,30 @@ function CopyInstructions({ address, compact, autoFocus }: { address: string; co
     : <Button kind="primary" icon="copy" autoFocus={autoFocus} onClick={copy}>Copy instructions</Button>
 }
 
-function InvitationActions({ item, detail }: { item: Pending[number]; detail: boolean }) {
+export async function withdrawInvitation(id: string): Promise<string | null> {
+  try {
+    await api().members.withdraw(id)
+    toast('Invitation withdrawn')
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) return e instanceof ApiError && e.status === 403 ? 'Only an Owner or Admin can withdraw invitations.' : 'Couldn’t withdraw. Try again.'
+    toast('Invitation already closed')
+  }
+  refresh()
+  return null
+}
+
+export function InvitationActions({ item, detail }: { item: Pending[number]; detail: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const withdraw = async () => {
     if (busy) return
     setBusy(true)
     setError('')
-    try {
-      await api().members.withdraw(item.id)
-      toast('Invitation withdrawn')
-    } catch (e) {
-      if (!(e instanceof ApiError) || e.status !== 404) {
-        setError(e instanceof ApiError && e.status === 403 ? 'Only an Owner or Admin can withdraw invitations.' : 'Couldn’t withdraw. Try again.')
-        setBusy(false)
-        return
-      }
-      toast('Invitation already closed')
-    }
-    if (detail) navigate('/members')
-    refresh()
+    const problem = await withdrawInvitation(item.id)
+    if (problem) {
+      setError(problem)
+      setBusy(false)
+    } else if (detail) navigate('/members')
   }
   return <Stack align={detail ? 'start' : 'end'} gap={1}>
     <Inline wrap gap={detail ? 2 : 0}>

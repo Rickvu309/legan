@@ -2,19 +2,8 @@
 
 .side-peek .fac-search .keys { display: none; }
 
-.fac-switch { flex: 1; min-width: 0; }
-.nav-item.fac-switch { font-weight: var(--weight-medium); }
-.fac-switch > .txt-trunc { flex: 0 1 auto; min-width: 0; }
-.nav-item.fac-switch, .fac-below .account-me { color: var(--heading); }
-.side-head .nav-item.fac-switch { margin-bottom: 0; }
-.nav-item.fac-switch[aria-expanded="true"] { background: var(--current); }
-.fac-below .account-me .avatar { background: var(--current) !important; color: var(--muted) !important; }
-.nav-item.fac-search { flex: none; padding-inline: 7px var(--space-1); margin-bottom: var(--space-2); border: 1px solid var(--field); background: var(--panel); color: var(--caption); }
-.nav-item.fac-search:hover { background: var(--hover-row); color: var(--heading); }
 .fac-search .keys { gap: 0; border-radius: var(--r-sm); background: var(--current); }
 .fac-search .kbd { border: 0; box-shadow: none; background: none; font-size: var(--text-xs); }
-.side-peek-body:has(> .fac-scroll) { overflow: hidden auto; }
-.fac-scroll { flex: 1; min-height: calc(4 * var(--control-md)); overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
 .nav-item.fac-asks .count, .fac-badge { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 19px; height: 19px; padding-inline: var(--space-1); border-radius: 5px; background: var(--rule); color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; font-variant-numeric: tabular-nums; }
 .nav-item.fac-asks:is(:hover, [aria-current], [aria-expanded="true"]) .count { background: var(--panel); }
 .nav-item.fac-needs[aria-expanded="true"] { background: var(--current); }
@@ -27,8 +16,6 @@
 .fac-queue a:hover small { color: var(--muted); }
 .fac-queue-all { position: sticky; bottom: calc(-1 * var(--space-1)); margin: var(--space-1) calc(-1 * var(--space-1)) calc(-1 * var(--space-1)); padding: var(--space-1); border-top: 1px solid var(--rule); background: var(--raised); }
 .fac-queue-all a { color: var(--accent-text); }
-.fac-scroll { --scroll-fade-bg: var(--shell); }
-.fac-above { flex: none; }
 .fac-back { display: grid; grid-template-columns: var(--control-md) minmax(0, 1fr) var(--control-md); flex: none; margin-block: var(--space-1-5) var(--space-1); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
 .fac-back .icon-btn { color: var(--nav); }
 .btn.fac-module-name { justify-self: center; min-width: 0; max-width: 100%; color: var(--heading); font-weight: var(--weight-regular); }
@@ -45,16 +32,9 @@
 .fac-projects .menu-list { max-height: min(45vh, 360px); overflow: hidden auto; }
 .btn.fac-projects-new { display: flex; width: calc(100% - 2 * var(--space-2)); margin: var(--space-2) var(--space-2) calc(var(--space-2) - var(--space-1-5)); }
 .fac-nav, .fac-below > :first-child { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
-.fac-below { flex: none; }
-.fac-alone { margin-top: auto; }
 
 .fac-agent .ico, .ap-dock .ico { transform: scaleX(-1); }
 .icon-btn.fac-agent[aria-expanded="true"] { display: none; }
-
-.fac-filtered { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 var(--space-2-5) var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--r-item); background: var(--accent-tint); color: var(--body); font-size: var(--text-sm); }
-.fac-filtered > span { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.fac-filtered .btn.btn { flex: none; color: var(--accent-text); }
-.fac-scroll .fac-filtered { margin-inline: 0; padding-inline-start: var(--space-2); font-size: var(--text-xs); }
 
 .fac-search-row { display: flex; flex: none; gap: var(--space-1); }
 .fac-search-row > .nav-item.fac-search { flex: 1; min-width: 0; width: auto; }
@@ -73,11 +53,9 @@
 .rt-row .fac-decision .ico { color: var(--accent-text); }
 .fac-decision { display: inline-flex; }
 
-.list-tools[data-narrow] .fac-create { width: var(--control-md); padding: 0; }
-.list-tools[data-narrow] .fac-create-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
 .cmdm-scopes { flex: none; padding-inline: var(--space-2); border-bottom: 1px solid var(--rule); overflow-x: auto; }
 .cmdm-scopes .tab { flex: none; padding-inline: var(--space-2); }
 .as-project .tab[data-quiet]:not([aria-selected=true], :hover) { box-shadow: none; }
 .as-project .tab[aria-selected=true] .count { color: var(--muted); }
 .as-s-more { align-self: center; margin-top: var(--space-3); }
+.fac-scroll .list-filtered { margin-inline: 0; padding-inline-start: var(--space-2); font-size: var(--text-xs); }

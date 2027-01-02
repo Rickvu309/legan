@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { update } from '../../lib/store.ts'
 import { agentCalls, learnAddress, Refused, type Connected, type Connection } from './agentConnections.ts'
 
 const meta = {

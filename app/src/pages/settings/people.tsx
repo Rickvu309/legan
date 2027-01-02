@@ -36,12 +36,12 @@ export function TeamSettings({ id }: { id: string }) {
   const intake = (kind: string) => !feeding ? null : feeding.includes(kind) ? 'Lands here' : 'Off'
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : privacy ? 'Accessible to all workspace members' : undefined}>
+      title={team.name} about={vis === 'Private' ? 'Only its members can open its projects.' : 'Everyone in the workspace can open its projects.'} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : privacy ? 'Accessible to all workspace members' : undefined}>
       {(rights.manage || (!sharing && office)) && <SettingsSection className="s-section">
         <SettingsCard flush>
           {rights.manage && <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => actions.editTeam?.(team)}><Val>{team.key}</Val><Go /></SettingsRow>}
           {!sharing && office && <SettingsRow icon="people" label="Members" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>}
-          {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description={vis !== 'Private' && 'Only people on a private team can open its issues and projects'}
+          {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description={vis !== 'Private' && (office ? 'Only people on a private team can open its issues and projects' : 'Only people on a private team can open its projects.')}
             control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={value => actions.teamVisibility?.(team, value)} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>}

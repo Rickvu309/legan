@@ -53,6 +53,16 @@ test('a Factory address has the Factory look and its own sidebar width before th
   assert.equal(side({ [sidebarHiddenKey(factory.id)]: 'true' }, 1440), '0px')
 })
 
+test('an account page of a workspace whose Office was closed last time starts in the Factory look, and no other workspace does', () => {
+  const stored = { 'legan.office-closed.acme': '1' }
+  const factoryFrame = { side: factory.initial + 'px', framed: false, look: factory.id }
+  for (const pathname of ['/acme/members', '/acme/settings/preferences', '/acme/person/one']) assert.deepEqual(boot(pathname, stored), factoryFrame, pathname)
+  assert.deepEqual(boot('/acme/issues', stored), { ...factoryFrame, side: '0px' }, 'the private beta page has no sidebar')
+  assert.deepEqual(boot('/other/members', stored), { side: SIDEBAR_SIZE.initial + 'px', framed: true })
+  assert.deepEqual(boot('/other/settings/preferences', stored), { side: null, framed: false })
+  assert.deepEqual(boot('/login', { 'legan.office-closed.login': '1' }), { side: null, framed: false })
+})
+
 test('storage that throws or holds junk leaves the default width', () => {
   const throwing = { getItem: () => { throw new Error('denied') } }
   assert.equal(boot('/acme/issues', {}, { storage: throwing }).side, SIDEBAR_SIZE.initial + 'px')

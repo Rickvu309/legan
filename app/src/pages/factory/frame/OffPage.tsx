@@ -72,14 +72,14 @@ export function OffPage() {
   const known = useAccess()
   const access = waits ? null : known
   const accounts = useAccounts()
-  const title = access ? (access.mayUse ? 'Factory is off' : 'You don’t have Factory') : 'Factory'
+  const title = access ? (access.mayUse ? 'Factory is off' : 'You don’t have Factory') : office ? 'Factory' : undefined
   const description = access?.mayUse
     ? access.mayEnable ? `Turn it on for every project in ${workspace}. ${needs(accounts)}` : `Ask the Owner to turn it on for ${workspace}.`
     : access && (closed ? `In ${workspace}, only the Owner can use Factory for now.` : `Ask the Owner or an Admin of ${workspace} to turn it on for you.`)
   return (
     <>
       <AccountAside />
-      <Panel title={<Crumbs items={[{ label: workspace, ...(office && { to: TASK_APP }) }, { label: 'Factory' }]} />}>
+      <Panel title={<Crumbs items={[...office ? [{ label: workspace, to: TASK_APP }] : [], { label: 'Factory' }]} />}>
         <SettingsPage className="fac-off" title={title} aria-busy={access === null || undefined} description={description ?? undefined}>
           {access && !access.mayEnable && <WhoToAsk ownerOnly={closed || access.mayUse} />}
           {access?.mayUse && access.mayEnable && (

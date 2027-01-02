@@ -3,6 +3,7 @@ import { useStore } from '../lib/store.ts'
 import { actions } from './actions.ts'
 import { HelpMenu } from './HelpMenu.tsx'
 import './home.css'
+import './side.css'
 
 export function AccountBar() {
   const me = useStore(s => s.session.me)

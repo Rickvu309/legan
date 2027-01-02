@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, Menu, RecordTable, SelectionBar, Sheet, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Filtered, Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, Menu, RecordTable, SelectionBar, Sheet, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn } from '../../../design-system/index.ts'
 import { CreateButton } from '../frame/ModulePanel.tsx'
-import { Filtered } from '../kit/Filtered.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'

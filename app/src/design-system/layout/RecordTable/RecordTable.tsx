@@ -112,6 +112,14 @@ export function RecordTable<T extends object>({
     if (next.size !== taller.size || [...next].some(([key, height]) => taller.get(key) !== height)) setTaller(next)
   }
 
+  const measured = useLatest(measure)
+  useEffect(() => {
+    if (!grows) return
+    let here = true
+    void document.fonts.ready.then(() => { if (here) measured.current() })
+    return () => { here = false }
+  }, [grows, measured])
+
   const choose = (next: Set<DataTableKey>) => onSelect?.([...next])
   const toggle = (key: DataTableKey, ranged: boolean) => {
     const next = new Set(selected)

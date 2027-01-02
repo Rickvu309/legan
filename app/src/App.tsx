@@ -1,5 +1,5 @@
 import { homePath } from './shell/sidebarItems.ts'
-import { hiddenPath, mayShow, officeOpen } from './lib/available.ts'
+import { hiddenPath, mayShow, officeOpen, productShown } from './lib/available.ts'
 import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
@@ -14,7 +14,7 @@ import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
 import { issueOnDemand } from './issueAction.ts'
-import { layoutOf, ownFrame } from './frames.ts'
+import { drawnPage, keepOfficeClosed, layoutOf, lookOf, ownFrame, sidebarOf } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
 import type { ReactNode } from 'react'
@@ -96,7 +96,7 @@ function useSyncPause() {
   }, [paused])
 }
 
-function useLook(look: string | undefined) {
+function useLook(look: string | null) {
   useInsertionEffect(() => {
     const root = document.documentElement
     if (look) root.dataset['look'] = look
@@ -123,7 +123,7 @@ function Shown() {
   const isSystem = path === '/design-system'
   const office = useStore(officeOpen)
   const closed = useStore(s => !mayShow(s, path))
-  const title = (signedIn && productOf(path)?.title) || 'Legan'
+  const title = useStore(s => (signedIn && productShown(s, path)?.title) || 'Legan')
   useLayoutEffect(() => { document.title = title }, [title])
   const hit = resolve(path)
   const modal = hit?.route.layout === 'modal'
@@ -138,15 +138,16 @@ function Shown() {
   const goesHome = signedIn && (isAuth || path === '/' || (!closed && hiddenPath(path)))
   const page = !signedIn || isSystem || goesHome || closed ? null
     : { path, query, raw, hit, modal, under, underlay }
-  const inSettings = !office && !!page && !ownFrame(hit?.route) && layoutOf(hit?.route) !== 'bare'
-  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(inSettings ? ['settings'] : [])])] : [], raw)
+  const { ready, failed } = usePagePacks(page ? [...new Set([...packsOf(page.hit, page.underlay?.hit), ...(office || ownFrame(hit?.route) ? [] : ['settings'])])] : [], raw)
   const lastReady = useRef<typeof page>(null)
   if (page && ready) lastReady.current = page
-  const shown = ready ? page : failed ? null : lastReady.current
-  const view = shown?.underlay || shown || page?.underlay || page
+  const { shown, view } = drawnPage({ page, last: lastReady.current, ready, failed })
   const layout = layoutOf(view?.hit?.route) || 'home'
   const own = ownFrame(view?.hit?.route)
-  useLook(own ?? undefined)
+  useLook(signedIn && !isSystem ? lookOf(view?.hit?.route, !office) : null)
+  const address = useStore(s => s.workspace.slug)
+  useEffect(() => { if (signedIn && address) keepOfficeClosed(address, !office) }, [signedIn, address, office])
+  const sidebar = sidebarOf(view?.hit?.route, !office)
 
   useEffect(() => {
     if (isSystem) return
@@ -175,16 +176,16 @@ function Shown() {
 
   const area = view.hit?.route.area || 'home'
   const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
-  const OwnSidebar = (own || inSettings) && actions.sidebars[own ?? 'settings']
+  const OwnSidebar = sidebar ? actions.sidebars[sidebar] : undefined
   const Modal = shown?.modal && componentOf(shown.hit!.route)
   const content = Component
     ? <Boundary at={shown?.raw ?? raw} instead={<PageCantShow />}><Component params={view.hit?.params || {}} query={view.query} path={view.path} /></Boundary>
-    : failed ? <PageFailed /> : layout === 'bare' ? null : <Panel title="" aria-busy="true" />
+    : failed ? <PageFailed /> : <Panel title="" aria-busy="true" />
   return wrap(
     <>
       {hosts}
       <OfflineLine />
-      {layout === 'bare' ? content : own || inSettings ? <Frame className={own ? undefined : 's-app'} sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
+      {sidebar && !own && !OwnSidebar && !failed ? null : sidebar ? <Frame sidebar={OwnSidebar && <OwnSidebar />}>{content}</Frame> : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}
         </WorkspaceFrame>
