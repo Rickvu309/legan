@@ -26,12 +26,12 @@ export interface SplitButtonProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   className?: string
 }
 
-export function SplitButton({ children, variant = 'primary', size = 'md', icon, onClick, menuItems = [], onMenuClick, onMenuOpenChange, disabled, menuLabel = 'More options', menuWidth = 200, className = '', ...rest }: SplitButtonProps) {
+export function SplitButton({ children, variant = 'primary', size = 'md', icon, onClick, menuItems = [], onMenuClick, onMenuOpenChange, disabled, menuLabel = 'More options', menuWidth = 200, className = '', 'aria-describedby': describedBy, ...rest }: SplitButtonProps) {
   const p = usePopover()
   const items = menuItems.map(it => (it.separator || it.header) ? it : { ...it, onSelect: () => { it.onSelect?.(); onMenuClick?.((it.id ?? it.label)!) } })
   return (
     <div className={`split-btn ${variant} ${size} ${className}`} role="group" aria-disabled={disabled || undefined} {...rest}>
-      <Button kind={variant} size={size} icon={icon} className="split-btn-main" disabled={disabled} onClick={onClick}>
+      <Button kind={variant} size={size} icon={icon} className="split-btn-main" disabled={disabled} aria-describedby={describedBy} onClick={onClick}>
         {children}
       </Button>
       <Button ref={p.ref} kind={variant} size={size} className="split-btn-menu" disabled={disabled}

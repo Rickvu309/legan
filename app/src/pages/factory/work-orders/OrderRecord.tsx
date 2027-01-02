@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
-import { Button, Callout, PropertyList, Textarea } from '../../../design-system/index.ts'
+import { Button, Callout, PropertyList, Textarea, watchSize } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { DeliveryProblem } from '../delivery/DeliverySlot.tsx'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
@@ -36,11 +36,7 @@ function useInline() {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const measure = () => setInline(el.clientWidth < TWO_COLUMNS || !!el.closest('.sheet[data-narrow]'))
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => observer.disconnect()
+    return watchSize(el, () => setInline(el.clientWidth < TWO_COLUMNS || !!el.closest('.sheet[data-narrow]')))
   }, [])
   return { ref, inline }
 }

@@ -72,8 +72,9 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <ReasonButton kind="primary" loading={approving} reason={blocked} onClick={run}>{label}</ReasonButton>}
-      note={<>
-        {noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
+      hint={state.state === 'approved' ? null : hintOf(blueprint, state, blocked, using)}
+      note={state.state === 'approved' && <>
+        {`Approved revision ${approved!.revision}, ${dayText(approved!.at)}` + (orders.words ? `. ${orders.words}.` : '')}
         {project && newWorkOrder && <LeftOutLine left={left} start={criteria => compose.workOrder!({ project: project.id, blueprint: id, criteria })} />}
       </>}
       menu={[
@@ -100,8 +101,7 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   )
 }
 
-function noteOf({ approved }: Blueprint, state: BlueprintState, blocked: string | null, using: number): string {
-  if (state.state === 'approved') return `Approved revision ${approved!.revision}, ${dayText(approved!.at)}`
+function hintOf({ approved }: Blueprint, state: BlueprintState, blocked: string | null, using: number): string {
   if (blocked) return blocked
   if (approved && using) return `Approved revision ${approved.revision} is still used by ${using} ${using === 1 ? 'work order' : 'work orders'}.`
   return freezesSentence(state.linked)
