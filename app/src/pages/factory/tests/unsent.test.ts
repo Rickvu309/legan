@@ -11,7 +11,7 @@ const network = () => new ApiError({ code: 'network', message: '', status: 0 })
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 function world(kept: Record<string, string> = {}) {
-  const state = { reachable: true, answer: null as (() => ApiError) | null, lands: true, ready: null as (() => ApiError) | null, saving: null as Promise<void> | null }
+  const state = { reachable: true, answer: null as (() => ApiError) | null, lands: true, ready: null as (() => ApiError) | null, saving: null as Promise<void> | null, gone: [] as string[] }
   const server: string[] = []
   const calls: string[] = []
   const refused: Unsent[] = []
@@ -31,6 +31,7 @@ function world(kept: Record<string, string> = {}) {
     },
     arrived: () => state.lands ? Promise.resolve() : new Promise<void>(resolve => { land.push(resolve) }),
     refused: one => { refused.push(one) },
+    gone: one => state.gone.includes(one.run),
     later: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return () => { timers.splice(timers.indexOf(timer) >>> 0, 1) } },
   })
   return { state, kept, server, calls, refused, timers, land, make, unsent: make() }
@@ -110,8 +111,8 @@ test('undo while the test case is still being saved takes the result away before
   assert.deepEqual([w.calls, w.kept, w.unsent.stuck()], [[], {}, false])
 })
 
-test('only an answer about the result itself ends the wait: signed out, another account, the Factory off or a busy server do not', async () => {
-  for (const [status, code] of [[401, 'signed_out'], [403, 'factory_off'], [409, 'not_saved'], [409, 'other_account'], [429, 'busy'], [503, 'unavailable']] as const) {
+test('only an answer about the result itself ends the wait: signed out, another account, the Factory off, a busy server or one without this address do not', async () => {
+  for (const [status, code] of [[401, 'signed_out'], [403, 'factory_off'], [409, 'not_saved'], [409, 'other_account'], [429, 'busy'], [503, 'unavailable'], [404, 'not_found']] as const) {
     const w = world()
     w.state.answer = () => new ApiError({ code, message: '', status })
     w.unsent.add(result('a', 1))
@@ -164,6 +165,26 @@ test('a result refused because its run ended keeps its words, lets the others go
   await w.unsent.retry('run')
   await settled()
   assert.deepEqual([w.server, w.kept], [['b', 'a'], {}])
+})
+
+test('a result whose run the person can’t open any more keeps its words and lets the others go', async () => {
+  const w = world()
+  w.state.gone = ['run']
+  w.state.answer = () => w.calls.at(-1) === 'a' ? new ApiError({ code: 'not_found', message: 'Nothing is here.', status: 404 }) : null as never
+  w.unsent.add(result('a', 1))
+  w.unsent.add(result('b', 2, { run: 'two' }))
+  await settled()
+  const [one] = unsentIn(w.kept)
+  assert.deepEqual([w.server, one?.refused?.code, one?.result.note, w.unsent.waiting(), w.unsent.stuck()], [['b'], 'not_found', 'It went out.', [], false])
+})
+
+test('“not found” for a run the person still holds keeps the result waiting, and the others go out', async () => {
+  const w = world()
+  w.state.answer = () => w.calls.at(-1) === 'a' ? new ApiError({ code: 'not_found', message: 'Nothing is here.', status: 404 }) : null as never
+  w.unsent.add(result('a', 1))
+  w.unsent.add(result('b', 2, { run: 'two' }))
+  await settled()
+  assert.deepEqual([w.server, w.unsent.waiting().map(one => one.result.id), w.refused, w.unsent.stuck()], [['b'], ['a'], [], true])
 })
 
 test('undo before a result was sent takes it away, and after a try it goes to the server behind it', async () => {
