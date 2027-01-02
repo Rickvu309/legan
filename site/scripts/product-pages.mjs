@@ -5,21 +5,20 @@ import { checkClaims, checkPart } from './claims.mjs'
 import { appDir, buildCss, buildPage, escape, landingFont, legalLinks, readImages } from './pages.mjs'
 
 const COMPUTER = 'A Mac or Linux computer that stays on while Legan works.'
-const orHub = (line, on) => `${line}${on.HUB ? ', or Claude Code with a hub' : ''}.`
-const agent = on => orHub('Claude Code or Codex, signed in on that computer with your own account', on)
-const both = on => orHub('A Mac or Linux computer that stays on, with Claude Code or Codex signed in', on)
-const fromOthers = on => `Claude Code for ${on.BOT_THREAD ? 'the conversation, ' : ''}emails, forwarded messages and attached files.`
+const orHub = (line, on) => `${line}${on.HUB ? ' or a hub' : ''}.`
+const agent = on => orHub('Claude Code or Codex. Sign in or use your own AI address', on)
+const both = on => orHub('Claude Code or Codex on a Mac or Linux computer. Sign in or use your own AI address', on)
+const fromOthers = on => `${on.BOT_THREAD ? 'Claude Code for the conversation. ' : ''}Claude Code or a recent Codex for email, forwards and files.`
 
 export const PAGES = {
   task: {
     path: '/office',
     docs: 'https://docs.legan.app/get-started/quickstart',
     shot: { name: 'pages--session-with-document-light.webp', caption: 'A request and its document', alt: 'A chat that asks for a Risks section in a land rights memo. Legan answers that the section is in. The memo is open beside the chat, with its changes marked.', phoneShows: 'end' },
-    needs: ({ on }) => [COMPUTER, agent(on), 'Or Grok Build on a Linux computer, for documents and chats in the app.', 'Claude Code for emails, forwarded messages and attached files.'],
+    needs: ({ on }) => [COMPUTER, agent(on), 'Or Grok Build on a Linux computer, for documents and chats in the app.', 'Claude Code or a recent Codex for email, forwards and files.'],
     notYet: () => [
       'Read your mailbox or calendar. It sees only what you send or forward.',
       'Open a spreadsheet for editing. It can read the ones you attach.',
-      'Share a workspace with a second person.',
       'Work while all your computers are off. New requests wait until one is on.',
       'Make the newest decks with Codex or Grok Build. They need Claude Code.',
     ],
@@ -47,7 +46,7 @@ export const PAGES = {
     shot: { name: 'pages-factory--blueprint-approved-light.webp', caption: 'An approved blueprint', alt: 'Approved plan for hourly invoice reminders, with its requirement and linked work orders.' },
     needs: ({ on }) => [
       COMPUTER,
-      orHub('Claude Code for drafting. Builds run with Claude Code or Codex, signed in with your own account', on),
+      orHub('Claude Code for drafting. Claude Code or Codex for builds. Sign in or use your own AI address', on),
       'A full clone of your Git repository on that computer.',
       'On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks. Ubuntu 24.04 needs one more step.',
       'For pull requests, a repository on github.com and GitHub’s command line signed in.',
@@ -82,9 +81,9 @@ export const PAGES = {
     shot: { name: 'pages-router--one-computer-light.webp', caption: 'One computer and two AI accounts', alt: 'Router with the line Ready for work, one computer that is online, and the Claude Code and Codex accounts on it.' },
     needs: ({ on }) => [both(on), 'Or Grok Build on Linux, not in Factory.', `Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.`],
     notYet: ({ on }) => [
-      on.HUB ? 'Use hubs without Claude Code.' : 'Serve a team. Only you can use your accounts.',
+      on.HUB ? 'Use a hub with Grok Build.' : 'Serve a team. Only you can use your accounts.',
       'Use a Google AI plan.',
-      'Move a job to another AI account by itself.',
+      'Start work on Windows.',
     ],
     tasks: [
       {
@@ -113,9 +112,9 @@ export const PAGES = {
   bot: {
     path: '/bot',
     docs: 'https://docs.legan.app/channels/telegram',
-    needs: ({ on }) => [both(on), fromOthers(on), 'For Telegram, a bot of your own.'],
+    needs: ({ on }) => [both(on), fromOthers(on), 'For Telegram, your own bot.'],
     notYet: ({ on }) => [
-      on.BOT_THREAD ? 'Think while all your computers are off.' : 'Work while all your computers are off. New requests wait until one is on.',
+      on.BOT_THREAD ? 'Answer questions with every computer off.' : 'Work while all your computers are off. New requests wait until one is on.',
       'Read your mailbox or calendar.',
       'Answer in Slack, Teams or WhatsApp.',
       'Work in groups.',
@@ -129,13 +128,13 @@ export const PAGES = {
       {
         title: 'Ask what is waiting for you',
         setting: 'BOT_THREAD',
-        steps: ['Ask “What is waiting for me?”', 'The answer comes in the conversation.', 'It is the same list as Today.'],
+        steps: ['Ask “What is waiting for me?”', 'The answer comes in the conversation.', 'Open the issue to see the details.'],
         proof: null,
       },
       {
         title: 'Start work in your own words',
         setting: 'BOT_THREAD',
-        steps: ['Say what you want back.', 'A card in the chat shows the work.', 'The file comes when it is done.'],
+        steps: ['Say what you want back.', 'A card in the chat shows the work.', 'Legan tells you when it finishes.'],
         proof: null,
       },
     ],

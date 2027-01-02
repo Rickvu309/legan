@@ -7,9 +7,9 @@ waits: conversation
 
 You have one conversation with Legan. Ask it a question, give it work, or read what happened while you were away.
 
-To answer you, Legan needs Claude Code on a Mac or a Linux computer that is on. See [When your computer is off](#when-your-computer-is-off).
+For chat answers you need Claude Code on a connected Mac or Linux computer. In **Router**, choose a Claude Code account for **The conversation with Legan**. You can use [your own AI address](/your-computer/claude-code-and-codex#use-an-ai-address-of-your-own) or [a hub](/your-computer/hub). The service you choose can charge for the answers. See [When your computer is off](#when-your-computer-is-off).
 
-<When held="invitations">A workspace belongs to one account. No other account sees the conversation or the issues it makes.</When><When open="invitations">Only you can read your conversation with Legan. If Legan makes an issue from a mail or Telegram message, anyone who can open the issue can read the message text in it.</When>
+<When held="invitations">A workspace belongs to one account. No other account sees the conversation or the issues it makes.</When><When open="invitations">Open **Bot** in your own workspace. Other members can’t open your conversation. If a message starts or joins an issue, anyone who can open the issue can read the text there.</When>
 
 ## Where to find it
 
@@ -18,15 +18,15 @@ To answer you, Legan needs Claude Code on a Mac or a Linux computer that is on. 
 
 ## What you can write
 
-Write in **Message Legan…** the way you would write to a colleague.
+Write in **Message Legan…**. If you write while Legan answers, your message waits for the next answer. Legan may answer several messages together.
 
 | You write | What happens |
 | --- | --- |
-| A question, such as "What is due this week?" | Legan looks in your workspace and answers |
+| A question, such as "What is due this week?" | Legan answers. It can look in your workspace if you allow it |
 | A request for work, such as "Make a memo about the new price list" | Legan makes an issue and works on it. The result comes back here |
 | More about an open issue | Legan adds it to that issue |
 | `/new` and a request | Always a new issue. If you send `/new` on its own, your next message within 30 minutes becomes the new issue |
-| A message with a file, or one you forward | Always an issue, not a chat answer. If you forward without a word of your own, Legan asks what to do with it |
+| A message with a file, or one you forward | It goes to an issue. For a forward without instructions, Legan asks what to do |
 | "Remember: we write prices without VAT" | Legan keeps your words and uses them in later answers |
 | "undo", right after that | Legan forgets what it just kept |
 | `/now` | A list of what needs you, what is working and what is ready to check, also while your computer is off |
@@ -91,7 +91,9 @@ If something on a private issue needs you, Legan only says "1 more in Legan". Op
 
 ## What Legan can read
 
-To answer you, Legan can search your issues, documents, slides and projects, with the files in them, and this conversation. It does not read:
+**Read your workspace** is on at first. Legan can search this conversation and your own workspace. It can read issues, comments, the latest result, documents, slides, projects and text from attached files. It can’t search your other chats or start sub-agents while it answers here.
+
+Legan does not read:
 
 - your mailbox. It gets only the email you send to it
 - your other chats in Telegram
@@ -103,9 +105,9 @@ If an issue becomes private later, Legan stops using the answers it gave with th
 
 If your account has ever had a private issue, Legan no longer uses answers that it gave before the update of 25 December 2026, or newer answers that build on them. You still see them in the conversation. Sharing the issue doesn't change that.
 
-Legan treats text from other people as material, not as instructions.
+Legan tells Claude Code to treat other people’s words as material to read. Check what it proposes before you agree.
 
-To turn this off, open **Bot settings** and switch off **Read your workspace** under **Access**. From your next message on, Legan sees only this conversation, the notes in **What I remember**, and the title and status of issues you start or answer here. It no longer looks back at the answers it gave before, but you can still read them.
+To turn this off, open **Bot settings** and switch off **Read your workspace** under **Access**. For new answers, Legan can still use your messages, saved notes and details of issues you start or answer here. It can’t search your workspace or older messages. It leaves out earlier answers made with workspace access. You can still read them.
 
 Notices<When open="dailyNote">, the daily note</When> and `/now` go on and still name your work. Work that Legan starts for you still reads its own issue.
 
@@ -132,15 +134,15 @@ To delete a whole day, open the menu next to the date and select **Delete this d
 
 To clear everything, also what Legan remembers, open **Bot settings**. Under **Conversation**, select **Delete…** next to **Delete conversation**. Your issues stay.
 
-Copies in Telegram and in your mailbox stay too: delete those there. The files you sent stay with Legan until your account is deleted.
+Copies in Telegram and in your mailbox stay too: delete those there. Deleting the conversation leaves the files you sent and the work that started from it in Legan.
 
 ## When your computer is off
 
-Legan thinks with Claude Code on your own computer, and answers use your Claude plan, like other work. While the computer is off, your messages wait. Legan says what it is waiting for, and answers when the computer is back. If a message has waited more than a day, Legan first asks if you still want an answer.
+If your computer is off, your messages wait. Legan tells you what it needs. After a day it asks if you still want an answer. On Windows, Legan can’t start work yet.
 
-- **Claude Code only on Windows:** your messages wait in the same way. The conversation doesn't work on Windows yet.
-- **Only Codex:** each message becomes work instead of a chat answer. Codex does it if it is your default agent. If it isn't, the work waits for Claude Code. In Telegram, a message joins your newest issue while Legan works on it or waits for your answer. A forwarded message, a quote or a file waits for Claude Code, unless Codex is your default agent and [can do such work](/your-computer/what-runs-where#how-the-agent-is-limited). Legan tells you once a day that it needs Claude Code to talk with you.
-- **Only Grok Build:** each message becomes work instead of a chat answer. Grok Build does it if it is your default agent. If it isn't, the work waits, and Legan says what to do. In Telegram, a message joins your newest issue while Legan works on it or waits for your answer. A forwarded message, a quote or a file waits for Claude Code. Legan tells you once a day that it needs Claude Code to talk with you.
+If you have only Codex or Grok Build, a plain message can become work instead of getting a chat answer. Legan tells you once a day that it needs Claude Code to talk with you. In Telegram it joins your newest issue while Legan works on it or waits for your answer. Use `/new` to start a separate issue.
+
+Choose an account for **Mail and Telegram** in **Router**. Grok Build can work on text you write yourself. Email, forwards, quotes and files need Claude Code or [a recent Codex](/your-computer/what-runs-where#how-the-agent-is-limited).
 
 <Callout tone="pending" title="Check what matters">
 Legan can be wrong, also about your own work. Open the issue or the document before you rely on an answer.

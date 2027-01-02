@@ -75,7 +75,7 @@ test('the hub is named with its own stage until it is on for everyone', () => {
 test('Router and Bot say as much as is on for everyone, and no more', () => {
   const line = (key, on) => words(page(PRODUCTS, { on: { ...ON_FOR_EVERYONE, ...on } }).split(`>${PRODUCTS.find(product => product.key === key).name}</a> <span>`)[1].split('</div>')[0]).trim()
   assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · Beta')
-  assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
+  assert.equal(line('router', { HUB: true }), 'Beta Use your own AI on each computer or through a hub on your network.')
   assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
   assert.equal(line('bot', { BOT_THREAD: true }), 'Beta One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.')
   for (const other of [false, true]) {
