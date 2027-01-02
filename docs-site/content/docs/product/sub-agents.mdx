@@ -66,15 +66,22 @@ Legan doesn’t start work on a Windows computer yet, so no sub-agent runs there
 
 ### A small model on your own computer
 
-Start Ollama and download a model that can use tools. For example, with `qwen3.5:4b` and Claude Code, run this on the same computer. Leave the key empty when asked.
+Give Ollama room for the agent’s instructions. If Ollama is running, stop it first. In a terminal, start it with a context of 65,536 tokens.
 
 ```bash
+OLLAMA_CONTEXT_LENGTH=65536 ollama serve
+```
+
+Leave that terminal open. In a second terminal on the same computer, download the model and add its address for Claude Code. Leave the key empty when asked.
+
+```bash
+ollama pull qwen3.5:4b
 ~/.legan/bin/legan source add --name Local --address http://localhost:11434 --model qwen3.5:4b --agent claude
 ```
 
 For Codex with Ollama, use `--agent codex` and `--address http://localhost:11434/v1`. Choose **Local** next to **Sub-agents** in **Router**.
 
-In our tests, we asked a sub-agent to write one word in a file and reply with it. With Claude Code, `qwen3.5:4b` did this five times out of five. Each try took just under six minutes. We used a computer with four cores, 16 GB of memory and no graphics card. We set the context to 65,536 tokens.
+In our tests, a Claude Code sub-agent using `qwen3.5:4b` wrote one word in a file and replied with it five times out of five. Each try took just under six minutes on four cores with 16 GB of memory and no graphics card.
 
 </When>
 
