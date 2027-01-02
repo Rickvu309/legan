@@ -427,14 +427,21 @@ export const FollowupCancellation: Story = {
   },
 }
 
+function Versions() {
+  useState(() => {
+    setSteps()
+    savedSpecs.set(blueprintHere().id, [savedBy(3, { reason: 'suggestion', by: 'legan', acceptedBy: 'mv' }), savedBy(2, { reason: 'later' as never, by: 'mv' }), savedBy(1, { reason: 'suggestion', by: 'legan' })])
+  })
+  return <main><History record={blueprintHere()} events={NONE} /></main>
+}
+
 export const FollowupLegacy: Story = {
-  ...page('/blueprint/BP-1', { setup: () => {
-    smallProject()
-    savedSpecs.clear()
-    savedSpecs.set(blueprintHere().id, [savedBy(3, { reason: 'suggestion', by: 'legan', acceptedBy: 'mv' }), savedBy(2, { reason: 'later' as never, by: 'mv' })])
-  } }),
-  play: async () => {
-    await waitFor(() => expect(document.body).toHaveTextContent('Legan’s suggestion'))
-    await expect(document.body).not.toHaveTextContent('Accepted by you')
+  render: () => <Versions />,
+  beforeEach: cleared,
+  play: async ({ canvasElement }) => {
+    const rows = await within(canvasElement).findAllByRole('button', { name: /Legan’s suggestion/ })
+    await expect(rows).toHaveLength(2)
+    await expect(rows[1]).not.toHaveTextContent('Accepted by you')
+    await expect(rows[0]).not.toHaveTextContent('Accepted by you')
   },
 }
