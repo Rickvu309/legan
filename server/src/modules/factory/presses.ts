@@ -267,7 +267,8 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const prepared = await starts.prepare(accountId, id)
     let isWritten = false
     try {
-      await store.onceFor(by, { about: { workOrders: [id] } }, `line:${pressId}:${id}`, async tx => {
+      const key = `line:${pressId}:${id}`
+      const start = async (tx: Tx) => {
         if (!await workStillOpen(records, tx, accountId, open.who, open.project, open.id)) throw accessEnded()
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
@@ -276,7 +277,9 @@ export function createLine(factory: WithActions & { connections: Connections }):
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         isWritten = true
         return attempt.id
-      })
+      }
+      if (by.agent) await store.onceFor(by, { about: { workOrders: [id] } }, key, start)
+      else await store.once(accountId, key, start)
     } catch (error) {
       if (error instanceof NoLongerFree) return
       if (by.agent && isWritten && isRefusal(error)) throw mayNot(by.agent)

@@ -396,7 +396,7 @@ test('an order that an agent pressed leaves the line with a true sentence when c
   s.platform.config.mcp = { ...s.platform.config.mcp, mode: 'off' }
   await freed(s, id)
   const { data } = await s.orderOf(id)
-  assert.deepEqual([data.attempts, data.line?.why], [0, { kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' }])
+  assert.deepEqual([data.attempts, data.line ?? null, data.lineEnded], [0, null, { kind: 'refused', reason: 'connections_off', text: 'Connected agents are turned off for this workspace, so this was not built. To build it, press Build again.' }])
 })
 
 for (const [what, less, reason] of [
@@ -418,7 +418,9 @@ for (const [what, less, reason] of [
     else if (less) await s.narrow(less)
     toldIn(await another('link', { id: other, named: { workOrders: [other, first] }, more: { blockedBy: [first] } }))
     await s.platform.outbox.drain()
-    const why = (await line())?.why
+    const { data } = await s.orderOf(second)
+    assert.equal(!!data.line, !reason)
+    const why = reason ? data.lineEnded : data.line?.why
     assert.deepEqual([why?.kind, why?.kind === 'refused' ? why.reason : null], reason ? ['refused', reason] : ['merge', null])
     assert.equal((await s.orderOf(second)).data.attempts, 0)
   })
