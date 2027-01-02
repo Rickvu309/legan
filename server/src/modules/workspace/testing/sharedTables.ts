@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 
 type Data = Record<string, unknown>
-export type DocumentRow = [name: string, doc: Data, role: 'Owner' | 'Admin' | 'Member' | 'Guest', expected: string | null]
-export type DeleteCase = { name: string; shared?: true; serverOnly?: true; delete: { collection: string; id: string }; rows: Record<string, Record<string, Data>>; gone: string[]; changed: Record<string, Data>; bin?: Data }
-export type IssueRow = { issue: Data; read: boolean }
+type DocumentRow = [name: string, doc: Data, role: 'Owner' | 'Admin' | 'Member' | 'Guest', expected: string | null]
+type DeleteCase = { name: string; shared?: true; serverOnly?: true; delete: { collection: string; id: string }; rows: Record<string, Record<string, Data>>; gone: string[]; changed: Record<string, Data>; bin?: Data }
+type IssueRow = { issue: Data; read: boolean }
 
 const PERSON = 'acct_00000000000000000000000002'
 

@@ -18,9 +18,9 @@ type Found = Row & { data: Data | null }
 type Change = { row: Row; op: Mutation['op']; data?: Record<string, unknown> }
 type Asked = { tx: Tx; reader: Reader; isAlone: boolean; row: Row & { data: Data } }
 
-export type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: Readonly<Record<Place, readonly string[]>>; changes: readonly Change[] }
+type Leaving = { rev: number; isSample: boolean; isKept: boolean; named: Readonly<Record<Place, readonly string[]>>; changes: readonly Change[] }
 
-export type Touched = { collection: string; id: string; before: number | null; after: number }
+type Touched = { collection: string; id: string; before: number | null; after: number }
 
 export type LifecycleWrites = {
   returning(tx: Tx, reader: Reader, changes: readonly Touched[], key: string): Promise<{ batch: Mutation[]; skipped: Set<string>; unavailable: Set<string>; restored(): Promise<Touched[]> } | null>
