@@ -104,7 +104,7 @@ export type MachinesHandle = {
   }
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string; shared: boolean }>
   onPoll(handler: PollHandler): void
-  list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
+  list(accountId: AccountId, q?: Queryable, person?: AccountId): Promise<Computer[]>
   affectedAudiences: ReturnType<typeof createStore>['affectedAudiences']
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
@@ -599,7 +599,7 @@ export const machines: Module<MachinesHandle> = {
         if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
         handler = next
       },
-      list: (accountId, q) => store.list(accountId, q),
+      list: (accountId, q, person) => person ? store.listFor(accountId, person, false, q) : store.list(accountId, q),
       affectedAudiences: store.affectedAudiences,
       get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),

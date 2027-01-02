@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
@@ -7,7 +7,7 @@ import { actions } from '../../shell/actions.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { officeOpen } from '../../lib/available.ts'
-import { crumbsAt, mayOpen, shownGroups } from './entries.ts'
+import { CONNECTED, crumbsAt, mayOpen, shownGroups } from './entries.ts'
 import { AccountSidebar } from './AccountSidebar.tsx'
 import { SettingsSidebar } from './SettingsSidebar.tsx'
 import { CrumbsAbove } from './kit.tsx'
@@ -19,6 +19,8 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
+import { askAddress, learnAddress, useAgentAddress } from './agentConnections.ts'
+import { ConnectedAgents } from './connectedAgents.tsx'
 import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
 import { SharedComputers } from './sharedList.tsx'
 import { MySources } from './mySources.tsx'
@@ -64,16 +66,28 @@ actions.sidebars['settings'] = SettingsSidebar
 actions.sidebars['account'] = AccountSidebar
 actions.crumbsAt = crumbsAt
 
-function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
+const closed = () => learnAddress(null)
+
+function ConnectedPage({ panel }: { panel: RefObject<HTMLDivElement | null> }) {
+  const address = useAgentAddress()
+  if (!address) return <div aria-busy="true" />
+  if (address !== 'failed') return <ConnectedAgents address={address} panel={panel} onClosed={closed} />
+  return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={askAddress}>Try again</Button>} />
+}
+
+function Body({ section, id, query, panel }: { panel: RefObject<HTMLDivElement | null>; section: string | undefined; id: string | undefined; query: Record<string, string> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
   const factory = useStore(s => mayOpen('factory', s))
   const office = useStore(officeOpen)
+  const agents = useAgentAddress()
   if (section === 'import' && !imports && !office) return <NotYours text="Only the workspace owner can import." />
-  switch (section === 'import' && !imports ? 'none' : section) {
+  const isClosed = (section === 'import' && !imports) || (section === CONNECTED && agents === null)
+  switch (isClosed ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
     case 'appearance': return <Appearance />
+    case CONNECTED: return <ConnectedPage panel={panel} />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
@@ -120,7 +134,7 @@ function Settings({ params, query, path }: RouteProps) {
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = first ? null : <CrumbsAbove value={!office}><Body key={at} section={section} id={id} query={query} /></CrumbsAbove>
+  const body = first ? null : <CrumbsAbove value={!office}><Body key={at} section={section} id={id} query={query} panel={panel} /></CrumbsAbove>
   return (
     <Panel className={office ? 's-main' : 'account-page'} bodyClassName="s-panel" bodyRef={panel}
       title={office ? <a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a> : <Title path={path} section={section} id={id} />}>

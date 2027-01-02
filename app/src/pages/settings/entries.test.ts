@@ -7,7 +7,7 @@ type Viewer = Pick<AppState, 'workspace' | 'officeClosed'>
 
 const as = (isShared: boolean, role: string, officeClosed = false) => ({ workspace: { isShared, role }, officeClosed }) as unknown as Viewer
 const OWNERS = ['connections', 'email', 'telegram', 'import', 'factory']
-const seen = (state: Viewer) => Object.fromEntries(shownGroups(state).map(g => [g.group ?? '', g.items.map(i => i.label)]))
+const seen = (state: Viewer & { agentsListed?: boolean }) => Object.fromEntries(shownGroups(state).map(g => [g.group ?? '', g.items.map(i => i.label)]))
 
 test('alone, and for the Owner beside others, every settings page is offered', () => {
   for (const state of [as(false, 'Owner'), as(true, 'Owner')]) for (const id of [...OWNERS, 'labels']) assert.equal(mayOpen(id, state), true)
@@ -58,6 +58,16 @@ test('while Office is closed an Admin and a Member see neither Import nor Softwa
     assert.ok(!other['Workspace']!.includes('Import'), role)
     assert.deepEqual(other['Factory'], ['AI & agents', 'Documents'], role)
   }
+})
+
+test('Connected agents is in the menu of everyone, with Office open or closed, and only while agents can connect', () => {
+  for (const officeClosed of [false, true]) for (const role of ['Owner', 'Member']) {
+    const state = as(true, role, officeClosed)
+    const group = officeClosed ? 'Account' : 'My account'
+    assert.ok(!seen(state)[group]!.includes('Connected agents'))
+    assert.equal(seen({ ...state, agentsListed: true })[group]!.at(-1), 'Connected agents')
+  }
+  assert.deepEqual(crumbsAt('/settings/connected-agents', as(true, 'Member', true)), [{ label: 'Account', to: '/settings/account' }, { label: 'Connected agents' }])
 })
 
 test('every page below a page belongs to the entry that leads to it', () => {

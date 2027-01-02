@@ -4,6 +4,8 @@ import type { AppState } from '../../lib/store.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { channelPath } from './moved.ts'
 
+export const CONNECTED = 'connected-agents'
+
 type Entry = { label: string; beside?: string; icon: string; to: string; words?: string }
 
 const channel = (kind: 'email' | 'telegram'): Entry => {
@@ -17,6 +19,7 @@ const ENTRIES = {
   account: { label: 'Profile', icon: 'sAccount', to: '/settings/account' },
   notifications: { label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
   appearance: { label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
+  'connected-agents': { label: 'Connected agents', icon: 'sAgents', to: '/settings/connected-agents' },
   general: { label: 'Workspace', beside: 'General', icon: 'sGeneral', to: '/settings/workspace' },
   members: { label: 'Members', icon: 'people', to: '/members' },
   teams: { label: 'Teams', icon: 'teamClient', to: '/teams' },
@@ -47,14 +50,14 @@ type Menu = readonly { group?: string; ids: readonly EntryId[] }[]
 
 const OFFICE_MENU: Menu = [
   { ids: ['overview'] },
-  { group: 'My account', ids: ['preferences', 'account', 'notifications', 'appearance'] },
+  { group: 'My account', ids: ['preferences', 'account', 'notifications', 'appearance', CONNECTED] },
   { group: 'Workspace', ids: ['general', 'members', 'teams', 'router', 'import', 'security', 'billing'] },
   { group: 'Office', ids: ['labels', 'templates', 'project-statuses', 'project-updates', 'documents', 'initiatives', 'reviews', 'automations', 'agents', 'work', 'connections', 'gmail', 'email', 'telegram'] },
   { group: 'Factory', ids: ['factory'] },
 ]
 
 const FACTORY_MENU: Menu = [
-  { group: 'Account', ids: ['account', 'preferences', 'notifications', 'appearance'] },
+  { group: 'Account', ids: ['account', 'preferences', 'notifications', 'appearance', CONNECTED] },
   { group: 'Workspace', ids: ['general', 'members', 'teams', 'router', 'import', 'security', 'billing'] },
   { group: 'Factory', ids: ['agents', 'documents', 'factory'] },
 ]
@@ -63,7 +66,7 @@ export type NavItem = { id: string; label: string; icon: string; to: string; wor
 
 export type NavGroup = { group?: string; items: NavItem[] }
 
-type Viewer = Partial<Pick<AppState, 'workspace' | 'officeClosed'>>
+type Viewer = Partial<Pick<AppState, 'workspace' | 'officeClosed'>> & { agentsListed?: boolean }
 
 const CHANNELS: ReadonlySet<string> = new Set(['connections', 'email', 'telegram'])
 
@@ -79,7 +82,7 @@ const menuOf = (state: Viewer): NavGroup[] => {
 }
 
 export const shownGroups = (state: Viewer = {}): NavGroup[] => menuOf(state)
-  .map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id, state as AppState) && !hiddenPath(i.to) && mayShow(state, i.to)) }))
+  .map(g => ({ ...g, items: g.items.filter(i => (i.id !== CONNECTED || state.agentsListed) && mayOpen(i.id, state as AppState) && !hiddenPath(i.to) && mayShow(state, i.to)) }))
   .filter(g => g.items.length)
 
 export function entryAt(path: string): string {

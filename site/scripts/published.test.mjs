@@ -239,3 +239,12 @@ test('the check build opens everything, and no Worker ships it', () => {
 test('the way back is built from the pages that are open now, with only the home page closed', () => {
   assert.deepEqual(FORMER, { ...PUBLISHED, home: false })
 })
+
+test('Privacy explains connected apps and separates the two lists from Factory history', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [{ html }] = pagesFor([{ file: 'privacy.html', html: () => source }], PUBLISHED, { draft: true })
+  assert.match(html, /app receives only what you allow.*maker’s terms/)
+  assert.match(html, /list of actions.*ids.*revisions.*result.*\{\{time:agentActions\}\}/)
+  assert.match(html, /parts of a text.*check results.*\{\{time:agentReads\}\}/)
+  assert.match(html, /delete your account.*Factory history.*ids.*names of connected apps/)
+})

@@ -1,0 +1,39 @@
+---
+title: Connect ChatGPT
+description: Add Legan as a plugin in ChatGPT and check which tools it can use.
+icon: agent
+waits: connections
+---
+
+Open ChatGPT on the web. In a Business workspace, only an admin or owner can create the plugin.
+
+## Set it up
+
+<Steps>
+<Step title="Add a server">
+Open **Plugins**, select **+**, then **Add custom MCP server**. Name it `Legan`.
+</Step>
+<Step title="Enter the address">
+Under **Connection**, enter `https://mcp.legan.app/mcp`. Choose **OAuth** to sign in through Legan.
+</Step>
+<Step title="Create the plugin">
+Read the warning. If you agree, check the box and select **Create as a plugin**. Review the tools, then install the plugin.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access).
+</Step>
+<Step title="Try it">
+Start a new conversation in ChatGPT. Type `@`, select **Legan** and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+If the option is missing, ask the workspace owner whether you can create plugins with MCP. If ChatGPT loses access, reconnect the plugin and sign in again.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>

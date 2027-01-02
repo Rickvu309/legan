@@ -12,7 +12,8 @@ import { grants } from './index.ts'
 import { createStore } from './store.ts'
 
 const HOST = 'mcp.legan.test'
-const HOUR = 60 * 60_000
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const CALLBACK = 'https://agent.example.com/callback'
 const FIRST = '198.51.100.7'
@@ -50,7 +51,15 @@ async function setup(t: TestContext, within: (db: Db) => Db = db => db) {
   const sweep = async () => { for (const { ms, job } of jobs) if (ms === HOUR) await job() }
   const rows = async () => (await platform.db.query<{ id: string; name: string | null; is_from: boolean }>('select id, name, source_hash is not null as is_from from grants_clients order by created_at, id')).rows
   const seed = (count: number) => platform.db.query("insert into grants_clients (id, redirect_uris, created_at) select 'seed-' || n, array[$1], $2 from generate_series(1, $3::int) n", [CALLBACK, platform.clock.now(), count])
-  return { platform, clock: platform.clock, apps: createApps(platform, createDocuments(platform, () => true)), send, broken, register, registered, sweep, rows, seed }
+  const store = createStore(platform, { workspaceToStore: async (_tx, account) => account, isReaderIn: async () => true })
+  const reader = { workspace: newId('acct'), person: newId('acct') }
+  const ask = (clientId: string) => store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
+  const answer = async (clientId: string, isAllowed: boolean) => {
+    const id = await ask(clientId)
+    await store.openAsk(id, reader)
+    assert.ok(await store.answerAsk(id, reader, isAllowed ? { level: 'read', projects: 'all', repositories: 'all' } : null))
+  }
+  return { ask, answer, platform, clock: platform.clock, apps: createApps(platform, createDocuments(platform, () => true)), send, broken, register, registered, sweep, rows, seed }
 }
 
 const told = ({ status, body }: Said) => [status, body]
@@ -134,11 +143,24 @@ test('one caller registers 10 apps an hour', async t => {
   assert.equal((await c.register()).status, 201)
 })
 
+test('the networks of one IPv6 range register 40 apps an hour together', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 40; n++) assert.equal((await c.register({}, `2001:db8:0:${n % 5}::`)).status, 201)
+  assert.deepEqual(told(await c.register({}, '2001:db8:0:9::')), FULL)
+  for (const other of ['2001:db8:1:0::', FIRST]) assert.equal((await c.register({}, other)).status, 201)
+  c.clock.advance(HOUR - 1)
+  await c.sweep()
+  assert.equal((await c.register({}, '2001:db8:0:9::')).status, 429)
+  c.clock.advance(1)
+  assert.equal((await c.register({}, '2001:db8:0:9::')).status, 201)
+})
+
 test('callers whose address is not known are counted only for the day', async t => {
   const c = await setup(t)
   for (let n = 0; n < 11; n++) assert.equal((await c.register({}, null)).status, 201)
   assert.equal((await c.rows()).some(row => row.is_from), false)
   await c.seed(988)
+  c.clock.advance(MINUTE)
   assert.equal((await c.register({}, null)).status, 201)
   assert.deepEqual(told(await c.register({}, null)), FULL)
 })
@@ -162,31 +184,56 @@ test('two registrations at the same moment do not pass the limit together', asyn
   assert.deepEqual(said.map(({ status }) => status), [201, 429])
 })
 
-test('all callers together register 1,000 apps a day', async t => {
+test('all callers together register 60 apps a minute, and only those that were registered count', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 100; n++) assert.equal((await c.send('{}', `198.51.100.${n}`)).status, 400)
+  for (let n = 0; n < 12; n++) await c.register({}, FIRST)
+  await c.seed(49)
+  assert.equal((await c.register({}, '198.51.100.8')).status, 201)
+  assert.deepEqual(told(await c.register({}, '198.51.100.9')), FULL)
+  c.clock.advance(MINUTE)
+  assert.equal((await c.register({}, '198.51.100.9')).status, 201)
+})
+
+test('past 1,000 apps of one day a new one takes the place of the oldest that nobody used within an hour', async t => {
   const c = await setup(t)
   await c.seed(999)
+  c.clock.advance(MINUTE)
   assert.equal((await c.register()).status, 201)
   assert.deepEqual(told(await c.register({}, '198.51.100.8')), FULL)
-  c.clock.advance(DAY - 1)
-  assert.equal((await c.register()).status, 429)
+  c.clock.advance(HOUR - MINUTE - 1)
+  assert.equal((await c.register({}, '198.51.100.8')).status, 429)
   c.clock.advance(1)
+  assert.equal((await c.register({}, '198.51.100.8')).status, 201)
+  const kept = (await c.rows()).map(({ id }) => id)
+  assert.deepEqual([kept.length, kept.includes('seed-1'), kept.includes('seed-2')], [1000, false, true])
+  c.clock.advance(DAY)
   assert.equal((await c.register()).status, 201)
+  assert.equal((await c.rows()).length, 1001)
+})
+
+test('an app that waits for an answer or has a connection keeps its place, and a new one is refused when no other is left', async t => {
+  const c = await setup(t)
+  const [waiting, connected, left] = [await c.registered(), await c.registered(), await c.registered()].map(one => one.client_id)
+  assert.ok(waiting && connected && left)
+  await c.answer(connected, true)
+  await c.ask(left)
+  await c.seed(997)
+  c.clock.advance(HOUR)
+  await c.ask(waiting)
+  assert.equal((await c.register()).status, 201)
+  assert.deepEqual([await c.apps.isKnown(waiting), await c.apps.isKnown(connected), await c.apps.isKnown(left), (await c.rows()).length], [true, true, false, 1000])
+  await c.platform.db.query("update grants_clients set created_at = $1 where id like 'seed-%'", [new Date(c.clock.now().getTime() - 10 * MINUTE)])
+  assert.deepEqual(told(await c.register()), FULL)
+  assert.deepEqual([await c.apps.isKnown(waiting), await c.apps.isKnown(connected)], [true, true])
 })
 
 test('a registration nobody approved goes after 30 days, one that was approved or is being asked about stays, and the caller is forgotten after an hour', async t => {
   const c = await setup(t)
-  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account })
-  const reader = { workspace: newId('acct'), person: newId('acct') }
-  const ask = (clientId: string) => store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
   const [unused, denied, approved, open] = [await c.registered(), await c.registered(), await c.registered(), await c.registered()].map(one => one.client_id)
   assert.ok(unused && denied && approved && open)
-  const answer = async (clientId: string, isAllowed: boolean) => {
-    const id = await ask(clientId)
-    await store.openAsk(id, reader)
-    assert.ok(await store.answerAsk(id, reader, isAllowed ? { level: 'read', projects: 'all', repositories: 'all' } : null))
-  }
-  await answer(denied, false)
-  await answer(approved, true)
+  await c.answer(denied, false)
+  await c.answer(approved, true)
   await c.platform.db.query('update grants_grants set generation = 1, connected_at = created_at')
   c.clock.advance(HOUR - 1)
   await c.sweep()
@@ -195,7 +242,7 @@ test('a registration nobody approved goes after 30 days, one that was approved o
   await c.sweep()
   assert.deepEqual((await c.rows()).map(row => row.is_from), [false, false, false, false])
   c.clock.advance(30 * DAY - HOUR - 1)
-  await ask(open)
+  await c.ask(open)
   await c.sweep()
   assert.equal((await c.rows()).length, 4)
   c.clock.advance(1)
@@ -217,10 +264,9 @@ const atAsks = (first: () => Promise<unknown>) => (db: Db): Db => ({
 
 test('an app goes in the same sweep as its last ask, however long the asks take', async t => {
   const c = await setup(t, atAsks(() => sleep(100)))
-  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account })
   const { client_id: clientId } = await c.registered()
   c.clock.advance(30 * DAY - HOUR / 2)
-  await store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
+  await c.ask(clientId)
   c.clock.advance(HOUR / 2)
   await c.sweep()
   assert.deepEqual(await c.rows(), [])

@@ -9,6 +9,7 @@ dependencies:
   - app/src/lib/byline
   - app/src/lib#testing
   - app/src/lib/accounts
+  - app/src/lib/agentChoices
   - app/src/lib/defaultAgent
   - app/src/lib/firstPick
   - app/src/lib/hubs
@@ -19,6 +20,7 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/planWindows
   - app/src/lib/remote
+  - app/src/lib/remote/grants
   - app/src/lib/remote#testing
   - app/src/lib/subagents
   - app/src/lib/timePassed

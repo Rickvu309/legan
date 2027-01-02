@@ -311,7 +311,7 @@ export async function startRemote({
   const joined = page.workspace && page.workspace !== account.id ? page.workspace : null
   const roleIn = (places: typeof membership) => (joined ? places?.workspaces.find(entry => entry.id === joined)?.role ?? 'Member' : 'Owner')
   const info = { name: nameFromAddress(account.email), workspace: answer.workspace.name, ...(joined ? { me: account.id } : { email: account.email }) }
-  const session = { ...getState().session, email: account.email, invited: answer.invited === true }
+  const session = { ...getState().session, account: account.id, email: account.email, invited: answer.invited === true }
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
   const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({
@@ -839,7 +839,12 @@ function createSharedApi(page?: Page, source?: StreamSourceClass) {
   const { editSlide } = made.documents
   made.runs.stop = runId => counted({ collection: 'stops', id: runId }, stop(runId), answer => 'value' in answer || !refusedForNow(answer.error))
   made.documents.editSlide = (id, edit, options) => counted({ collection: 'documents', id }, editSlide(id, edit, options), answer => 'value' in answer && answer.value.status === 'saved')
-  return { ...made, reportPageError, members: createMembers(fetch, onSignedOut) }
+  const signedIn: typeof fetch = async (url, init) => {
+    const res = await fetch(url, init)
+    if (res.status === 401) onSignedOut()
+    return res
+  }
+  return { ...made, reportPageError, members: createMembers(fetch, onSignedOut), signedIn }
 }
 export const api = () => (shared ??= createSharedApi())
 

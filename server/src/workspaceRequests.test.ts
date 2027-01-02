@@ -173,7 +173,18 @@ const notConverted = [
   'GET /api/channels/telegram/bot/points',
 ]
 
+const nameItInTheBody = [
+  'POST /api/grants/open',
+  'POST /api/grants/answer',
+]
+
 const requireReader = [
+  'GET /api/grants',
+  'GET /api/grants/connections',
+  'GET /api/grants/connections/:id/actions',
+  'POST /api/grants/connections/:id/undo',
+  'PATCH /api/grants/connections/:id',
+  'DELETE /api/grants/connections/:id',
   'GET /api/factory',
   'POST /api/needs/page-error',
   'POST /api/documents/:id/web',
@@ -231,11 +242,11 @@ const requireReader = [
   'GET /api/subagents/talks/:talk',
 ]
 
-test('every signed-in address names the person or the workspace reader', async t => {
+test('every signed-in address names the person or the workspace reader, or takes the workspace from its body', async t => {
   const { app, platform } = await testApp(modules)
   t.after(() => platform.close())
   const signedIn = LINES.filter(line => line.who === 'signed-in').map(line => line.route)
-  assert.deepEqual([...personal, ...notConverted, ...requireReader].toSorted(), signedIn.toSorted())
+  assert.deepEqual([...personal, ...notConverted, ...nameItInTheBody, ...requireReader].toSorted(), signedIn.toSorted())
   assertSameAddresses(app)
 })
 
