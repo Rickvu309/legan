@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
-import { Button, Dialog, Icon, IconButton, Input, Menu, Textarea, Tooltip, openDialog, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import { Button, Dialog, Field, Icon, IconButton, Input, Menu, Textarea, Tooltip, openDialog, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { ApiError, newRequestId, same } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -149,13 +149,15 @@ export function NewRecord({ form, placeholder, chips, children }: NewRecordProps
         </div>
         <div className="ni-body">
           <div className="ni-fields fac-ni-fields">
-            <Input bare ref={title} className={'ni-title' + (untitled ? ' error' : '')} invalid={untitled} placeholder={`${name} title`} aria-label={`${name} title`} value={draft.title}
-              onChange={e => set({ title: e.target.value })}
-              onKeyDown={e => {
-                if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return
-                e.preventDefault()
-                text.current?.focus()
-              }} />
+            <Field {...(untitled && { error: 'Give it a title.' })}>
+              <Input bare ref={title} className={'ni-title' + (untitled ? ' error' : '')} placeholder={`${name} title`} aria-label={`${name} title`} value={draft.title}
+                onChange={e => set({ title: e.target.value })}
+                onKeyDown={e => {
+                  if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  text.current?.focus()
+                }} />
+            </Field>
             <Textarea bare autoSize ref={text} rows={1} className="ni-desc" placeholder={placeholder} aria-label="Description" value={draft.text} onChange={e => set({ text: e.target.value })} />
             {children}
           </div>
