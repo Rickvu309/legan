@@ -9,7 +9,7 @@ import { testSignIn } from './modules/identity/index.ts'
 import { setPollHold } from './modules/machines/index.ts'
 import type { Module } from './platform/index.ts'
 import { NO_MIGRATIONS, testApp } from './platform/testing/index.ts'
-import { AGENTS_HOST, standInAgents } from './testing/standInAgents.ts'
+import { AGENTS_HOST } from './testing/standInAgents.ts'
 
 const { app, platform } = await testApp(modules, { hub: { mode: 'on' } })
 after(() => platform.close())
@@ -130,7 +130,7 @@ test('every address for outside agents that takes a request has its size limit n
       },
     }),
   }
-  const agents = await testApp([...modules, standInAgents(), look], { mcp: { mode: 'on', host: AGENTS_HOST } })
+  const agents = await testApp([...modules, look], { mcp: { mode: 'on', host: AGENTS_HOST } })
   t.after(() => agents.platform.close())
   assert.deepEqual([...found].toSorted(), Object.keys(DIRECT).toSorted())
   for (const [route, { bytes, code }] of Object.entries(DIRECT)) {
@@ -164,6 +164,7 @@ const DAY = platform.clock.now().toISOString().slice(0, 10)
 const total = (n: number, model: string) => ({ caller: `caller-${n}`.padEnd(64, 'x'), account: `account-${n}`.padEnd(64, 'x'), model, kind: 'k'.repeat(32), fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0 })
 const made = { requestId: 'request-1', project: 'portal', title: 'Remind clients' }
 const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: number]> = [
+  ['POST /api/grants/connections/:id/undo', '/grants/connections/none/undo', { target: 'one' }, 404],
   ['POST /api/sync/mutations', '/sync/mutations', sync('theme', 'storeValues', 'theme', { value: 'dark' }), 200],
   ['POST /api/documents/:id/save', '/documents/plan/save', { requestId: 'save-1', baseRev: 0, title: 'Plan', body: [] }, 200],
   ['POST /api/documents/:id/slides/edit', '/documents/deck/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],

@@ -27,7 +27,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   subagents: ['/subagents'],
   needs: ['/needs'],
   bot: ['/bot'],
-  mcp: ['/mcp'],
+  mcp: ['/grants/connections', '/mcp'],
   channels: ['/channels'],
 }
 
@@ -59,6 +59,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
   'server/src/modules/machines/hubCosts.test.ts': 'runner/hub.mjs',
+  'server/src/modules/mcp/guide.test.ts': 'docs-site/content/docs/connect-an-agent/levels-and-limits.mdx',
   'server/src/modules/decks/demoDecks.test.ts': 'app/src/pages/workspace/documents/demoDecks.json',
   'server/src/modules/runs/skills.test.ts': 'runner/fixtures/skill-names.json',
   'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',

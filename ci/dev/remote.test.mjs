@@ -126,6 +126,32 @@ test('--include-dirty runs on a scratch commit of HEAD plus the loose files and 
   assert.equal(s.remoteRef('remote/feat/remote/ui'), sent)
 })
 
+test('a start keeps a full history when an older parallel write left a tail', async () => {
+  const s = setup([DISPATCH(51)])
+  const dir = join(s.work, '.legan', 'remote')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'runs.json')
+  const earlier = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, label: 'server' }))
+  writeFileSync(file, `${JSON.stringify(earlier, null, 2)}\n-02T01:59:51.357Z"\n  }\n]\n`)
+  const started = await s.remote(['server', '--no-wait'])
+  assert.equal(started.code, 0, started.text)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map(item => item.id), Array.from({ length: 50 }, (_, i) => i + 2))
+})
+
+test('a start waits for another writer and reads the history it left', async () => {
+  const s = setup([DISPATCH(72)])
+  const file = join(s.work, '.legan', 'remote', 'runs.json')
+  const lock = file + '.lock'
+  mkdirSync(lock, { recursive: true })
+  const starting = s.remote(['static', '--no-wait'])
+  await new Promise(resolve => setImmediate(resolve))
+  writeFileSync(file, JSON.stringify([{ id: 71 }]))
+  rmSync(lock, { recursive: true })
+  const started = await starting
+  assert.equal(started.code, 0, started.text)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map(item => item.id), [71, 72])
+})
+
 test('--no-wait returns the URL, and --status --wait follows it to the end and deletes the ref', async () => {
   const s = setup([DISPATCH(70), RUN(70, 'queued')])
   const started = await s.remote(['stories', '--only', '^components-button--', '--no-wait'])

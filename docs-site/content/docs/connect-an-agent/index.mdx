@@ -1,0 +1,37 @@
+---
+title: Connect an agent
+description: Choose what an agent outside Legan can do in your workspace and see what it did.
+icon: agent
+waits: connections
+---
+
+You can ask the agent you already use to find an issue in Legan, comment on it or start work. The app talks to Legan through a connection called MCP. You choose what it can do in one workspace.
+
+## Choose your app
+
+- [Claude Code](/connect-an-agent/claude-code)
+- [Codex](/connect-an-agent/codex)
+- [Grok Build](/connect-an-agent/grok-build)
+- [Cursor](/connect-an-agent/cursor)
+- [ChatGPT](/connect-an-agent/chatgpt)
+- [Claude on the web](/connect-an-agent/claude-ai)
+
+## Give access
+
+<Steps>
+<Step title="Check the app">
+Start in your app. When your browser opens, sign in to Legan. On `https://legan.app/oauth/authorize`, check **App** and **Goes back to**. Legan hasn't checked the app. It can give its own name. If it gives none, Legan shows where it goes back to instead. If you didn't start this or don't recognize the address, select **Deny**.
+</Step>
+<Step title="Choose what to share">
+Check the workspace. Start with **Read** and one project. Leave repositories empty unless the agent needs one. You can change the [level and limits](/connect-an-agent/levels-and-limits) later. Select **Allow**.
+</Step>
+<Step title="Try it">
+Go back to the app and ask “Which Legan projects can you see?” Check the answer before giving it more access.
+</Step>
+</Steps>
+
+## Change or end access
+
+In Legan, open **Settings**, then **Connected agents**. Beside the app, select **Change**, choose the level, projects and repositories, then select **Save changes**. To end access, select **Disconnect** and confirm.
+
+Select **Actions** to see the last 100 actions for that connection. For 24 hours, **Undo** appears beside changes you can take back, even after you disconnect. Later edits stay. Undo can't take back an approval or recover messages still waiting to go out when an issue was deleted.

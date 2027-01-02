@@ -68,7 +68,7 @@ export type Store = {
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[]; shared: boolean } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<Scope | null>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
-  listFor(accountId: AccountId, person: AccountId, managing?: boolean): Promise<Computer[]>
+  listFor(accountId: AccountId, person: AccountId, managing?: boolean, q?: Queryable): Promise<Computer[]>
   affectedAudiences(tx: Tx, accountId: AccountId, machines: readonly MachineId[], teams: readonly string[], hold?: boolean): Promise<{ id: MachineId; owner: AccountId; audience: ComputerAudienceFacts }[]>
   setAudience(accountId: AccountId, machineId: MachineId, audience: Scope, team: string | null): Promise<boolean>
   changeAudience(accountId: AccountId, machineId: MachineId, person: AccountId, change: AudienceChange): Promise<void>
@@ -335,8 +335,8 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
       return rows.map(toComputer)
     },
 
-    async listFor(accountId, person, managing = false) {
-      const { rows } = await db.query<ListedRow>(
+    async listFor(accountId, person, managing = false, q = db) {
+      const { rows } = await q.query<ListedRow>(
         `select ${COLUMNS}, ${audienceFactsSql('c', '$1')}, ${managing ? managedColumns('$1', '$2', collaborationSql('$1')) : AUDIENCE_COLUMNS}
          from machines_computers c where account_id = $1 and revoked_at is null
          and (${managing ? `coalesce(owner_id, account_id) = $2

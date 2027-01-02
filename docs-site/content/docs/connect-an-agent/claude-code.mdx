@@ -1,0 +1,39 @@
+---
+title: Connect Claude Code
+description: Give Claude Code access to Legan from a project on your computer.
+icon: agent
+waits: connections
+---
+
+Open a terminal in the project where you want Claude Code to use Legan.
+
+## Set it up
+
+<Steps>
+<Step title="Add Legan">
+
+Run this in a terminal.
+
+```bash
+claude mcp add --transport http legan https://mcp.legan.app/mcp
+```
+
+</Step>
+<Step title="Sign in">
+Start `claude` in the same folder. Enter `/mcp`, select **legan** and choose **Authenticate**.
+</Step>
+<Step title="Choose what to share">
+In your browser, [give access in Legan](/connect-an-agent#give-access). Then return to Claude Code and ask “Which Legan projects can you see?”
+</Step>
+</Steps>
+
+## If it doesn't connect
+
+Run `claude mcp get legan` in the same folder. Check the address and read any error under **Issue**. Open `/mcp` again to sign in.
+
+## See also
+
+<Cards>
+<Card title="Levels and limits" href="/connect-an-agent/levels-and-limits" icon="agent">Choose what the agent may do.</Card>
+<Card title="Connected agents" href="/connect-an-agent#change-or-end-access" icon="link">Check actions or disconnect.</Card>
+</Cards>

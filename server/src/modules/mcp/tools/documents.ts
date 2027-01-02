@@ -1,3 +1,104 @@
-import type { Tools } from '../types.ts'
+import { z } from 'zod'
+import { parseId, ToolRefused } from '../../../platform/index.ts'
+import { fenced, lineOf } from '../kinds/facts.ts'
+import { oneLine } from '../names.ts'
+import { MISSING, type Named } from '../scope.ts'
+import type { AgentTool, ToolParts, WriteTool } from '../types.ts'
+import { droppedFacts, editsInput, factsOf, FORMAT, leftOutOf, openLinks } from './text.ts'
 
-export const documentsTools: Tools = () => []
+const id = z.string().min(1).max(128)
+
+const input = {
+  id: id.optional().describe('Left out: a new document.'),
+  revision: z.int().min(0).optional().describe('With id: the one that read gave. If it changed since, nothing is saved.'),
+  project: id.optional().describe('New document: this or issue.'),
+  issue: id.optional().describe('New document: this or project.'),
+  title: z.string().trim().min(1).optional().describe('Needed for a new document.'),
+  text: z.string().optional().describe(`The whole text, with all that should stay, at most 200 KB. ${FORMAT}`),
+  edits: editsInput.optional().describe('Instead of text: made one after another.'),
+  fields: z.never({ error: 'The fields of a template can only be filled in by a person, on the page of the document. Leave fields out.' }).optional(),
+}
+
+type Given = Parameters<WriteTool<typeof input>['write']>[0]
+
+function askedOf({ id: known, revision, project, issue, title, text, edits }: Given): { on: { project: string } | { issue: string } } | { known: string; revision: number } {
+  if (text !== undefined && edits) throw new ToolRefused('Give either text or edits, not both. Nothing was saved.')
+  if (known === undefined) {
+    if (edits || revision !== undefined) throw new ToolRefused('To change a document, give its id. A new document takes a title, a text and a project or an issue.')
+    if (title === undefined || text === undefined) throw new ToolRefused('A new document needs a title and a text.')
+    if (project !== undefined && issue === undefined) return { on: { project } }
+    if (issue !== undefined && project === undefined) return { on: { issue } }
+    throw new ToolRefused('Say where the new document goes: give either project or issue.')
+  }
+  if (parseId('file', known)) throw new ToolRefused('This is a file. Only the text of a document can be changed here, so nothing was saved.')
+  if (project !== undefined || issue !== undefined) throw new ToolRefused('A document that is there stays where it is. Leave project and issue out.')
+  if (revision === undefined) throw new ToolRefused('Read the document first, then give the revision that you read.')
+  if (title === undefined && text === undefined && !edits) throw new ToolRefused('Give a text, edits or a title.')
+  return { known, revision }
+}
+
+const facts = { change: ['created', 'changed', 'unchanged'], version: 'number', ...droppedFacts } as const
+const SAID = { created: 'Made the document', changed: 'Saved the document', unchanged: 'The document already says this, so nothing changed' }
+type Change = keyof typeof SAID
+const isChange = (value: unknown): value is Change => facts.change.some(one => one === value)
+
+export function documentsTools({ platform: { db }, records, documents: { forAgents } }: Pick<ToolParts, 'platform' | 'records' | 'documents'>): readonly AgentTool[] {
+  const save: WriteTool<typeof input> = {
+    name: 'save_document',
+    title: 'Create or change a document',
+    words: 'Make a document in a project or on an issue, or change one. Every save is a version with your name that people can restore. Parts you don’t change keep their comments, pictures and tables. It can’t change decks, files or template fields.',
+    app: 'office', level: 'act', writes: true, destructive: false, idempotent: true,
+    input, facts,
+
+    async write(given, call) {
+      const asked = askedOf(given)
+      const { actor: { workspace, person, agent } } = call
+      const reader = { workspace, person }
+      const [title, words] = [given.title === undefined ? undefined : oneLine(given.title, Infinity), { text: given.text, edits: given.edits }]
+      const saved = (document: string, { dropped }: Awaited<ReturnType<typeof forAgents.draft>>, { change, before, after, version }: Awaited<ReturnType<typeof forAgents.change>>) =>
+        ({ records: [{ kind: 'document', id: document, before, after }], facts: { change, ...(version !== null && { version }), ...factsOf(dropped) } })
+
+      if ('on' in asked) {
+        const draft = await forAgents.draft(reader, null, { title, ...words })
+        const on: Named = 'issue' in asked.on ? { issues: [asked.on.issue] } : { projects: [asked.on.project] }
+        return call.save(async (tx, scope) => {
+          await scope.require(on)
+          const place = await forAgents.placeOf(tx, reader, asked.on)
+          const named: Named = { ...draft.links, issues: [...draft.links.issues, ...(place.issue ? [place.issue] : [])], projects: place.project ? [place.project] : [] }
+          return scope.change(named, async newId => {
+            const document = await newId('documents')
+            return saved(document, draft, await forAgents.create(tx, reader, agent, document, place, draft))
+          })
+        })
+      }
+
+      const { known, revision } = asked
+      const seen = await db.tx(async tx => {
+        const scope = await call.scopeIn(tx)
+        await scope.require({ documents: [known] })
+        return forAgents.open(tx, reader, known, revision, links => openLinks(scope, links))
+      })
+      const draft = await forAgents.draft(reader, seen, { title, ...words })
+      return call.save(async (tx, scope) => {
+        await scope.require({ documents: [known] })
+        await forAgents.hold(tx, reader, known)
+        return scope.change({ ...draft.links, documents: [known, ...draft.links.documents] }, async () => saved(known, draft, await forAgents.change(tx, reader, agent, seen, draft)))
+      })
+    },
+
+    async answer({ records: [record], facts: { change, version, ...others } }, call) {
+      const [row] = await db.tx(async tx => (await call.scopeIn(tx)).list('documents', { ids: record ? [record.id] : [] }))
+      if (!record || !row?.data) throw new ToolRefused(MISSING)
+      const title = oneLine(row.data.title)
+      const outside = records.isOutside({ ...row.data })
+      const hasMoved = row.rev !== record.after
+      const said = `${isChange(change) ? SAID[change] : SAID.changed}${typeof version === 'number' ? `, as version ${version}` : ''}.`
+      const leftOut = leftOutOf(others)
+      return {
+        text: [lineOf('document', { id: row.id }, { own: `revision ${row.rev}` }), fenced(title, outside), said, ...(leftOut.length ? [`Not in the document: ${leftOut.join('; ')}.`] : []), ...(hasMoved ? ['Somebody has changed it since. Read it again before you change it.'] : [])].join('\n'),
+        data: { id: row.id, rev: row.rev, change, ...(version !== undefined && { version }), title, outside, ...(leftOut.length && { left_out: leftOut }), ...(hasMoved && { changed_since: true }) },
+      }
+    },
+  }
+  return [save]
+}

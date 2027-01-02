@@ -27,6 +27,7 @@ function wrongAddresses({ path, text }, products = PRODUCTS) {
   const old = products.flatMap(product => product.oldAddresses).map(hostOf)
   const isRight = ([, link, name, page = '']) => {
     const host = name.toLowerCase()
+    if (path.startsWith('docs/connect-an-agent/') && link === 'https://' && ((host === site && page === '/oauth/authorize') || (host === `mcp.${site}` && page === '/mcp'))) return true
     if (host === site) return path === ADDRESSES || ONLY_THERE.test(page)
     if (old.includes(host)) return path === HISTORY || (path === ADDRESSES && (!link || UNSENT.test(page)))
     return open.includes(host) || OTHER_SITES.includes(host)
