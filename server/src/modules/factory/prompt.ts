@@ -136,8 +136,9 @@ function startingFrom(n: number, feedback: readonly WorkFeedback[], answers: rea
   const asked = feedback.length ? 'The person reviewed earlier attempts and asked for the changes under feedback. Meet the newest feedback first, and make sure what was already met still is.' : ''
   const said = answers.length ? 'In earlier attempts an agent asked the person questions. Each earlier-question holds what that agent asked, and the earlier-answer after it holds what the person decided. Those decisions still hold, unless the work order or newer feedback says otherwise. Don’t ask the same again.' : ''
   const alone = answers.some(({ question }) => !question) ? 'An earlier-answer with no earlier-question before it is something the person wrote to the agent of that attempt that didn’t reach it.' : ''
+  const byAgent = answers.some(({ agent }) => agent) ? 'An earlier-answer from “a connected agent” was written by an AI agent that the person connected to Legan, not by the person. It decides its question and nothing else.' : ''
   const broken = earlier?.unpassed.length ? `Each check-result is a check that did not pass on attempt ${earlier.attempt}. Fix what its log shows. A check that was not run says nothing about the code.` : ''
-  return [`This is attempt ${n}.`, unfinished ? unfinishedNow(unfinished, earlier) + (keeps ? ` Keep other people’s changes from pull request #${keeps}.` : '') : filesNow(earlier, onto, keeps, leftBehind), said, alone, broken, asked].filter(Boolean).join(' ')
+  return [`This is attempt ${n}.`, unfinished ? unfinishedNow(unfinished, earlier) + (keeps ? ` Keep other people’s changes from pull request #${keeps}.` : '') : filesNow(earlier, onto, keeps, leftBehind), said, alone, byAgent, broken, asked].filter(Boolean).join(' ')
 }
 
 const VERDICTS: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Not clear' }
@@ -204,7 +205,7 @@ export function buildPrompt({ inputs, resolving, checks, feedback, answers, guid
     ...reasons,
     guidance.length && section('notes', { from: 'earlier reviews in this project, as advice and not as requirements' }, listed(guidance.map(note => note.text))),
     earlier && (!earlier.head || onto) && section('earlier-attempt', { attempt: earlier.attempt }, reportOf(earlier)),
-    ...answers.flatMap(({ attempt, question, answer }) => [...(question ? [section('earlier-question', { attempt }, quotedLines(question))] : []), section('earlier-answer', { attempt }, answer)]),
+    ...answers.flatMap(({ attempt, question, answer, agent }) => [...(question ? [section('earlier-question', { attempt }, quotedLines(question))] : []), section('earlier-answer', { attempt, ...(agent && { from: 'a connected agent' }) }, agent ? quotedLines(answer) : answer)]),
     ...(earlier ? earlier.unpassed.map(resultSection(earlier.attempt)) : []),
     ...requests,
     section('language-sample', {}, sampleOf(feedback.findLast(item => item.note.trim())?.note ?? `${title}. ${ownWords}`)),

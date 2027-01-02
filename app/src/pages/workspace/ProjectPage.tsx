@@ -5,11 +5,12 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { may } from '../../lib/rights/rights.ts'
-import { getState, uid, useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
+import { newestFirst } from '../../lib/newest/newest.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjectHistory, useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
@@ -22,7 +23,8 @@ import { UpdatesTab } from './Updates.tsx'
 import { ProjectEngagement } from './ProjectEngagement.tsx'
 import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.tsx'
-import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
+import { milestonesAfter, projectChange, setProject } from './projectRules.ts'
+import { deleteProject, projectMoreMenu, projectPickers, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
 
 type Row = ReturnType<typeof useProjects>[number]
 type Tab = 'overview' | 'activity' | 'issues'
@@ -67,7 +69,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
   const ms = p.milestones || []
   const set = (next: Milestone[]) => setProject(p.id, { milestones: next })
   const remove = (milestone: Milestone) => {
-    set(ms.filter(x => x.id !== milestone.id))
+    set(milestonesAfter.removing(ms, milestone.id))
     const undo = rememberMilestone(p.id, ms, milestone)
     toast(`Milestone “${milestone.name}” removed`, {
       onShow: undo.onShow,
@@ -82,7 +84,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
     })
   }
   const add = () => {
-    if (name.trim()) set([...ms, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }])
+    if (name.trim()) set(milestonesAfter.adding(ms, name, date))
     setName(''); setDate(''); setAdding(false)
   }
   return (
@@ -91,12 +93,12 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
         <div key={m.id} className="ws-mrow">
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-mtoggle halo sq" aria-pressed={m.done} aria-label={m.done ? `Mark ${m.name} as not done` : `Mark ${m.name} as done`}
-            onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
+            onClick={() => set(milestonesAfter.toggling(ms, m.id))}>
             <Diamond done={m.done} />
           </button>
           <PillTip name={m.name}>{ref => <span ref={ref} className="ws-mname">{m.name}</span>}</PillTip>
           <span className="ws-mcount">{m.total ? `${Math.round(m.count / m.total * 100)}% of ${m.total}` : ''}</span>
-          <DateButton className="ws-mdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
+          <DateButton className="ws-mdate" value={m.date} onChange={v => set(milestonesAfter.dating(ms, m.id, v))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-mrm" aria-label={'Remove ' + m.name} onClick={() => remove(m)}><Icon name="close" /></button>
         </div>
@@ -249,7 +251,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const issueList = useProjectIssues(p, { active: tab === 'issues' })
   const follows = useStore(s => available('following') && may('subscriptions', 'change', s))
   const who = people.find(x => x.id === meId)?.first || 'Someone'
-  const latest = updates.find(u => u.kind === 'project' && u.target === p.id)
+  const latest = newestFirst(updates).find(u => u.kind === 'project' && u.target === p.id)
   const lead = people.find(x => x.id === p.lead)
   const team = teams.find(t => t.id === p.team)
   const ini = initiatives.find(i => i.id === p.initiative)
@@ -259,9 +261,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const pct = pctOf(p.counts)
   const pick = projectPickers(p, { people, teams, labels, initiatives })
   const set = (changes: Partial<Project>, note?: string) => setProject(p.id, changes, note)
-  const setDate = (field: 'start' | 'target', v: string) => set({ [field]: v }, field === 'target'
-    ? (v ? `${who} set the target to ${v}` : `${who} cleared the target`)
-    : (v ? `${who} set the start date to ${v}` : `${who} cleared the start date`))
+  const setDate = (field: 'start' | 'target', v: string) => set(...projectChange[field](who, v))
   const go = (t: string, write?: string) => navigate(t === 'factory' ? '/factory/' + p.id : '/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
   const del = () => { deleteProject(p.id, { onRestore: () => navigate('/project/' + p.id) }); navigate('/projects') }
   const link = pageLink()
@@ -387,8 +387,8 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   ) : (
     <div className="ws-pmain">
       <IconTile icon="project" color={projectColor(p)} colorId={p.color} label="Choose icon" onColor={color => set({ color })} />
-      <Editable className="ws-ptitle type-title" value={p.name} label="Name" required placeholder="Project name" problemOf={(name, stored) => titleTooLong(name, stored, 'name')} onChange={v => set({ name: v })} />
-      <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
+      <Editable className="ws-ptitle type-title" value={p.name} label="Name" required placeholder="Project name" problemOf={(name, stored) => titleTooLong(name, stored, 'name')} onChange={v => set(...projectChange.name(v))} />
+      <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set(...projectChange.summary(v))} />
       {shown !== 'details' && chips}
 
       <ProjectEngagement p={p} who={who} set={set} />

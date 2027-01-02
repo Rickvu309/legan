@@ -1,9 +1,11 @@
 import { useState, type ComponentProps, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Project, Update } from '../../../../shared/index.ts'
 import { Avatar, Field, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system/index.ts'
+import { AgentMark, Byline } from '../../lib/byline/byline.tsx'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { Health, PROJECT_COLORS } from './common.tsx'
 import { PickMenu, usePick } from './kit/pick.tsx'
+import { describedBy } from './projectRules.ts'
 import { Editor, newBlock } from './documents/index.ts'
 import { whenText } from '../../lib/when.ts'
 
@@ -79,7 +81,7 @@ export function LatestCard({ u, onOpen, health = true }: LatestCardProps) {
     // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="ws-latest" onClick={onOpen}>
       <span className="sr-only">Open updates </span>
-      <header><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span>{whenText(u.date, { day: true })}</span>{health && <span className="wx-hl"><Health value={u.health} gap={8} /></span>}</header>
+      <header>{u.agent ? <><AgentMark size={20} /><b><Byline person={who?.name ?? 'someone'} agent={u.agent} /></b></> : <><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b></>}<span>{whenText(u.date, { day: true })}</span>{health && <span className="wx-hl"><Health value={u.health} gap={8} /></span>}</header>
       <div className="wx-body">{u.lines.map((l, i) => <p key={i}>{l}</p>)}</div>
     </button>
   )
@@ -148,7 +150,7 @@ export function DescriptionEditor({ record, onChange }: DescriptionEditorProps) 
   return (
     <div className="ws-pdesc2">
       <DescriptionBody key={record.id} initial={initial} takesPictures={false} readOnly={!onChange} placeholder={onChange ? 'Add description…' : ''}
-        onChange={blocks => onChange?.({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })} />
+        onChange={blocks => onChange?.(describedBy(blocks))} />
     </div>
   )
 }

@@ -8,7 +8,7 @@ import './tree.css'
 
 const WORDS: Record<DocKind, { title: string; text: string }> = {
   requirement: { title: 'No requirements yet', text: 'A requirement says what the software should do and how you will know it works.' },
-  blueprint: { title: 'No blueprints yet', text: 'A blueprint says how a requirement will be built. You approve it before work starts.' },
+  blueprint: { title: 'No blueprints yet', text: 'A blueprint says how a requirement will be built. It is approved before work starts.' },
 }
 
 const FIRST: SectionWords = { id: 'features', label: 'Requirements', add: 'New requirement', empty: '', hint: 'What the software should do, and how you will know it works.' }

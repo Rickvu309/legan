@@ -109,7 +109,7 @@ function stepFor(facts: HomeFacts, order: WorkOrder): string | undefined {
   if (order.stage === 'accepted' && latestAttempt(facts, order)?.onto) return 'Update the pull request'
   if ((order.stage === 'accepted' || order.stage === 'delivery_failed') && order.repository && !onGitHub(order.repository)) return 'See the branch'
   if (order.line) return LINE_STEPS[order.line.why.kind]
-  if (order.stage === 'ready') return waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'
+  if (order.stage === 'ready') return !order.lineEnded && waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'
   if (order.stage === 'failed' && stoppedByYou(facts, order)) return 'You stopped it. Build it again'
   return needsBuild(facts, order) ? 'Build it again' : STEPS[order.stage]
 }

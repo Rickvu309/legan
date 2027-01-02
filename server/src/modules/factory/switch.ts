@@ -10,6 +10,8 @@ export type SwitchReader = (tx: Tx, accountId: AccountId) => Promise<Refusal | n
 
 const OFF: Refusal = { reason: 'factory_off', error: 'The software factory is off. Turn it on in Settings, Software factory, then try again.' }
 
+export const factoryOff = (): HttpError => new HttpError(403, OFF.reason, OFF.error)
+
 const NOT_OPEN: Refusal = { reason: 'build_not_open', error: 'Building isn’t open for your account yet.' }
 
 const inside = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)

@@ -3,15 +3,15 @@ import { test, type TestContext } from 'node:test'
 import type { WorkOrder } from '../../../../shared/index.ts'
 import { HttpError, newId, type RunId, type Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
-import { identity, type TestSignIn } from '../identity/index.ts'
+import type { TestSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { guarded } from './actions/guarded.ts'
-import { keyOf, type Caller, type Touched } from './actor.ts'
-import { factory, type Actor, type FactoryHandle } from './index.ts'
+import { keyOf, type AgentBuilder, type Builder, type Caller, type Touched } from './actor.ts'
+import type { FactoryHandle } from './index.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
-import { createStore, type FactoryStore } from './store.ts'
+import { createStore } from './store.ts'
 import { setupBuilds } from './testing/builds.ts'
+import { withHandle } from './testing/handle.ts'
 
 const REPO = 'github.com/kestrel/client-portal'
 const REFUSED = { code: 'connection_ended' }
@@ -19,24 +19,6 @@ const spec = (requestId: string, title = 'Remind clients') => ({ requestId, proj
 
 const refuse = () => {
   throw new HttpError(403, 'connection_ended', 'This connection has ended.')
-}
-
-async function withHandle<T>(t: TestContext, make: () => Promise<T>): Promise<T & { handle: FactoryHandle; store: FactoryStore; records: WorkspaceHandle }> {
-  let handle: FactoryHandle | undefined
-  let store: FactoryStore | undefined
-  let records: WorkspaceHandle | undefined
-  const start = factory.start.bind(factory)
-  t.mock.method(factory, 'start', (...args: Parameters<typeof start>) => {
-    const started = start(...args)
-    handle = started
-    const [platform, use] = args
-    records = use(workspace)
-    store = createStore(platform, records, use(identity).opensOwn)
-    return started
-  })
-  const bench = await make()
-  assert.ok(handle && store && records)
-  return { ...bench, handle, store, records }
 }
 
 const still = async (tx: Tx) => {
@@ -50,8 +32,8 @@ async function connected(t: TestContext) {
   const { db } = bench.platform
   await db.query('create table connection (open boolean not null)')
   await db.query('insert into connection values (true)')
-  const agentOf = (id: string, name = 'Claude Code', person = who.accountId): Caller & Actor => ({ workspace: who.accountId, person, agent: { id, name }, still })
-  const page: Actor = { workspace: who.accountId, person: who.accountId }
+  const agentOf = (id: string, name = 'Claude Code', person = who.accountId): AgentBuilder => ({ workspace: who.accountId, person, agent: { id, name }, still, mayBuild: async () => {} })
+  const page: Builder = { workspace: who.accountId, person: who.accountId }
   const settle = async () => assert.equal((await bench.request('/api/auth/workspace', { method: 'POST', headers: who.headers, body: JSON.stringify({ name: 'Kestrel', slug: 'kestrel' }) })).status, 201)
   const kept = async () => (await db.query<{ n: string }>('select count(*) as n from factory_requests')).rows[0]?.n
   return { ...bench, who, page, agentOf, settle, kept, plan: bench.handle.plan, agent: agentOf('one') }
@@ -62,7 +44,7 @@ type Connected = Awaited<ReturnType<typeof connected>>
 async function planned({ plan, page, marks, who }: Connected) {
   const requirement = await plan.createRequirement(page, { ...spec('requirement'), criteria: CRITERIA })
   const blueprint = await plan.createBlueprint(page, { ...spec('blueprint'), requirements: [requirement.id] })
-  const approve = async (actor: Actor, requestId: string) => plan.approveBlueprint(actor, blueprint.id, { requestId, marks: await marks(who, blueprint.id) })
+  const approve = async (actor: Builder, requestId: string) => plan.approveBlueprint(actor, blueprint.id, { requestId, marks: await marks(who, blueprint.id) })
   await approve(page, 'approve')
   const order = await plan.createWorkOrder(page, { ...spec('order'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO })
   const other = await plan.createWorkOrder(page, spec('other'))
@@ -89,6 +71,64 @@ test('a requirement goes to a ready work order by calls from code, and the pages
   for (const move of ['ready', 'draft', 'cancel', 'reopen', 'ready'] as const) stages.push((await plan.moveWorkOrder(agent, id, move, { requestId: `m${stages.length}` })).stage)
   assert.deepEqual(stages, ['ready', 'draft', 'canceled', 'draft', 'ready'])
   assert.deepEqual((await s.record(who, 'workOrders', id))?.data?.['stage'], 'ready')
+})
+
+test('a version that a move, a link or a pin names must be the one there is, and none is asked of the page', async t => {
+  const s = await connected(t)
+  const { order, other, blueprint } = await planned(s)
+  const steps = {
+    ready: (requestId: string, version?: number) => s.plan.moveWorkOrder(s.agent, order.id, 'ready', { requestId, version }),
+    link: (requestId: string, version?: number) => s.plan.linkWorkOrder(s.agent, order.id, { requestId, version, blockedBy: [other.id] }),
+    pin: (requestId: string, version?: number) => s.plan.pinWorkOrder(s.agent, order.id, { requestId, version, blueprint: blueprint.id, revision: 1 }),
+  }
+  for (const [name, step] of Object.entries(steps)) {
+    await assert.rejects(step(`${name}-old`, 99), { status: 409, code: 'record_changed' }, name)
+    await step(`${name}-now`, (await s.record(s.who, 'workOrders', order.id))?.rev)
+    await step(`${name}-page`)
+  }
+})
+
+test('a parent that a connection gives a new requirement or blueprint is in the same project, and the page is not asked', async t => {
+  const s = await connected(t)
+  await s.sync(s.who, { mutationId: 'far', collection: 'projects', id: 'far', op: 'put', data: { id: 'far', name: 'Far' } })
+  const far = [await s.plan.createRequirement(s.page, { ...spec('far-r'), project: 'far' }), await s.plan.createBlueprint(s.page, { ...spec('far-b'), project: 'far' })] as const
+  for (const parent of [far[0].id, 'nowhere']) await assert.rejects(s.plan.createRequirement(s.agent, { ...spec(`r-${parent}`), parent }), { status: 422, code: 'link_not_found' })
+  for (const parent of [far[1].id, 'nowhere']) await assert.rejects(s.plan.createBlueprint(s.agent, { ...spec(`b-${parent}`), parent }), { status: 422, code: 'link_not_found' })
+  assert.equal((await s.plan.createRequirement(s.agent, { ...spec('near'), project: 'far', parent: far[0].id })).parent, far[0].id)
+  assert.equal((await s.plan.createRequirement(s.page, { ...spec('page-r'), parent: 'nowhere' })).parent, 'nowhere')
+  assert.equal((await s.plan.createBlueprint(s.page, { ...spec('page-b'), parent: 'nowhere' })).parent, 'nowhere')
+})
+
+test('a person accepts an old suggestion whose parent is gone', async t => {
+  const s = await connected(t)
+  const at = s.platform.clock.now().toISOString()
+  for (const [kind, collection] of [['requirement', 'requirements'], ['blueprint', 'blueprints']] as const) {
+    const record = { title: 'Old', body: BODY, criteria: [], section: 'features', parent: 'gone' }
+    const [put] = await s.records.mutate<string>(s.who.accountId, 'server:factory', [{ mutationId: `factory:${kind}`, collection: 'factorySuggestions', id: `sug_${kind}`, op: 'put', data: { project: 'portal', session: null, run: null, kind, of: null, why: 'It was missing.', state: 'open', record, changes: [], made: null, at, updatedAt: at, decidedAt: null } }])
+    assert.equal(put?.status, 'applied')
+    const [answer] = await s.handle.suggest.accept(s.page, { requestId: `accept-${kind}`, items: [{ suggestion: `sug_${kind}` }] })
+    assert.equal(answer?.outcome, 'accepted', JSON.stringify(answer))
+    assert.equal((await s.record(s.who, collection, answer.record?.id ?? ''))?.data?.['parent'], 'gone')
+  }
+})
+
+test('the approval of an agent does not make the words of an agent known, and the approval of a person does', async t => {
+  const s = await connected(t)
+  const step = 'Mark the seventh invoice as paid, then run the job by hand.'
+  const body = [{ id: 'b', type: 'p' as const, text: step }]
+  const requirement = await s.plan.createRequirement(s.agent, { ...spec('r'), body, criteria: CRITERIA })
+  const blueprint = await s.plan.createBlueprint(s.page, { ...spec('b'), requirements: [requirement.id] })
+  assert.equal((await s.call(s.who, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'Seventh', preconditions: '', steps: [{ id: 's1', action: step, expected: '' }], requirement: null, criterion: null })).status, 200)
+  const approve = async (actor: Builder, requestId: string) => {
+    s.platform.clock.advance(1_000)
+    return s.plan.approveBlueprint(actor, blueprint.id, { requestId, marks: await s.marks(s.who, blueprint.id) })
+  }
+  const repeat = (requestId: string) => s.plan.createWorkOrder(s.agent, { ...spec(requestId), body })
+  await approve(s.agent, 'by-agent')
+  await assert.rejects(repeat('one'), { status: 422, code: 'test_case_copied' })
+  await change(s, s.who, blueprint.id, 'Second')
+  await approve(s.page, 'by-person')
+  assert.deepEqual((await repeat('two')).body, body)
 })
 
 test('a call from code meets the same rules for its input and the same switch as the page', async t => {
@@ -132,7 +172,7 @@ test('a call from code is let in exactly when the page would be, and anyone else
   const members = membersFor(db, home)
   await members.allowSeveral()
   const reads = guarded(s.store, { title: async (_tx: Tx, _caller: Caller, id: string) => `read ${id}` })
-  const steps: Record<string, (actor: Caller & Actor, requestId: string) => Promise<unknown>> = {
+  const steps: Record<string, (actor: AgentBuilder, requestId: string) => Promise<unknown>> = {
     createRequirement: (actor, requestId) => s.plan.createRequirement(actor, spec(requestId)),
     createBlueprint: (actor, requestId) => s.plan.createBlueprint(actor, spec(requestId)),
     approveBlueprint: (actor, requestId) => s.plan.approveBlueprint(actor, p.blueprint.id, { requestId, marks }),
@@ -302,7 +342,7 @@ test('each planning step tells its caller from code which records it changed, al
   const { plan, who } = s
   const { db } = s.platform
   const told: (readonly Touched[] | null)[] = []
-  const caller: Actor = { workspace: who.accountId, person: who.accountId, agent: { id: 'one', name: 'Claude Code' }, still, done: async (_tx, touched) => void told.push(touched) }
+  const caller: AgentBuilder = { workspace: who.accountId, person: who.accountId, agent: { id: 'one', name: 'Claude Code' }, still, mayBuild: async () => {}, done: async (_tx, touched) => void told.push(touched) }
   const twice = async <T extends { id: string }>(step: () => Promise<T>): Promise<T> => {
     const made = await step()
     assert.deepEqual(await step(), made)
@@ -339,7 +379,7 @@ test('each planning step tells its caller from code which records it changed, al
     assert.equal(await revOf('workOrders', order.id), ++rev)
   }
   await twice(() => plan.moveWorkOrder(caller, order.id, 'reopen', { requestId: 'again' }))
-  assert.deepEqual(last, [])
+  assert.deepEqual(last, [{ kind: 'work_order', id: order.id, before: rev, after: rev }])
   await db.query('update factory_requests set touched = null')
   await plan.moveWorkOrder(caller, order.id, 'reopen', { requestId: 'again' })
   assert.deepEqual(told, [null])
@@ -351,7 +391,7 @@ test('what a caller is told commits with the change or not at all', async t => {
   const caller = { ...s.agent, done: async (_tx: Tx, touched: readonly Touched[] | null) => {
     id = touched?.[0]?.id ?? ''
     refuse()
-  } } as Actor
+  } } as AgentBuilder
   await assert.rejects(s.plan.createRequirement(caller, spec('one')), REFUSED)
   assert.match(id, /^rqm_/)
   assert.deepEqual([await s.kept(), await s.record(s.who, 'requirements', id)], ['0', undefined])
@@ -431,7 +471,7 @@ test('canceling stops the build also when the connection ends right after the ch
   const [build] = await s.desk.claim()
   assert.ok(build)
   let looks = 0
-  const actor: Actor = { workspace: s.person.accountId, person: s.person.accountId, agent: { id: 'one', name: 'Claude Code' }, still: async () => (++looks > 1 ? refuse() : undefined) }
+  const actor: AgentBuilder = { workspace: s.person.accountId, person: s.person.accountId, agent: { id: 'one', name: 'Claude Code' }, mayBuild: async () => {}, still: async () => (++looks > 1 ? refuse() : undefined) }
   const order: WorkOrder = await s.handle.plan.moveWorkOrder(actor, s.id, 'cancel', { requestId: 'cancel' })
   assert.deepEqual([order.stage, looks], ['canceled', 1])
   assert.equal((await s.runs.get(s.person.accountId, build.id as RunId))?.stopRequested, true)

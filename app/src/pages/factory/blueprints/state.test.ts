@@ -47,7 +47,7 @@ test('a requirement frozen again by another blueprint still shows as changed her
   const mark = markOf(later)
   const state = blueprintState(blueprint, [{ ...later, revision: 2, revisionMark: mark }], [...kept, { id: 'r1:2', mark }])
   assert.deepEqual([state.state, state.moved.map(r => r.words)], ['edited', ['Edited since revision 1']])
-  assert.equal(changedSentence(state, 1), 'REQ-1 changed since you approved this. Work orders keep using the approved revisions until you approve again.')
+  assert.equal(changedSentence(state, 1), 'REQ-1 changed since this was approved. Work orders keep using the approved revisions until you approve again.')
 })
 
 test('an approved revision that is not here never counts as approved', () => {
