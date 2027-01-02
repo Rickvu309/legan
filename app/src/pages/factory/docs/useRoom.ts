@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
+import { watchSize } from '../../../design-system/index.ts'
 
 export const TEXT = 600
 export const GUTTER = 64
@@ -17,14 +18,10 @@ export function useRoom(row: RefObject<HTMLElement | null>): Room {
   useLayoutEffect(() => {
     const el = row.current
     if (!el) return
-    const measure = () => setRoom(now => {
+    return watchSize(el, () => setRoom(now => {
       const next = roomFor(el.clientWidth)
       return next.room === now.room ? now : next
-    })
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => observer.disconnect()
+    }))
   }, [row])
   return room
 }

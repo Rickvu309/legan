@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { MenuItem } from '../../../../overlays/Menu/Menu.tsx'
 import { planFold, type FoldWidths } from './fold.ts'
+import { afterRemeasure } from '../../../../hooks/useBoxWidth.ts'
 
 export const STOP = 'data-toolbar-stop'
 
@@ -112,6 +113,7 @@ export function createBar(root: RefObject<HTMLElement | null>, more: RefObject<H
       settle()
       const width = new ResizeObserver(fold)
       width.observe(bar)
+      const forget = afterRemeasure(fold)
       contents = new ResizeObserver(() => {
         cancelAnimationFrame(frame)
         frame = requestAnimationFrame(() => { sizes = null; fold() })
@@ -121,6 +123,7 @@ export function createBar(root: RefObject<HTMLElement | null>, more: RefObject<H
       return () => {
         cancelAnimationFrame(frame)
         width.disconnect()
+        forget()
         contents?.disconnect()
         contents = null
       }

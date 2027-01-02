@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance, safeInsets } from '../../design-system/index.ts'
+import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, remeasureSizes, toast, useArrived, useEdgeResize, usePopover, useToastClearance, safeInsets } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -258,6 +258,7 @@ function useDock(open: boolean) {
   useLayoutEffect(() => {
     const root = document.documentElement
     root.toggleAttribute('data-agent-docked', open)
+    remeasureSizes()
     return () => root.removeAttribute('data-agent-docked')
   }, [open])
 }
@@ -300,6 +301,7 @@ function DockEdge() {
     if (width === null) return undefined
     const { style } = document.documentElement
     style.setProperty('--agent-width', `${width}px`)
+    remeasureSizes()
     return () => { style.removeProperty('--agent-width') }
   }, [width])
   return room !== null && room > DOCK.min ? <div {...handle} /> : null
