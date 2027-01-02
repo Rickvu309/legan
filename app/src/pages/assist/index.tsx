@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { canStartWork, canUseTools, hostedRuns, issuesMoved, markSeen, startWork, stopWork } from './sessions.ts'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.ts'
 import { actions } from '../../shell/actions.ts'
+import { officeOpen } from '../../lib/available.ts'
 import { navigate, useRoute } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
 import { openNewChat } from './work/newChat.ts'
 import { useHotkey } from '../../design-system/index.ts'
 import './icons.ts'
@@ -57,6 +59,7 @@ actions.SessionBody = SessionBody
 export function Host() {
   const [cmd, setCmd] = useState(false)
   const { path } = useRoute()
+  const office = useStore(officeOpen)
   useConversationAtStart()
   useEffect(() => {
     actions.commandMenu = () => setCmd(true)
@@ -64,7 +67,7 @@ export function Host() {
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
-  useHotkey('c', () => (path === '/work' || path.startsWith('/work/') ? openNewChat() : actions.newIssue?.()))
+  useHotkey('c', () => (path === '/work' || path.startsWith('/work/') ? openNewChat() : actions.newIssue?.()), { enabled: office })
   return (
     <>
       <AgentPanel path={path} />

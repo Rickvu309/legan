@@ -12,6 +12,7 @@ import { actions } from '../../../shell/actions.ts'
 import { headlineOf, type Headline } from '../headline.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { runningNow } from '../jobs.ts'
+import { useWorkPlace } from '../workPlace.ts'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useHomeHub, useIsJoined, useMyComputers, useMySetup } from '../mine.ts'
 import { computerPath } from '../moved.ts'
@@ -32,7 +33,6 @@ const MY_COMPUTERS = 'My computers'
 const MY_AI = 'My AI'
 const ALL_JOBS = 'What happened'
 const TOKENS = 'Tokens'
-const OFFICE = '/workspace'
 
 function toSection(name: string) {
   const title = document.querySelector<HTMLElement>(`.hubt-below section[aria-label="${name}"] h2`)
@@ -125,6 +125,7 @@ function Nobody({ room, headline: { title, text }, shared }: { room: Room; headl
   const layout = emptyPlaces(room)
   const sharedOnline = shared.some(computer => computer.status === 'online')
   const hasShared = shared.length > 0
+  const work = useWorkPlace()
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined}>
@@ -132,7 +133,7 @@ function Nobody({ room, headline: { title, text }, shared }: { room: Room; headl
           <div className="hubt-news">
             <p>{hasShared ? 'Run work on the shared computers below, or add your own computer for private work.' : text} <a className="s-learn" href={docsUrl('connectComputer')} target="_blank" rel="noreferrer">Learn more</a></p>
             <div className="hubt-news-acts">
-              {hasShared && <Button kind="primary" icon="openOut" to={OFFICE}>Open Office</Button>}
+              {hasShared && <Button kind="primary" icon="openOut" to={work.to}>Open {work.name}</Button>}
               <Button kind={hasShared ? 'secondary' : 'primary'} onClick={() => actions.addComputer?.()}>Add computer</Button>
               {!hasShared && <span className="hubt-trust-inline"><Icon name="shield" size={13} />Sign-ins stay on your computer</span>}
             </div>

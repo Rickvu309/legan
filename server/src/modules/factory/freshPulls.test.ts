@@ -164,6 +164,17 @@ test('nothing is asked while the computer is offline or paused, the Factory is o
   assert.deepEqual(await t.quiet(), ['queued'])
 })
 
+test('while building is open to everybody, an account that no list names is asked for and may build', async () => {
+  const t = await pulls()
+  t.mayBuild(t.person, false)
+  const mayBuild = async () => (await t.call<{ mayBuild: boolean }>(t.person, 'GET', '/factory')).body.mayBuild
+  assert.equal(await mayBuild(), false)
+  t.platform.config.factoryBuilders = 'all'
+  assert.equal(await mayBuild(), true)
+  const [run] = await t.after(30)
+  assert.equal(run?.work?.action === 'deliver' && run.work.quiet, true)
+})
+
 test('a computer that was asleep for a day gets one check, not one for each time', async () => {
   const t = await pulls()
   await t.after(29)
@@ -368,10 +379,12 @@ test('one round asks at most three for an account, the oldest first, and a sleep
   assert.deepEqual(rows.map(row => row.order_id), ['asleep-0', 'asleep-1', 'asleep-2', 'awake-0', 'awake-1', 'awake-2'])
   await s.platform.db.query(`insert into factory_pulls (account_id, order_id, delivery, machine, next_at, soon_until, until) select 'acct_' || i % 50, 'wor_' || i, 'd', 'm', case when i <= 1000 then $1::timestamptz + (i % 30 - 1) * interval '1 minute' end, $1, $1 from generate_series(1, 20000) i`, [now])
   await s.platform.db.query('analyze factory_pulls')
-  const plan = (await s.platform.db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${DUE}`, [now, Array.from({ length: 50 }, (_, i) => `acct_${i}`)])).rows.map(row => row['QUERY PLAN']).join('\n')
-  t.diagnostic(plan)
-  assert.match(plan, /factory_pulls_due/)
-  assert.doesNotMatch(plan, /Seq Scan/)
+  for (const builders of [Array.from({ length: 50 }, (_, i) => `acct_${i}`), null]) {
+    const plan = (await s.platform.db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${DUE}`, [now, builders])).rows.map(row => row['QUERY PLAN']).join('\n')
+    t.diagnostic(plan)
+    assert.match(plan, /factory_pulls_due/)
+    assert.doesNotMatch(plan, /Seq Scan/)
+  }
 })
 
 test('four open pull requests of one account are asked three in the first round and one in the next', async () => {
@@ -480,6 +493,19 @@ test('pull requests that were open before the server could ask are taken up once
   await t.answer(run, { state: 'merged' })
   await t.db.query('delete from factory_pulls')
   await restart()
+  assert.equal(await t.row(), undefined)
+})
+
+test('while building is open to everybody, earlier pull requests are taken up once', async () => {
+  const t = await pulls()
+  await t.db.query('delete from factory_pulls')
+  const jobs: Job[] = []
+  const again = await setup(undefined, { database: t.platform.database, start: t.clock.now(), every: (ms, job) => void jobs.push({ ms, job }) })
+  again.platform.config.factoryBuilders = 'all'
+  await roundOf(jobs)()
+  assert.equal(await t.minutesLeft(), 30)
+  await t.db.query('delete from factory_pulls')
+  await roundOf(jobs)()
   assert.equal(await t.row(), undefined)
 })
 

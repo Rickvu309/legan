@@ -6,7 +6,7 @@ import { FACTORY_ACCESS_LOST, type RunView } from '../runs/index.ts'
 import { workStillOpen } from './access.ts'
 import type { Factory, Lane } from './context.ts'
 import { keepFits, lacksPair, openResults, ownFits, pairWith, sayWait, type OpenResult } from './fits.ts'
-import { createSwitch } from './switch.ts'
+import { buildersOrAll, createSwitch } from './switch.ts'
 
 const LOOK_EVERY_MS = 60_000
 const AGAIN_MS = 5 * 60_000
@@ -307,7 +307,7 @@ export function createCompares(factory: Factory): Lane {
     if (looking || platform.shutdown.aborted) return
     looking = true
     try {
-      const { rows } = await db.query<Row>('select * from factory_compares where account_id = any($1) and (run is not null or due_at <= $2) order by due_at, repository, machine', [[...config.factoryBuilders], clock.now()])
+      const { rows } = await db.query<Row>('select * from factory_compares where ($1::text[] is null or account_id = any($1)) and (run is not null or due_at <= $2) order by due_at, repository, machine', [buildersOrAll(config), clock.now()])
       for (const [accountId, due] of Map.groupBy(rows, row => row.account_id)) await lookAt(accountId, due)
     } catch (error) {
       log.warn('factory.compares_failed', { error })

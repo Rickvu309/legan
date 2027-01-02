@@ -1647,6 +1647,7 @@ async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage
   const sent: [string, string][] = []
   const left: string[] = []
   const invitations = { open: true, failures: 0 }
+  const closed = new Set<string>()
   const started = await startRemote({
     ...browser, ...more, storage, EventSource: server.EventSource, leave: path => left.push(path),
     fetch: async (url, init) => {
@@ -1669,14 +1670,14 @@ async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage
           invitations.failures--
           return response(503)
         }
-        return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace, invites: invitations.open && workspace.role === 'Admin' })
+        return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace, invites: invitations.open && workspace.role === 'Admin', ...(closed.has(id) && { officeClosed: true }) })
       }
       if (url.endsWith('/sync/mutations')) sent.push([id, String(init.body)])
       return server.fetch(url, init)
     },
   })
   assert.equal(started.state, 'signed-in')
-  return { ...browser, sent, left, invitations, client: clientOf(started), stop: () => clientOf(started).stop() }
+  return { ...browser, sent, left, invitations, closed, client: clientOf(started), stop: () => clientOf(started).stop() }
 }
 
 test('a named page lists memberships with the role and current workspace for this tab', async () => {
@@ -2127,6 +2128,26 @@ test('a roster change refreshes the reader’s role and invitation permission fr
     show('Member')
     await becomes(access, ['Member', false], { within: 500 })
     assert.deepEqual(page.left, [])
+  } finally {
+    page.stop()
+  }
+})
+
+test('a page learns from the server whether Office is closed in its workspace, and again when access is checked, also for a Member', async () => {
+  const profile = fresh().people[0]!
+  const page = await joinedPage('/shared-law', memoryStorage())
+  try {
+    const check = () => update({ people: [{ ...profile, id: 'acct_1', role: 'Admin' }] })
+    assert.deepEqual([getState().workspace.role, getState().officeClosed], ['Member', false])
+    page.closed.add('acct_1')
+    check()
+    await becomes(() => getState().officeClosed, false, { stays: 30 })
+    page.closed.add('acct_2')
+    check()
+    await becomes(() => getState().officeClosed, true, { within: 500 })
+    page.closed.clear()
+    check()
+    await becomes(() => getState().officeClosed, false, { within: 500 })
   } finally {
     page.stop()
   }

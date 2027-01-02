@@ -10,9 +10,10 @@ import { savedBy, whenSaved } from '../../lib/saved/saved.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
 import { availableTeam, teamRights, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
-import { available } from '../../lib/available.ts'
+import { available, mayShow } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
 import { actions } from '../../shell/actions.ts'
+import { teamPath } from './teamPath.ts'
 import { joinTeam, startTeam } from './teamChanges.ts'
 import { teamKey } from './teamKey.ts'
 import { changeVisibility, staysOpen } from './teamVisibility.ts'
@@ -81,7 +82,7 @@ const MEMBERSHIP = [
 function teamMenu(team: Team, me: string, role: Parameters<typeof teamRights>[2], privacy: boolean) {
   const rights = teamRights(team, me, role)
   const open = [
-    ...team.archived ? [] : [{ id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + team.id) }],
+    ...team.archived || !mayShow(getState(), '/team/' + team.id) ? [] : [{ id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + team.id) }],
     { id: 'settings', label: 'Team settings', icon: 'gear', onSelect: () => navigate('/settings/teams/' + team.id) },
   ]
   if (!rights.manage) return open
@@ -166,7 +167,7 @@ export function Teams() {
             groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member)!.label, rows: shown,
               open: !closed, onToggle: () => setClosed(c => !c) }]}
             rowActions={team => teamMenu(team, me.id, role, privacy)}
-            onRowClick={team => navigate(team.archived ? '/settings/teams/' + team.id : '/team/' + team.id)} />
+            onRowClick={team => navigate(team.archived ? '/settings/teams/' + team.id : teamPath(getState(), team.id))} />
         ) : q.trim() ? (
           <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
         ) : member === 'archived' ? (
@@ -218,7 +219,7 @@ function NewTeam({ close }: { close: () => void }) {
     insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: stamped('Today') })
     update(s => startTeam(s, id, members))
     close()
-    toast(`Created ${name.trim()}`, { action: 'Open', onAction: () => navigate('/team/' + id) })
+    toast(`Created ${name.trim()}`, { action: 'Open', onAction: () => navigate(teamPath(getState(), id)) })
   }
   return (
     <FormDialog title="New team" onClose={close} width={516} top={165} submitLabel="Create team" onSubmit={create}>

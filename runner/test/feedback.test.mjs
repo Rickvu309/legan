@@ -95,6 +95,34 @@ test('an unresolved thread keeps its replies in order, and a resolved one is lef
   readsOnly(hub.read().calls)
 })
 
+const asked = (id, body) => review(id, body, { state: 'CHANGES_REQUESTED' })
+
+async function listedOf(t, reviews) {
+  const event = await ask(use(t, [identity(), page({ reviews })], noChecks))
+  assert.equal(event.type, 'done', JSON.stringify(event))
+  return event.feedback.comments.map(item => [item.id, item.state ?? '', item.text])
+}
+
+test('a request for changes stays listed after its author replies to a thread', async t => {
+  assert.deepEqual(await listedOf(t, [asked(1, 'handle the empty list'), review(2, '')]), [['1', 'changes_requested', 'handle the empty list']])
+})
+
+test('comment reviews are listed beside the same person\u2019s request for changes', async t => {
+  assert.deepEqual(await listedOf(t, [asked(1, 'handle the empty list'), review(2, 'and the long list'), review(3, 'one more thing')]), [
+    ['3', 'commented', 'one more thing'],
+    ['2', 'commented', 'and the long list'],
+    ['1', 'changes_requested', 'handle the empty list'],
+  ])
+})
+
+for (const state of ['APPROVED', 'DISMISSED']) test(`a later ${state} review takes the request for changes off the list, also after a reply`, async t => {
+  assert.deepEqual(await listedOf(t, [asked(1, 'handle the empty list'), review(2, '', { state }), review(3, '')]), [])
+})
+
+test('only the newest of two requests for changes from one person is listed', async t => {
+  assert.deepEqual(await listedOf(t, [asked(1, 'first request'), asked(2, 'second request')]), [['2', 'changes_requested', 'second request']])
+})
+
 test('a hidden comment, invisible characters and a token never arrive, including from a log', async t => {
   const hub = use(t, [identity(), page({ notes: [
     note(1, `visible <!-- ${TOKEN} hidden --> hel\u200Blo\u202E\u{E0001} ${SPLIT}`),

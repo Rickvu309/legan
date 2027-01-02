@@ -26,7 +26,7 @@ import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending 
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
-import { available } from '../../lib/available.ts'
+import { available, officeOpen } from '../../lib/available.ts'
 import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
@@ -98,6 +98,7 @@ export function openAgentPanel(prompt?: string, context?: Context, typedByPerson
   const state = getState()
   const place = chatPlace(context?.type, getRoute().path, state, actions.factoryAgent)
   if (place) return openInFactory(place, prompt, context)
+  if (!officeOpen(state)) return false
   return openTalk(prompt, context) || openChat(prompt, context)
 }
 
