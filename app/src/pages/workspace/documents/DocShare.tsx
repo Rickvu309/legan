@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import type { DocAccess, Person } from '../../../../../shared/index.ts'
-import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, findsIn, openDialog, toast } from '../../../design-system/index.ts'
+import { Avatar, Button, Dialog, Icon, Input, Popover, Stack, Text, WorkspaceAvatar, copyWithToast, findsIn, openDialog, toast } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { accessOf } from '../../../lib/access/access.ts'
@@ -94,8 +94,10 @@ function ShareBody({ id }: BodyProps) {
             <div key={o.person?.id || o.email} id={`${listId}-${i}`} ref={i === active ? highlighted : undefined} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
               onMouseMove={e => { if ((chosen === null || i !== active) && (e.movementX || e.movementY)) setChosen(keys[i]!) }} onMouseDown={e => { e.preventDefault(); add(o) }}>
               <Avatar person={o.person || { name: o.email, initials: '@' }} size={16} />
-              <span className="wx-n">{o.person ? o.person.name : `Invite ${o.email}`}</span>
-              {o.person && <small title={o.person.email}>{o.person.email}</small>}
+              <Stack as="span" gap={0}>
+                <Text weight="normal">{o.person ? o.person.name : `Invite ${o.email}`}</Text>
+                {o.person?.email && <Text variant="caption" tone="muted">{o.person.email}</Text>}
+              </Stack>
             </div>
           ))}
         </div>
@@ -116,9 +118,11 @@ function ShareBody({ id }: BodyProps) {
           })}
           {from && self && <div className="ws-sp-row ws-sp-from">
             <Avatar person={self} size={16} />
-            <span className="wx-n">{self.name}</span>
-            <small>{from}</small>
-            <span className="ws-sp-role wx-static">{short(documentRole(doc, { me, alone: false }) ?? '')}</span>
+            <Stack as="span" gap={0.5} fullWidth>
+              <Text weight="normal">{self.name}</Text>
+              <Text variant="caption" tone="muted">{from}</Text>
+            </Stack>
+            <span className="ws-sp-role wx-static">{documentRole(doc, { me, alone: false })}</span>
           </div>}
           {shareable && manage && <div className="ws-sp-h">General access</div>}
           {shareable && manage && <div className="ws-sp-row">

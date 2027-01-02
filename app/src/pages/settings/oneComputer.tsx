@@ -25,7 +25,7 @@ import { Readable } from './readable.tsx'
 import { InRouter } from './computers.tsx'
 import { failureOf } from './remoteChannels.ts'
 import { WhoItsFor } from './sharing.tsx'
-import { aiWords, detailsMine, isShared, listLine } from './sharingFacts.ts'
+import { aiWords, detailsMine, isShared, listLine, sharedStatus } from './sharingFacts.ts'
 
 const NONE: Computer[] = []
 const SHOWN_REPOS = 10
@@ -382,7 +382,7 @@ function SharedComputer({ computer, crumbs, list }: { computer: Computer; crumbs
   const { jobs, leaves } = use(ComputersPlace)
   const line = listLine(computer.audience)
   return (
-    <Page title={computer.name} crumbs={crumbs} sub={[line && `${line}.`, computer.status === 'online' ? 'Online.' : 'Offline.'].filter(Boolean).join(' ')}>
+    <Page title={computer.name} crumbs={crumbs} sub={[line && `${line}.`, `${sharedStatus(computer)}.`].filter(Boolean).join(' ')}>
       <SharedUse computer={computer} />
       <WhoItsFor computer={computer} />
       {jobs?.(computer.id, rows => <SettingsSection className="s-section" title={computer.status === 'online' ? 'Running now' : 'Waiting for this computer'}><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}

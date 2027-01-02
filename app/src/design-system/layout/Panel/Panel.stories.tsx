@@ -164,7 +164,7 @@ const meta = {
   component: Panel,
   args: { title: 'Issues', onCreate: fn(), onOpen: fn() },
   argTypes: {
-    title: { control: 'text', description: 'Header title. Pass Crumbs for a nested page.' },
+    title: { control: 'text', description: 'Header title. Pass Crumbs for a nested page. Linked crumbs have at least a 24px target height.' },
     actions: { control: false, description: 'Controls at the end of the header, such as New issue.' },
     toolbar: { control: false, description: 'Optional 44px row for tabs, Filter and Display.' },
     as: { control: false, description: 'Landmark element. Use main once per page; use section for a nested or repeated panel.' },
@@ -282,6 +282,7 @@ export const BreadcrumbFocusBox: Story = {
     for (let i = 0; i < 10 && document.activeElement !== team; i++) await userEvent.tab()
     await expect(team).toHaveFocus()
     const ring = team.getBoundingClientRect(), words = text(team)
+    await expect(ring.height).toBeGreaterThanOrEqual(24)
     await expect(ring.left <= words.left - 4 && ring.right >= words.right + 4, 'the focus ring box is at least 4px wider than the text on each side: ' + [ring.left, words.left, words.right, ring.right].join(' ')).toBe(true)
     await expect(getComputedStyle(team).borderRadius, 'the focus ring box is rounded like a menu item').toBe(getComputedStyle(document.documentElement).getPropertyValue('--r-item').trim())
     const long = c.getByRole('link', { name: /Spring launch/ })
