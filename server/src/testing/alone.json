@@ -16,6 +16,8 @@
   "GET /factory": "67aeb107d9e32258",
   "GET /files/:id": "44ab9d4baaed1826",
   "GET /files/:id/text": "39d556716d2b93d3",
+  "GET /grants": "c6d7ed0079e532dd",
+  "GET /grants/connections": "ed1f93ae38561c84",
   "GET /machines": "3c3184edb0368aaa",
   "GET /machines/left": "51edf2c2317414c8",
   "GET /machines/targets": "7322986a5ecc87bc",

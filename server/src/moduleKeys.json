@@ -103,15 +103,15 @@
   "factory/githubReviews.ts": {
     "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
   },
-  "factory/press.ts": {
-    "`press:${id}:${request}`": ["request"]
-  },
   "factory/issues.ts": {
     "newId('req')": []
   },
   "factory/moves.ts": {
     "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
     "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]
+  },
+  "factory/press.ts": {
+    "`press:${id}:${request}`": ["request"]
   },
   "factory/presses.ts": {
     "`line:${pressId}:${id}`": [],
@@ -191,9 +191,7 @@
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []
   },
   "runs/store.ts": {
-    "`again:${row.id}`": [
-      "row.id"
-    ],
+    "`again:${row.id}`": ["row.id"],
     "`runs:${row.id}:${row.rev}`": [],
     "`runs:${row.id}:session`": [],
     "`runs:${row.id}:s${row.rev}`": [],
@@ -214,6 +212,19 @@
   },
   "subagents/wake.ts": {
     "wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId)": []
+  },
+  "workspace/agent/history.ts": {
+    "`workspace:outside:${key}`": []
+  },
+  "workspace/agent/issues.ts": {
+    "`${key}:${at}`": []
+  },
+  "workspace/agent/lifecycle.ts": {
+    "`${key}:${at}`": [],
+    "`${key}:${batch.length}`": []
+  },
+  "workspace/agent/projects.ts": {
+    "`${key}:update`": []
   },
   "workspace/index.ts": {
     "'workspace:update-health:' + newId('mut', now.getTime())": [],

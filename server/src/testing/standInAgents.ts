@@ -15,6 +15,8 @@ export const AGENT_ROUTES = [
   'POST /oauth/revoke',
 ] as const
 
+export const HEAD_ROUTES = AGENT_ROUTES.filter(route => route.startsWith('GET ')).map(route => route.replace('GET', 'HEAD'))
+
 export type Heard = { route: string; headers: Record<string, string>; body: string }
 
 export function standInAgents(heard: Heard[] = [], more: readonly string[] = []): Module {

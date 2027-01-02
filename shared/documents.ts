@@ -1,4 +1,4 @@
-import type { WebAnswer } from './work.ts'
+import type { AgentSignature, WebAnswer } from './work.ts'
 export type DocumentKind = 'document' | 'deck'
 
 export type BlockBase = { id: string; by?: string }
@@ -81,6 +81,7 @@ export type DocAccess = {
 export type DocRevision = {
   n: number
   who: string
+  agent?: AgentSignature
   date: string
   time?: string
   title?: string
@@ -174,6 +175,7 @@ export type DocumentVersion = {
   kind: DocumentKind
   reason: DocumentVersionReason
   by: string | null
+  agent?: AgentSignature
   run: string | null
   restoredFrom: number | null
   rev: number | null
