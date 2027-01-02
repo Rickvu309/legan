@@ -52,6 +52,8 @@ export const mcp: Module = {
       log,
       served,
     }
+    const { mode, accounts } = platform.config.mcp
+    if (mode !== 'off') parts.runs.search.openFor(mode === 'on' ? 'all' : accounts)
     parts.factory.builds.connections(actingFor(parts))
     const toolParts: ToolParts = {
       ...parts,

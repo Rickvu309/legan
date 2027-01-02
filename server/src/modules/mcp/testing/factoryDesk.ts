@@ -53,7 +53,7 @@ export async function factoryDesk(t: TestContext, { studio, markdown, through = 
   }])) as T
   const b = await bench(t, {
     ...(studio && { platform: studio.platform }),
-    modules: [needs],
+    startMcp: true,
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
@@ -69,7 +69,6 @@ export async function factoryDesk(t: TestContext, { studio, markdown, through = 
   const owner = studio ? { workspace: studio.person.accountId, person: studio.person.accountId } : await c.person()
   const place = owner.workspace
   c.platform.mayBuild(place, true)
-  b.runs.search.openFor('all')
   let n = 0
   const turn = (enabled: boolean) => b.put(place, [['storeValues', 'settings', { value: { features: { factory: { enabled } } } }]])
   if (!studio) await turn(true)
