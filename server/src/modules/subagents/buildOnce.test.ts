@@ -14,7 +14,7 @@ import { workspace } from '../workspace/index.ts'
 import { subagents } from './index.ts'
 import { building, evidence, type Building } from './testing/builds.ts'
 import { shared } from './testing/shared.ts'
-import { meetAtWrite } from './testing/sideBySide.ts'
+import { beforeQuery, meetAtWrite } from './testing/sideBySide.ts'
 
 const heard = ({ prompt }: { prompt: string }) => prompt.split('About the builds')[1] ?? ''
 
@@ -109,7 +109,22 @@ test('a second start in the same turn with no id of the call is a new build when
   assert.equal((await s.rows()).length, 2)
 })
 
-test('a chat that is stopped just as it starts a build leaves none at work', async () => {
+test('a Stop that comes while a build is still prepared is first: the build never starts', async () => {
+  const s = await building()
+  const order = await s.add()
+  const main = await s.chat()
+  const met = beforeQuery(s, /hashtextextended\('factory:'/, async () => {
+    await s.runs.stop(s.me, main.id)
+    await s.drain()
+  })
+  await assert.rejects(s.use(main, 'start_build', { order: order.key }), /tools_closed/)
+  assert.equal(met(), 1)
+  await s.drain()
+  assert.deepEqual([await s.runOf(order), await s.rows()], [undefined, []])
+  assert.equal((await s.orderOf(order.id)).stage, 'ready')
+})
+
+test('a build that starts just before the Stop of its chat is reached by that Stop', async () => {
   const s = await building()
   const order = await s.add()
   const main = await s.chat()
