@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { CONVERTER_ARGS, CONVERTER_HOME, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
 import { isReply, readJob, readReply, writeJob, writeReply, type ConvertReply } from './convertFrame.ts'
+import { EVERY_BLOCK } from './fixtures.testkit.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
@@ -320,12 +321,6 @@ test('a picture used at several places goes to the converter once, and each plac
   const [first, , , again] = read.body as DrawnPicture[]
   assert.ok(first?.image && first.image.bytes === again?.image?.bytes)
 })
-
-const EVERY_BLOCK: DocumentBody = [
-  { type: 'h', id: 'a', level: 1, text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b', text: 'Giá * và _ và [x]', html: 'Giá <b>*</b> và _ và [x]' },
-  { type: 'li', id: 'c', text: 'Một' }, { type: 'ol', id: 'd', text: 'Hai' }, { type: 'check', id: 'e', done: true, text: 'Ba' }, { type: 'quote', id: 'f', text: 'Trích\ndẫn' }, { type: 'callout', id: 'g', text: 'Lưu ý' },
-  { type: 'code', id: 'h', text: 'a = 1\n  b' }, { type: 'table', id: 'i', rows: [['Quý', 'Số | tiền'], ['Q1', '1.250']], cellHtml: [[null, null], ['<i>Q1</i>', null]] }, { type: 'issue', id: 'j', ref: 'MKT-1' }, { type: 'doc', id: 'k', ref: 'doc-1' },
-]
 
 test('a document is handed to a run as the same bytes as before', async () => {
   assert.equal(createHash('sha256').update(await writeReport(EVERY_BLOCK, TURN)).digest('hex'), '4e37fa85b7c3bcaa70b29f1fc4cdafe0a8dac13939f3d7a7ec09fbfcf8cbd4b2')
