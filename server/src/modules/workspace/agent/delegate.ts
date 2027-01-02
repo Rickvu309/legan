@@ -20,16 +20,17 @@ export const delegateWrites = (parts: AgentParts): DelegateWrites => ({
     const records = parts.records()
     const stored = (await records.get(reader.workspace, ISSUES_COLLECTION, issue, { tx }))?.data
     const starts = UNSTARTED.includes(stored?.status)
+    const person = storedPerson(reader.workspace, reader.person)
     const data: Partial<Issue> = {
       ...(stored?.delegate !== LEGAN && { delegate: LEGAN }),
-      ...(!stored?.assignee && { assignee: storedPerson(reader.workspace, reader.person) }),
+      ...(!stored?.assignee && { assignee: person }),
       ...(starts && { status: STARTED.status }),
     }
     const isSaid = (await records.list(reader.workspace, ACTIVITY_COLLECTION, { issue, fields: ['kind', 'session'], tx })).some(({ data: line }) => line && 'session' in line && line.kind === 'session' && line.session === session)
     const now = parts.platform.clock.now().getTime()
-    const lines = isSaid ? [] : [...(starts ? [{ kind: 'event' as const, text: STARTED.line }] : []), { kind: 'session' as const, session }]
+    const lines = isSaid ? [] : [...(starts ? [{ kind: 'event' as const, who: person, text: STARTED.line }] : []), { kind: 'session' as const, who: LEGAN, session }]
     const entries: Mutation[] = []
-    for (const [at, line] of lines.entries()) entries.push(entryPut(parts, reader, { key: `${key}:line:${at}`, id: await newLine() }, { issue, who: LEGAN, at: new Date(now + at).toISOString(), ...line }))
+    for (const [at, line] of lines.entries()) entries.push(entryPut(parts, reader, { key: `${key}:line:${at}`, id: await newLine() }, { issue, at: new Date(now + at).toISOString(), ...line }))
     const patches: Mutation[] = Object.keys(data).length ? [{ mutationId: key, collection: ISSUES_COLLECTION, id: issue, op: 'patch', data }] : []
     const results = await records.mutate<string>(reader, 'browser', [...patches, ...entries], { tx, agent })
     return patches.length ? results[0] ?? null : null

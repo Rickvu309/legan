@@ -35,6 +35,6 @@ for (const { name, was, before, record, lines } of rules.cases) {
     assert.equal(now.rev, first.rev + (isChanged ? 1 : 0))
     assert.equal(result?.status === 'applied' ? result.record.rev : null, isChanged ? now.rev : null)
     const said = (await records.list<string>(place, 'activity')).filter(({ id }) => id !== 'line-before').toSorted((a, b) => a.id.localeCompare(b.id)).map(row => row.data)
-    assert.deepEqual(said, lines.map((line, at) => ({ issue: stood.id, who: 'legan', at: new Date(Date.parse(rules.now) + at).toISOString(), agent: AGENT, ...line })))
+    assert.deepEqual(said, lines.map((line, at) => ({ issue: stood.id, who: line.kind === 'event' ? 'mv' : 'legan', at: new Date(Date.parse(rules.now) + at).toISOString(), agent: AGENT, ...line })))
   })
 }
