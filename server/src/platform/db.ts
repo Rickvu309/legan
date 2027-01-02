@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { Secret } from './config.ts'
@@ -13,6 +14,7 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
+const around = new AsyncLocalStorage<{ beforeCommit?: (tx: Tx) => Promise<void>; endsAt?: number; enter?: (() => Promise<() => void>) | undefined }>()
 const LOCKS_AGAIN_MS = 200
 
 export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
@@ -40,7 +42,12 @@ export class DatabaseTimeout extends Error {
 }
 
 export type Db = Queryable & {
+  readonly connections: number
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
+  during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
+  endingAt<T>(endsAt: number, work: () => Promise<T>, enter?: () => Promise<() => void>): Promise<T>
+  sooner<T>(endsAt: number, work: () => Promise<T>): Promise<T>
+  apart<T>(work: () => T): T
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -235,20 +242,49 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       client.release(failed)
     }
   }
-  return {
-    query: ordinaryQuery,
-    listen,
+  const handle: Db = {
+    connections: pool.options.max,
+    query: (sql, params) => (around.getStore()?.endsAt === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
+    listen: (channel, onNotify) => handle.apart(() => listen(channel, onNotify)),
+    apart: work => around.exit(work),
+    during: (beforeCommit, work) => around.run({ ...around.getStore(), beforeCommit }, work),
+    endingAt: (endsAt, work, enter) => around.run({ ...around.getStore(), endsAt, enter }, work),
+    sooner(endsAt, work) {
+      const before = around.getStore()
+      return around.run({ ...before, endsAt: Math.min(endsAt, before?.endsAt ?? Infinity) }, work)
+    },
     async tx(fn, limits = {}) {
-      const { endsAt = Infinity } = limits
+      const { enter, ...entered } = around.getStore() ?? {}
+      if (enter) {
+        const leave = await enter()
+        return around.run(entered, () => handle.tx(fn, limits)).finally(leave)
+      }
+      const { beforeCommit, endsAt: workEndsAt = Infinity } = entered
+      const endsAt = Math.min(limits.endsAt ?? Infinity, workEndsAt)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
+      let ended: DatabaseTimeout | undefined
+      let isOver = false
+      const end = () => (ended ??= new DatabaseTimeout('query', limits.work ?? usual, limits.queryMs ?? queryMs))
+      const notEnded = () => {
+        if (ended || performance.now() >= workEndsAt) throw end()
+        if (isOver) throw new Error('The transaction is over, so this query was not asked.')
+      }
+      notEnded()
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown
+      let timer: NodeJS.Timeout | undefined
+      const untilEnd = <R>(work: Promise<R>): Promise<R> =>
+        workEndsAt === Infinity ? work : Promise.race([work, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(end()), workEndsAt - performance.now())
+        })])
       const ask = async <R extends Row>(sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> => {
+        notEnded()
         const ms = leftMs()
         try {
           if (endsAt < Infinity) await client.query({ text: `set local statement_timeout = ${ms}`, query_timeout: ms + silentMs } as Asked)
+          notEnded()
           return await timed(sql, () => run(client.query<R>({ text: sql, values: params && [...params], query_timeout: ms + silentMs } as Asked)))
         } catch (error) {
           if (isSilent(error)) unusable = error as Error
@@ -266,21 +302,28 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const own = [...(limits.queryMs === undefined ? [] : [`statement_timeout = ${limits.queryMs}`]), ...(limits.lockMs === undefined ? [] : [`lock_timeout = ${limits.lockMs}`])]
       try {
         await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
-        const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
+        const tx: Tx = { query, afterCommit: hook => void hooks.push(hook) }
+        const result = await untilEnd(fn(tx).then(async made => {
+          await beforeCommit?.(tx)
+          return made
+        }))
         const gone = lostClients.get(client)
         if (gone) throw gone
+        if (ended) throw ended
+        isOver = true
         const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))
         if (failed instanceof DatabaseTimeout && command !== 'COMMIT') throw failed
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
-            hook()
+            around.exit(hook)
           } catch (error) {
             log.error('db.after_commit_failed', { error })
           }
         }
         return result
       } catch (error) {
+        isOver = true
         if (isSilent(error)) unusable = error as Error
         if (!unusable) {
           try {
@@ -291,6 +334,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         }
         throw told(error, limits)
       } finally {
+        clearTimeout(timer)
         unusable = lostClients.get(client) ?? unusable
         if (unusable) log.warn('db.client_lost', { error: unusable.message })
         client.release(unusable)
@@ -315,4 +359,5 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       slow.close()
     },
   }
+  return handle
 }

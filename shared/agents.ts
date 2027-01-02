@@ -1,7 +1,7 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { AccountOrder, RunChoice, SourcePick, SourceRoutes, WorkKind } from './router.ts'
 import type { SubagentsTalkSign } from './subagents.ts'
-import type { ActivityFile, ActivityLink, WebAnswer } from './work.ts'
+import type { ActivityFile, ActivityLink, AgentSignature, WebAnswer } from './work.ts'
 
 export type AgentId = 'claude' | 'codex' | 'grok'
 
@@ -96,7 +96,7 @@ export type ActivityAction = {
   folded?: { tools: Record<string, number>; failed: number }
 }
 
-export type MessageWriter = { by: 'agent'; chat: string } | { by: 'legan'; chat?: string }
+export type MessageWriter = { by: 'agent'; chat: string } | { by: 'connection'; agent: AgentSignature; chat?: undefined } | { by: 'legan'; chat?: string }
 
 export type SessionActivity = {
   id: string
@@ -157,6 +157,7 @@ export type SessionRun = {
   startedFrom?: string
   startedAgain?: 'mail'
   startedIn?: string
+  startedBy?: AgentSignature
   read?: RunRead
   chats?: string[]
   toolsOff?: string
