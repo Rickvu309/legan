@@ -18,6 +18,8 @@ async function answer(entry, fallback, code = 0) {
 if (args.includes('--version')) await answer(probe.version, agent === 'codex' ? 'codex-cli 0.177.3' : '2.1.347 (Claude Code)')
 else if (args[0] === 'auth' || args[0] === 'login') await answer(probe.auth, agent === 'codex' ? 'Logged in using ChatGPT' : '{"loggedIn":true}')
 else if (args.includes('mcp')) await answer(probe.mcp, '[]')
+else if (args[0] === 'debug') await answer({ ms: 0 }, '{"models":[]}', 0)
+else if (args.includes('app-server') && !args.some(a => a.startsWith('default_permissions='))) await answer({ ms: 0 }, '', 1)
 else if (args.includes('sandbox')) {
   const inside = join(process.cwd(), 'inside.txt')
   const allowed = args.at(-1) === `echo legan> "${inside}"`
@@ -65,8 +67,24 @@ async function replay() {
       writeFileSync(join(cwd, path), timeline.files[path])
     }
   }
+  const openInput = args.includes('--input-format')
   let prompt = ''
-  for await (const chunk of process.stdin) prompt += chunk
+  if (openInput) {
+    prompt = await new Promise((ok, no) => {
+      let buf = ''
+      const onData = chunk => {
+        buf += chunk
+        const nl = buf.indexOf('\n')
+        if (nl < 0) return
+        process.stdin.off('data', onData)
+        process.stdin.pause()
+        ok(buf.slice(0, nl))
+      }
+      process.stdin.setEncoding('utf8').on('data', onData).once('end', () => ok(buf)).once('error', no)
+    })
+  } else {
+    for await (const chunk of process.stdin) prompt += chunk
+  }
   const stdinEnd = now()
   const emitted = []
   for (let i = 0; i < timeline.lines.length; i++) {
@@ -81,5 +99,6 @@ async function replay() {
   if (wait > 1) await sleep(wait)
   const exitAt = now()
   if (logFile) writeFileSync(logFile, JSON.stringify({ start: performance.timeOrigin, stdinEnd, promptBytes: Buffer.byteLength(prompt), emitted, exitAt, pid: process.pid }))
+  if (openInput) process.stdin.destroy()
   process.exitCode = timeline.exitCode ?? 0
 }

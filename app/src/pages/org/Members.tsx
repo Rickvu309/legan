@@ -23,6 +23,9 @@ import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
 import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import { accessSaved } from './teamChanges.ts'
+import { InvitationSettings } from './InvitationSettings.tsx'
+import { MemberList } from './MemberList.tsx'
+import { PersonSettings } from './PersonSettings.tsx'
 import './members.css'
 
 type MemberRow = {
@@ -67,7 +70,7 @@ const filters = (pending: boolean, shared: boolean) => [
   ...pending ? [{ value: 'Pending', label: 'Pending invitations' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
-const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? (officeOpen(getState()) ? '/agent' : '/settings/agents') : '/person/' + item.id
+const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
 
 function useMemberTable() {
   const allowInvites = useStore(canInvite)
@@ -184,9 +187,14 @@ function useMemberTable() {
 }
 
 export function Members({ query = {} }: { query?: { invite?: string } }) {
+  const office = useStore(officeOpen)
   useEffect(() => {
     if (query.invite) { navigate('/members', { replace: true }); openInvite() }
   }, [query.invite])
+  return office ? <OfficeMembers /> : <MemberList onInvite={openInvite} />
+}
+
+function OfficeMembers() {
   const { tools, buttons, table } = useMemberTable()
   const count = useStore(s => s.people.length)
   const plan = useStore(s => s.settings.billing.plan)
@@ -243,6 +251,10 @@ function MemberRole({ person, profile }: { person: PersonRecord; profile?: boole
 }
 
 export function Person({ params }: { params: { id: string } }) {
+  return useStore(officeOpen) ? <OfficePerson params={params} /> : <PersonSettings key={params.id} id={params.id} onTeam={switchTeam} />
+}
+
+function OfficePerson({ params }: { params: { id: string } }) {
   const labels = useStore(s => s.labels)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
@@ -255,7 +267,6 @@ export function Person({ params }: { params: { id: string } }) {
   const [tab, setTab] = useState('assigned')
   const viewer = useStore(s => s.workspace.role)
   const factory = useStore(showsFactory)
-  const office = useStore(officeOpen)
   const menu = usePopover<HTMLButtonElement>()
   const revision = shared && p ? revisionOf(p) : undefined
   const close = menu.close
@@ -293,10 +304,10 @@ export function Person({ params }: { params: { id: string } }) {
         <IconButton icon="detailsTop" label="Copy link" onClick={() => copyWithToast(pageLink(), 'Link copied')} />
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
-          ...(office ? [{ id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) }] : []),
+          { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
           ...(contact.canCopy ? [{ id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy }] : []),
           ...(shared ? memberItems(p) : []),
-          ...(office && available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
+          ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
         ]} />}
       </>}>
       <div className="operson">
@@ -313,10 +324,10 @@ export function Person({ params }: { params: { id: string } }) {
             </Inline>}
           </Stack>
           <div className="operson-actions">
-            {office && <Button onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>}
+            <Button onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
             {contact.canCopy && <Button kind="ghost" onClick={copy}>Copy email</Button>}
           </div>
-          {office && <>
+          <>
             <div style={{ marginTop: 'var(--space-9)' }}>
               <Tabs tabs={[{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'activity', label: 'Activity' }]} value={tab} onChange={setTab} />
             </div>
@@ -366,7 +377,7 @@ export function Person({ params }: { params: { id: string } }) {
                 ))}
               </Stack>
             )}
-          </>}
+          </>
         </div>
         <Stack as="aside" gap={6}>
           <Stack gap={1}>
@@ -563,10 +574,12 @@ function InviteMenu({ inv }: { inv: InviteRecord }) {
 
 export function Invitation({ params }: { params: { id: string } }) {
   const shown = useStore(canListInvitations)
+  const office = useStore(officeOpen)
   const invitations = usePendingInvitations(params.id)
   const server = useStore(s => s.workspaceInvites !== undefined)
   useEffect(() => { if (!shown) navigate('/members', { replace: true }) }, [shown])
   if (!shown) return null
+  if (!office) return <InvitationSettings id={params.id} {...invitations} />
   if (server) return <PendingInvitations {...invitations} id={params.id} />
   return <DemoInvitation id={params.id} />
 }

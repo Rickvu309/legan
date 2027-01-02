@@ -15,7 +15,7 @@ import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { clickOn, heardModel, heardPick, isModelClicked, sourceOf } from './clicks.ts'
 import { standIn } from './standIn.ts'
-import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
+import { endedPick, hubAccounts, lastTarget, picked, readTarget, resolvesConflicts, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 async function answerOf(repository: string | null, session: string | null) {
   const [answer, usual] = await Promise.all([serverCalls().targets(repository), serverCalls().usualTarget(repository, session)])
@@ -105,8 +105,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   const latest = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt))
   const pull = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)?.pullRequest)
   const { checking, retry, ...available } = useTargetFacts(order.repository, latest?.session ?? null)
-  const resolving = order.stage === 'delivered' ? pull?.state === 'open' && pull.merge === 'conflicts' : !!order.continuesResolution
-  const facts = { ...available, resolving }
+  const facts = { ...available, resolving: resolvesConflicts(order, pull) }
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
   useEffect(() => () => {

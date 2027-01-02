@@ -3,12 +3,10 @@ import { useStore } from '../../lib/store.ts'
 import { available, mayShow } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { Page, Go, Val } from './kit.tsx'
+import { LICENCES, Page, Go, Val } from './kit.tsx'
 import { mayOpen } from './entries.ts'
 import { PLANS } from './billing.tsx'
 import { reconnectGmail } from './connections.tsx'
-
-const LICENCES = '/assets/app/licences.txt'
 
 export function Overview() {
   const people = useStore(s => s.people)

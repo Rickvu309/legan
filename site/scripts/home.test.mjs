@@ -147,7 +147,7 @@ test('the footer and the text name Privacy and Terms only while they are publish
 })
 
 test('the footer leads to the licences the app names, on every page and from the Lab', () => {
-  const address = readFileSync(new URL('../../app/src/pages/settings/overview.tsx', import.meta.url), 'utf8').match(/LICENCES = '([^']+)'/)[1]
+  const address = readFileSync(new URL('../../app/src/pages/settings/kit.tsx', import.meta.url), 'utf8').match(/LICENCES = '([^']+)'/)[1]
   const licences = html => html.match(/<a href="([^"]+)">Licences<\/a>/)?.[1]
   for (const legal of [true, false]) {
     assert.equal(licences(legalLinks({ legal })), address)

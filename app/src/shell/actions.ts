@@ -122,6 +122,7 @@ type ComputersAt = {
 
 type Actions = {
   sidebars: Partial<Record<string, ComponentType>>
+  crumbsAt: ((path: string, state: Partial<Pick<AppState, 'workspace' | 'officeClosed'>>, below?: string) => { label: string; to?: string }[]) | null
   projectFiles: ProjectFiles | null
   factoryAgent: FactoryAgent | null
   newIssue: ((options?: NewIssueOptions) => void) | null
@@ -177,6 +178,7 @@ type Actions = {
 
 export const actions: Actions = {
   sidebars: {},
+  crumbsAt: null,
   projectFiles: null,
   factoryAgent: null,
   newIssue: null,

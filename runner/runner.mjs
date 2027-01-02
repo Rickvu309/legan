@@ -513,6 +513,7 @@ export function createRunner({
     }
     run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
+    if (run.job?.action === 'build') leftovers.claimed(run, !!run.job.proxy?.address)
     log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
@@ -802,7 +803,7 @@ export function createRunner({
     return { repo, contain: await sandbox.problem() ? uncontained : sandbox.contained, secrets, identity: repo && await identity(repo) }
   }
 
-  const sweepLeft = () => leftovers.sweep({ active: id => runs.has(id), contextOf: leftContext })
+  const sweepLeft = () => leftovers.sweep({ active: id => runs.has(id) || [...jobs].some(run => run.id === id), contextOf: leftContext })
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')

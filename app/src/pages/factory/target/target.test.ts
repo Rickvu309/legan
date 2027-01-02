@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub, HubAccount, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { createCalls } from '../calls.ts'
-import { TARGET_REASONS, explain, accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, endedPick, type Choice, type Facts } from './target.ts'
+import { TARGET_REASONS, explain, accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, endedPick, resolvesConflicts, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -508,4 +508,10 @@ test('when no computer can build, a list with a shared one never calls them all 
   const two = facts({ computers: [{ id: 'studio', ...blocked }, { id: 'team', ...blocked }] }, { computers: [studio, shared] })
   assert.equal(readTarget(two, REPO, choose(null, null)).blocked?.says, 'None of these 2 computers can build this yet.')
   assert.equal(readTarget(facts({ computers: [{ id: 'studio', ...blocked }] }, { computers: [studio] }), REPO, choose(null, null)).blocked?.says, 'Your computer can’t build this yet.')
+})
+
+test('a closed pull request leaves no conflicts to resolve, so the next build needs no computer that can', () => {
+  const stuck = { stage: 'failed' as const, continuesResolution: true }
+  assert.equal(resolvesConflicts(stuck, { state: 'open' }), true)
+  assert.equal(resolvesConflicts(stuck, { state: 'closed' }), false)
 })

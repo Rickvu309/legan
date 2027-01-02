@@ -12,14 +12,20 @@ click button Create project
 url /factory/
 drawn
 in complementary Factory: find-no link Office
-note Members opens beside the Settings sidebar, and the way back leads to Factory
+note Members opens beside one menu in Factory's look, and the way back leads to Factory
 click button ~Account:
 click menuitem ~Members
 url /members
 drawn
 in navigation Settings sections: find link Members
+find table Members
 shot members
-click link Back to app
+in navigation Settings sections: click link General
+url /settings/workspace
+drawn
+find textbox Workspace name
+shot general
+click link Back to Factory
 url /factory
 drawn
 note An old link to an Office page says that Office is in private beta

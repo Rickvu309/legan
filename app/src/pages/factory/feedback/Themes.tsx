@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { FeedbackStatus, PriorityId } from '../../../../../shared/index.ts'
 import {
-  Avatar, Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, PRIORITIES, PriorityIcon, RecordTable, Sheet, priorityLabel, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn,
+  Filtered, Avatar, Button, CellText, EmptyState, FilterPanel, ListTools, NothingFound, LabelChip, listCount, PRIORITIES, PriorityIcon, RecordTable, Sheet, priorityLabel, useHotkey, type FilterPanelChecks, type ListNoun, type RecordTableColumn,
 } from '../../../design-system/index.ts'
 import { CreateButton } from '../frame/ModulePanel.tsx'
-import { Filtered } from '../kit/Filtered.tsx'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'

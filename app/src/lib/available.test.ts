@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { available, factoryOn, mayShow, officeOpen } from './available.ts'
+import { available, factoryOn, mayShow, productShown, officeOpen } from './available.ts'
 
 const src = join(import.meta.dirname, '..')
 const own = readFileSync(join(import.meta.dirname, 'available.ts'), 'utf8')
@@ -69,4 +69,12 @@ test('without a word from the server Office is open', () => {
     assert.equal(officeOpen(state), true)
     for (const path of [...OFFICE_PAGES, ...OPEN_PAGES]) assert.equal(mayShow(state, path), true, path)
   }
+})
+
+test('while Office is closed its account and workspace pages count as Factory, and the private beta page as Office', () => {
+  const named = (path: string, officeClosed: boolean) => productShown({ officeClosed }, path)?.name
+  for (const path of ['/members', '/person/one', '/settings', '/settings/teams/one']) assert.deepEqual([named(path, true), named(path, false)], ['Factory', 'Office'], path)
+  assert.equal(named('/issues', true), 'Office')
+  assert.equal(named('/router', true), 'Router')
+  assert.equal(named('/work-order/WO-1', true), 'Factory')
 })

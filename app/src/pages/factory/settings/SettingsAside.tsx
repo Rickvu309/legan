@@ -20,8 +20,8 @@ export function SettingsAside({ project, current }: { project: Project; current:
         </section>
       ))}
       <div className="fac-set-out">
-        <SidebarItem to={TASK_SETTINGS} end={<Icon name="openOut" size={14} className="fac-set-leaves" />}>{`${office ? TASK_NAME : 'Account'} settings`}</SidebarItem>
-        <p>Profile, members, billing, notifications and security</p>
+        <SidebarItem to={TASK_SETTINGS} end={office && <Icon name="openOut" size={14} className="fac-set-leaves" />}>{`${office ? TASK_NAME : 'Account'} settings`}</SidebarItem>
+        <p>{office ? 'Profile, members, billing, notifications and security' : 'Profile, preferences, members and teams'}</p>
       </div>
     </nav>
   )

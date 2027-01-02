@@ -55,7 +55,7 @@ export interface WorkspaceAvatarProps {
 }
 
 export function WorkspaceAvatar({ size = 24, label = 'KC', color }: WorkspaceAvatarProps) {
-  return <span className="avatar ws" style={{ width: size, height: size, fontSize: Math.round(size * 0.45), borderRadius: Math.round(size / 3), ...(color && { background: color, color: colorForeground(color) }) }}>{label}</span>
+  return <span className="avatar ws" style={{ width: size, height: size, fontSize: Math.round(size * 0.45), borderRadius: `var(--avatar-radius, ${Math.round(size / 3)}px)`, ...(color && { background: color, color: colorForeground(color) }) }}>{label}</span>
 }
 
 export function usePerson(id?: string) {

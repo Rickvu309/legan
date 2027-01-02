@@ -54,6 +54,16 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
     }
   }
 
+  function claimed(run, apart) {
+    if (!validFolder(run.id) || readNote(run.id)?.mark) return
+    try {
+      mkdirSync(folder, { recursive: true, mode: 0o700 })
+      write({ run: run.id, lease: run.leaseToken, unstarted: true, ...(apart && { apart }) })
+    } catch (error) {
+      log(`run ${run.id}: couldn’t note that its agent hasn’t started: ${error.message}`)
+    }
+  }
+
   function begin(run, dir, facts) {
     if (!validFolder(run.id)) return
     const mark = randomBytes(16).toString('hex')
@@ -90,6 +100,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   }
 
   async function save(note, contextOf, signal) {
+    if (note.unstarted) return { why: 'nothing' }
     if (note.away) return { why: note.away }
     const { repo, contain, secrets, identity, code } = await contextOf(note)
     if (!repo) return { why: 'repo_missing' }
@@ -150,6 +161,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   }
 
   return {
+    claimed,
     begin,
     away,
     instead,
@@ -175,7 +187,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
         if (lifetime.aborted) return
         if (active(id) || ending.has(id) || !validFolder(id)) continue
         const dir = note && folderOf(note)
-        if (!note || (!dir && !note.finished)) forget(id)
+        if (!note || (!dir && !note.finished && !note.unstarted)) forget(id)
         else if (!dir) await keep(id, contextOf)
         else if (!isHeld(dir)) {
           const letGo = holdFolder(dir)

@@ -80,6 +80,11 @@ function isOfficePage(to: string): boolean {
 
 export const mayShow = (state: { officeClosed?: boolean }, to: string): boolean => officeOpen(state) || !isOfficePage(to)
 
+export function productShown(state: { officeClosed?: boolean }, path: string) {
+  const product = productOf(path)
+  return !officeOpen(state) && product?.pages === '*' && mayShow(state, path) ? productOf('/factory') : product
+}
+
 export const hasFactory = (state: Workspace): boolean => state.workspaceFactory ?? personal(state)
 
 export const factoryOn = (state: Workspace & { settings: { features?: FeatureSettings } }): boolean =>
