@@ -243,7 +243,6 @@ export const workspace: Module<WorkspaceHandle> = {
       ['labels', { owner: 'workspace', reads: readsFor('labels'), marks: { outside: ({ outside }) => outside === true }, words: ({ name }) => ({ name }) }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
       ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', serverOwnedFields: [AGENT_WORDS], undeletedFields: [AGENT_WORDS], marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, signsIn: { list: 'activity', text: 'text' }, words: ({ name, summary, description, descriptionBody, milestones }) => ({ name, summary, description, descriptionBody, ...milestoneNames(milestones) }) }],
-      ['updates', { owner: 'workspace', reads: readsFor('updates'), marks: { outside: ({ outside }) => outside === true }, words: ({ lines, summary }) => ({ lines, summary }), signs: 'lines' }],
     ])
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {
@@ -269,7 +268,11 @@ export const workspace: Module<WorkspaceHandle> = {
     rules.set('updates', {
       owner: 'workspace',
       reads: readsFor('updates'),
-      async written(tx, { workspace: accountId, person }, written) {
+      marks: { outside: ({ outside }) => outside === true },
+      words: ({ lines, summary }) => ({ lines, summary }),
+      signs: 'lines',
+      async written(tx, { workspace: accountId, person, agent }, written) {
+        if (agent) return
         for (const { before, after } of written) {
           const { kind, target, health } = after
           if (before || kind !== 'project' || typeof target !== 'string' ||
