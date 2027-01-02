@@ -476,7 +476,9 @@ test('a member who sees the project is told nothing of the owner’s Factory', a
   const { use, names } = await connect(await c.join(owner, await c.person('Guest')))
   assert.ok((await names('projects')).includes('The launch'))
   for (const id of [order.id, 'WO-1', attempt, delivery]) {
-    assert.equal((await from(id))['changed'], undefined)
+    const seen = await from(id).catch(() => null)
+    assert.ok(seen, 'Owner can follow ' + id)
+    assert.equal(seen['changed'], undefined)
     assert.equal(textOf(await use('wait', { id })), MISSING, id)
   }
 })
