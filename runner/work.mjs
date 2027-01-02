@@ -1,6 +1,6 @@
 import { validIssueQuery } from './issues.mjs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { devNull, homedir } from 'node:os'
+import { availableParallelism, devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
@@ -25,6 +25,7 @@ import { allowOnline, defaultBranchOf, placeProblem, sharedRepoTools, unsupporte
 import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { NotArranged, uncontained } from './sandbox.mjs'
 import { listsWithin } from './smallest.mjs'
+import { picturesOf } from './pictures.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
 import { validTarget } from './pull-options.mjs'
@@ -43,6 +44,7 @@ const MAX_COPIES = 50
 const MAX_NOTE = 2000
 const MAX_SHOWN = 1200
 const MAX_UNREAD = 50
+const ROOM_FOR_PICTURES = 4
 const MAX_PATHS = 200
 const MAX_LOG = 100 * 1024
 const MAX_UPLOADS = 4
@@ -1050,14 +1052,18 @@ async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, 
   const compareSignal = AbortSignal.any([signal, compareStop.signal])
   const comparing = comparedWithBase(saved.head, place, { ...context, signal: compareSignal, repo: { ...repo, defaultBranch: defaultBranch ?? repo.defaultBranch }, secrets })
   comparing.catch(() => {})
+  let picturing = null
   try {
     const skipped = whyNoChecks(blocked, restarts)
-    const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
     const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+    const takePictures = () => { picturing ??= picturesOf(files, saved, place, packages, { ...context, signal: compareSignal, step, skipped }); picturing.catch(() => {}); return picturing }
+    if (availableParallelism() >= ROOM_FOR_PICTURES) takePictures()
+    const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
     const since = await sinceOf({ earlier, head: saved.head }, place, context)
     doubt(checks, files)
     const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
     const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparing, ({ answer }) => answer !== 'unknown')
+    const pages = await takePictures()
     const changed = repo.install ? packageLists(files) : []
     const unread = touched.flatMap(item => item.unread ? [item.path] : [])
     const toSend = [patch, ...(since ? [since.patch] : []), ...checks.map(({ log }) => log).filter(Boolean), ...(without?.log ? [without.log] : [])]
@@ -1070,11 +1076,11 @@ async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, 
     const sentSince = since && { ...since, patch: uploaded[at++] }
     const sentChecks = checks.map(({ log, reason, ...check }) => ({ ...check, log: log && uploaded[at++], ...(reason && { reason: shortened(reason, secrets) }) }))
     const sentWithout = without && { ...without, log: without.log && uploaded[at++] }
-    const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: patchId, patchTruncated, redacted: redacted || !!saved.redacted, ...(sentSince && { since: sentSince }), checks: sentChecks, touched: touched.filter(item => !item.unread), fits, ...(sentWithout && { without: sentWithout }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
+    const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: patchId, patchTruncated, redacted: redacted || !!saved.redacted, ...(sentSince && { since: sentSince }), checks: sentChecks, touched: touched.filter(item => !item.unread), fits, pages, ...(sentWithout && { without: sentWithout }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
     return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
   } finally {
     compareStop.abort()
-    await comparing.catch(() => {})
+    await Promise.allSettled([comparing, picturing])
   }
 }
 

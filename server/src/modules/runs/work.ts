@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { shortened } from '../../platform/index.ts'
-import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, IssueRead, FeedbackCheck, FeedbackComment, PullFeedback, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
+import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, IssueRead, FeedbackCheck, FeedbackComment, PullFeedback, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkPages, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -120,6 +120,26 @@ const since = z.object({ patch: uploaded, files: z.number().int().min(1).max(Num
 
 const resolution = z.object({ versions: uploaded.unwrap(), sides: z.array(z.enum(['pull', 'target', 'both'])).min(1).max(50), target: line(300), empty: z.boolean() })
 
+const flag = z.literal(true).optional().catch(undefined)
+
+const pageShot = z.object({ file: uploaded.unwrap(), width: z.number().int().min(1).max(4000), height: z.number().int().min(1).max(20_000), marks: z.array(z.number().int().min(0).max(1_000_000).nullable()).max(40), cut: flag })
+  .transform(({ cut, ...rest }) => ({ ...rest, ...(cut && { cut }) }))
+
+const pageShots = z.object({ before: pageShot.optional(), after: pageShot.optional() }).transform(({ before, after }) => ({ ...(before && { before }), ...(after && { after }) }))
+
+const pagePictures = z.object({ path: z.string().max(4096), wide: pageShots, phone: pageShots, same: flag, unbuilt: flag, stuck: flag, late: flag, empty: flag, outside: flag })
+  .transform(({ same, unbuilt, stuck, late, empty, outside, ...rest }) => ({ ...rest, ...(same && { same }), ...(unbuilt && { unbuilt }), ...(stuck && { stuck }), ...(late && { late }), ...(empty && { empty }), ...(outside && { outside }) }))
+
+const pageWords = (max: number) => z.string().transform(text => shortened(text, max)).pipe(z.string().min(1)).optional().catch(undefined)
+
+const shownPages = z.object({ shown: z.array(pagePictures).min(1).max(10), more: leftCount, used: pageWords(200) }).transform(({ shown, more, used }) => ({ shown, ...(more && { more }), ...(used && { used }) }))
+
+const noPages = z.object({ none: z.enum(['no_page', 'no_browser', 'no_mac_browser', 'no_sandbox', 'not_here', 'not_served', 'same', 'failed']), used: pageWords(200), said: pageWords(300) }).transform(({ none, used, said }) => ({ none, ...(used && { used }), ...(said && { said }) }))
+
+const pages = z.union([shownPages, noPages])
+
+const filesOf = (found: WorkPages | undefined) => found && 'shown' in found ? found.shown.flatMap(({ wide, phone }) => [wide.before, wide.after, phone.before, phone.after]).flatMap(shot => shot ? [shot.file] : []) : []
+
 const evidence = z.object({
   resolution: resolution.optional(),
   conflicts: z.array(line(300)).min(1).max(50).optional(),
@@ -141,7 +161,8 @@ const evidence = z.object({
   since: since.optional().catch(undefined),
   left: leftOut.optional().catch(undefined),
   unread: unreadTests.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, since: newer, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(newer && { since: newer }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
+  pages: pages.optional().catch(undefined),
+}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, since: newer, left, unread, pages: pictures, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(newer && { since: newer }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }), ...(pictures && { pages: pictures }) }))
 
 const shownBranch = line(300).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
 
@@ -325,7 +346,7 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   if (!!work.onto?.resolve !== !!found.data.conflicts) return null
   const resolved = found.data.resolution
   if (resolved?.sides.length !== found.data.conflicts?.length || (resolved && work.onto?.target && resolved.target !== work.onto.target)) return null
-  const files = [resolved?.versions ?? null, found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
+  const files = [resolved?.versions ?? null, found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log), ...filesOf(found.data.pages)]
   if (!files.every(id => id === null || isUploaded(id))) return null
   const { unchanged, fits: trial, ...rest } = found.data
   const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }

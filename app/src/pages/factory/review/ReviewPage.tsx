@@ -16,6 +16,7 @@ import { Decision } from './Decision.tsx'
 import { Files, ResolutionNotice, useVersions } from './Files.tsx'
 import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
+import { Pictures } from './Pictures.tsx'
 import { GithubGiven } from './Github.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
@@ -118,7 +119,9 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
   const [width, setWidth] = useState(TWO_PANES)
   const narrow = width < TWO_PANES
   const phone = width < PHONE
-  const [side, setSide] = useState<'judge' | 'files'>('judge')
+  const pages = attempt.evidence?.pages
+  const pictured = !!pages && 'shown' in pages
+  const [side, setSide] = useState<'pages' | 'judge' | 'files'>(pictured ? 'pages' : 'judge')
   const [seek, setSeek] = useState<Seek | null>(null)
   const [asked, setAsked] = useState(0)
   const showFile = useCallback((path: string) => {
@@ -154,7 +157,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
         { label: <span className="iss-crumb-record">{phone ? 'Review' : `Review of attempt ${attempt.n}`}</span> },
       ]} />}>
       <div ref={root} tabIndex={-1} className="fac-rv-root" data-side={narrow ? side : undefined} data-writing={writing || undefined}>
-        {narrow && !writing && <div className="fac-rv-switch"><SegmentedControl variant="inset" fill label="Show" value={side} onChange={picked => setSide(picked as 'judge' | 'files')} options={[{ id: 'judge', label: phone ? 'Criteria' : 'Criteria and checks' }, { id: 'files', label: 'Files' }]} /></div>}
+        {narrow && !writing && <div className="fac-rv-switch"><SegmentedControl variant="inset" fill label="Show" value={side} onChange={picked => setSide(picked as typeof side)} options={[...(pictured ? [{ id: 'pages', label: 'Page' }] : []), { id: 'judge', label: phone || pictured ? 'Criteria' : 'Criteria and checks' }, { id: 'files', label: 'Files' }]} /></div>}
         <div className="fac-rv-left">
           <div ref={scroll} className="fac-rv-scroll">
             <Intro review={review} />
@@ -172,7 +175,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
         <div className="fac-rv-right">
           {writing
             ? <SpecChangeEditor attempt={attempt} change={draft.change} onType={next => set(now => ({ change: next(now.change) }))} onClose={() => setWriting(false)} />
-            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} versions={versions} seek={seek} onShown={review.setChangesShown} /></section>}
+            : <>{pages && <Pictures pages={pages} head={attempt.evidence?.head ?? null} blueprint={attempt.pins.blueprint} />}<section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} versions={versions} seek={seek} onShown={review.setChangesShown} /></section></>}
         </div>
       </div>
     </Panel></ChangedPaths></OldNames></ShowFile>

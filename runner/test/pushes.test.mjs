@@ -93,5 +93,5 @@ const having = pattern => listed.filter(name => pattern.test(readFileSync(join(R
 
 test('git and gh start in a known list of files: the delivery, the reading of feedback, the work on this computer, shell scripts in the folder of a build and the checks of the installer', () => {
   assert.deepEqual(having(STARTS_GIT_OR_GH), ['deliver.mjs', 'feedback.mjs', 'git.mjs', 'install/build-check.mjs', 'install/codex-check.mjs', 'install/release-check.mjs', 'proxy-tree.mjs'])
-  assert.deepEqual(having(RUNS_GIT_IN_A_SHELL), ['install/build-check.mjs', 'place.mjs', 'unfinished.mjs', 'work.mjs'])
+  assert.deepEqual(having(RUNS_GIT_IN_A_SHELL), ['install/build-check.mjs', 'pictures.mjs', 'place.mjs', 'unfinished.mjs', 'work.mjs'])
 })

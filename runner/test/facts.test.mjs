@@ -226,7 +226,7 @@ test('the result of an ordinary build is the same, letter for letter', UNIX, asy
       repository: b.key, base: 'BASE', head: 'HEAD', branch: 'legan/wo-1-attempt-1',
       files: [{ path: 'package.json', change: 'modified', added: 1, removed: 1 }, { path: 'src/new.js', change: 'added', added: 1, removed: 0 }, { path: 'src/sum.js', change: 'modified', added: 1, removed: 1 }, { path: 'test/new.sh', change: 'added', added: 1, removed: 0 }, { path: 'test/old.sh', change: 'deleted', added: 0, removed: 1 }],
       patch: 'PATCH', patchTruncated: false, redacted: false, checks: [{ name: ALL, command: ALL, status: 'passed', exitCode: 0, durationMs: 1, log: 'LOG' }],
-      touched: [{ path: 'package.json', how: 'decides' }, { path: 'test/old.sh', how: 'deleted' }, { path: 'test/new.sh', how: 'added' }], fits: 0, without: { result: 'fail', log: 'WITHOUT' }, packages: { changed: ['package.json'] },
+      touched: [{ path: 'package.json', how: 'decides' }, { path: 'test/old.sh', how: 'deleted' }, { path: 'test/new.sh', how: 'added' }], fits: 0, pages: { none: 'no_page' }, without: { result: 'fail', log: 'WITHOUT' }, packages: { changed: ['package.json'] },
     },
     said: { criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }, { path: 'test/old.sh', found: true }, { path: 'src/none.js', found: false }] }], decisions: [], differs: [], notRun: [], missing: [], alsoFound: [] },
   }))

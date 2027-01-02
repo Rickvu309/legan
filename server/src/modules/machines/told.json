@@ -422,7 +422,8 @@
       "patchWhole": "if something was hidden or cut",
       "since": "what is new since the earlier attempt a build went on from",
       "left": "says how many are missing",
-      "unread": "which of them the runner couldn't read"
+      "unread": "which of them the runner couldn't read",
+      "pages": "Pictures of up to four of its changed pages"
     }
   },
   "../runs/work.ts since": {
@@ -812,6 +813,53 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "issue": "the chosen issue"
+    }
+  },
+  "../runs/work.ts pageShot": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "file": "Pictures of up to four of its changed pages",
+      "width": "the size of each picture",
+      "height": "the size of each picture",
+      "marks": "where its headings stand",
+      "cut": "whether a long page was cut"
+    }
+  },
+  "../runs/work.ts pageShots": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "before": "before and after, on a wide screen and on a phone",
+      "after": "before and after, on a wide screen and on a phone"
+    }
+  },
+  "../runs/work.ts pagePictures": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "path": "the path of each page",
+      "wide": "on a wide screen and on a phone",
+      "phone": "on a wide screen and on a phone",
+      "same": "whether a page looks the same as before",
+      "unbuilt": "couldn't be built as it was before",
+      "stuck": "took too long",
+      "late": "was still loading",
+      "empty": "is empty",
+      "outside": "asked for files from the internet"
+    }
+  },
+  "../runs/work.ts shownPages": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "shown": "Pictures of up to four of its changed pages",
+      "more": "how many changed pages have no picture",
+      "used": "the command that showed the site"
+    }
+  },
+  "../runs/work.ts noPages": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "none": "If there are no pictures, it says why",
+      "used": "the command that showed the site",
+      "said": "the line that tells why the site couldn't be built"
     }
   }
 }

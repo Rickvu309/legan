@@ -72,6 +72,24 @@ Checks run without the internet. To download packages, use `--install`. If a che
 
 After a build, an online check and each check after it wait until you [select **Run the online checks**](/software-factory/review-and-accept#run-the-online-checks) in the review. So put online checks last, and use `--install` for the packages. If you still install with `--online-check`, every build needs that press before its checks can run.
 
+### Show the pages you build
+
+When a build changes a web page, the review shows it before and after, on a wide screen and on a phone. Plain HTML files need nothing from you. Sites made with Astro, Vite, Next.js, SvelteKit, Nuxt or Eleventy, or whose `build` script makes a `dist` folder, don't either: Legan runs the build of your `package.json` with the packages from `--install`. To use another command, add it. It always comes first:
+
+```bash
+~/.legan/bin/legan repo add . --serve 'npm run build && npx vite preview --port $PORT'
+```
+
+Keep the single quotes, so your shell leaves `$PORT` as it is. The command runs without the internet and must answer on the port in `$PORT`.
+
+Legan takes the pictures with a browser that is already on the computer, and never downloads one. On Linux that is Chrome, Chromium, Edge, or one that Playwright installed. On a Mac it is the small browser of Playwright, because Chrome and Edge can't run inside the safety sandbox there. Add it once:
+
+```bash
+npx playwright install --only-shell chromium
+```
+
+Computers that are shared take no pictures yet. Without a picture, the review says why in one line.
+
 ### Show Legan your tests
 
 The review says which tests a build touched, and whether they notice the change. Legan knows a test by its folder, such as `test` or `spec`, and by its name, such as `sum.test.ts` or `sum_test.go`. If yours are somewhere else, add a pattern for them:
