@@ -179,7 +179,7 @@ test('a request cut off by a hold after its answer started, or an empty answer, 
     },
   }
   answers.push(() => ({ events: [{ seq: 1, type: 'text' }], lastSeq: 1, live: true }))
-  const follower = followRun({ api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push(e) })
+  const follower = followRun({ api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, random: () => 0.5, onError: e => errors.push(e) })
   follower.update({ events: 1 })
   await settle()
   follower.hold()

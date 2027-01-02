@@ -54,6 +54,13 @@ test('after a gap in which the server is down, the runner polls again within sec
   await eventually(() => backend.pollTimes.length > 12, 'the poll after the gap')
 })
 
+test('after server errors, as during a restart, the runner polls again within seconds', async t => {
+  const { backend, start } = await setup(t)
+  backend.pollModes.push(...[500, 521, 500, 503, 500, 522, 500, 500].map(status => ({ status })))
+  start({ pollRetryMs: [60000], gapRetryMs: [100, 200] })
+  await eventually(() => backend.pollTimes.length > 8, 'the poll after the errors')
+})
+
 test('a computer that slept polls again at once, even while the old poll still looks open', async t => {
   const { backend, start } = await setup(t, { backend: { holdMs: 600000 } })
   let jump = 0

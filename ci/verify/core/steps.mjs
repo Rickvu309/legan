@@ -47,7 +47,7 @@ export const GRAMMAR = [
   ['reload', 'reload the page'],
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
   ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
-  ['online', "give the page its network back; server steps after it wait up to 45 seconds, because the app waits up to 37 between two tries"],
+  ['online', "give the page its network back; server steps after it wait up to 45 seconds, because a hidden page waits up to 37 between two tries"],
   ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
   ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
   ['server-up grok on|off', 'start the local server again on the same database with Grok Build open or closed'],

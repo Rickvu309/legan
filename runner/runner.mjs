@@ -100,7 +100,8 @@ const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
 const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code) && code !== 'database_busy'
-const GAP_STATUSES = new Set([502, 503, 504])
+const isGap = error => error instanceof Unreachable && (error.status === null || error.status >= 500)
+const spread = ms => ms * (0.5 + Math.random() / 2)
 
 async function commandLineOf(pid) {
   if (!WINDOWS) return (await quiet('ps', ['-o', 'args=', '-p', String(pid)])).stdout
@@ -401,7 +402,8 @@ export function createRunner({
             }
             if (tries.attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             Object.assign(tries, { refused: !refused ? 0 : alone ? tries.refused : tries.refused + 1, between: refused && alone && tries.well && counts(run, batch[0], error), well: false })
-            await pause(retryMs[Math.min(tries.attempt++, retryMs.length - 1)])
+            const step = retryMs[Math.min(tries.attempt++, retryMs.length - 1)]
+            await pause(isGap(error) ? spread(Math.min(step, gapRetryMs.at(-1))) : step)
             continue
           }
           if (!(error instanceof Unreachable)) handleError(run, error)
@@ -1789,10 +1791,10 @@ export function createRunner({
   }
 
   function retryIn(error, attempt) {
-    const gap = error instanceof Unreachable && (error.status === null || GAP_STATUSES.has(error.status))
+    const gap = isGap(error)
     const steps = gap ? gapRetryMs : pollRetryMs
     const step = steps[Math.min(attempt, steps.length - 1)]
-    return gap ? step * (0.5 + Math.random() / 2) : step
+    return gap ? spread(step) : step
   }
 
   function obey(command, told) {
