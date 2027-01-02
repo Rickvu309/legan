@@ -3968,7 +3968,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return doneWith(tx, inserted, done, null)
   }
 
-  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null; writtenBy?: WrittenBy }, { still, done }: Judged = {}): Promise<RunView> {
+  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null; writtenBy?: WrittenBy }, { done }: Judged = {}): Promise<RunView> {
     return db.tx(async tx => {
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
       if (!asked?.work || !asked.machine_id) throw notFound()
