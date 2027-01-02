@@ -6,6 +6,7 @@ import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
 import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
+import { mailRoom } from './room.ts'
 import { readMail } from './large.ts'
 import { isHeard, lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
@@ -147,15 +148,22 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
     }
   }
   const sourceId = parsed?.messageId ?? headerMessageId(fields) ?? `sha256:${bodyHash}`
-  const payload: EmailPayload = { envelope: { to: envelope.to.toLowerCase().slice(0, 320), rawSize: envelope.rawSize }, parsed }
+  const payload: EmailPayload = { envelope: { to: envelope.to.toLowerCase().slice(0, 320), rawSize: body.byteLength }, parsed }
   const heard = emailHeard(payload)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
     if (decision.accountId && isHeard(decision)) await conversation.lock(tx, decision.accountId)
-    const result = await storeInbound(tx, conversation, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision, heard && { ...heard, origin: 'outside' })
+    const room = decision.accountId ? null : await mailRoom(platform, tx)
+    const fits = !room || body.byteLength <= room.left
+    const saved = fits ? payload : { parsed: parsed?.from ? { from: { address: parsed.from.address } } : null }
+    const row = { channel: 'email', sourceId, rawFileKey: fits ? rawFileKey : null, payload: saved, receivedAt: platform.clock.now() }
+    const result = await storeInbound(tx, conversation, row, decision, heard && { ...heard, origin: 'outside' })
     if (!result.stored) return result
-    await lockRawFile(tx, rawFileKey)
-    await platform.files.put(rawFileKey, body)
+    if (fits) {
+      await lockRawFile(tx, rawFileKey)
+      await platform.files.put(rawFileKey, body)
+      if (room) room.left -= body.byteLength
+    }
     if (effect) await effect(tx, result.id)
     return result
   })
