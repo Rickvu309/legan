@@ -629,3 +629,67 @@ export const NoWorkspace: Story = {
     await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith('/login'))
   },
 }
+
+const officeClosed = answer({ account, workspace, officeClosed: true })
+
+const PICKED_WITHOUT_OFFICE = { session: async () => officeClosed, fromMenu: () => true }
+
+export const OfficeClosedPicker: Story = {
+  args: { apps: CHOICES, env: env(PICKED_WITHOUT_OFFICE) },
+  beforeEach: () => keepLastApp(account.id, { app: 'router', slug: workspace.slug }),
+  play: async ({ canvasElement, args }) => {
+    const nav = await within(canvasElement).findByRole('navigation', { name: 'Products' })
+    const c = within(nav)
+    await expect([...nav.querySelectorAll('.choose-name')].map(name => name.textContent)).toEqual(['OfficePrivate beta', 'Factory', 'RouterBeta', 'BotPrivate beta'])
+    for (const name of ['Office', 'Bot']) {
+      const gray = c.getByRole('group', { name: `${name}, private beta, can’t be opened yet` })
+      await expect(gray).toHaveAttribute('aria-disabled', 'true')
+      await expect(gray.querySelector('a, button, [tabindex], .kbd, .choose-option > .ico')).toBeNull()
+      await expect(gray).not.toHaveAttribute('aria-keyshortcuts')
+    }
+    const [factory, router, ...more] = c.getAllByRole('link')
+    await expect(more).toEqual([])
+    await expect(factory).toHaveAttribute('href', FACTORY + '/kestrel-co/factory')
+    await expect(router).toHaveAttribute('href', ROUTER + '/kestrel-co/router')
+    await waitFor(() => expect(factory).toHaveFocus())
+    for (const key of ['ArrowDown', 'ArrowRight']) {
+      await userEvent.keyboard(`{${key}}`)
+      await expect(router).toHaveFocus()
+      await userEvent.keyboard(`{${key}}`)
+      await expect(factory).toHaveFocus()
+    }
+    const { opened, stop } = watchOpened()
+    try {
+      await userEvent.keyboard('1')
+      await userEvent.keyboard('4')
+      await expect(opened).toEqual([])
+      await userEvent.keyboard('2')
+      await userEvent.keyboard('3')
+      await expect(opened).toEqual([FACTORY + '/kestrel-co/factory', ROUTER + '/kestrel-co/router'])
+    } finally {
+      stop()
+    }
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+  },
+}
+export const OfficeClosedPickerDark: Story = { ...OfficeClosedPicker, ...dark }
+export const OfficeClosedPickerNarrow: Story = {
+  render: () => <iframe title="Choose a product at 390 px while Office is closed" width={390} height={844} src="iframe.html?id=pages-choose--office-closed-picker&viewMode=story" />,
+}
+
+export const OfficeClosedPickerWithoutFactory: Story = {
+  args: { apps: CHOICES, env: env({ ...PICKED_WITHOUT_OFFICE, factory: async () => answer({ enabled: false, mayUse: false, mayEnable: false }) }) },
+  play: async ({ canvasElement }) => {
+    const c = within(await within(canvasElement).findByRole('navigation', { name: 'Products' }))
+    await waitFor(() => expect(c.getByRole('link', { name: /^Factory/ })).toHaveFocus())
+    await expect(c.queryByText('Factory is off')).toBeNull()
+  },
+}
+
+export const OfficeClosedGoesToFactory: Story = {
+  args: { apps: CHOICES, env: env({ session: async () => officeClosed, factory: () => new Promise(() => {}) }) },
+  beforeEach: () => keepLastApp(account.id, { app: 'task', slug: workspace.slug }),
+  play: async ({ args }) => {
+    await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(FACTORY + '/kestrel-co/factory'))
+  },
+}

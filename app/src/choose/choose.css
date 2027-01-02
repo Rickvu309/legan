@@ -61,7 +61,16 @@
   --bot-outline: color-mix(in srgb, var(--bot-side) 63%, var(--on-bright));
   --bot-screen: color-mix(in srgb, var(--bot-side) 14%, var(--on-signal));
 }
-.choose-option:not([data-app]) .choose-art { color: var(--muted); --product-tint: var(--tone-neutral-tint); }
+.choose-option:not([data-app]) .choose-art {
+  --product-tint: var(--tone-neutral-tint);
+  --bot-shell: var(--product-mid);
+  --bot-light: color-mix(in srgb, currentColor 14%, var(--raised));
+  --bot-side: color-mix(in srgb, currentColor 55%, var(--raised));
+  --bot-outline: currentColor;
+  --bot-screen: color-mix(in srgb, currentColor 30%, var(--on-signal));
+  color: var(--muted);
+}
+.choose-option[aria-disabled=true] .choose-name { color: var(--muted); }
 .choose-copy { display: block; max-width: 260px; min-width: 0; overflow-wrap: anywhere; }
 .choose-name { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2); font-size: 18px; line-height: 1.3; font-weight: var(--weight-semibold); letter-spacing: -.025em; }
 .choose-description { display: block; margin-top: var(--space-1); min-height: 2lh; font-size: var(--text-md); line-height: var(--leading-normal); color: var(--muted); text-wrap: balance; }

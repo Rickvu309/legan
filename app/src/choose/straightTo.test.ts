@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { factoryAccess, straightTo } from './straightTo.ts'
+import { factoryAccess, isClosed, landing, straightTo } from './straightTo.ts'
 
 const [task, factory, bot] = [{ id: 'task' }, { id: 'factory' }, { id: 'bot' }]
 const both = [task, factory]
@@ -47,4 +47,29 @@ test('the chooser distinguishes personal access from the workspace switch', () =
   }
   assert.deepEqual(factoryAccess({ enabled: false }), off)
   assert.equal(factoryAccess({ enabled: true, mayEnable: false }).mayUse, false)
+})
+
+const everything = [task, factory, { id: 'router', minor: true }, { ...bot, minor: true }]
+
+test('while Office is closed everybody lands in Factory, whatever was remembered and whatever they may do there', () => {
+  const people = {
+    'owner, Factory on': factoryAccess({ enabled: true, mayUse: true }),
+    'owner, never chosen or turned off': factoryAccess({ enabled: false, mayUse: true }),
+    'member without access': factoryAccess({ enabled: true, mayUse: false, mayEnable: false }),
+    'no answer yet': null,
+  }
+  for (const [who, access] of Object.entries(people)) {
+    for (const remembered of [null, 'task', 'router', 'bot', 'factory']) assert.equal(landing(everything, true, remembered, access), factory, `${who}, ${remembered}`)
+  }
+})
+
+test('while Office is open the landing is the one it was', () => {
+  for (const access of [null, factoryAccess({ enabled: true }), factoryAccess({ enabled: false })]) {
+    for (const remembered of [null, 'task', 'router', 'factory']) assert.equal(landing(everything, false, remembered, access), straightTo(everything, remembered, access))
+  }
+})
+
+test('Office and Bot are closed products only while Office is closed', () => {
+  assert.deepEqual(everything.filter(app => isClosed(app, true)).map(app => app.id), ['task', 'bot'])
+  assert.deepEqual(everything.filter(app => isClosed(app, false)), [])
 })
