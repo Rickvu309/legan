@@ -37,7 +37,10 @@ export async function setupPresses(platformOptions: Pick<TestPlatformOptions, 'l
     return made.body.workOrder.id
   }
   const orderOf = async (id: string) => (await s.record(s.person, 'workOrders', id)) as unknown as { rev: number; data: WorkOrder }
-  const why = async (id: string) => (await orderOf(id)).data.line?.why ?? null
+  const why = async (id: string) => {
+    const { data } = await orderOf(id)
+    return data.line?.why ?? data.lineEnded ?? null
+  }
   const stage = async (id: string) => (await orderOf(id)).data.stage
   const attemptOf = async (id: string, n = 1) => (await s.record(s.person, 'workAttempts', `${id}:${n}`))?.data as WorkAttempt | undefined
   const pressAll = (orders: string[], extra: Record<string, unknown> = {}, who?: TestSignIn) => post<Pressed>('/factory/presses', { project: 'portal', orders, pick, ...extra }, who)
