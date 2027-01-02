@@ -29,7 +29,12 @@ for (const [name, step] of Object.entries({
 
 test('the guide explains what to watch and what continues', () => {
   const text = page('levels-and-limits')
-  for (const words of [/misled.*watch/, /test steps/, /missing proof/, /outside.*web/, /disconnect.*computer.*in line/i, /300.*600/]) assert.match(text, words)
+  for (const words of [/misled.*watch/, /test steps/, /missing proof/, /outside.*web/, /disconnect.*computer.*in line/i, /All projects.*create or delete a project/, /Claude Code can run.*Codex can too if.*workspace.*versions.*Grok Build can't/, /Before delivery.*current results again.*computer.*can fail/]) assert.match(text, words)
+})
+
+test('the app can leave out its name and a Business admin installs the ChatGPT plugin', () => {
+  assert.match(page('index'), /hasn't checked the app.*gives none.*where it goes back to/)
+  assert.match(page('chatgpt'), /Business workspace.*admin or owner[\s\S]*install the plugin[\s\S]*new conversation.*`@`.*Legan/)
 })
 
 test('the Factory explains who can approve only when connections open', () => {
